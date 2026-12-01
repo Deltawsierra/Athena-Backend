@@ -330,7 +330,7 @@ def test_a_withdrawn_claim_that_was_the_only_support_is_counted_nowhere_and_the_
     before = decision_support(dep)
     assert before["decision"] == Deployment.Decision.READY
     assert [c["uuid"] for c in before["claims"]["supporting"]] == [str(claim.uuid)]
-    assert before["claims"]["withdrawn_not_counted"] == 0
+    assert "withdrawn_not_counted" not in before["claims"]  # none withdrawn: published as before
     assert before["note"] == "Ready, and supported by 1 current assurance claim(s) with no open retest."
 
     model.metadata = {**model.metadata, "adapter": "lora-b"}
@@ -362,4 +362,4 @@ def test_a_narrowed_supporting_claim_is_counted_and_marked_narrowed():
         "uuid": str(claim.uuid), "claim_type": "ai_bom", "status": "supported", "statement": "supported 1",
         "standing": "narrowed",
     }]
-    assert read["claims"]["withdrawn_not_counted"] == 0
+    assert "withdrawn_not_counted" not in read["claims"]

@@ -446,9 +446,10 @@ def claim_decision_signal(deployment: Deployment, *, keyring=_READ_KEYRING, appr
         "effect_classes_unknown": chains["unknown"],
         "supporting": supporting,
         # The current, unrevoked versions left out as withdrawn, and the uuids of the
-        # supporting ones that hold only narrowed.
-        "withdrawn": withdrawn,
-        "narrowed": narrowed,
+        # supporting ones that hold only narrowed: named only where there are any, so
+        # a deployment with neither publishes what it always did.
+        **({"withdrawn": withdrawn} if withdrawn else {}),
+        **({"narrowed": narrowed} if narrowed else {}),
     }
 
 
@@ -1112,7 +1113,7 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
         else:
             reason = "an open retest obligation" if signal["retest_pending"] and not (signal["stale"] or signal["unknown"]) else f"a stale or unproven claim ({held})"
             note = f"Held at 'needs more evidence' by {reason}; supporting evidence is not current."
-    elif decision == Deployment.Decision.READY and not signal["supporting"] and signal["withdrawn"]:
+    elif decision == Deployment.Decision.READY and not signal["supporting"] and signal.get("withdrawn"):
         note = (
             "Ready, and supported by no current assurance claim: "
             f"{len(signal['withdrawn'])} current claim version(s) left out as withdrawn, none counted."
@@ -1134,7 +1135,7 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
             )
         else:
             note = f"Ready, and supported by {len(signal['supporting'])} current assurance claim(s) with no open retest."
-        if signal["withdrawn"]:
+        if signal.get("withdrawn"):
             note += f" {len(signal['withdrawn'])} current claim version(s) left out as withdrawn, not counted."
     elif chain_signal == composition_READY and chains_are_binding:
         # READY that came from the chains rather than from a scan or a claim. Before
@@ -1208,11 +1209,12 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
             "authority_chains_missing": [_effect_brief(e, deployment) for e in signal["authority_chains_missing"]],
             "effect_classes_unknown": [_effect_brief(e, deployment) for e in signal["effect_classes_unknown"]],
             "supporting": [
-                {**_claim_brief(c), **({"standing": "narrowed"} if str(c.uuid) in signal["narrowed"] else {})}
+                {**_claim_brief(c), **({"standing": "narrowed"} if str(c.uuid) in signal.get("narrowed", ()) else {})}
                 for c in signal["supporting"]
             ],
-            # The current versions left out of every figure here: withdrawn.
-            "withdrawn_not_counted": len(signal["withdrawn"]),
+            # The current versions left out of every figure here, withdrawn: said where
+            # there are any, so a deployment with none publishes what it always did.
+            **({"withdrawn_not_counted": len(signal["withdrawn"])} if signal.get("withdrawn") else {}),
         },
         "note": note,
     }
