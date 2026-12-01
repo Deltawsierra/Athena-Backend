@@ -1301,7 +1301,7 @@ def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypat
                 return True
             return False
 
-        real = views.recompute_decision
+        real = views.recompute_decision_read_first
         recomputes = []
 
         def findings_unreadable(deployment, **kwargs):
@@ -1310,12 +1310,12 @@ def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypat
             recomputes.append(deployment.pk)
             raise OperationalError("disk I/O error")
 
-        monkeypatch.setattr(views, "recompute_decision", findings_unreadable)
+        monkeypatch.setattr(views, "recompute_decision_read_first", findings_unreadable)
         with connection.execute_wrapper(_Refusing(refused, "disk I/O error")):
             took, answer = _timed(lambda: world.transition(claim, "revoked"))
         for thread in [t for t in threading.enumerate() if t.name == views.TAKE_DOWN_RECOMPUTE_THREAD]:
             thread.join(30)
-        monkeypatch.setattr(views, "recompute_decision", real)
+        monkeypatch.setattr(views, "recompute_decision_read_first", real)
         stored = Deployment.objects.get(pk=dep.pk).decision
         # The decision is recomputed afterwards: by the first publishing read that can.
         published = _published(dep)

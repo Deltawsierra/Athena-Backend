@@ -311,15 +311,19 @@ def test_a_recompute_killed_before_it_writes_leaves_the_decision_held_and_the_ne
 
     dep, claim = _ready_with_footings()
     _warm(dep, claim)
-    real = views.recompute_decision
+    real, real_read_first = views.recompute_decision, views.recompute_decision_read_first
 
     def killed(deployment, **kwargs):
         raise SystemExit("the worker was recycled")
 
+    # Both writers the recompute after a take-down may call: the read-first one it
+    # calls, and the locked one.
     monkeypatch.setattr(views, "recompute_decision", killed)
+    monkeypatch.setattr(views, "recompute_decision_read_first", killed)
     answer, _sqls = _take_down(dep, claim, Status.CONTRADICTED)
     _join_workers()
     monkeypatch.setattr(views, "recompute_decision", real)
+    monkeypatch.setattr(views, "recompute_decision_read_first", real_read_first)
     assert answer.status_code == 200, answer.content
     assert answer.json()["decision_recomputed"] is False
     row = _stored(dep)
@@ -345,7 +349,7 @@ def test_fifty_take_downs_of_one_deployment_start_one_recompute_thread(monkeypat
     dep, first = _ready_with_footings()
     claims = [first] + [_claim(dep, n) for n in range(10, 59)]
     _warm(dep, first)
-    real = views.recompute_decision
+    real = views.recompute_decision_read_first
     calls, gate, most = [], threading.Event(), [0]
 
     def gated(deployment, **kwargs):
@@ -354,7 +358,7 @@ def test_fifty_take_downs_of_one_deployment_start_one_recompute_thread(monkeypat
         gate.wait(HANG)
         return real(deployment, **kwargs)
 
-    monkeypatch.setattr(views, "recompute_decision", gated)
+    monkeypatch.setattr(views, "recompute_decision_read_first", gated)
     answers = []
     try:
         for claim in claims:
@@ -388,7 +392,7 @@ def test_the_route_commits_its_take_down_first_whether_requests_are_wrapped_or_n
     _requests_wrapped(monkeypatch, True)
     dep, claim = _ready_with_footings()
     _warm(dep, claim)
-    real, gate, seen = views.recompute_decision, threading.Event(), {}
+    real, gate, seen = views.recompute_decision_read_first, threading.Event(), {}
 
     def gated(deployment, **kwargs):
         def read():
@@ -404,7 +408,7 @@ def test_the_route_commits_its_take_down_first_whether_requests_are_wrapped_or_n
         gate.wait(HANG)
         return real(deployment, **kwargs)
 
-    monkeypatch.setattr(views, "recompute_decision", gated)
+    monkeypatch.setattr(views, "recompute_decision_read_first", gated)
     try:
         answer, _sqls = _take_down(dep, claim, Status.REVOKED)
         assert answer.status_code == 200, answer.content

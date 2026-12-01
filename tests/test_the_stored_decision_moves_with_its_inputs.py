@@ -249,7 +249,7 @@ def test_a_reader_while_a_claim_moves_sees_one_decision(monkeypatch):
         thread.start()
         thread.join()
 
-    real_move, real_recompute = views.apply_claim_transition, views.recompute_decision
+    real_move, real_recompute = views.apply_claim_transition, views.recompute_decision_read_first
 
     def a_reader_before_the_take_down(*args, **kwargs):
         read("before")
@@ -260,7 +260,7 @@ def test_a_reader_while_a_claim_moves_sees_one_decision(monkeypatch):
         return real_recompute(deployment, **kwargs)
 
     monkeypatch.setattr(views, "apply_claim_transition", a_reader_before_the_take_down)
-    monkeypatch.setattr(views, "recompute_decision", a_reader_before_the_recompute)
+    monkeypatch.setattr(views, "recompute_decision_read_first", a_reader_before_the_recompute)
     response = client.post(
         f"/api/assurance/claims/{claim.uuid}/transition/", {"to_status": "contradicted"}, format="json"
     )
