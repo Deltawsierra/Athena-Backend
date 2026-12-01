@@ -846,6 +846,9 @@ def _expire_if_due_without_waiting(command):
     return True
 
 
+# Never wrapped in a request transaction (ATOMIC_REQUESTS): a stop draft commits first,
+# and its supersede and audit rows run after that commit; wrapped, they would run inside it.
+@transaction.non_atomic_requests
 @api_view(["GET", "POST"])
 @permission_classes([IsAdminOrAnalyst])
 def commands(request):

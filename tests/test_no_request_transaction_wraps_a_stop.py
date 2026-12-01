@@ -71,3 +71,64 @@ def test_the_scan_stop_calls_the_engine_after_its_stop_committed(wrapped, monkey
     assert answer.status_code in (200, 202), answer.content
     assert seen and seen[0]["in_a_transaction"] is False, seen
     assert seen[0]["committed"] is not None, seen
+
+
+# ------------------------------------------------------------------ the failsafe's stops
+
+
+@pytest.fixture
+def audited(monkeypatch):
+    """Every call of the failsafe's after-commit audit: whether it ran inside a
+    transaction, and whether the command was committed, as another connection reads it."""
+    from failsafe import views
+    from failsafe.models import FailsafeCommand
+
+    calls = []
+    real = views._audit_a_stop
+
+    def audit(events, *args, **kwargs):
+        uuids = {str(getattr(getattr(e, "command", None), "uuid", "")) for e in events}
+        calls.append({
+            "in_a_transaction": connection.in_atomic_block,
+            "committed": _from_another_connection(
+                lambda: sorted(str(u) for u in FailsafeCommand.objects.filter(uuid__in=[u for u in uuids if u])
+                               .values_list("uuid", flat=True))
+            ),
+            "uuids": uuids,
+        })
+        return real(events, *args, **kwargs)
+
+    monkeypatch.setattr(views, "_audit_a_stop", audit)
+    return calls
+
+
+def _failsafe_client(settings):
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    keys = {f"op{n}": Ed25519PrivateKey.generate() for n in range(2)}
+    settings.FAILSAFE_OPERATOR_KEYS = {name: key.public_key().public_bytes_raw().hex() for name, key in keys.items()}
+    settings.FAILSAFE_COMMAND_TTL_SECONDS = 600
+    admin = get_user_model().objects.create_user(username="fs-admin", password="x", role="admin")
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    return client, keys
+
+
+def _draft(client, action, engine_id="engine-1"):
+    answer = client.post("/api/failsafe/commands/", {"action": action, "engine_id": engine_id}, format="json")
+    assert answer.status_code in (200, 201), answer.content
+    return answer.json()
+
+
+def _committed_and_outside(calls, uuid):
+    mine = [call for call in calls if uuid in call["uuids"]]
+    assert mine, calls
+    for call in mine:
+        assert call["in_a_transaction"] is False, call
+        assert uuid in call["committed"], call
+
+
+def test_a_stop_draft_is_audited_after_it_committed(wrapped, audited, settings):
+    client, _keys = _failsafe_client(settings)
+    drafted = _draft(client, "pause")
+    _committed_and_outside(audited, drafted["uuid"])
