@@ -637,7 +637,12 @@ def legal_posture(deployment) -> dict:
     was never reviewed is not "90% compliant": it has an unexamined claim, and the
     number that hides it is the one a reader would quote.
     """
-    claims = list(AssuranceClaim.objects.filter(deployment=deployment).current())
+    from .claim_footing import counted, standings_of
+
+    current = list(AssuranceClaim.objects.filter(deployment=deployment).current())
+    # A claim withdrawn -- what it ran on no longer serves, or it rests on a claim
+    # corrected since -- is counted in no figure (assurance.claim_footing).
+    claims = counted(current, standings_of(deployment))
     counts = {
         value: 0
         for value, _label in AssuranceClaim._meta.get_field("legal_status").choices
@@ -652,6 +657,8 @@ def legal_posture(deployment) -> dict:
     return {
         "obligations": [str(o.uuid) for o in obligations_for(deployment)],
         "claim_count": len(claims),
+        # The current versions left out of every count here: withdrawn.
+        "withdrawn_not_counted": len(current) - len(claims),
         "by_legal_status": counts,
         # Three separate numbers, never one score. Each calls for different work:
         # a pending review needs a person, a stale claim needs re-assessment, an

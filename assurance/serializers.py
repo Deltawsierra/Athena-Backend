@@ -1070,6 +1070,16 @@ class AssuranceClaimSerializer(serializers.ModelSerializer):
     evidence_verdict = serializers.SerializerMethodField()
     evidence_verdict_label = serializers.SerializerMethodField()
     evidence_audit = serializers.SerializerMethodField()
+    # How the claim stands against what it ran on and what it rests on
+    # (assurance.claim_footing, item 48): current, narrowed, withdrawn or superseded,
+    # with why. Additive, and served only where the read hands the deployment's
+    # standings in (``claim_standings``): null elsewhere, so a claim's stop route reads
+    # nothing more for it.
+    standing = serializers.SerializerMethodField()
+
+    def get_standing(self, obj):
+        standings = self.context.get("claim_standings")
+        return None if standings is None else standings.get(str(obj.uuid))
 
     class Meta:
         model = AssuranceClaim
@@ -1105,6 +1115,7 @@ class AssuranceClaimSerializer(serializers.ModelSerializer):
             "evidence_verdict",
             "evidence_verdict_label",
             "evidence_audit",
+            "standing",
             "valid_from",
             "valid_to",
             "verified_at",

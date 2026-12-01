@@ -78,3 +78,127 @@ def validate(*, claim_uuid, ran_on, rests_on) -> None:
             errors["rests_on"] = exc.code
     if errors:
         raise FootingRefused(errors)
+
+
+# ------------------------------------------------------------------ recording
+
+
+def routes_now(deployment) -> dict:
+    """Each serving component's uuid to the route it serves now (the per-component
+    fingerprint :mod:`assurance.served_route` computes). One query."""
+    from .served_route import route_fingerprint, served_route, serves_inference
+
+    return {
+        str(asset.uuid): route_fingerprint(served_route(asset))
+        for asset in deployment.assets.select_related("provider")
+        if serves_inference(asset)
+    }
+
+
+def _before_write() -> None:
+    """Nothing: the instant between what :func:`record_footing` read and its write, named
+    so a test can land a correction there."""
+
+
+def record_footing(claim, *, rests_on=(), ran_on=None, by=None, now=None):
+    """Record what ``claim`` ran on -- every component serving now and its route, unless
+    ``ran_on`` names them -- and the claims it was derived from (``rests_on``: claim
+    versions of its own deployment). Refused (:class:`FootingRefused`) with nothing
+    recorded when a claim it names is another deployment's. A claim it rests on that is
+    corrected while this is written is caught by every read after it: the standing is
+    read from the record, never from what this saw. Locks nothing."""
+    from django.utils import timezone
+
+    from .models import AssuranceClaim, ClaimFooting
+
+    names = [str(getattr(one, "uuid", one)) for one in rests_on]
+    known = set(
+        str(u) for u in AssuranceClaim.objects.filter(deployment_id=claim.deployment_id, uuid__in=[
+            n for n in names if _UUID.fullmatch(n)
+        ]).values_list("uuid", flat=True)
+    )
+    if any(n not in known for n in names if _UUID.fullmatch(n)):
+        raise FootingRefused({"rests_on": "each claim rested on is a claim of this deployment"})
+    ran_on = routes_now(claim.deployment) if ran_on is None else dict(ran_on)
+    _before_write()
+    return ClaimFooting.objects.create(
+        claim=claim, deployment_id=claim.deployment_id, ran_on=ran_on, rests_on=names, recorded_by=by,
+        recorded_at=now or timezone.now(),
+    )
+
+
+# ------------------------------------------------------------------ the reads
+
+
+def _own(claim, footing, serving: dict) -> dict:
+    """How ``claim`` stands on its own: by its version, a person's revoke, and the
+    routes it ran on against ``serving`` (each component's route now)."""
+    from .models import AssuranceClaim
+
+    if claim.status == AssuranceClaim.ClaimStatus.SUPERSEDED or claim.valid_to is not None:
+        return {"standing": SUPERSEDED, "reasons": ["superseded"], "narrowed_to": None}
+    if claim.status == AssuranceClaim.ClaimStatus.REVOKED:
+        return {"standing": WITHDRAWN, "reasons": ["revoked"], "narrowed_to": None}
+    if footing is None or not footing.ran_on:
+        return {"standing": CURRENT, "reasons": [], "narrowed_to": None}
+    still = sorted(asset for asset, route in footing.ran_on.items() if serving.get(asset) == route)
+    moved = sorted(asset for asset in footing.ran_on if asset not in still)
+    added = sorted(asset for asset in serving if asset not in footing.ran_on)
+    if not still:
+        return {"standing": WITHDRAWN, "reasons": [f"route_changed:{a}" for a in moved], "narrowed_to": []}
+    if moved or added:
+        reasons = [*(f"route_changed:{a}" for a in moved), *(f"not_run_on:{a}" for a in added)]
+        return {"standing": NARROWED, "reasons": reasons, "narrowed_to": still}
+    return {"standing": CURRENT, "reasons": [], "narrowed_to": None}
+
+
+def standings_of(deployment, *, serving=None) -> dict:
+    """Every claim version of ``deployment`` (its uuid) to how it stands now:
+    ``{standing, reasons, narrowed_to, rests_on}``. ``serving`` is each component's
+    route now (:func:`routes_now` when not given). Three queries; pure reads.
+
+    A claim resting -- directly or through others -- on one that is superseded or
+    withdrawn is withdrawn (the core's ``rests_on_superseded``); on one that is narrowed,
+    narrowed. One it rests on that has no record here, or a cycle, is withdrawn: unknown
+    is never current."""
+    from .models import AssuranceClaim, ClaimFooting
+
+    serving = routes_now(deployment) if serving is None else serving
+    claims = list(AssuranceClaim.objects.filter(deployment=deployment))
+    footings: dict = {}
+    for row in ClaimFooting.objects.filter(deployment=deployment).order_by("recorded_at", "id"):
+        footings[row.claim_id] = row  # the latest footing of each claim version
+    own = {str(c.uuid): _own(c, footings.get(c.pk), serving) for c in claims}
+    graph = {str(c.uuid): list(footings[c.pk].rests_on) if c.pk in footings else [] for c in claims}
+    gone = {ref for ref, read in own.items() if read["standing"] in (SUPERSEDED, WITHDRAWN)}
+    narrowed = {ref for ref, read in own.items() if read["standing"] == NARROWED}
+    out = {}
+    for ref, read in own.items():
+        read = {**read, "rests_on": graph[ref]}
+        if read["standing"] == SUPERSEDED or not graph[ref]:
+            out[ref] = read
+            continue
+        try:
+            below_gone = provenance.rests_on_superseded(ref, graph, gone)
+            below_narrowed = provenance.rests_on_superseded(ref, graph, narrowed)
+        except provenance.ProvenanceError as exc:
+            out[ref] = {**read, "standing": WITHDRAWN, "reasons": [*read["reasons"], f"rests_on_{exc.code}"]}
+            continue
+        if below_gone:
+            read = {**read, "standing": WITHDRAWN, "reasons": [*read["reasons"], *(f"rests_on:{g}" for g in below_gone)]}
+        elif below_narrowed and read["standing"] == CURRENT:
+            read = {
+                **read, "standing": NARROWED, "reasons": [*(f"rests_on_narrowed:{n}" for n in below_narrowed)],
+                "narrowed_to": None,
+            }
+        out[ref] = read
+    return out
+
+
+def counted(claims, standings) -> list:
+    """The ``claims`` a figure may count: none withdrawn or superseded. A claim with no
+    reading in ``standings`` is not counted (unknown is never current)."""
+    return [
+        claim for claim in claims
+        if standings.get(str(claim.uuid), {}).get("standing") in (CURRENT, NARROWED)
+    ]
