@@ -114,6 +114,9 @@ class Figure:
     kind: str
     measure: measures.Measure | None
     why: str | None
+    #: The currency the figure is in, where one is known though no measure could be
+    #: built (a run with no valuation day). A measure's own currency otherwise.
+    unit: str | None = None
 
     def __post_init__(self) -> None:
         # Never a number under a default kind: a measure's kind is the figure's, and a
@@ -167,7 +170,7 @@ def held(kind: str, run: ModelRun, section: str, label: str, value: str) -> Figu
     kind kept."""
     shown = f"{run.currency} {value}"
     if run.valuation_date is None:
-        return Figure(section, label, shown, kind, None, NO_PERIOD)
+        return Figure(section, label, shown, kind, None, NO_PERIOD, unit=run.currency)
     try:
         measure = measures.Measure(
             kind=kind,
@@ -178,9 +181,10 @@ def held(kind: str, run: ModelRun, section: str, label: str, value: str) -> Figu
             source=run.source,
         )
     except measures.MeasureError as refused:
-        return Figure(section, label, shown, kind, None, f"mythos_core.measures refuses it ({refused.code})")
+        return Figure(section, label, shown, kind, None, f"mythos_core.measures refuses it ({refused.code})",
+                      unit=run.currency)
     except (InvalidOperation, TypeError, ValueError):
-        return Figure(section, label, shown, kind, None, "its amount is not a number")
+        return Figure(section, label, shown, kind, None, "its amount is not a number", unit=run.currency)
     return Figure(section, label, shown, measure.kind, measure, None)
 
 
@@ -230,12 +234,51 @@ def said(figure: Figure) -> str:
             f"recorded in {measure.source}")
 
 
-def served(figures: list[Figure]) -> list[dict]:
-    """Every figure as data, in the order the report shows them."""
+#: Whether a figure is measured, estimated or unknown (roadmap item 53): what every
+#: served figure says beside its unit and its period.
+MEASURED = "measured"
+ESTIMATED = "estimated"
+STANDINGS = (MEASURED, ESTIMATED, UNKNOWN)
+#: What each standing means, as every served figure's ``standing`` reads it.
+STANDING_MEANS: dict[str, str] = {
+    MEASURED: "a measure of one of the core's booked kinds: an amount as booked or confirmed for its period",
+    ESTIMATED: "a model computed it, or the record it rests on states it as an estimate: never booked",
+    UNKNOWN: "whether it was measured or estimated is not established: never read as either",
+}
+
+
+def standing_of(figure: Figure, *, estimated: frozenset[str] = frozenset()) -> str:
+    """Whether ``figure`` is measured, estimated or unknown.
+
+    - A figure whose kind is not established is unknown, never an estimate.
+    - A modelled exposure is an estimate, and so is a figure of a kind the record it
+      rests on states as one (``estimated``: the ROI's first-year cost, which the option
+      states and nobody has spent).
+    - A measure of one of the core's booked kinds is measured.
+    - Anything else -- a booked kind that is not a measure (no period, an amount the
+      core refused) -- is unknown: nothing establishes that it was booked."""
+    if figure.kind == UNKNOWN:
+        return UNKNOWN
+    if figure.kind == measures.MODELED_EXPOSURE or figure.kind in estimated:
+        return ESTIMATED
+    if figure.measure is not None and figure.kind in measures.BOOKED_KINDS:
+        return MEASURED
+    return UNKNOWN
+
+
+def served(figures: list[Figure], *, estimated: frozenset[str] = frozenset()) -> list[dict]:
+    """Every figure as data, in the order the report shows them: each with its unit
+    (its currency, or None where none is known), its period (or None, and ``why``) and
+    whether it is measured, estimated or unknown (:func:`standing_of`)."""
     held = []
     for figure in figures:
-        entry: dict = {"section": figure.section, "label": figure.label, "shown": figure.shown, "kind": figure.kind}
         measure = figure.measure
+        entry: dict = {
+            "section": figure.section, "label": figure.label, "shown": figure.shown, "kind": figure.kind,
+            "unit": measure.amount.currency if measure is not None else figure.unit,
+            "period": None if measure is None else {"start": measure.period.start, "end": measure.period.end},
+            "standing": standing_of(figure, estimated=estimated),
+        }
         if measure is None:
             held.append({**entry, "measure": None, "why": figure.why})
             continue
