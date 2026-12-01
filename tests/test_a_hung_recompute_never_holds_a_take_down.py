@@ -129,8 +129,19 @@ def _held(row) -> bool:
     return (row["decision_policy"] or "").startswith(UNRECOMPUTED_PREFIX)
 
 
+def _requests_wrapped(monkeypatch, wrapped):
+    """Requests wrapped in a transaction, as ATOMIC_REQUESTS would: Django reads it, per
+    request, from ``connections.settings`` (``BaseHandler.make_view_atomic``), which is
+    set here in memory; no settings file is read."""
+    from django.db import connections
+
+    monkeypatch.setitem(connections.settings["default"], "ATOMIC_REQUESTS", wrapped)
+
+
+@pytest.mark.parametrize("wrapped", [False, True], ids=["requests-unwrapped", "requests-wrapped"])
 @pytest.mark.parametrize("stop", STOPS)
-def test_a_take_down_is_answered_in_its_bound_while_its_recompute_hangs(monkeypatch, stop):
+def test_a_take_down_is_answered_in_its_bound_while_its_recompute_hangs(monkeypatch, stop, wrapped):
+    _requests_wrapped(monkeypatch, wrapped)
     dep, claim = _ready_with_footings()
     _warm(dep, claim)
     gate = _Gate(monkeypatch)
@@ -367,23 +378,79 @@ def test_fifty_take_downs_of_one_deployment_start_one_recompute_thread(monkeypat
 # ------------------------------------------------------------- inside a caller's own transaction
 
 
-def test_the_route_commits_its_take_down_first_and_only_a_callers_transaction_recomputes_inside():
-    """The transition route is the one caller of ``views._take_down`` in the service, and it
-    runs outside any transaction: its answer is the new path's (it says
-    ``decision_pending_recompute``). Called inside a transaction, the take-down takes the
-    old path, whose answer has no such field."""
+def test_the_route_commits_its_take_down_first_whether_requests_are_wrapped_or_not(monkeypatch):
+    """The transition route is marked so no request transaction wraps it
+    (``assurance.urls.NON_ATOMIC_STOP_ROUTES``): with requests wrapped, the take-down and
+    its hold have committed -- seen from another connection -- while the recompute
+    after them is still held."""
+    from assurance import views
+
+    _requests_wrapped(monkeypatch, True)
+    dep, claim = _ready_with_footings()
+    _warm(dep, claim)
+    real, gate, seen = views.recompute_decision, threading.Event(), {}
+
+    def gated(deployment, **kwargs):
+        def read():
+            try:
+                seen["claim"] = AssuranceClaim.objects.values_list("status", flat=True).get(pk=claim.pk)
+                seen["row"] = _stored(dep)
+            finally:
+                connection.close()
+
+        reader = threading.Thread(target=read)
+        reader.start()
+        reader.join(LANDS_WITHIN)
+        gate.wait(HANG)
+        return real(deployment, **kwargs)
+
+    monkeypatch.setattr(views, "recompute_decision", gated)
+    try:
+        answer, _sqls = _take_down(dep, claim, Status.REVOKED)
+        assert answer.status_code == 200, answer.content
+        assert answer.json()["decision_pending_recompute"] is True
+    finally:
+        gate.set()
+        _join_workers()
+    assert seen["claim"] == Status.REVOKED, seen
+    assert _held(seen["row"]) and seen["row"]["decision"] not in READY_FAMILY, seen
+
+
+def test_a_take_down_in_a_callers_transaction_recomputes_only_once_it_commits():
+    """Inside a caller's own atomic() block the take-down and the hold are written in it,
+    and the recompute is scheduled for its commit: none runs before. Rolled back, the
+    take-down, the hold and the recompute go with it."""
     from django.db import transaction
 
     from assurance import views
 
     dep, claim = _ready_with_footings()
-    answer, _sqls = _take_down(dep, claim, Status.REVOKED)
+    others = list(AssuranceClaim.objects.filter(deployment=dep, valid_to__isnull=True).exclude(pk=claim.pk)[:2])
+    before = _stored(dep)
+
+    class RolledBack(Exception):
+        pass
+
+    with pytest.raises(RolledBack):
+        with transaction.atomic():
+            views._take_down(others[0], Status.CONTRADICTED, actor=dep.owner, note="")
+            raise RolledBack
     _join_workers()
-    assert "decision_pending_recompute" in answer.json(), answer.json()
-    other = AssuranceClaim.objects.filter(deployment=dep, valid_to__isnull=True).exclude(pk=claim.pk).first()
+    assert views._RECOMPUTING == {} and not _workers()
+    assert AssuranceClaim.objects.get(pk=others[0].pk).status != Status.CONTRADICTED
+    assert _stored(dep) == before
+
     with transaction.atomic():
-        _event, decided = views._take_down(other, Status.CONTRADICTED, actor=dep.owner, note="")
-    assert "decision_pending_recompute" not in decided and decided["decision_recomputed"] is True, decided
+        _event, decided = views._take_down(others[1], Status.CONTRADICTED, actor=dep.owner, note="")
+        # Not before the commit: no recompute has been asked for.
+        assert views._RECOMPUTING == {} and not _workers()
+        assert decided["decision_recomputed"] is False and decided["decision_pending_recompute"] is True, decided
+        assert decided["decision"] not in READY_FAMILY, decided
+    _join_workers()
+    assert AssuranceClaim.objects.get(pk=others[1].pk).status == Status.CONTRADICTED
+    row = _stored(dep)
+    assert not _held(row), row
+    assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
 
 
 def test_the_take_down_is_called_from_the_transition_route_alone():
@@ -400,3 +467,18 @@ def test_the_take_down_is_called_from_the_transition_route_alone():
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_take_down":
                 callers.append(str(path.relative_to(root)))
     assert sorted(set(callers)) == ["assurance/claims.py", "assurance/views.py"], callers
+
+
+def test_no_request_transaction_wraps_the_transition_route():
+    """``assurance.urls`` marks the route Django's way (``transaction.non_atomic_requests``):
+    the handler wraps no request on it in a transaction, so the take-down's own commit is
+    the first, whatever ATOMIC_REQUESTS says where this is deployed."""
+    import uuid
+
+    from django.urls import resolve
+
+    for path in (f"/api/assurance/claims/{uuid.uuid4()}/transition/",
+                 f"/api/assurance/claims/{uuid.uuid4()}/transition.json"):
+        match = resolve(path)
+        assert match.url_name == "claim-transition", path
+        assert "default" in getattr(match.func, "_non_atomic_requests", set()), path

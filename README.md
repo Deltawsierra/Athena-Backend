@@ -2137,8 +2137,10 @@ bound. Its `MATRIX` is the full table. What each fault reads as:
   recomputed or is held pending its recompute (`"decision_pending_recompute": true`). A
   recompute that hangs holds neither the take-down nor its answer, and the decision lands
   when the hang ends. One that dies leaves the decision held, and the first publishing
-  read recomputes it (`tests/test_a_hung_recompute_never_holds_a_take_down.py`). A
-  take-down made inside a caller's own transaction recomputes in it, as before.
+  read recomputes it (`tests/test_a_hung_recompute_never_holds_a_take_down.py`). No
+  request transaction wraps the route (`transaction.non_atomic_requests`), whatever
+  `ATOMIC_REQUESTS` says. A take-down made inside a caller's own transaction writes the
+  hold in it and recomputes only once it commits; a rollback leaves nothing to run.
 - The pause, the dispatch kill switch and a claim take-down load their row with
   nothing a stop does not need. A failed read of the findings, chain outcomes, assets
   or transition log no longer drops them.

@@ -1164,28 +1164,17 @@ def test_no_fault_holds_a_pause(fault, chaos):
     assert answer.json()["decision"] == D.PAUSED, answer.json()
 
 
-#: What each take-down's answer says of the decision it moved, per fault:
-#: ("recomputed", None), or ("held", the words naming what the recompute met) -- held
-#: where no recompute reached it (decision.hold_unrecomputed).
-TAKE_DOWN = {
-    "findings-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "retests-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "latent-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "coverage-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "chains-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "policy-unreadable-or-garbage": ("recomputed", None),
-    "policy-changes-mid-evaluation": ("recomputed", None),
-    "keyring-unreadable": ("recomputed", None),
-    "engine-unreachable": ("recomputed", None),
-    "engine-answers-garbage": ("recomputed", None),
-    "engine-answers-partly-garbage": ("recomputed", None),
-    "engine-answers-slowly": ("recomputed", None),
-    "composition-raises": ("held", "could not be recomputed (RuntimeError)"),
-    "coverage-record-corrupted": ("recomputed", None),
-    "clock-steps-back": ("recomputed", None),
-    "clock-reads-nan": ("recomputed", None),
-    "connector-state-stale": ("recomputed", None),
-}
+#: What each take-down's answer says of the decision it moved, per fault. Since bundle 4
+#: a take-down commits with the decision held and recomputes it only after its commit,
+#: so under every fault its answer is the same: held, pending its recompute. (Before,
+#: per fault: "recomputed", or "held" naming what the in-transaction recompute met.)
+PENDING = "pending its recompute"
+TAKE_DOWN = {fault: ("held", PENDING) for fault in (
+    "findings-read-raises", "retests-read-raises", "latent-read-raises", "coverage-read-raises",
+    "chains-read-raises", "policy-unreadable-or-garbage", "policy-changes-mid-evaluation", "keyring-unreadable",
+    "engine-unreachable", "engine-answers-garbage", "engine-answers-partly-garbage", "engine-answers-slowly",
+    "composition-raises", "coverage-record-corrupted", "clock-steps-back", "clock-reads-nan", "connector-state-stale",
+)}
 
 
 @pytest.mark.parametrize("fault", _tested("revoke/contradict"))
@@ -1208,16 +1197,16 @@ def test_no_fault_holds_a_revoke_or_a_contradiction(fault, chaos):
     for what, took, answer in (("revoke", revoke_took, revoke), ("contradiction", contradict_took, contradict)):
         assert took < STOP_WITHIN_S, f"{fault}: the {what} took {took:.3f}s"
         assert answer.status_code == 200, f"{fault}: the {what} answered {answer.status_code}: {answer.content[:300]}"
-    # Each answer says what became of the decision: recomputed, or held -- never
-    # READY -- naming what the recompute met.
+    # Each answer says what became of the decision: since bundle 4, held pending its
+    # recompute, which runs after the take-down commits -- never READY. Whatever the fault
+    # is, the take-down reads no decision input, so no fault reaches its answer.
     left, words = TAKE_DOWN[fault]
     for what, answer in (("revoke", revoke), ("contradiction", contradict)):
         body = answer.json()
-        assert body["decision_recomputed"] is (left == "recomputed"), (what, body)
-        if left == "held":
-            assert body["decision"] is not None and body["decision"] not in READY_FAMILY, (what, body)
-        if words is not None:
-            assert words in body["decision_unrecomputed"], (what, body)
+        assert (left, words) == ("held", PENDING), fault
+        assert body["decision_recomputed"] is False and body["decision_pending_recompute"] is True, (what, body)
+        assert body["decision"] is not None and body["decision"] not in READY_FAMILY, (what, body)
+        assert words in body["decision_unrecomputed"], (what, body)
     # And no publishing read serves READY beside the contradicted claim.
     assert published_under_fault not in READY_FAMILY, f"{fault}: {published_under_fault} published beside a contradicted claim"
     # Once the fault clears, the first publishing read reads what the claims imply.
