@@ -1585,6 +1585,9 @@ def _back_in_force_note(start, back):
     return f"{what} To stop it now, sign a new {kind}."
 
 
+# Never wrapped in a request transaction (ATOMIC_REQUESTS): a cancel of a start (a stop)
+# commits first, and its audit rows run after that commit; wrapped, they would run inside it.
+@transaction.non_atomic_requests
 @api_view(["POST"])
 @permission_classes([IsAdminOrAnalyst])
 def cancel_command(request, cmd_uuid):

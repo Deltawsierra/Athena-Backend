@@ -151,3 +151,13 @@ def test_a_stop_signed_ready_is_audited_after_it_committed(wrapped, audited, set
             break
     assert signed["status"] == "ready", signed
     _committed_and_outside(audited, drafted["uuid"])
+
+
+def test_a_start_cancelled_is_audited_after_the_cancel_committed(wrapped, audited, settings):
+    """Cancelling a resume keeps an engine stopped: a stop (safety.stops)."""
+    client, _keys = _failsafe_client(settings)
+    drafted = _draft(client, "resume")
+    del audited[:]
+    answer = client.post(f"/api/failsafe/commands/{drafted['uuid']}/cancel/", {}, format="json")
+    assert answer.status_code == 200, answer.content
+    _committed_and_outside(audited, drafted["uuid"])
