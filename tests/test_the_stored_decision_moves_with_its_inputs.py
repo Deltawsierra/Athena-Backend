@@ -209,10 +209,11 @@ def test_a_reader_while_a_claim_moves_sees_one_decision(monkeypatch):
     Bundle 4 (a take-down commits before the decision it moved is recomputed) states the
     invariant in the stop's order, read by a reader on another connection in three
     windows: (1) before the take-down commits, the old state, live and stored agreeing;
-    (2) after it commits and before the recompute, the claim taken down and the stored
+    (2) after it has answered and before any read, the claim taken down and the stored
     decision HELD -- marked pending recompute, never READY, never its earlier value and
-    never more permissive than the live one; (3) after the recompute, one decision, live
-    and stored agreeing. In no window a taken-down claim beside a READY stored decision."""
+    never more permissive than the live one; (3) after the first publishing read, which
+    recomputes it, one decision, live and stored agreeing. In no window a taken-down
+    claim beside a READY stored decision."""
     from assurance import views
     from assurance.claims import derive_claims
     from assurance.decision import UNRECOMPUTED_PREFIX, _worse
@@ -249,24 +250,21 @@ def test_a_reader_while_a_claim_moves_sees_one_decision(monkeypatch):
         thread.start()
         thread.join()
 
-    real_move, real_recompute = views.apply_claim_transition, views.recompute_decision_read_first
+    real_move = views.apply_claim_transition
 
     def a_reader_before_the_take_down(*args, **kwargs):
         read("before")
         return real_move(*args, **kwargs)
 
-    def a_reader_before_the_recompute(deployment, **kwargs):
-        read("between")
-        return real_recompute(deployment, **kwargs)
-
     monkeypatch.setattr(views, "apply_claim_transition", a_reader_before_the_take_down)
-    monkeypatch.setattr(views, "recompute_decision_read_first", a_reader_before_the_recompute)
     response = client.post(
         f"/api/assurance/claims/{claim.uuid}/transition/", {"to_status": "contradicted"}, format="json"
     )
     assert response.status_code == 200, response.content
-    for thread in [t for t in threading.enumerate() if t.name == views.TAKE_DOWN_RECOMPUTE_THREAD]:
-        thread.join(30)
+    # The take-down has answered and nothing runs after it: the row is as it left it.
+    read("between")
+    # The first publishing read recomputes the held row.
+    assert client.get(f"/api/assurance/deployments/{dep.uuid}/").status_code == 200
     read("after")
     ready = (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED)
     contradicted = AssuranceClaim.ClaimStatus.CONTRADICTED

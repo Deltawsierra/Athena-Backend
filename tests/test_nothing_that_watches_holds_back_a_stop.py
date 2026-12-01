@@ -397,16 +397,16 @@ def test_a_revoke_answers_without_waiting_on_the_backstop(monkeypatch):
     assert AssuranceClaim.objects.get(pk=revoked.pk).status == Status.REVOKED
     assert refreshed == [], "the revoke's response waited on the after-commit backstop"
     # Bundle 4: the revoke commits the decision HELD, never READY and never more
-    # permissive than the live one, and the recompute runs after it (on a thread of its
-    # own, which reads only what has committed). The first publishing read recomputes it.
+    # permissive than the live one, and nothing runs after it. The first publishing read
+    # recomputes it.
     from assurance.decision import UNRECOMPUTED_PREFIX, _worse, current_decision
 
     stored = Deployment.objects.get(pk=dep.pk)
     live = decision_support(Deployment.objects.get(pk=dep.pk))["decision"]
-    if (stored.decision_policy or "").startswith(UNRECOMPUTED_PREFIX):
-        assert stored.decision not in (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED)
-        assert _worse(stored.decision, live) == stored.decision, (stored.decision, live)
-        current_decision(stored)
+    assert (stored.decision_policy or "").startswith(UNRECOMPUTED_PREFIX), stored.decision_policy
+    assert stored.decision not in (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED)
+    assert _worse(stored.decision, live) == stored.decision, (stored.decision, live)
+    current_decision(stored)
     assert Deployment.objects.get(pk=dep.pk).decision == live
 
 

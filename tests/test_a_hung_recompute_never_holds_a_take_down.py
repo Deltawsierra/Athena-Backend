@@ -1,45 +1,42 @@
-"""A claim's take-down commits before the decision it moved is recomputed, and a
-recompute that hangs never holds the take-down or its answer (bundle 4, piece 1).
+"""A claim's take-down holds the decision it moved and answers; nothing runs after its
+commit (bundle 4, piece 1).
 
 A revoke or a contradiction recomputed the release decision INSIDE the take-down's own
 transaction (in a savepoint), and nothing bounded that recompute: no statement timeout,
 no lock timeout. A statement that hung there held the take-down's commit, and its answer,
-for as long as it hung. Now:
+for as long as it hung. Bundle 4 first moved that recompute to a thread started after the
+commit; the stops made next then waited on it -- in their BEGIN while it read under the
+write lock, and for the interpreter once it read outside it (the first Windows run of
+#249). Now:
 
 - the take-down and the stored decision HELD (never left where it stood, never lifted:
-  :func:`assurance.decision.hold_unrecomputed`) are one write, and it commits first;
-- the recompute runs after that commit, on a thread of its own; the answer waits for it
-  at most ``TAKE_DOWN_RECOMPUTE_WAIT_S`` and says, truthfully, whether the decision was
-  recomputed, could not be, or is held pending its recompute;
-- once the hang ends the decision is recomputed.
-
-How the hang is made. These tests run on SQLite, where a write transaction takes the
-database's write lock at BEGIN IMMEDIATE: the take-down holds it from its first
-statement, so no other connection can hold a lock its in-transaction recompute would
-wait on. The harness therefore holds the recompute's own read (the one read of every
-decision input, ``assurance.decision._read_inputs_once``) on a gate for up to
-:data:`HANG` seconds, far past any bound here: a statement that does not return.
+  :func:`assurance.decision.hold_unrecomputed`) are one write, and it commits;
+- the answer says the decision is held pending its recompute, and the take-down returns:
+  it starts no thread, schedules no recompute, waits on none, and reads no decision input;
+- the first publishing read recomputes the held row
+  (:func:`assurance.decision.current_decision`), reading the inputs with no write
+  transaction open (``tests/test_no_stop_waits_on_a_take_downs_recompute.py``).
 
 Each test here is transactional (``transaction=True``): the take-down really commits,
-which is what the change is about. A take-down made inside a caller's own transaction
-(nothing commits before the caller does) recomputes inside it as before; the bundle-3
-tests of that path (``test_a_claim_is_withdrawn_when_what_it_ran_on_changes.py``,
-``test_no_fault_makes_a_decision_ready_or_holds_a_stop.py``) pass unedited.
+which is what the change is about.
 """
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 
 import pytest
 from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from assurance import decision as decision_module
-from assurance.decision import UNRECOMPUTED_PREFIX, recompute_decision
+from assurance.decision import UNRECOMPUTED_PREFIX, hold_unrecomputed, recompute_decision
 from assurance.models import AssuranceClaim, Deployment
 from tests.test_a_claim_is_withdrawn_when_what_it_ran_on_changes import (
+    _claim,
     _ready_with_footings,
     _row_malformed,
     _statement_raises,
@@ -54,18 +51,16 @@ D = Deployment.Decision
 READY_FAMILY = (D.READY, D.READY_RESTRICTED)
 STOPS = [Status.REVOKED, Status.CONTRADICTED]
 
-#: How long the harness holds the recompute's read when nothing releases it: longer
-#: than any reasonable wait, and than every bound here.
+#: How long the harness holds a recompute's read when nothing releases it: longer than
+#: any reasonable wait, and than every bound here.
 HANG = 30.0
-#: How long a test waits for the recompute that runs after the take-down to land.
+#: How long a test waits for a thread it started to reach where it is held.
 LANDS_WITHIN = 15.0
-#: The name of the thread the recompute runs on (assurance.views).
-WORKER = "take-down-recompute"
 
 
 class _Gate:
-    """Holds the decision's recompute at its read of the inputs until ``release()``,
-    or :data:`HANG` seconds."""
+    """Holds a decision's recompute at its read of the inputs until ``release()``, or
+    :data:`HANG` seconds."""
 
     def __init__(self, monkeypatch):
         self.reached, self.released = threading.Event(), threading.Event()
@@ -82,33 +77,12 @@ class _Gate:
         self.released.set()
 
 
-def _workers():
-    return [thread for thread in threading.enumerate() if thread.name == WORKER]
+def _threads():
+    """Every live thread but the operations log's one pump (``assurance.oplog``), which a
+    first record in the process starts and which is no take-down's work."""
+    from assurance.oplog import PUMP_THREAD
 
-
-def _join_workers(within=LANDS_WITHIN):
-    for thread in _workers():
-        thread.join(within)
-        assert not thread.is_alive(), "the recompute after the take-down never finished"
-
-
-def _on_a_thread(call):
-    """Run ``call`` on a thread of its own, with its own connection: (thread, out)."""
-    out = {}
-
-    def run():
-        try:
-            out["began"] = time.monotonic()
-            out["answer"] = call()
-        except Exception as exc:  # noqa: BLE001 - reported by the test
-            out["error"] = exc
-        finally:
-            out["ended"] = time.monotonic()
-            connection.close()
-
-    thread = threading.Thread(target=run, name="the-take-down", daemon=True)
-    thread.start()
-    return thread, out
+    return {thread.ident for thread in threading.enumerate() if thread.name != PUMP_THREAD}
 
 
 def _warm(dep, claim):
@@ -129,6 +103,14 @@ def _held(row) -> bool:
     return (row["decision_policy"] or "").startswith(UNRECOMPUTED_PREFIX)
 
 
+def _publish(dep):
+    """One publishing read: the deployment's detail, through ``current_decision``."""
+    client = APIClient()
+    client.force_authenticate(user=dep.owner)
+    client.raise_request_exception = False
+    return client.get(f"/api/assurance/deployments/{dep.uuid}/")
+
+
 def _requests_wrapped(monkeypatch, wrapped):
     """Requests wrapped in a transaction, as ATOMIC_REQUESTS would: Django reads it, per
     request, from ``connections.settings`` (``BaseHandler.make_view_atomic``), which is
@@ -138,75 +120,110 @@ def _requests_wrapped(monkeypatch, wrapped):
     monkeypatch.setitem(connections.settings["default"], "ATOMIC_REQUESTS", wrapped)
 
 
+_TABLE = re.compile(r'(?:FROM|JOIN|INTO|UPDATE)\s+"(\w+)"', re.IGNORECASE)
+
+
+def _tables(sqls) -> set:
+    return {name for sql in sqls for name in _TABLE.findall(sql)}
+
+
+def _decision_inputs(dep) -> set:
+    """The tables a recompute of ``dep``'s decision reads that a hold does not touch:
+    the decision's inputs, read off the statements of a real recompute, not a list kept
+    by hand. The claim table is the take-down's own row and is left out."""
+    row = Deployment.objects.get(pk=dep.pk)
+    with CaptureQueriesContext(connection) as hold:
+        hold_unrecomputed(row, reason="measure")
+    with CaptureQueriesContext(connection) as recompute:
+        recompute_decision(Deployment.objects.get(pk=dep.pk))
+    inputs = _tables(q["sql"] for q in recompute) - _tables(q["sql"] for q in hold)
+    inputs -= {AssuranceClaim._meta.db_table}
+    assert inputs, "a recompute read no table a hold does not: the measure measured nothing"
+    return inputs
+
+
 @pytest.mark.parametrize("wrapped", [False, True], ids=["requests-unwrapped", "requests-wrapped"])
 @pytest.mark.parametrize("stop", STOPS)
-def test_a_take_down_is_answered_in_its_bound_while_its_recompute_hangs(monkeypatch, stop, wrapped):
+def test_a_take_down_holds_answers_and_starts_nothing(monkeypatch, stop, wrapped):
     _requests_wrapped(monkeypatch, wrapped)
     dep, claim = _ready_with_footings()
+    inputs = _decision_inputs(dep)
+    recompute_decision(Deployment.objects.get(pk=dep.pk))
     _warm(dep, claim)
+    before = _threads()
+    answer, sqls = _take_down(dep, claim, stop)
+    after = _threads()
+    assert answer.status_code == 200, answer.content
+    # Nothing runs after the commit: no thread was started by the take-down.
+    assert after - before == set(), "the take-down started a thread"
+    # And it read no decision input: no statement names one.
+    assert _tables(sqls) & inputs == set(), sorted(_tables(sqls) & inputs)
+    # In effect, read from another connection: the claim is down, the decision held.
+    seen = {}
+
+    def read():
+        try:
+            seen["status"] = AssuranceClaim.objects.values_list("status", flat=True).get(pk=claim.pk)
+            seen["row"] = _stored(dep)
+        finally:
+            connection.close()
+
+    reader = threading.Thread(target=read)
+    reader.start()
+    reader.join(LANDS_WITHIN)
+    assert seen["status"] == stop, seen
+    assert _held(seen["row"]) and seen["row"]["decision"] not in READY_FAMILY, seen
+    # The answer says so: not recomputed, held pending its recompute.
+    body = answer.json()
+    assert body["status"] == stop
+    assert body["decision_recomputed"] is False, body
+    assert body["decision_pending_recompute"] is True, body
+    assert body["decision"] == seen["row"]["decision"], body
+    assert "held" in body["decision_unrecomputed"], body
+    # And the first publishing read recomputes it: no longer held, and what a recompute
+    # now computes.
+    assert _publish(dep).status_code == 200
+    row = _stored(dep)
+    assert not _held(row), row
+    assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
+
+
+def test_a_take_down_is_answered_in_its_bound_while_a_readers_recompute_hangs(monkeypatch):
+    """A publishing read's recompute of a held row hangs in its read of the inputs: a
+    take-down of the same deployment made meanwhile answers within the stop bound."""
+    dep, first = _ready_with_footings()
+    second = _claim(dep, 10)
+    _warm(dep, first)
+    answer, _sqls = _take_down(dep, first, Status.REVOKED)
+    assert answer.status_code == 200, answer.content
     gate = _Gate(monkeypatch)
-    thread, out = _on_a_thread(lambda: _take_down(dep, claim, stop))
+    out = {}
+
+    def reader():
+        try:
+            out["answer"] = _publish(dep)
+        finally:
+            connection.close()
+
+    thread = threading.Thread(target=reader, daemon=True)
+    thread.start()
     try:
-        thread.join(STOP_LATENCY_BOUND)
-        answered = not thread.is_alive()
-        # Whatever happened, read while the recompute is still held.
-        row = _stored(dep)
-        status = AssuranceClaim.objects.get(pk=claim.pk).status
-        assert answered, (
-            f"the {stop} was not answered within {STOP_LATENCY_BOUND}s while the decision's "
-            "recompute hung: the recompute holds the take-down"
-        )
-        assert "error" not in out, out.get("error")
-        took = out["ended"] - out["began"]
-        assert took < STOP_LATENCY_BOUND, took
-        answer, _sqls = out["answer"]
-        assert answer.status_code == 200, answer.content
-        # In effect: the claim is down, committed, read from another connection.
-        assert status == stop
-        # And the decision is held -- never READY, never left where it stood.
-        assert _held(row), row
-        assert row["decision"] not in READY_FAMILY, row
-        # The answer says so: not recomputed, held pending its recompute.
-        body = answer.json()
-        assert body["status"] == stop
-        assert body["decision_recomputed"] is False, body
-        assert body["decision_pending_recompute"] is True, body
-        assert body["decision"] == row["decision"], body
-        assert "held" in body["decision_unrecomputed"], body
-        # The answer does not wait for the recompute (TAKE_DOWN_RECOMPUTE_WAIT_S is 0): it
-        # starts after the answer, and reaches its read and hangs there.
-        assert gate.reached.wait(LANDS_WITHIN), "the recompute after the take-down never started"
-        assert _held(_stored(dep)), "the decision was not held while its recompute hung"
+        assert gate.reached.wait(LANDS_WITHIN), "the publishing read never recomputed the held row"
+        began = time.monotonic()
+        answer, _sqls = _take_down(dep, second, Status.CONTRADICTED)
+        took = time.monotonic() - began
     finally:
         gate.release()
         thread.join(HANG)
-        _join_workers()
-    # Once the hang ends, the decision is recomputed: stamped, and what a recompute
-    # now computes.
-    # Recomputed from its inputs, as the take-down left them: no longer held, and what
-    # a recompute computes now.
-    row = _stored(dep)
-    assert not _held(row), row
-    assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
-
-
-@pytest.mark.parametrize("stop", STOPS)
-def test_a_take_down_whose_recompute_lands_in_time_says_it_was_recomputed(stop):
-    dep, claim = _ready_with_footings()
-    answer, _sqls = _take_down(dep, claim, stop)
-    _join_workers()
     assert answer.status_code == 200, answer.content
-    body = answer.json()
+    assert took < STOP_LATENCY_BOUND, took
+    assert out["answer"].status_code == 200
+    # The reader's write was refused (the row names the second take-down's hold), so
+    # the row is held or recomputed after both -- never READY over a contradiction.
+    assert _stored(dep)["decision"] not in READY_FAMILY
+    assert _publish(dep).status_code == 200
     row = _stored(dep)
-    assert AssuranceClaim.objects.get(pk=claim.pk).status == stop
-    assert not _held(row), row
-    if body["decision_recomputed"]:
-        assert body["decision_pending_recompute"] is False, body
-        assert body["decision"] == row["decision"], body
-    else:
-        # A slow host: the answer did not wait past its bound, and said so.
-        assert body["decision_pending_recompute"] is True, body
-    assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
+    assert not _held(row) and row["decision"] not in READY_FAMILY, row
 
 
 def _table_gone():
@@ -222,9 +239,9 @@ def _table_back():
 @pytest.mark.parametrize("stop", STOPS)
 @pytest.mark.parametrize("fault", ["table-gone", "operational-error", "malformed-row"])
 def test_a_footing_that_cannot_be_read_leaves_a_committed_take_down_intact(monkeypatch, fault, stop):
-    """Bundle 3's three unreadable-footing faults, with the take-down committing: the
-    take-down lands (200, the claim down), and the decision stays held -- never READY --
-    once the recompute after it has met the fault."""
+    """Bundle 3's three unreadable-footing faults: the take-down lands (200, the claim
+    down), and the decision is held -- never READY. The take-down reads no footing, so no
+    fault reaches it; a publishing read that meets the fault serves nothing READY."""
     dep, claim = _ready_with_footings()
     if fault == "table-gone":
         _table_gone()
@@ -234,9 +251,10 @@ def test_a_footing_that_cannot_be_read_leaves_a_committed_take_down_intact(monke
         _row_malformed()
     try:
         answer, _sqls = _take_down(dep, claim, stop)
-        _join_workers()
         status = AssuranceClaim.objects.get(pk=claim.pk).status
         row = _stored(dep)
+        published = _publish(dep)
+        after = _stored(dep)
     finally:
         if fault == "table-gone":
             _table_back()
@@ -244,10 +262,13 @@ def test_a_footing_that_cannot_be_read_leaves_a_committed_take_down_intact(monke
     assert status == stop
     body = answer.json()
     assert body["decision_recomputed"] is False, body
+    assert body["decision_pending_recompute"] is True, body
     assert body["decision"] is not None and body["decision"] not in READY_FAMILY, body
-    assert "could not be recomputed" in body["decision_unrecomputed"] or body["decision_pending_recompute"], body
     assert _held(row), row
     assert row["decision"] not in READY_FAMILY, row
+    assert after["decision"] not in READY_FAMILY, after
+    if published.status_code == 200:
+        assert published.json()["decision"] not in READY_FAMILY, published.content[:300]
 
 
 # ------------------------------------------------------------- every reader of a held decision
@@ -268,11 +289,10 @@ def test_a_held_decision_is_read_as_not_ready_by_every_reader():
       which recomputes a row whose policy column is not a stamp: the decision it serves
       is the one recomputed now, never the held value served as current and never the
       READY from before it."""
-    from assurance.decision import hold_unrecomputed
     from assurance.revision import decision_in_force
     from assurance.views import PENDING_RECOMPUTE
 
-    dep, _claim = _ready_with_footings()
+    dep, _claim_ = _ready_with_footings()
     held = hold_unrecomputed(Deployment.objects.get(pk=dep.pk), reason=PENDING_RECOMPUTE)
     assert held not in READY_FAMILY
     row = Deployment.objects.get(pk=dep.pk)
@@ -301,37 +321,29 @@ def test_a_held_decision_is_read_as_not_ready_by_every_reader():
 # ------------------------------------------------------------- a recompute that never finishes
 
 
-def test_a_recompute_killed_before_it_writes_leaves_the_decision_held_and_the_next_read_recomputes_it(monkeypatch):
-    """The thread dies (a worker recycled, a process killed: here the recompute ends the
-    thread before it writes). The decision stays held -- never READY -- and nothing is
-    left waiting on the thread: the first publishing read recomputes it
-    (``decision.current_decision``, which recomputes a row whose policy column is not a
-    stamp)."""
-    from assurance import views
+def test_a_readers_recompute_that_fails_before_it_writes_leaves_the_decision_held(monkeypatch):
+    """The first publishing read's recompute fails in its read (a statement the database
+    refuses). Nothing is written: the decision stays held -- never READY -- and that read
+    publishes nothing ready. The next read that can recomputes it."""
+    from django.db import OperationalError
 
     dep, claim = _ready_with_footings()
     _warm(dep, claim)
-    real, real_read_first = views.recompute_decision, views.recompute_decision_read_first
-
-    def killed(deployment, **kwargs):
-        raise SystemExit("the worker was recycled")
-
-    # Both writers the recompute after a take-down may call: the read-first one it
-    # calls, and the locked one.
-    monkeypatch.setattr(views, "recompute_decision", killed)
-    monkeypatch.setattr(views, "recompute_decision_read_first", killed)
     answer, _sqls = _take_down(dep, claim, Status.CONTRADICTED)
-    _join_workers()
-    monkeypatch.setattr(views, "recompute_decision", real)
-    monkeypatch.setattr(views, "recompute_decision_read_first", real_read_first)
     assert answer.status_code == 200, answer.content
-    assert answer.json()["decision_recomputed"] is False
+    real = decision_module._read_inputs_once
+
+    def refused(locked, keyring):
+        raise OperationalError("disk I/O error")
+
+    monkeypatch.setattr(decision_module, "_read_inputs_once", refused)
+    failed = _publish(dep)
+    monkeypatch.setattr(decision_module, "_read_inputs_once", real)
+    if failed.status_code == 200:
+        assert failed.json()["decision"] not in READY_FAMILY, failed.content[:300]
     row = _stored(dep)
     assert _held(row) and row["decision"] not in READY_FAMILY, row
-    assert views._RECOMPUTING == {}, "a dead recompute was left behind"
-    client = APIClient()
-    client.force_authenticate(user=dep.owner)
-    assert client.get(f"/api/assurance/deployments/{dep.uuid}/").status_code == 200
+    assert _publish(dep).status_code == 200
     row = _stored(dep)
     assert not _held(row), row
     assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
@@ -340,90 +352,43 @@ def test_a_recompute_killed_before_it_writes_leaves_the_decision_held_and_the_ne
 # ------------------------------------------------------------- many take-downs at once
 
 
-def test_fifty_take_downs_of_one_deployment_start_one_recompute_thread(monkeypatch):
-    """Fifty take-downs while the first recompute is held start one thread, and at most
-    one more recompute is owed: it reads the latest state, every take-down's."""
-    from assurance import views
-    from tests.test_a_claim_is_withdrawn_when_what_it_ran_on_changes import _claim
-
+def test_fifty_take_downs_of_one_deployment_start_nothing_and_one_read_recomputes_them(monkeypatch):
+    """Fifty take-downs of one deployment start no thread and no recompute; the row is
+    held after them; ONE publishing read recomputes it to what the claims now imply."""
     dep, first = _ready_with_footings()
     claims = [first] + [_claim(dep, n) for n in range(10, 59)]
     _warm(dep, first)
-    real = views.recompute_decision_read_first
-    calls, gate, most = [], threading.Event(), [0]
+    real = decision_module._read_inputs_once
+    reads = []
 
-    def gated(deployment, **kwargs):
-        calls.append(deployment.pk)
-        # Held before its transaction opens, so it holds no lock the take-downs need.
-        gate.wait(HANG)
-        return real(deployment, **kwargs)
+    def counted(locked, keyring):
+        reads.append(locked.pk)
+        return real(locked, keyring)
 
-    monkeypatch.setattr(views, "recompute_decision_read_first", gated)
-    answers = []
-    try:
-        for claim in claims:
-            answer, _sqls = _take_down(dep, claim, Status.REVOKED)
-            answers.append(answer)
-            most[0] = max(most[0], len(_workers()))
-        assert len(calls) == 1, f"{len(calls)} recomputes ran while the first was held"
-    finally:
-        gate.set()
-        _join_workers()
-    assert most[0] == 1, f"{most[0]} recompute threads at once"
-    assert len(calls) == 2, f"{len(calls)} recomputes for fifty take-downs"
+    monkeypatch.setattr(decision_module, "_read_inputs_once", counted)
+    before = _threads()
+    answers = [_take_down(dep, claim, Status.REVOKED)[0] for claim in claims]
+    assert _threads() - before == set(), "a take-down started a thread"
+    assert reads == [], f"{len(reads)} recomputes for fifty take-downs"
     assert all(answer.status_code == 200 for answer in answers)
     assert all(answer.json()["decision_pending_recompute"] is True for answer in answers)
     assert AssuranceClaim.objects.filter(pk__in=[c.pk for c in claims], status=Status.REVOKED).count() == 50
     row = _stored(dep)
+    assert _held(row) and row["decision"] not in READY_FAMILY, row
+    assert _publish(dep).status_code == 200
+    assert reads == [dep.pk], reads
+    row = _stored(dep)
     assert not _held(row), row
+    monkeypatch.setattr(decision_module, "_read_inputs_once", real)
     assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
 
 
 # ------------------------------------------------------------- inside a caller's own transaction
 
 
-def test_the_route_commits_its_take_down_first_whether_requests_are_wrapped_or_not(monkeypatch):
-    """The transition route is marked so no request transaction wraps it
-    (``assurance.urls.NON_ATOMIC_STOP_ROUTES``): with requests wrapped, the take-down and
-    its hold have committed -- seen from another connection -- while the recompute
-    after them is still held."""
-    from assurance import views
-
-    _requests_wrapped(monkeypatch, True)
-    dep, claim = _ready_with_footings()
-    _warm(dep, claim)
-    real, gate, seen = views.recompute_decision_read_first, threading.Event(), {}
-
-    def gated(deployment, **kwargs):
-        def read():
-            try:
-                seen["claim"] = AssuranceClaim.objects.values_list("status", flat=True).get(pk=claim.pk)
-                seen["row"] = _stored(dep)
-            finally:
-                connection.close()
-
-        reader = threading.Thread(target=read)
-        reader.start()
-        reader.join(LANDS_WITHIN)
-        gate.wait(HANG)
-        return real(deployment, **kwargs)
-
-    monkeypatch.setattr(views, "recompute_decision_read_first", gated)
-    try:
-        answer, _sqls = _take_down(dep, claim, Status.REVOKED)
-        assert answer.status_code == 200, answer.content
-        assert answer.json()["decision_pending_recompute"] is True
-    finally:
-        gate.set()
-        _join_workers()
-    assert seen["claim"] == Status.REVOKED, seen
-    assert _held(seen["row"]) and seen["row"]["decision"] not in READY_FAMILY, seen
-
-
-def test_a_take_down_in_a_callers_transaction_recomputes_only_once_it_commits():
+def test_a_take_down_in_a_callers_transaction_writes_the_hold_in_it_and_starts_nothing():
     """Inside a caller's own atomic() block the take-down and the hold are written in it,
-    and the recompute is scheduled for its commit: none runs before. Rolled back, the
-    take-down, the hold and the recompute go with it."""
+    and nothing else is done. Rolled back, the take-down and the hold go with it."""
     from django.db import transaction
 
     from assurance import views
@@ -431,6 +396,7 @@ def test_a_take_down_in_a_callers_transaction_recomputes_only_once_it_commits():
     dep, claim = _ready_with_footings()
     others = list(AssuranceClaim.objects.filter(deployment=dep, valid_to__isnull=True).exclude(pk=claim.pk)[:2])
     before = _stored(dep)
+    threads = _threads()
 
     class RolledBack(Exception):
         pass
@@ -439,19 +405,18 @@ def test_a_take_down_in_a_callers_transaction_recomputes_only_once_it_commits():
         with transaction.atomic():
             views._take_down(others[0], Status.CONTRADICTED, actor=dep.owner, note="")
             raise RolledBack
-    _join_workers()
-    assert views._RECOMPUTING == {} and not _workers()
     assert AssuranceClaim.objects.get(pk=others[0].pk).status != Status.CONTRADICTED
     assert _stored(dep) == before
 
     with transaction.atomic():
         _event, decided = views._take_down(others[1], Status.CONTRADICTED, actor=dep.owner, note="")
-        # Not before the commit: no recompute has been asked for.
-        assert views._RECOMPUTING == {} and not _workers()
         assert decided["decision_recomputed"] is False and decided["decision_pending_recompute"] is True, decided
         assert decided["decision"] not in READY_FAMILY, decided
-    _join_workers()
+    assert _threads() - threads == set(), "a take-down started a thread"
     assert AssuranceClaim.objects.get(pk=others[1].pk).status == Status.CONTRADICTED
+    row = _stored(dep)
+    assert _held(row) and row["decision"] not in READY_FAMILY, row
+    assert _publish(dep).status_code == 200
     row = _stored(dep)
     assert not _held(row), row
     assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
@@ -471,6 +436,25 @@ def test_the_take_down_is_called_from_the_transition_route_alone():
             if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_take_down":
                 callers.append(str(path.relative_to(root)))
     assert sorted(set(callers)) == ["assurance/claims.py", "assurance/views.py"], callers
+
+
+def test_the_take_down_starts_no_thread_and_schedules_nothing_after_its_commit():
+    """Read from the source: the take-down's module starts no thread and schedules
+    nothing for after a commit (no ``threading``, no ``on_commit``)."""
+    import ast
+    from pathlib import Path
+
+    from assurance import views
+
+    tree = ast.parse(Path(views.__file__).read_text(encoding="utf-8"))
+    named = {
+        node.attr if isinstance(node, ast.Attribute) else node.id
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Attribute, ast.Name))
+    }
+    imported = {alias.name for node in ast.walk(tree) if isinstance(node, ast.Import) for alias in node.names}
+    assert "threading" not in imported
+    assert "on_commit" not in named
 
 
 def test_no_request_transaction_wraps_the_transition_route():

@@ -1279,12 +1279,9 @@ def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypat
     a stop that did not happen. It is made again, in a transaction of its own, with
     the decision held rather than recomputed: once, and landed.
 
-    (Bundle 4: the take-down commits with its decision HELD, and the recompute runs
-    after the commit. So the fault is the hold's write of the decision and the first
-    ROLLBACK TO SAVEPOINT after it -- the savepoint the hold is in -- and the recompute
-    after the take-down meets the findings it cannot read, as the old one did inside it.)"""
-    from assurance import views
-
+    (Bundle 4: the take-down commits with its decision HELD and recomputes nothing; its
+    first publishing read does. So the fault is the hold's write of the decision and the
+    first ROLLBACK TO SAVEPOINT after it -- the savepoint the hold is in.)"""
     world = Chaos(monkeypatch, tmp_path)
     try:
         dep = world.ready()
@@ -1301,21 +1298,27 @@ def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypat
                 return True
             return False
 
-        real = views.recompute_decision_read_first
+        real = decision_module._read_inputs_once
         recomputes = []
 
-        def findings_unreadable(deployment, **kwargs):
-            # The recompute after the take-down, on its own connection, meets the findings
-            # read that raises.
-            recomputes.append(deployment.pk)
-            raise OperationalError("disk I/O error")
+        def counted(locked, keyring):
+            # Any recompute of the decision: the take-down makes none.
+            recomputes.append(locked.pk)
+            return real(locked, keyring)
 
-        monkeypatch.setattr(views, "recompute_decision_read_first", findings_unreadable)
+        monkeypatch.setattr(decision_module, "_read_inputs_once", counted)
+        threads = {thread.ident for thread in threading.enumerate()}
         with connection.execute_wrapper(_Refusing(refused, "disk I/O error")):
             took, answer = _timed(lambda: world.transition(claim, "revoked"))
-        for thread in [t for t in threading.enumerate() if t.name == views.TAKE_DOWN_RECOMPUTE_THREAD]:
-            thread.join(30)
-        monkeypatch.setattr(views, "recompute_decision_read_first", real)
+        # The operations log's one pump (assurance.oplog), started at its first record in
+        # this process by the hold's refusal being logged, is not the take-down's work.
+        from assurance.oplog import PUMP_THREAD
+
+        started = {
+            thread.name for thread in threading.enumerate() if thread.ident not in threads and thread.name != PUMP_THREAD
+        }
+        made_by_the_take_down = list(recomputes)
+        monkeypatch.setattr(decision_module, "_read_inputs_once", real)
         stored = Deployment.objects.get(pk=dep.pk).decision
         # The decision is recomputed afterwards: by the first publishing read that can.
         published = _published(dep)
@@ -1324,7 +1327,10 @@ def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypat
         world.close()
     assert holds, "the decision's hold was never written"
     assert lost, "the savepoint the hold ran in was never rolled back to"
-    assert recomputes == [dep.pk], recomputes
+    # The take-down recomputed nothing and started nothing: its first publishing read
+    # recomputes the decision.
+    assert made_by_the_take_down == [], made_by_the_take_down
+    assert started == set(), "the take-down started a thread"
     assert took < STOP_WITHIN_S, f"the take-down took {took:.3f}s"
     assert answer.status_code == 200, answer.content[:600]
     body = answer.json()
