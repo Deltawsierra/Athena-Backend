@@ -386,12 +386,22 @@ it. An `issued_at` that cannot be read holds every start back; it never lets one
 through.
 
 After a pause, a stand-down and a release, the plane keeps the pause in force,
-because a release lifts only stand-downs. An engine that applied the three is
+because a release lifts only stand-downs. Since Mythos-Core #92 (pinned from
+7ac8529) the engine's governor agrees: a release lands paused while a pause signed
+after the latest resume it accepted is outstanding. The core's answer key,
+`tests/vectors/release-lands-paused-v1.json`, is carried byte for byte, and
+`tests/test_a_release_lands_paused_as_the_plane_keeps_the_pause.py` holds the plane
+to it both ways: every case the core lands paused has a pause in force here, and
+the plane's answers, applied by the pinned core's governor live and after a
+restart, never let it run; every case with no pause in force here lands running in
+the core. Where they still differ the plane holds more, and the test names each
+case: a pause signed before the latest resume but signed into force after it stays
+in force here (an engine that restarts comes back paused), and a pause signed in
+the engine's future holds the release too (the engine stays stood down). An
+engine on an older core that applied a pause, a stand-down and a release is
 running, rejects the old pause as a replay, and is paused by it again only when it
-restarts. The pause's row on the state view says so (`in_force_note`). To pause such
-an engine now, sign a new pause. Making the two agree is the owner's choice: in
-the core, or by a release lifting the pauses before it, which would make the
-plane less strict.
+restarts. The pause's row on the state view says so (`in_force_note`). To pause
+such an engine now, sign a new pause.
 
 One command row that cannot be read, or cannot be turned into a command, no
 longer answers the poll 500 (which an engine reads as nothing pending): it is
@@ -2293,7 +2303,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned 1de268c, imported 1de268c from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned 7ac8529, imported 7ac8529 from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.

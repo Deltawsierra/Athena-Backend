@@ -687,11 +687,12 @@ IN_FORCE_NOTES = {
     "pause": (
         "In force: answered to its engine on every poll, whatever its window, until a resume drafted and "
         "signed after it. Nothing else ends it: no window, no cancel, and no release -- after a pause, a "
-        "stand-down and a release, this pause is still answered until a resume is signed. But if a "
-        "stand-down and then a release were signed after this pause, an engine that applied them may be "
-        "running now, although this pause is in force here, and it keeps running until it restarts: while it "
-        "runs it rejects this pause as a replay, and only after a restart does this pause stop it again. To "
-        "pause it now, sign a new pause."
+        "stand-down and a release, this pause is still answered until a resume is signed. If a stand-down "
+        "and then a release were signed after this pause, an engine on Mythos-Core 7ac8529 or later lands "
+        "paused on that release, as this pause is kept here. An engine on an older core that applied them "
+        "may be running now, although this pause is in force here, and it keeps running until it restarts: "
+        "while it runs it rejects this pause as a replay, and only after a restart does this pause stop it "
+        "again. To pause it now, sign a new pause."
     ),
     "stand_down": (
         "In force: answered to its engine on every poll, whatever its window, until a release drafted and "
