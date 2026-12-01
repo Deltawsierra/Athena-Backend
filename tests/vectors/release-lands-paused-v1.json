@@ -1,0 +1,202 @@
+{
+ "schema": "mythos.release-lands-paused-vectors/v1",
+ "description": "Conformance vectors for the state a failsafe governor ends in after a sequence of operator commands (mythos_core.failsafe.governor: Governor.apply), and for the rule a RELEASE lands by: a release lands paused while a pause signed after the last resume is outstanding. Typed by hand as an answer key, never generated from the code it checks. An engine holds itself to the core with one test that applies each case's commands to its own governor wrapper; the control plane holds itself to it with one test that serves each case's commands in order and reads whether a pause is in force at the end ('pause_in_force'). Every command is for engine 'engine-1', signed by two operators, issued 'issued_s' seconds after 't0' (its issued_at, as signed) and expiring 600 s after that; 'now_s' is the engine's clock when it is applied, in seconds after 't0'. 'state' is the state the governor is in once the step is applied, and 'refused' is true for a command the governor refuses (here only for the start order: a start lifts only a stop it was issued after). 'ends' is the state at the end, and 'pause_in_force' whether the operators' pause is still in force there. A pause is outstanding when it was accepted and no resume accepted since or before is signed strictly later than the latest pause accepted (as signed, not as the engine caps a stop's date for the start order); a resume accepted while the engine is stood down counts, as a pause accepted while stood down does. Cases in 'lands_paused' end paused; cases in 'lands_running' end running. The file holds only printable ASCII. Every engine, key and nonce here is invented.",
+ "rule": "a release lands paused while a pause signed after the last resume is outstanding",
+ "t0": 1800000000,
+ "t0_rfc3339": "2027-01-15T08:00:00+00:00",
+ "ttl_s": 600,
+ "lands_paused": [
+  {
+   "name": "pause, stand-down, release",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 20, "now_s": 21, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 30, "now_s": 31, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  },
+  {
+   "name": "stand-down, a pause accepted while stood down, release",
+   "steps": [
+    {"action": "stand_down", "issued_s": 10, "now_s": 11, "state": "stood_down", "refused": false},
+    {"action": "pause", "issued_s": 20, "now_s": 21, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 30, "now_s": 31, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  },
+  {
+   "name": "pause, resume, pause, stand-down, release",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 20, "now_s": 21, "state": "running", "refused": false},
+    {"action": "pause", "issued_s": 30, "now_s": 31, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 40, "now_s": 41, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 50, "now_s": 51, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  },
+  {
+   "name": "pause, resume, stand-down, a pause accepted while stood down, release",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 20, "now_s": 21, "state": "running", "refused": false},
+    {"action": "stand_down", "issued_s": 30, "now_s": 31, "state": "stood_down", "refused": false},
+    {"action": "pause", "issued_s": 40, "now_s": 41, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 50, "now_s": 51, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  },
+  {
+   "name": "a resume signed before the pause is refused and lifts nothing",
+   "steps": [
+    {"action": "pause", "issued_s": 20, "now_s": 21, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 30, "now_s": 31, "state": "stood_down", "refused": false},
+    {"action": "resume", "issued_s": 10, "now_s": 32, "state": "stood_down", "refused": true},
+    {"action": "release", "issued_s": 40, "now_s": 41, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  },
+  {
+   "name": "pause, stand-down, release, stand-down, release",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 20, "now_s": 21, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 30, "now_s": 31, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 40, "now_s": 41, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 50, "now_s": 51, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  },
+  {
+   "name": "a pause signed in the engine's future: a resume signed before the pause's own instant lifts it at once, not for a release",
+   "steps": [
+    {"action": "pause", "issued_s": 3600, "now_s": 1, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 40, "now_s": 41, "state": "running", "refused": false},
+    {"action": "stand_down", "issued_s": 50, "now_s": 51, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 60, "now_s": 61, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  },
+  {
+   "name": "an older pause presented after a later one moves nothing back",
+   "steps": [
+    {"action": "pause", "issued_s": 3600, "now_s": 1, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 40, "now_s": 41, "state": "running", "refused": false},
+    {"action": "pause", "issued_s": 5, "now_s": 42, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 50, "now_s": 51, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 60, "now_s": 61, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  },
+  {
+   "name": "a resume signed at the pause's own instant does not lift it for a release",
+   "steps": [
+    {"action": "pause", "issued_s": 3600, "now_s": 1, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 3600, "now_s": 3590, "state": "running", "refused": false},
+    {"action": "stand_down", "issued_s": 3610, "now_s": 3611, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 3620, "now_s": 3621, "state": "paused", "refused": false}
+   ],
+   "ends": "paused",
+   "pause_in_force": true
+  }
+ ],
+ "lands_running": [
+  {
+   "name": "stand-down, release",
+   "steps": [
+    {"action": "stand_down", "issued_s": 10, "now_s": 11, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 20, "now_s": 21, "state": "running", "refused": false}
+   ],
+   "ends": "running",
+   "pause_in_force": false
+  },
+  {
+   "name": "pause, resume, stand-down, release",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 20, "now_s": 21, "state": "running", "refused": false},
+    {"action": "stand_down", "issued_s": 30, "now_s": 31, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 40, "now_s": 41, "state": "running", "refused": false}
+   ],
+   "ends": "running",
+   "pause_in_force": false
+  },
+  {
+   "name": "pause, stand-down, a resume signed after the pause accepted while stood down, release",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 20, "now_s": 21, "state": "stood_down", "refused": false},
+    {"action": "resume", "issued_s": 30, "now_s": 31, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 40, "now_s": 41, "state": "running", "refused": false}
+   ],
+   "ends": "running",
+   "pause_in_force": false
+  },
+  {
+   "name": "stand-down, a pause and a resume accepted while stood down, release",
+   "steps": [
+    {"action": "stand_down", "issued_s": 10, "now_s": 11, "state": "stood_down", "refused": false},
+    {"action": "pause", "issued_s": 20, "now_s": 21, "state": "stood_down", "refused": false},
+    {"action": "resume", "issued_s": 30, "now_s": 31, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 40, "now_s": 41, "state": "running", "refused": false}
+   ],
+   "ends": "running",
+   "pause_in_force": false
+  },
+  {
+   "name": "pause, stand-down, release lands paused, and a resume lifts it",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 20, "now_s": 21, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 30, "now_s": 31, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 40, "now_s": 41, "state": "running", "refused": false}
+   ],
+   "ends": "running",
+   "pause_in_force": false
+  },
+  {
+   "name": "a pause signed before the last resume, presented after it",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 30, "now_s": 31, "state": "running", "refused": false},
+    {"action": "pause", "issued_s": 20, "now_s": 32, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 40, "now_s": 41, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 50, "now_s": 51, "state": "running", "refused": false}
+   ],
+   "ends": "running",
+   "pause_in_force": false
+  },
+  {
+   "name": "the latest resume counts, not the last one presented",
+   "steps": [
+    {"action": "pause", "issued_s": 10, "now_s": 11, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 30, "now_s": 31, "state": "running", "refused": false},
+    {"action": "resume", "issued_s": 25, "now_s": 32, "state": "running", "refused": false},
+    {"action": "pause", "issued_s": 27, "now_s": 33, "state": "paused", "refused": false},
+    {"action": "stand_down", "issued_s": 40, "now_s": 41, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 50, "now_s": 51, "state": "running", "refused": false}
+   ],
+   "ends": "running",
+   "pause_in_force": false
+  },
+  {
+   "name": "a resume signed after a future pause's own instant lifts it for a release",
+   "steps": [
+    {"action": "pause", "issued_s": 3600, "now_s": 1, "state": "paused", "refused": false},
+    {"action": "resume", "issued_s": 3601, "now_s": 3590, "state": "running", "refused": false},
+    {"action": "stand_down", "issued_s": 3610, "now_s": 3611, "state": "stood_down", "refused": false},
+    {"action": "release", "issued_s": 3620, "now_s": 3621, "state": "running", "refused": false}
+   ],
+   "ends": "running",
+   "pause_in_force": false
+  }
+ ]
+}
