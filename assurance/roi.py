@@ -97,13 +97,35 @@ def _ratio(numerator: int, denominator: int) -> float | None:
     return round(numerator / denominator, 4)
 
 
+def ratio_basis(numerator: int, denominator: int, unknown: int, *, none_because: str) -> dict:
+    """The counts a served ratio was computed from, served beside it (bundle 4, piece 2):
+    ``numerator`` over ``denominator``, and ``unknown`` -- how many of the denominator's
+    items could not be read (a value outside its vocabulary, a timestamp never
+    recorded). The ratio itself is unchanged by this: it is what it always was, and the
+    unknowns are counted where it always counted them; ``unknown`` says how many that is.
+    ``why`` names why the ratio is null (no denominator), else None."""
+    return {
+        "numerator": numerator,
+        "denominator": denominator,
+        "unknown": unknown,
+        "why": none_because if denominator <= 0 else None,
+    }
+
+
 def _asset_coverage(deployment) -> dict:
     """Asset coverage: how much of the discovered component graph is classified,
-    versus unknown or shadow (unmanaged). Real counts and true ratios only."""
+    versus unknown or shadow (unmanaged). Real counts and true ratios only.
+
+    Each ratio is served with its basis (:func:`ratio_basis`). An asset whose stored
+    classification is none of the vocabulary's could not be read: it is counted where
+    it always was (classified, not managed) and named in each basis's ``unknown``."""
     by_classification: dict[str, int] = {}
-    total = classified = managed = unknown = shadow = high_risk = 0
+    total = classified = managed = unknown = shadow = high_risk = unreadable = 0
+    vocabulary = set(Asset.Classification.values)
     for asset in in_graph(deployment.assets.all()):
         total += 1
+        if asset.classification not in vocabulary:
+            unreadable += 1
         by_classification[asset.classification] = by_classification.get(asset.classification, 0) + 1
         if asset.classification not in _COVERAGE_GAP_CLASSIFICATIONS:
             classified += 1
@@ -124,8 +146,16 @@ def _asset_coverage(deployment) -> dict:
         "high_risk": high_risk,
         "by_classification": by_classification,
         "coverage_ratio": _ratio(classified, total),
+        "coverage_ratio_basis": ratio_basis(classified, total, unreadable, none_because=_NO_ASSETS),
         "managed_ratio": _ratio(managed, total),
+        "managed_ratio_basis": ratio_basis(managed, total, unreadable, none_because=_NO_ASSETS),
     }
+
+
+#: Why a ratio over the component graph is null.
+_NO_ASSETS = "no_assets: nothing is in the component graph, so there is nothing to divide by"
+#: Why a ratio over the deployment's findings is null.
+NO_FINDINGS = "no_findings: the deployment has no findings, so there is nothing to divide by"
 
 
 def _evidence_and_findings(deployment) -> tuple[dict, dict, int]:
@@ -178,12 +208,16 @@ def _remediation(deployment) -> dict:
     how many attributed events are on record. ``resolution_ratio`` is a process
     claim (someone called the work done), never the security disposition."""
     by_state: dict[str, int] = {}
-    open_count = resolved_count = wont_fix_count = event_count = 0
+    open_count = resolved_count = wont_fix_count = event_count = unreadable = 0
     states_reached: set[str] = set()
     total = 0
+    vocabulary = set(Finding.RemediationState.values)
     for finding in deployment.findings.all():
         total += 1
         state = finding.remediation_state
+        if state not in vocabulary:
+            # Counted where it always was (open), and named in the basis.
+            unreadable += 1
         by_state[state] = by_state.get(state, 0) + 1
         if state == Finding.RemediationState.RESOLVED:
             resolved_count += 1
@@ -204,6 +238,7 @@ def _remediation(deployment) -> dict:
         # A process claim: resolved-in-workflow over all findings. Not a security
         # closure rate — a finding is securely closed only through ``status``.
         "resolution_ratio": _ratio(resolved_count, total),
+        "resolution_ratio_basis": ratio_basis(resolved_count, total, unreadable, none_because=NO_FINDINGS),
     }
 
 
@@ -335,6 +370,7 @@ def build_executive_summary(deployment) -> dict:
         "summary": {
             "total_assets": coverage["total_assets"],
             "coverage_ratio": coverage["coverage_ratio"],
+            "coverage_ratio_basis": coverage["coverage_ratio_basis"],
             "shadow_assets": coverage["shadow"],
             "total_findings": findings["total"],
             "active_findings": findings["active"],
