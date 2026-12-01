@@ -185,9 +185,18 @@ def plan_revalidation(deployment) -> dict:
     (``assets__provider__assertions``, ``data_boundary``).
     """
     with obs.span(obs.PLAN, component="plan_revalidation", subject=str(deployment.pk)):
+        from . import claim_footing
+
+        # Each with its latest footing, read in the same statement, as the decision reads
+        # them (assurance.claim_footing): a claim withdrawn -- what it ran on no longer
+        # serves, or it rests on a claim corrected since -- is not still current.
         current = list(
-            deployment.assurance_claims.current().exclude(status=Status.REVOKED)
+            claim_footing.with_footing(deployment.assurance_claims.current().exclude(status=Status.REVOKED))
         )
+        footings = claim_footing.footings_read(current)
+        serving = claim_footing.serving_of(deployment) if any(f.ran_on for f in footings.values()) else {}
+        standings = claim_footing.standings_from(current, footings, serving)
+        withdrawn_not_counted = 0
 
         # Map each OPEN retest obligation to the claim identity it is about. A retest is
         # opened against the version that drifted; its identity fingerprint matches the
@@ -278,6 +287,9 @@ def plan_revalidation(deployment) -> dict:
                         "status": claim.status,
                     }
                 )
+            elif standings[str(claim.uuid)]["standing"] == claim_footing.WITHDRAWN:
+                # Supported or verified on its row, and withdrawn: never counted current.
+                withdrawn_not_counted += 1
             else:
                 still_current.append(
                     {
@@ -395,12 +407,20 @@ def plan_revalidation(deployment) -> dict:
             else:
                 note = f"No claim needs revalidation, but {gaps} Re-running an assessment does not answer either."
 
+        if withdrawn_not_counted:
+            note = (
+                f"{note} {withdrawn_not_counted} claim version(s) supported or verified on their rows are left "
+                "out of still current as withdrawn: what they ran on no longer serves, or they rest on a claim "
+                "corrected since."
+            )
         return {
             "deployment_uuid": str(deployment.uuid),
             "system_fingerprint": compute_system_fingerprint(deployment),
             "summary": {
                 "required": len(required),
                 "still_current": len(still_current),
+                # Said only where there are any, so a plan with none reads as it always did.
+                **({"withdrawn_not_counted": withdrawn_not_counted} if withdrawn_not_counted else {}),
                 "outstanding_unknowns": len(outstanding_unknowns),
                 "workflows_to_exercise": len(workflows),
                 "authority_chains_to_record": len(to_record),
