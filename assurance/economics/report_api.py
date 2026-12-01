@@ -146,6 +146,7 @@ from rest_framework.exceptions import PermissionDenied, UnsupportedMediaType, Va
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from ..inert_export import disposition
 from . import capacity, report
 from .api import (
     MAX_BODY_BYTES,
@@ -562,7 +563,7 @@ class ReceiptView(APIView):
         body = report.canonical_bytes(row.envelope)
         response = HttpResponse(body, content_type="application/json")
         response["X-Content-Type-Options"] = "nosniff"
-        response["Content-Disposition"] = f'attachment; filename="financial-exposure-receipt-{row.receipt_id}.json"'
+        response["Content-Disposition"] = disposition(f"financial-exposure-receipt-{row.receipt_id}", "json")
         response["X-Content-SHA256"] = "sha256:" + hashlib.sha256(body).hexdigest()
         response["Cache-Control"] = NO_STORE
         # Whether its run is current (E6): beside the signed bytes, never in them.
@@ -599,7 +600,7 @@ class ExposureReportView(APIView):
                                     content_type="application/json")
         elif output == "pdf":
             response = HttpResponse(exposure_report.render_pdf(served), content_type="application/pdf")
-            response["Content-Disposition"] = f'attachment; filename="economic-exposure-{deployment.uuid}.pdf"'
+            response["Content-Disposition"] = disposition(f"economic-exposure-{deployment.uuid}", "pdf")
         else:
             response = HttpResponse(exposure_report.render_html(served), content_type="text/html; charset=utf-8")
             response["Content-Security-Policy"] = "default-src 'none'; style-src 'unsafe-inline'"

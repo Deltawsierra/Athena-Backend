@@ -201,7 +201,10 @@ class CVEPDFAPIView(APIView):
                pdf_bytes,
                content_type="application/pdf",
 )
-        response["Content-Disposition"] = f'attachment; filename="{filename}"'
+        # Named from the classification's id, never from the text it classified.
+        from assurance.inert_export import disposition
+
+        response["Content-Disposition"] = disposition(filename.removesuffix(".pdf"), "pdf")
         return response
 
 
