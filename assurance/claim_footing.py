@@ -22,9 +22,13 @@ stands (:func:`standings_of`), never stored and never written back to the claim:
 - ``superseded`` -- a later version replaced it. Kept and readable, marked superseded,
   never deleted.
 
-A withdrawn or superseded claim never counts in a figure (:func:`counted`). A claim with
-no footing reads as it always did. Nothing here writes a claim, locks one, or sits on a
-claim's revoke or contradict (a stop): the standing is read beside them.
+A withdrawn or superseded claim never counts in a figure (:func:`counted`), the release
+decision's supporting claims included (:func:`assurance.decision.claim_decision_signal`
+reads each current claim's footing inside the claims statement it already runs:
+:func:`with_footing`). A claim with no footing reads as it always did. Nothing here
+writes a claim or locks one. A claim's revoke or contradict (a stop) is applied before
+the decision it moves is recomputed, and a footing that recompute cannot read fails the
+recompute alone: the stop lands and the decision is held.
 """
 
 from __future__ import annotations
@@ -52,6 +56,10 @@ class FootingRefused(ValueError):
     def __init__(self, errors: dict):
         self.errors = dict(errors)
         super().__init__("; ".join(f"{k}: {v}" for k, v in self.errors.items()))
+
+
+class FootingUnreadable(ValueError):
+    """A stored footing that is not one: read, it fails the reading."""
 
 
 class FootingIsAppendOnly(ValueError):
@@ -130,6 +138,71 @@ def record_footing(claim, *, rests_on=(), ran_on=None, by=None, now=None):
 # ------------------------------------------------------------------ the reads
 
 
+def routes_of(assets) -> dict:
+    """Each serving component of ``assets`` (its uuid) to the route it serves. Pure: the
+    providers are read off the rows as given."""
+    from .served_route import route_fingerprint, served_route, serves_inference
+
+    return {str(a.uuid): route_fingerprint(served_route(a)) for a in assets if serves_inference(a)}
+
+
+def serving_of(deployment) -> dict:
+    """:func:`routes_of` the deployment's components: the prefetched ones when a reading
+    holds the graph (a recompute does), else one query with their providers."""
+    cached = getattr(deployment, "_prefetched_objects_cache", {}).get("assets")
+    return routes_of(cached if cached is not None else deployment.assets.select_related("provider"))
+
+
+def footings_of(deployment) -> dict:
+    """Each claim version's latest footing, by the claim's pk. One query."""
+    from .models import ClaimFooting
+
+    latest: dict = {}
+    for row in ClaimFooting.objects.filter(deployment_id=deployment.pk).order_by("recorded_at", "id"):
+        latest[row.claim_id] = row
+    return latest
+
+
+class _Footing:
+    """A footing as read beside its claim (:func:`with_footing`): what it ran on and
+    what it rests on."""
+
+    __slots__ = ("ran_on", "rests_on")
+
+    def __init__(self, ran_on, rests_on):
+        # A footing of another shape is no footing anybody wrote through ``validate``:
+        # it cannot be read, and is never read as none (unknown is never current). The
+        # reader that meets it fails, as on a table it cannot read.
+        if not isinstance(ran_on, dict) or not isinstance(rests_on, list):
+            raise FootingUnreadable("a claim's footing cannot be read")
+        self.ran_on, self.rests_on = ran_on, rests_on
+
+
+def with_footing(claims):
+    """``claims`` (a queryset of claim versions) with each one's latest footing read in
+    the same statement, as two subqueries: no statement more than the claims' own."""
+    from django.db.models import JSONField, OuterRef, Subquery
+
+    from .models import ClaimFooting
+
+    latest = ClaimFooting.objects.filter(claim_id=OuterRef("pk")).order_by("-recorded_at", "-id")
+    return claims.annotate(
+        footing_ran_on=Subquery(latest.values("ran_on")[:1], output_field=JSONField()),
+        footing_rests_on=Subquery(latest.values("rests_on")[:1], output_field=JSONField()),
+    )
+
+
+def footings_read(claims) -> dict:
+    """The footings :func:`with_footing` read beside ``claims``, by the claim's pk, for
+    :func:`standings_from`. A claim with none has none here."""
+    out = {}
+    for claim in claims:
+        ran_on, rests_on = getattr(claim, "footing_ran_on", None), getattr(claim, "footing_rests_on", None)
+        if ran_on is not None or rests_on is not None:
+            out[claim.pk] = _Footing(ran_on, rests_on)
+    return out
+
+
 def _own(claim, footing, serving: dict) -> dict:
     """How ``claim`` stands on its own: by its version, a person's revoke, and the
     routes it ran on against ``serving`` (each component's route now)."""
@@ -152,25 +225,21 @@ def _own(claim, footing, serving: dict) -> dict:
     return {"standing": CURRENT, "reasons": [], "narrowed_to": None}
 
 
-def standings_of(deployment, *, serving=None) -> dict:
-    """Every claim version of ``deployment`` (its uuid) to how it stands now:
-    ``{standing, reasons, narrowed_to, rests_on}``. ``serving`` is each component's
-    route now (:func:`routes_now` when not given). Three queries; pure reads.
+def standings_from(claims, footings: dict, serving: dict) -> dict:
+    """How each of ``claims`` stands (its uuid to ``{standing, reasons, narrowed_to,
+    rests_on}``), from their ``footings`` (:func:`footings_of`) and the routes serving
+    now. Pure: no query.
 
-    A claim resting -- directly or through others -- on one that is superseded or
-    withdrawn is withdrawn (the core's ``rests_on_superseded``); on one that is narrowed,
-    narrowed. One it rests on that has no record here, or a cycle, is withdrawn: unknown
-    is never current."""
-    from .models import AssuranceClaim, ClaimFooting
-
-    serving = routes_now(deployment) if serving is None else serving
-    claims = list(AssuranceClaim.objects.filter(deployment=deployment))
-    footings: dict = {}
-    for row in ClaimFooting.objects.filter(deployment=deployment).order_by("recorded_at", "id"):
-        footings[row.claim_id] = row  # the latest footing of each claim version
+    A claim it rests on that is not among ``claims`` -- a version superseded since, a
+    revoked one, or one nobody can find -- supports nothing: the claim resting on it,
+    directly or through others, is withdrawn (the core's ``rests_on_superseded``), as it
+    is on a superseded or withdrawn one among them; on a narrowed one, narrowed. A cycle
+    is withdrawn: unknown is never current."""
     own = {str(c.uuid): _own(c, footings.get(c.pk), serving) for c in claims}
     graph = {str(c.uuid): list(footings[c.pk].rests_on) if c.pk in footings else [] for c in claims}
-    gone = {ref for ref, read in own.items() if read["standing"] in (SUPERSEDED, WITHDRAWN)}
+    outside = {name for names in graph.values() for name in names if name not in graph}
+    graph.update({name: [] for name in outside})
+    gone = outside | {ref for ref, read in own.items() if read["standing"] in (SUPERSEDED, WITHDRAWN)}
     narrowed = {ref for ref, read in own.items() if read["standing"] == NARROWED}
     out = {}
     for ref, read in own.items():
@@ -193,6 +262,15 @@ def standings_of(deployment, *, serving=None) -> dict:
             }
         out[ref] = read
     return out
+
+
+def standings_of(deployment, *, serving=None) -> dict:
+    """Every claim version of ``deployment`` (its uuid) to how it stands now
+    (:func:`standings_from`). Three queries; pure reads."""
+    from .models import AssuranceClaim
+
+    serving = routes_now(deployment) if serving is None else serving
+    return standings_from(list(AssuranceClaim.objects.filter(deployment=deployment)), footings_of(deployment), serving)
 
 
 def counted(claims, standings) -> list:

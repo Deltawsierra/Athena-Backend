@@ -266,13 +266,115 @@ def test_the_claims_read_serves_each_claims_standing_additively():
     assert all(row["status"] == Status.SUPPORTED for row in read.data)
 
 
-def test_a_claims_stop_route_reads_no_footing_and_serves_no_standing():
+# --------------------------------------------- a claim's stop comes before any footing
+
+
+def _ready_with_footings():
+    """A deployment READY on a supported claim whose footing is recorded."""
+    from assurance.decision import recompute_decision
+
     dep = _deployment()
-    a, _, _ = _chain(dep)
+    Deployment.objects.filter(pk=dep.pk).update(last_complete_scan_at=timezone.now())
+    dep.refresh_from_db()
+    a, b, _ = _chain(dep)
+    recompute_decision(dep)
+    dep.refresh_from_db()
+    assert dep.decision == Deployment.Decision.READY
+    return dep, a
+
+
+def _take_down(dep, claim, stop):
     client = APIClient()
     client.force_authenticate(user=dep.owner)
+    client.raise_request_exception = False
     with CaptureQueriesContext(connection) as queries:
-        stopped = client.post(f"/api/assurance/claims/{a.uuid}/transition/", {"to_status": Status.REVOKED}, format="json")
-    assert stopped.status_code == 200, stopped.content
-    assert not [q["sql"] for q in queries if "claimfooting" in q["sql"].lower()]
-    assert AssuranceClaim.objects.get(pk=a.pk).status == Status.REVOKED
+        answer = client.post(f"/api/assurance/claims/{claim.uuid}/transition/", {"to_status": stop}, format="json")
+    return answer, [q["sql"] for q in queries]
+
+
+def _written(sql):
+    head = sql.lstrip().upper()
+    if head.startswith(("INSERT", "UPDATE", "DELETE")):
+        return head.split()[2 if head.startswith(("INSERT", "DELETE")) else 1].strip('"')
+    return None
+
+
+STOPS = [Status.REVOKED, Status.CONTRADICTED]
+
+
+@pytest.mark.parametrize("stop", STOPS)
+def test_a_claims_stop_is_applied_before_any_footing_is_read(stop):
+    """By the order of the statements: the take-down's write of the claim row comes
+    before the decision's recompute reads any footing, in the take-down's transaction."""
+    dep, claim = _ready_with_footings()
+    answer, sqls = _take_down(dep, claim, stop)
+    assert answer.status_code == 200, answer.content
+    assert AssuranceClaim.objects.get(pk=claim.pk).status == stop
+    moved = [i for i, sql in enumerate(sqls) if _written(sql) == "ASSURANCE_ASSURANCECLAIM" and "status" in sql.lower()]
+    footing = [i for i, sql in enumerate(sqls) if "claimfooting" in sql.lower()]
+    assert moved and footing, (moved, footing)
+    assert max(moved) < min(footing)
+    assert answer.data["decision_recomputed"] is True
+
+
+def _table_gone():
+    with connection.cursor() as cursor:
+        cursor.execute('ALTER TABLE "assurance_claimfooting" RENAME TO "assurance_claimfooting_gone"')
+
+
+def _statement_raises(monkeypatch):
+    from django.db.models.expressions import RawSQL
+
+    real = cf.with_footing
+    monkeypatch.setattr(cf, "with_footing", lambda claims: real(claims).annotate(
+        footing_unreadable=RawSQL("no_such_function_here()", [])))
+
+
+def _row_malformed():
+    with connection.cursor() as cursor:
+        cursor.execute('UPDATE "assurance_claimfooting" SET "ran_on" = \'"not a map"\'')
+
+
+@pytest.mark.parametrize("stop", STOPS)
+@pytest.mark.parametrize("fault", ["table-gone", "operational-error", "malformed-row"])
+def test_a_footing_that_cannot_be_read_never_touches_the_stop(monkeypatch, fault, stop):
+    """The decision's recompute meets a footing it cannot read: the take-down lands (200,
+    the claim taken down), the decision is held -- never READY, never left where it stood
+    -- and the answer says it could not be recomputed, as for any failed recompute."""
+    dep, claim = _ready_with_footings()
+    {"table-gone": _table_gone, "operational-error": lambda: _statement_raises(monkeypatch),
+     "malformed-row": _row_malformed}[fault]()
+    answer, _ = _take_down(dep, claim, stop)
+    assert answer.status_code == 200, answer.content
+    assert AssuranceClaim.objects.get(pk=claim.pk).status == stop
+    assert answer.data["decision_recomputed"] is False
+    assert "could not be recomputed" in answer.data["decision_unrecomputed"]
+    dep.refresh_from_db()
+    assert dep.decision == answer.data["decision"]
+    assert dep.decision not in (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED, None)
+
+
+@pytest.mark.parametrize("stop", STOPS)
+def test_reading_the_footings_adds_no_statement_and_no_write_to_a_claims_stop(monkeypatch, stop):
+    """The revoke's and the contradiction's statements, with the footing read and with
+    it taken out (as before this change): as many, writing the same tables, and the
+    footing named by one statement only -- the claims statement the decision already ran,
+    which takes no lock (a SELECT; no ``FOR UPDATE``)."""
+    counts, written = {}, {}
+    for reading in ("with", "without"):
+        if reading == "without":
+            monkeypatch.setattr(cf, "with_footing", lambda claims: claims)
+        dep, claim = _ready_with_footings()
+        answer, sqls = _take_down(dep, claim, stop)
+        assert answer.status_code == 200, answer.content
+        counts[reading] = len(sqls)
+        written[reading] = sorted({t for t in map(_written, sqls) if t})
+        named = [sql for sql in sqls if "claimfooting" in sql.lower()]
+        if reading == "with":
+            assert len(named) == 1 and named[0].lstrip().upper().startswith("SELECT")
+            assert "FOR UPDATE" not in named[0].upper()
+        else:
+            assert named == []
+        monkeypatch.undo()
+    assert counts["with"] == counts["without"], counts
+    assert written["with"] == written["without"], written

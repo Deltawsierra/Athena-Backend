@@ -420,6 +420,10 @@ DECISION_INPUTS = {
     # A signed sign-in or delegation record proves a chain's authenticated_as or
     # delegates_to hop (assurance.identity_evidence); a revocation unproves one.
     "assurance.IdentityEvidence": ("deployment",),
+    # What a claim version ran on and rests on (assurance.claim_footing): a footing that
+    # withdraws a claim takes it out of the decision's supporting claims. Append-only, so
+    # only a new row moves it; a route change that withdraws a claim is an Asset write.
+    "assurance.ClaimFooting": ("deployment",),
     # A signed reconciliation receipt proves, breaks or unproves a chain's produces hop
     # (assurance.effect_reconciliation, read by assurance.authority_chain.readback).
     "assurance.EffectReconciliationReceipt": ("deployment",),

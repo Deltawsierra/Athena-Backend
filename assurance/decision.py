@@ -345,8 +345,11 @@ def claim_decision_signal(deployment: Deployment, *, keyring=_READ_KEYRING, appr
     from .legal import carried_legal_statuses
 
     Status = AssuranceClaim.ClaimStatus
+    from . import claim_footing
+
+    # Each with its latest footing, read in the same statement (assurance.claim_footing).
     current = list(
-        deployment.assurance_claims.current().exclude(status=Status.REVOKED)
+        claim_footing.with_footing(deployment.assurance_claims.current().exclude(status=Status.REVOKED))
     )
     retest_pending = RetestRequirement.objects.filter(
         deployment=deployment, resolved_at__isnull=True
@@ -390,6 +393,22 @@ def claim_decision_signal(deployment: Deployment, *, keyring=_READ_KEYRING, appr
         and c.fingerprint not in holding
         and c.fingerprint not in bound_to_superseded
     ]
+    # A claim withdrawn -- what it ran on no longer serves, or it rests on a claim
+    # corrected since -- supports nothing and is counted in no figure; a narrowed one
+    # counts, marked narrowed (assurance.claim_footing). Read from the current claims
+    # above, their footings read with them; the routes serving now only where a footing
+    # names any, off the graph a recompute holds. Claims only cap the decision, so this
+    # moves its note and its supporting list, never its value.
+    footings = claim_footing.footings_read(current)
+    serving = (
+        claim_footing.serving_of(deployment) if any(f.ran_on for f in footings.values()) else {}
+    )
+    standings = claim_footing.standings_from(current, footings, serving)
+    withdrawn = [c for c in current if standings[str(c.uuid)]["standing"] == claim_footing.WITHDRAWN]
+    supporting = claim_footing.counted(supporting, standings)
+    narrowed = {
+        str(c.uuid) for c in supporting if standings[str(c.uuid)]["standing"] == claim_footing.NARROWED
+    }
 
     cap = _claim_cap(
         {
@@ -426,6 +445,10 @@ def claim_decision_signal(deployment: Deployment, *, keyring=_READ_KEYRING, appr
         "authority_chains_missing": chains["missing"],
         "effect_classes_unknown": chains["unknown"],
         "supporting": supporting,
+        # The current, unrevoked versions left out as withdrawn, and the uuids of the
+        # supporting ones that hold only narrowed.
+        "withdrawn": withdrawn,
+        "narrowed": narrowed,
     }
 
 
@@ -1089,6 +1112,11 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
         else:
             reason = "an open retest obligation" if signal["retest_pending"] and not (signal["stale"] or signal["unknown"]) else f"a stale or unproven claim ({held})"
             note = f"Held at 'needs more evidence' by {reason}; supporting evidence is not current."
+    elif decision == Deployment.Decision.READY and not signal["supporting"] and signal["withdrawn"]:
+        note = (
+            "Ready, and supported by no current assurance claim: "
+            f"{len(signal['withdrawn'])} current claim version(s) left out as withdrawn, none counted."
+        )
     elif decision == Deployment.Decision.READY and signal["supporting"]:
         # The partially-verified ones are counted SEPARATELY. They impose no cap
         # -- an unreadable reference is a limit on the measurement, not a defect
@@ -1106,6 +1134,8 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
             )
         else:
             note = f"Ready, and supported by {len(signal['supporting'])} current assurance claim(s) with no open retest."
+        if signal["withdrawn"]:
+            note += f" {len(signal['withdrawn'])} current claim version(s) left out as withdrawn, not counted."
     elif chain_signal == composition_READY and chains_are_binding:
         # READY that came from the chains rather than from a scan or a claim. Before
         # this the sentence fell through to "Decision reflects the deployment's
@@ -1177,7 +1207,12 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
             # to record -- and the approved tools whose effect class is unknown.
             "authority_chains_missing": [_effect_brief(e, deployment) for e in signal["authority_chains_missing"]],
             "effect_classes_unknown": [_effect_brief(e, deployment) for e in signal["effect_classes_unknown"]],
-            "supporting": [_claim_brief(c) for c in signal["supporting"]],
+            "supporting": [
+                {**_claim_brief(c), **({"standing": "narrowed"} if str(c.uuid) in signal["narrowed"] else {})}
+                for c in signal["supporting"]
+            ],
+            # The current versions left out of every figure here: withdrawn.
+            "withdrawn_not_counted": len(signal["withdrawn"]),
         },
         "note": note,
     }
