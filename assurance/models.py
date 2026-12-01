@@ -2679,6 +2679,70 @@ class RepairVerification(models.Model):
         raise VerificationIsAppendOnly("a repair verification is never deleted: record a new one")
 
 
+# ---------------------------------------------------------------------------
+# ClaimFooting — what a claim version ran on and rests on (item 48)
+# ---------------------------------------------------------------------------
+
+
+class ClaimFootingQuerySet(HistoryQuerySet):
+    """A recorded footing is never edited and never deleted on its own: a queryset
+    ``update``, ``bulk_update``, ``delete`` or upsert is refused
+    (:mod:`assurance.append_only`). It goes only with its claim (the cascade)."""
+
+    rewritten = "a claim's footing is never edited: record a new one"
+    deleted = "a claim's footing is never deleted: record a new one"
+
+    @property
+    def refused(self):
+        from .claim_footing import FootingIsAppendOnly
+
+        return FootingIsAppendOnly
+
+
+class ClaimFooting(models.Model):
+    """What one claim version ran on and rests on (``assurance.claim_footing``): the
+    served route of each serving component it ran on (``ran_on``: the asset's uuid to
+    its route fingerprint, the model and the adapter among the route's fields), and the
+    claims it was derived from (``rests_on``: their uuids). Whether the claim still
+    stands, is narrowed or is withdrawn is read from it at every read, never stored.
+
+    Append-only: never edited, never deleted on its own. The latest footing of a claim
+    version is the one read."""
+
+    id = models.BigAutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, db_index=True)
+    # No reverse accessor: nothing reads one, and none can move a recorded footing.
+    claim = models.ForeignKey("AssuranceClaim", on_delete=models.CASCADE, related_name="+")
+    deployment = models.ForeignKey(Deployment, on_delete=models.CASCADE, related_name="+")
+    ran_on = models.JSONField(default=dict, blank=True)
+    rests_on = models.JSONField(default=list, blank=True)
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    recorded_at = models.DateTimeField(default=timezone.now)
+
+    objects = ClaimFootingQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["deployment_id", "recorded_at", "id"]
+        indexes = [models.Index(fields=["deployment", "recorded_at"])]
+
+    def __str__(self) -> str:
+        return f"footing of claim {self.claim_id}"
+
+    def save(self, *args, **kwargs):
+        from .claim_footing import FootingIsAppendOnly, validate
+
+        kwargs = insert_only(self, kwargs, FootingIsAppendOnly("a claim's footing is never edited"))
+        validate(claim_uuid=str(self.claim.uuid), ran_on=self.ran_on, rests_on=self.rests_on)
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from .claim_footing import FootingIsAppendOnly
+
+        raise FootingIsAppendOnly("a claim's footing is never deleted: record a new one")
+
+
 class RepairContractQuerySet(HistoryQuerySet):
     """An agreed contract is never edited and never deleted on its own: a queryset
     ``update``, ``bulk_update``, ``delete`` or upsert is refused
