@@ -27,6 +27,7 @@ replayed with a key still executes.
 from __future__ import annotations
 
 import ast
+import base64
 import copy
 import io
 import json
@@ -236,6 +237,23 @@ MATRIX = {
             "test_an_exposure_receipt_issued_twice_is_one_row_and_one_signature",
         ),
     ),
+    "engine-recovery-receipt": Boundary(
+        "POST /api/assurance/findings/<uuid>/recovery-receipts/ (SPINE SP-4): the engine's POST "
+        "/api/assurance/recovery-receipt/sign signs the recovery record as it reads now, and the "
+        "receipt is stored append-only (RecoveryReceipt)",
+        "none: the route is new",
+        "the record itself: before the engine is asked, the latest receipt is verified and compared "
+        "with the record as it reads now, and one that says the same is returned without asking; "
+        "(finding, sequence) is unique, so two issues racing store one receipt",
+        "issued twice in turn: one signature and one row, the second answered 200 with the same "
+        "receipt (issued: false). Issued twice at once: two signatures, one row; the issue that "
+        "lost the race stores nothing and is answered 409 receipt_raced (ask again), and asked "
+        "again is answered the stored receipt without asking the engine",
+        (
+            "test_a_recovery_receipt_issued_twice_is_one_row_and_one_signature",
+            "test_a_recovery_receipt_issued_twice_at_once_stores_one_and_the_other_is_told_to_ask_again",
+        ),
+    ),
     "defender-gateway": Boundary(
         "DefenderMiddleware._call_engine: the engine's /defend judgment of one request",
         "none: one judgment per request arriving", "unchanged",
@@ -360,6 +378,7 @@ SITES = {
     "pentest/management/commands/approve_deployment.py::Command.handle::assurance_check": "engine-governance",
     "assurance/views.py::DeploymentViewSet.signed_assurance_receipt::sign_assurance_receipt": "engine-governance",
     "assurance/economics/receipt_service.py::engine_signer::sign_exposure_receipt": "engine-governance",
+    "assurance/recovery_receipts.py::engine_signer::sign_recovery_receipt": "engine-recovery-receipt",
     "assurance/connectors/base.py::Connector.comment_on::transport.post": "connector-push-dispatch",
     "assurance/connectors/base.py::Connector.push_finding::transport.post": "connector-push-dispatch",
     "assurance/dispatch.py::_closed_issue::comment_on": "connector-push-dispatch",
@@ -566,6 +585,9 @@ class FakeEngine:
         #: The economics-receipt key, once a test gives the engine one: until then it
         #: serves no exposure-receipt route, as today's engine does not.
         self.receipt_key = None
+        #: The recovery-receipt key, once a test gives the engine one: until then it
+        #: publishes no keyring and serves no recovery-receipt route.
+        self.recovery_receipt_key = None
         self.last_body = None
         #: The decision twins kept under each scan run, as GET /api/decisions?run_id= lists them.
         self.twins = {}
@@ -590,6 +612,8 @@ class FakeEngine:
         self.headers.append((method, path, dict(headers or {})))
         if path in self.during:
             self.during.pop(path)()
+            # What landed meanwhile made requests of its own: this one is answered on its own body.
+            self.last_body = body
         if path == "/defend":
             if self.defend is None:
                 raise requests.ConnectionError("the gateway's engine is not part of this test")
@@ -652,6 +676,17 @@ class FakeEngine:
             from mythos_core import exposure_receipt
 
             return _http(200, exposure_receipt.sign_receipt(self.last_body["receipt"], self.receipt_key))
+        if self.recovery_receipt_key is not None:
+            from mythos_core import outcome as published
+            from mythos_core import recovery_receipt
+
+            if (method, path) == ("GET", "/api/assurance/keyring"):
+                entry = {"public_key": base64.b64encode(published.raw_public_key(self.recovery_receipt_key)).decode(),
+                         "status": "active", "created_at": "2026-11-01T00:00:00Z", "retired_at": None, "reason": ""}
+                return _http(200, {"version": 1, "keys": {},
+                                   "roles": {"recovery-receipt": {"version": 1, "keys": {"sha256:" + "1" * 32: entry}}}})
+            if (method, path) == ("POST", "/api/assurance/recovery-receipt/sign"):
+                return _http(200, recovery_receipt.sign_receipt(self.last_body["receipt"], self.recovery_receipt_key))
         return _http(404, {"detail": f"the engine has no {method} {path}"})
 
 
@@ -1642,6 +1677,98 @@ def test_an_exposure_receipt_issued_twice_is_one_row_and_one_signature(engine):
                  if (method, path) == ("POST", "/api/economics/exposure-receipt/sign")]
     assert presented == [django_settings.CYBERENGINE_ECONOMICS_SIGNER_KEY] * 2
     assert django_settings.CYBERENGINE_OPERATOR_KEY not in presented
+
+
+# ===========================================================================
+# engine-recovery-receipt
+# ===========================================================================
+
+_RECOVERY_SIGN = "/api/assurance/recovery-receipt/sign"
+
+
+def _accepted_recovery():
+    """A finding whose recovery its owner accepted: what a recovery receipt is issued of."""
+    from tests.test_a_recovery_record_is_derived_from_its_witnesses import _incident
+    from tests.test_the_recovery_record_says_what_a_receipt_could import _accepted
+
+    finding = _incident(f"twice-{uuid.uuid4().hex[:8]}")
+    _accepted(finding)
+    return finding
+
+
+def _recovery_receipts_url(finding):
+    return f"/api/assurance/findings/{finding.uuid}/recovery-receipts/"
+
+
+def test_a_recovery_receipt_issued_twice_is_one_row_and_one_signature(engine):
+    """SPINE SP-4: the route fired twice in turn, through the backend's own client to the
+    engine's recovery-receipt route. An engine that signs nothing stores nothing; once it
+    signs, the first issue is one signature and one row, and the second -- the record
+    unmoved -- is answered that receipt (200, issued false) without asking the engine.
+    Every request carries the recovery-receipt-signer key alone, never the operator key."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from assurance.models import RecoveryReceipt
+
+    finding = _accepted_recovery()
+    client = _client(_user(User.Roles.ADMIN))
+    url = _recovery_receipts_url(finding)
+
+    refused = client.post(url, {}, format="json")
+    assert refused.status_code >= 400, refused.content
+    assert not RecoveryReceipt.objects.exists()
+    assert engine.count("POST", _RECOVERY_SIGN) == 0  # no keyring published: nothing was sent
+
+    engine.recovery_receipt_key = Ed25519PrivateKey.generate()
+    first = client.post(url, {}, format="json")
+    again = client.post(url, {}, format="json")
+
+    assert first.status_code == 201, first.content
+    assert again.status_code == 200, again.content
+    assert again.json()["issued"] is False
+    assert again.json()["receipt"]["receipt_ref"] == first.json()["receipt"]["receipt_ref"]
+    assert engine.count("POST", _RECOVERY_SIGN) == 1, "the unmoved record was signed a second time"
+    assert RecoveryReceipt.objects.filter(finding=finding).count() == 1
+    presented = [headers.get("X-API-Key") for method, path, headers in engine.headers
+                 if path in (_RECOVERY_SIGN, "/api/assurance/keyring")]
+    assert presented and set(presented) == {django_settings.CYBERENGINE_RECOVERY_SIGNER_KEY}
+    assert django_settings.CYBERENGINE_OPERATOR_KEY not in presented
+
+
+def test_a_recovery_receipt_issued_twice_at_once_stores_one_and_the_other_is_told_to_ask_again(engine):
+    """The route fired twice at once: the second issue lands while the first is at the
+    engine, both read no latest, and both are signed. One receipt is stored -- the one
+    that reached the store first -- and the other stores nothing and is answered 409
+    ``receipt_raced``; asked again, it is answered the stored receipt and the engine is
+    not asked a third time."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
+    from assurance.models import RecoveryReceipt
+
+    finding = _accepted_recovery()
+    engine.recovery_receipt_key = Ed25519PrivateKey.generate()
+    client = _client(_user(User.Roles.ADMIN))
+    url = _recovery_receipts_url(finding)
+    during = {}
+    engine.during[_RECOVERY_SIGN] = lambda: during.setdefault(
+        "second", _client(_user(User.Roles.ADMIN)).post(url, {}, format="json")
+    )
+
+    first = client.post(url, {}, format="json")
+
+    second = during["second"]
+    assert second.status_code == 201, second.content
+    assert first.status_code == 409, first.content
+    assert first.json()["code"] == "receipt_raced"
+    assert engine.count("POST", _RECOVERY_SIGN) == 2
+    (stored,) = RecoveryReceipt.objects.filter(finding=finding)
+    assert stored.receipt_ref == second.json()["receipt"]["receipt_ref"]
+
+    again = client.post(url, {}, format="json")
+    assert again.status_code == 200, again.content
+    assert again.json()["receipt"]["receipt_ref"] == stored.receipt_ref
+    assert engine.count("POST", _RECOVERY_SIGN) == 2, "asked again, the unmoved record was signed again"
+    assert RecoveryReceipt.objects.filter(finding=finding).count() == 1
 
 
 # ===========================================================================

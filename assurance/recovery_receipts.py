@@ -597,9 +597,18 @@ def issue(finding, *, by, keyring=None, signer=None) -> Issued:
 def refusal(outcome: Issued) -> dict:
     """The answer to a refused issue: its code, what the code means, and what goes with it."""
     body = {"code": outcome.code, "detail": outcome.detail or REFUSALS[outcome.code][1]}
-    for name in ("core_code", "signer_code", "signer_status", "verdict", "verdict_code"):
-        if getattr(outcome, name) is not None:
-            body[name] = getattr(outcome, name)
+    # Each field read by its literal name: no attribute is reached by a name built at
+    # runtime (tests/test_every_reader_takes_the_capped_evidence_class.py).
+    fields = (
+        ("core_code", outcome.core_code),
+        ("signer_code", outcome.signer_code),
+        ("signer_status", outcome.signer_status),
+        ("verdict", outcome.verdict),
+        ("verdict_code", outcome.verdict_code),
+    )
+    for name, value in fields:
+        if value is not None:
+            body[name] = value
     return body
 
 

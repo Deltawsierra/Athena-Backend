@@ -752,6 +752,37 @@ def _recovery_record():
     return dep, lambda c: c.post(f"/api/assurance/findings/{finding.uuid}/recovery-record/", {}, format="json")
 
 
+def _recovery_receipt():
+    """A finding whose recovery its owner accepted, and the write: its recovery receipt
+    issued (201), signed by a key the engine's faked keyring publishes in the
+    recovery-receipt role -- so the issue reaches the store, not a refusal."""
+    from unittest import mock
+
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+    from mythos_core import recovery_receipt as receipt_core
+
+    from assurance import recovery_receipts
+    from tests.test_a_recovery_record_is_derived_from_its_witnesses import _incident
+    from tests.test_the_recovery_record_says_what_a_receipt_could import _accepted
+
+    finding = _incident(f"receipt{Deployment.objects.count()}")
+    _accepted(finding)
+    dep = finding.deployment
+    recompute_decision(dep)
+    key = Ed25519PrivateKey.generate()
+    ring = receipt_core.recovery_receipt_keyring([oc.raw_public_key(key)], other_roles={})
+
+    def write(c):
+        with mock.patch.object(recovery_receipts, "engine_keyring", lambda: ring), mock.patch.object(
+            recovery_receipts, "engine_signer", lambda document: receipt_core.sign_receipt(document, key)
+        ):
+            answer = c.post(f"/api/assurance/findings/{finding.uuid}/recovery-receipts/", {}, format="json")
+        assert answer.status_code == 201, answer.content
+        return answer
+
+    return dep, write
+
+
 def _scope_revision():
     from tests import incident_scopes
 
@@ -1133,6 +1164,12 @@ CANNOT_MOVE = {
         "records the steps of a finding's recovery in their own append-only table; the decision "
         "reads no recovery record, and the step reads the finding, never writes it",
         _recovery_record,
+    ),
+    ("FindingViewSet", "recovery_receipts_view", "post"): (
+        "issues a signed receipt of the recovery record as it reads now into its own append-only table "
+        "(RecoveryReceipt); the decision reads no recovery receipt and no latent condition reads one, and "
+        "the issue reads the finding, its record and its scope, never writes them",
+        _recovery_receipt,
     ),
     ("FindingViewSet", "scope_revisions", "post"): (
         "records the next revision of an incident's scope in its own append-only table; the decision "
