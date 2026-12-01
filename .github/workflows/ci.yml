@@ -11,6 +11,13 @@ on:
     branches: [master]
   pull_request:
 
+# A newer commit on the same pull request cancels the run still going on the older
+# one: only the newest head is merged, so only its run is read. master is never
+# cancelled, so every commit that lands there keeps its whole run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' }}
+
 jobs:
   backend:
     runs-on: ubuntu-latest
