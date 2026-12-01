@@ -64,6 +64,7 @@ from .decision import (
     decision_support,
     hold_unrecomputed,
     recompute_decision,
+    recompute_decision_read_first,
 )
 from .dispatch import OwedRecorder, log_later, schedule_blocking_decision_dispatch
 from .revalidation import plan_revalidation
@@ -335,8 +336,26 @@ class _TakeDownLost(Exception):
 TAKE_DOWN_RECOMPUTE_WAIT_S = 0.0
 
 #: What the policy column of a decision a take-down held names while its recompute is
-#: owed (``unrecomputed:pending_recompute``).
+#: owed (``unrecomputed:pending_recompute#<token>``).
 PENDING_RECOMPUTE = "pending_recompute"
+
+#: What sets a hold's own token apart in its policy column (:func:`_pending_recompute`):
+#: the recompute after the take-down writes only if the row still names it
+#: (:func:`assurance.decision.recompute_decision_read_first`).
+HOLD_TOKEN_MARK = "#"
+
+#: How many times the recompute after a take-down reads the decision's inputs, with no
+#: write transaction open, before it leaves the decision held: each read whose row was
+#: written before its own write is read again. Fixed and small: a row that keeps moving
+#: is one other writers keep recomputing, and a held decision is recomputed by its
+#: first publishing read.
+RECOMPUTE_READ_ROUNDS = 3
+
+
+def _pending_recompute() -> str:
+    """The reason a take-down holds its decision for: pending its recompute, with a
+    token of this hold's own, which no other write of the row leaves behind."""
+    return f"{PENDING_RECOMPUTE}{HOLD_TOKEN_MARK}{uuidlib.uuid4().hex[:16]}"
 
 #: The name of the thread a take-down's recompute runs on.
 TAKE_DOWN_RECOMPUTE_THREAD = "take-down-recompute"
@@ -371,7 +390,7 @@ def _take_down(claim, to_status, *, actor, note):
         try:
             with transaction.atomic():
                 held = (
-                    hold_unrecomputed(claim.deployment, reason=PENDING_RECOMPUTE, at_least=CLAIM_CAPS.get(to_status)),
+                    hold_unrecomputed(claim.deployment, reason=_pending_recompute(), at_least=CLAIM_CAPS.get(to_status)),
                     None,
                 )
         except Exception as exc:  # noqa: BLE001 - the take-down stands; the recompute after it still runs
@@ -422,7 +441,10 @@ def _hold_with_the_take_down(deployment, to_status):
     already at least as cautious."""
     try:
         with transaction.atomic():
-            return hold_unrecomputed(deployment, reason=PENDING_RECOMPUTE, at_least=CLAIM_CAPS.get(to_status)), None
+            return (
+                hold_unrecomputed(deployment, reason=_pending_recompute(), at_least=CLAIM_CAPS.get(to_status)),
+                None,
+            )
     except Exception as exc:  # noqa: BLE001 - a hold the database refused leaves the take-down standing
         why = type(exc).__name__
         log_later(
@@ -522,13 +544,26 @@ def _recompute_rounds(deployment_id, state) -> None:
 
 
 def _recompute_once(deployment_id, out: dict) -> None:
-    """Recompute ``deployment_id``'s decision once; say in ``out`` what became of it."""
+    """Recompute ``deployment_id``'s decision once; say in ``out`` what became of it.
+
+    Its inputs are read with NO write transaction open, and the decision is written in
+    one short transaction only if the row is as it was read
+    (:func:`assurance.decision.recompute_decision_read_first`). Read under the write
+    lock, as :func:`assurance.decision.recompute_decision` reads them, the whole read
+    held that lock -- on SQLite the whole database's -- and a stop made next, while this
+    ran on its thread, waited in its own BEGIN for it. Where the row keeps moving the
+    decision is left held, never READY, and the answer says so."""
     try:
         deployment = Deployment.objects.get(pk=deployment_id)
         try:
             with refresh_deferred(deployment_id):
-                out["decision"] = recompute_decision(deployment)
-            out["recomputed"] = True
+                out["decision"], why = recompute_decision_read_first(
+                    deployment, rounds=RECOMPUTE_READ_ROUNDS, hold_reason=PENDING_RECOMPUTE, mark=HOLD_TOKEN_MARK
+                )
+            if why is None:
+                out["recomputed"] = True
+            else:
+                out["why"] = why
         except Exception as exc:  # noqa: BLE001 - whatever the recompute raised, the take-down stands
             out["why"] = type(exc).__name__
             log_later(
