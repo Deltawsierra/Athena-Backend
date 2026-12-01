@@ -2127,6 +2127,14 @@ bound. Its `MATRIX` is the full table. What each fault reads as:
   error's type in `decision_unrecomputed`. The held decision carries no policy stamp,
   so the first publishing read that can recompute it does. Until then those reads
   fail rather than publish it.
+- A claim's take-down commits before the decision it moved is recomputed. The claim
+  row and the decision held (`needs_more_evidence`, or where it stood if worse) are one
+  write. The recompute runs after that commit, on a thread of its own, and the answer
+  waits for it at most 0.1 s (`TAKE_DOWN_RECOMPUTE_WAIT_S`). A recompute that hangs
+  holds neither the take-down nor its answer: the answer says
+  `"decision_pending_recompute": true`, and the decision lands when the hang ends
+  (`tests/test_a_hung_recompute_never_holds_a_take_down.py`). A take-down made inside a
+  caller's own transaction recomputes in it, as before.
 - The pause, the dispatch kill switch and a claim take-down load their row with
   nothing a stop does not need. A failed read of the findings, chain outcomes, assets
   or transition log no longer drops them.
