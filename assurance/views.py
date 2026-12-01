@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import logging
 import re
-import threading
 import uuid as uuidlib
 
 from django.contrib.auth import get_user_model
@@ -64,11 +63,10 @@ from .decision import (
     decision_support,
     hold_unrecomputed,
     recompute_decision,
-    recompute_decision_read_first,
 )
 from .dispatch import OwedRecorder, log_later, schedule_blocking_decision_dispatch
 from .revalidation import plan_revalidation
-from .revision import logged_head
+from .revision import HELD_FOR_RECOMPUTE, HOLD_TOKEN_MARK, logged_head
 from .tool_contract import TOOL_KINDS, ToolApprovalRefused, approve_workflow_tools
 from .tool_contract import current_digests as current_tool_digests
 from .incident import assemble_incident_pack
@@ -326,62 +324,42 @@ class _TakeDownLost(Exception):
         self.why = why
 
 
-#: How long a take-down's ANSWER waits, after the take-down has committed, for the
-#: recompute of the decision it moved (:func:`_recompute_after_the_take_down`). The
-#: take-down never waits on it: it has committed, with the decision held, before the
-#: recompute starts. Past this the answer says the decision is held pending its
-#: recompute, which lands when it can. None: measured 200 times under four CPU hogs, a
-#: wait of 0.1 s put the answer's slowest at 0.302 s and 0.05 s at 0.193 s, against
-#: the 0.25 s stop bound; the answer is the stop's, and it does not wait.
-TAKE_DOWN_RECOMPUTE_WAIT_S = 0.0
-
-#: What the policy column of a decision a take-down held names while its recompute is
-#: owed (``unrecomputed:pending_recompute#<token>``).
-PENDING_RECOMPUTE = "pending_recompute"
-
-#: What sets a hold's own token apart in its policy column (:func:`_pending_recompute`):
-#: the recompute after the take-down writes only if the row still names it
-#: (:func:`assurance.decision.recompute_decision_read_first`).
-HOLD_TOKEN_MARK = "#"
-
-#: How many times the recompute after a take-down reads the decision's inputs, with no
-#: write transaction open, before it leaves the decision held: each read whose row was
-#: written before its own write is read again. Fixed and small: a row that keeps moving
-#: is one other writers keep recomputing, and a held decision is recomputed by its
-#: first publishing read.
-RECOMPUTE_READ_ROUNDS = 3
-
-
-def _pending_recompute() -> str:
-    """The reason a take-down holds its decision for: pending its recompute, with a
-    token of this hold's own, which no other write of the row leaves behind."""
-    return f"{PENDING_RECOMPUTE}{HOLD_TOKEN_MARK}{uuidlib.uuid4().hex[:16]}"
-
-#: The name of the thread a take-down's recompute runs on.
-TAKE_DOWN_RECOMPUTE_THREAD = "take-down-recompute"
+#: What the policy column of a decision a take-down held names until its first
+#: publishing read recomputes it (``unrecomputed:pending_recompute#<token>``).
+PENDING_RECOMPUTE = HELD_FOR_RECOMPUTE
 
 
 def _take_down(claim, to_status, *, actor, note):
-    """Revoke or contradict ``claim`` -- a stop (safety.stops) -- and write the
-    decision the move takes down. Returns ``(event, what the answer says of the
-    decision)``.
+    """Revoke or contradict ``claim`` -- a stop (safety.stops) -- and hold the decision
+    the move takes down. Returns ``(event, what the answer says of the decision)``.
 
-    The take-down commits FIRST, with the stored decision held in the same write
+    The take-down and the stored decision HELD are ONE write, and it commits
     (:func:`assurance.decision.hold_unrecomputed`: never READY, never better than it
-    stood, never left where it stood), and the decision is recomputed after that
-    commit, on a thread of its own (:func:`_recompute_after_the_take_down`). The
-    recompute read every decision input inside the take-down's transaction, and
-    nothing bounded it -- no statement timeout, no lock timeout -- so a statement
-    that hung there held the take-down's commit, and its answer, for as long as it
-    hung (tests/test_a_hung_recompute_never_holds_a_take_down.py). The hold reads no
-    input and applies no rule.
+    stood, never left where it stood). The hold reads no input and applies no rule.
+    Then it answers, and that is all: nothing runs after the commit -- no thread, no
+    scheduled recompute, no wait. The decision is recomputed by its first publishing
+    read (:func:`assurance.decision.current_decision`, which recomputes a row whose
+    policy column is not a stamp, reading the inputs with no write transaction open:
+    :func:`assurance.decision.recompute_decision_read_first`).
+
+    Recomputed inside the take-down's own transaction, the read of every input held the
+    take-down's commit and answer for as long as it ran, unbounded
+    (tests/test_a_hung_recompute_never_holds_a_take_down.py). Recomputed after the
+    commit on a thread of the request's process, it ran while the next stop was made:
+    under the write lock, that stop waited in its BEGIN for the whole read; outside the
+    lock, it still took the interpreter from the stop lane (the supersession stop test,
+    Windows, 0.265 s against the 0.25 s bound). A take-down puts no work on the stop
+    lane.
 
     Made inside a caller's own transaction, nothing commits before the caller does: the
-    take-down and the hold are written in it, and the recompute runs once it commits
-    (:func:`_take_down_in_the_callers_transaction`). The transition route is marked so
-    no request transaction wraps it (``assurance.urls.NON_ATOMIC_STOP_ROUTES``)."""
+    take-down and the hold are written in it, and nothing else is done. The transition
+    route is marked so no request transaction wraps it
+    (``assurance.urls.NON_ATOMIC_STOP_ROUTES``)."""
     if connection.in_atomic_block:
-        return _take_down_in_the_callers_transaction(claim, to_status, actor=actor, note=note)
+        with refresh_deferred(claim.deployment_id), transaction.atomic():
+            event = apply_claim_transition(claim, to_status, actor=actor, note=note)
+            held = _hold_with_the_take_down(claim.deployment, to_status)
+        return event, _said_of_the_hold(held)
     event, held = _commit_the_take_down_held(claim, to_status, actor=actor, note=note)
     if held[0] is None:
         # The take-down committed bare (the database refused its hold): held now, in a
@@ -393,7 +371,7 @@ def _take_down(claim, to_status, *, actor, note):
                     hold_unrecomputed(claim.deployment, reason=_pending_recompute(), at_least=CLAIM_CAPS.get(to_status)),
                     None,
                 )
-        except Exception as exc:  # noqa: BLE001 - the take-down stands; the recompute after it still runs
+        except Exception as exc:  # noqa: BLE001 - the take-down stands; the answer says the decision was not held
             log_later(
                 logging.ERROR,
                 "deployment %s: the decision a committed claim take-down moved could not be held (%s)",
@@ -402,7 +380,15 @@ def _take_down(claim, to_status, *, actor, note):
                 exc=True,
                 logger_name=__name__,
             )
-    return event, _recompute_after_the_take_down(claim.deployment_id, held)
+    return event, _said_of_the_hold(held)
+
+
+def _pending_recompute() -> str:
+    """The reason a take-down holds its decision for: pending its recompute, with a
+    token of this hold's own, which no other write of the row leaves behind
+    (:func:`assurance.decision.recompute_decision_read_first` writes only if the row
+    still names it)."""
+    return f"{PENDING_RECOMPUTE}{HOLD_TOKEN_MARK}{uuidlib.uuid4().hex[:16]}"
 
 
 def _commit_the_take_down_held(claim, to_status, *, actor, note):
@@ -450,7 +436,7 @@ def _hold_with_the_take_down(deployment, to_status):
         log_later(
             logging.ERROR,
             "deployment %s: the decision a claim take-down moved could not be held with it (%s); the "
-            "take-down commits without the hold, and the decision is recomputed after it",
+            "take-down commits without the hold",
             deployment.pk,
             why,
             exc=True,
@@ -461,186 +447,19 @@ def _hold_with_the_take_down(deployment, to_status):
         return None, why
 
 
-class _Round:
-    """One recompute of a deployment's decision, and the take-downs waiting on it: every
-    take-down that committed before the round started is read by it."""
-
-    __slots__ = ("done", "out")
-
-    def __init__(self):
-        self.done = threading.Event()
-        self.out: dict = {}
-
-
-class _Recomputing:
-    """A deployment's recompute after its take-downs: ONE thread, and at most one round
-    owed after the one running. Fifty take-downs of one deployment start one thread and
-    at most two recomputes, not fifty threads each waiting on the write lock."""
-
-    __slots__ = ("owed", "thread")
-
-    def __init__(self):
-        self.owed: _Round | None = None
-        self.thread: threading.Thread | None = None
-
-
-_RECOMPUTING: dict = {}
-_RECOMPUTING_LOCK = threading.Lock()
-
-
-def _ask_for_a_recompute(deployment_id) -> _Round:
-    """The round that will recompute ``deployment_id``'s decision after now -- the one
-    owed, or a new one -- with its thread started if none is running (or the one that
-    was has died)."""
-    with _RECOMPUTING_LOCK:
-        state = _RECOMPUTING.get(deployment_id)
-        if state is None:
-            state = _RECOMPUTING[deployment_id] = _Recomputing()
-        if state.owed is None:
-            state.owed = _Round()
-        owed = state.owed
-        if state.thread is None or not state.thread.is_alive():
-            state.thread = threading.Thread(
-                target=_recompute_rounds, args=(deployment_id, state), name=TAKE_DOWN_RECOMPUTE_THREAD, daemon=True
-            )
-            try:
-                state.thread.start()
-            except BaseException:
-                state.thread = None
-                raise
-        return owed
-
-
-def _recompute_rounds(deployment_id, state) -> None:
-    """Run every round owed for ``deployment_id``, each reading the latest state, until
-    none is owed. Whatever ends this thread, its record is removed, so the next
-    take-down starts another; a round it never ran leaves the decision held, and the
-    first publishing read recomputes it (:func:`assurance.decision.current_decision`)."""
-    current = None
-    try:
-        while True:
-            with _RECOMPUTING_LOCK:
-                current, state.owed = state.owed, None
-                if current is None:
-                    if _RECOMPUTING.get(deployment_id) is state:
-                        del _RECOMPUTING[deployment_id]
-                    return
-            _recompute_once(deployment_id, current.out)
-            current.done.set()
-            current = None
-    finally:
-        with _RECOMPUTING_LOCK:
-            if _RECOMPUTING.get(deployment_id) is state and state.thread is threading.current_thread():
-                if state.owed is None:
-                    del _RECOMPUTING[deployment_id]
-                else:
-                    # This thread is ending with a round still owed: the next take-down
-                    # starts another thread for it.
-                    state.thread = None
-        if current is not None:
-            current.out.setdefault("why", "the recompute ended before it finished")
-            current.done.set()
-        connection.close()
-
-
-def _recompute_once(deployment_id, out: dict) -> None:
-    """Recompute ``deployment_id``'s decision once; say in ``out`` what became of it.
-
-    Its inputs are read with NO write transaction open, and the decision is written in
-    one short transaction only if the row is as it was read
-    (:func:`assurance.decision.recompute_decision_read_first`). Read under the write
-    lock, as :func:`assurance.decision.recompute_decision` reads them, the whole read
-    held that lock -- on SQLite the whole database's -- and a stop made next, while this
-    ran on its thread, waited in its own BEGIN for it. Where the row keeps moving the
-    decision is left held, never READY, and the answer says so."""
-    try:
-        deployment = Deployment.objects.get(pk=deployment_id)
-        try:
-            with refresh_deferred(deployment_id):
-                out["decision"], why = recompute_decision_read_first(
-                    deployment, rounds=RECOMPUTE_READ_ROUNDS, hold_reason=PENDING_RECOMPUTE, mark=HOLD_TOKEN_MARK
-                )
-            if why is None:
-                out["recomputed"] = True
-            else:
-                out["why"] = why
-        except Exception as exc:  # noqa: BLE001 - whatever the recompute raised, the take-down stands
-            out["why"] = type(exc).__name__
-            log_later(
-                logging.ERROR,
-                "deployment %s: a claim take-down landed, and the decision it moved could not be "
-                "recomputed after it (%s)",
-                deployment_id,
-                out["why"],
-                exc=True,
-                logger_name=__name__,
-            )
-            # Held again, naming what the recompute met; where that fails too the
-            # take-down's own hold stands.
-            out["decision"] = hold_unrecomputed(deployment, reason=out["why"])
-    except Exception as exc:  # noqa: BLE001 - the take-down has committed; only its decision is owed
-        out.setdefault("why", type(exc).__name__)
-        log_later(
-            logging.ERROR,
-            "deployment %s: the decision a claim take-down moved is held where it was held (%s)",
-            deployment_id,
-            type(exc).__name__,
-            exc=True,
-            logger_name=__name__,
-        )
-    finally:
-        connection.close()
-
-
-def _recompute_after_the_take_down(deployment_id, held) -> dict:
-    """Recompute the decision a committed take-down moved, after it, and say what became
-    of it. The answer waits for it at most :data:`TAKE_DOWN_RECOMPUTE_WAIT_S`; the
-    take-down has already committed.
-
-    Recomputed in time: ``decision_recomputed`` true and the decision. Failed in time:
-    the decision stays held, now naming why. Not in time: held pending its recompute,
-    which lands when it can; until it does the stored decision is never READY, and its
-    policy column (``unrecomputed:``) makes the first publishing read recompute it."""
-    try:
-        round_ = _ask_for_a_recompute(deployment_id)
-        finished = round_.done.wait(TAKE_DOWN_RECOMPUTE_WAIT_S)
-        out = round_.out
-    except Exception as exc:  # noqa: BLE001 - a recompute that cannot start leaves the decision held, and said
-        out = {"why": f"not started: {type(exc).__name__}"}
-        finished = True
-    return _said_of_the_decision(held, finished=finished, out=out)
-
-
-def _said_of_the_decision(held, *, finished: bool, out: dict) -> dict:
-    """What a take-down's answer says of the decision it moved: recomputed, could not
-    be, or held pending its recompute."""
+def _said_of_the_hold(held) -> dict:
+    """What a take-down's answer says of the decision it moved: held pending its
+    recompute, which its first publishing read makes -- or, where the database refused
+    the hold, that it could not be held."""
     held_at, unheld = held
-    if finished and out.get("recomputed"):
-        return {"decision_recomputed": True, "decision_pending_recompute": False, "decision": out["decision"]}
     if held_at is None:
         return {
             "decision_recomputed": False,
-            "decision_pending_recompute": not finished,
-            "decision": out.get("decision") if finished else None,
+            "decision_pending_recompute": True,
+            "decision": None,
             "decision_unrecomputed": (
-                f"The take-down is committed; the decision could not be held with it ({unheld})"
-                + (
-                    f", nor recomputed after it ({out.get('why', 'unknown')}). The stored decision stands as "
-                    "it was until the deployment's next refresh."
-                    if finished
-                    else ", and its recompute after the take-down has not landed yet."
-                )
-            ),
-        }
-    if finished:
-        decision = out.get("decision") or held_at
-        return {
-            "decision_recomputed": False,
-            "decision_pending_recompute": False,
-            "decision": decision,
-            "decision_unrecomputed": (
-                f"The decision could not be recomputed ({out.get('why', 'unknown')}); it is held at {decision} "
-                "-- never ready, never better than it stood -- until the first read that can recomputes it."
+                f"The take-down is committed; the decision could not be held with it ({unheld}). The stored "
+                "decision stands as it was until the deployment's next refresh."
             ),
         }
     return {
@@ -649,39 +468,9 @@ def _said_of_the_decision(held, *, finished: bool, out: dict) -> dict:
         "decision": held_at,
         "decision_unrecomputed": (
             f"The take-down is committed and the decision is held at {held_at} -- never ready, never better "
-            "than it stood -- pending its recompute, which runs after the take-down and has not landed yet; "
-            "until it lands, the first read that can recomputes it."
+            "than it stood -- pending its recompute, which the first read that publishes it makes."
         ),
     }
-
-
-def _take_down_in_the_callers_transaction(claim, to_status, *, actor, note):
-    """A take-down made inside a caller's own open transaction (a programmatic caller, a
-    test): the take-down and the decision held are written in that transaction, and the
-    recompute is scheduled for once it commits (``transaction.on_commit``) -- never
-    before. A caller's rollback takes the take-down, the hold and the scheduled recompute
-    with it: nothing is left to run. The decision is never recomputed inside a stop's
-    transaction, whoever opened it."""
-    with refresh_deferred(claim.deployment_id), transaction.atomic():
-        event = apply_claim_transition(claim, to_status, actor=actor, note=note)
-        held = _hold_with_the_take_down(claim.deployment, to_status)
-    deployment_id = claim.deployment_id
-
-    def recompute_once_committed():
-        try:
-            _ask_for_a_recompute(deployment_id)
-        except Exception as exc:  # noqa: BLE001 - the take-down has committed; the first publishing read recomputes it
-            log_later(
-                logging.ERROR,
-                "deployment %s: the recompute after a take-down could not be started (%s)",
-                deployment_id,
-                type(exc).__name__,
-                exc=True,
-                logger_name=__name__,
-            )
-
-    transaction.on_commit(recompute_once_committed, robust=True)
-    return event, _said_of_the_decision(held, finished=False, out={})
 
 
 def _fire_conditions(deployment_ids) -> None:

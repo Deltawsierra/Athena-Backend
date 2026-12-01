@@ -1513,7 +1513,12 @@ def hold_unrecomputed(deployment: Deployment, *, reason: str, at_least: str | No
 
 
 def recompute_decision_read_first(
-    deployment: Deployment, *, rounds: int, hold_reason: str, mark: str
+    deployment: Deployment,
+    *,
+    rounds: int | None = None,
+    hold_reason: str | None = None,
+    mark: str | None = None,
+    brought_current: bool = False,
 ) -> tuple[str | None, str | None]:
     """Recompute ``deployment``'s held decision reading every input with NO write
     transaction open, then write it in ONE short transaction, and only if the row is
@@ -1539,17 +1544,27 @@ def recompute_decision_read_first(
     stood -- and its first publishing read recomputes it (:func:`current_decision`).
 
     Inside a caller's open transaction there is no lock to keep the read out of: this
-    is :func:`recompute_decision`."""
+    is :func:`recompute_decision`.
+
+    ``rounds``, ``hold_reason`` and ``mark`` default to :mod:`assurance.revision`'s
+    ``READ_FIRST_ROUNDS``, ``HELD_FOR_RECOMPUTE`` and ``HOLD_TOKEN_MARK``.
+    ``brought_current`` is :func:`recompute_decision`'s."""
     from django.db import connection
 
+    from .revision import HELD_FOR_RECOMPUTE, HOLD_TOKEN_MARK, READ_FIRST_ROUNDS
+
+    rounds = READ_FIRST_ROUNDS if rounds is None else rounds
+    hold_reason = HELD_FOR_RECOMPUTE if hold_reason is None else hold_reason
+    mark = HOLD_TOKEN_MARK if mark is None else mark
     if connection.in_atomic_block:
-        return recompute_decision(deployment), None
+        return recompute_decision(deployment, brought_current=brought_current), None
     seen = False
     row = None
     for attempt in range(rounds + 1):
         row = _read_with_its_log_head(deployment.pk)
         if seen and not (row.decision_policy or "").startswith(UNRECOMPUTED_PREFIX):
             # The token this read from was replaced by a recompute that is not a hold.
+            _level_with(deployment)
             return row.decision, None
         if attempt == rounds:
             break
@@ -1561,13 +1576,10 @@ def recompute_decision_read_first(
         seen = True
         computed = _read_first(row)
         try:
-            decision = recompute_decision(row, read_first=computed)
+            decision = recompute_decision(row, read_first=computed, brought_current=brought_current)
         except DecisionMovedWhileRead:
             continue
-        deployment.refresh_from_db(
-            fields=["decision", "decision_revision", "decision_keyring", "decision_valid_until", "decision_policy"]
-        )
-        deployment.logged_revision = deployment.decision_revision
+        _level_with(deployment)
         return decision, None
     why = f"moved_while_read_x{rounds}"
     logger.warning(
@@ -1577,7 +1589,17 @@ def recompute_decision_read_first(
         rounds,
         row.decision if row is not None else None,
     )
-    return (row.decision if row is not None else None), why
+    _level_with(deployment)
+    return deployment.decision, why
+
+
+def _level_with(deployment: Deployment) -> None:
+    """``deployment``, the caller's instance, brought to the decision columns as they
+    stand, level with its transition log."""
+    deployment.refresh_from_db(
+        fields=["decision", "decision_revision", "decision_keyring", "decision_valid_until", "decision_policy"]
+    )
+    deployment.logged_revision = deployment.decision_revision
 
 
 def _held_with_a_token(row: Deployment, mark: str) -> bool:
@@ -1853,7 +1875,15 @@ def _bring_current_after_another_writer(deployment: Deployment) -> None:
     )
     # Stamped here only with no watch to read; else the refresh stamps it once it has
     # read them, and until then the next read tries again.
-    recompute_decision(deployment, brought_current=not watches)
+    if (getattr(deployment, "decision_policy", None) or "").startswith(UNRECOMPUTED_PREFIX):
+        # A decision held where nothing recomputed it -- a take-down's, which starts no
+        # recompute of its own: read with NO write transaction open, and written in one
+        # short one only if the row is unchanged since; else it stays held, never READY,
+        # and is published held (:func:`recompute_decision_read_first`). Read under the
+        # write lock, this read held back every stop made meanwhile.
+        recompute_decision_read_first(deployment, brought_current=not watches)
+    else:
+        recompute_decision(deployment, brought_current=not watches)
     if watches:
         schedule_decision_refresh(deployment.pk)
         deployment.refresh_from_db(
