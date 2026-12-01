@@ -58,6 +58,7 @@ from .compliance import build_compliance_map
 from .data_lifecycle import assess_data_lifecycle
 from .coverage import coverage_manifest
 from .decision import (
+    CLAIM_CAPS,
     TransactionLostInHook,
     current_decision,
     decision_support,
@@ -328,8 +329,10 @@ class _TakeDownLost(Exception):
 #: recompute of the decision it moved (:func:`_recompute_after_the_take_down`). The
 #: take-down never waits on it: it has committed, with the decision held, before the
 #: recompute starts. Past this the answer says the decision is held pending its
-#: recompute, which lands when it can.
-TAKE_DOWN_RECOMPUTE_WAIT_S = 0.1
+#: recompute, which lands when it can. None: measured 200 times under four CPU hogs, a
+#: wait of 0.1 s put the answer's slowest at 0.302 s and 0.05 s at 0.193 s, against
+#: the 0.25 s stop bound; the answer is the stop's, and it does not wait.
+TAKE_DOWN_RECOMPUTE_WAIT_S = 0.0
 
 #: What the policy column of a decision a take-down held names while its recompute is
 #: owed (``unrecomputed:pending_recompute``).
@@ -360,6 +363,25 @@ def _take_down(claim, to_status, *, actor, note):
     if connection.in_atomic_block:
         return _take_down_in_the_callers_transaction(claim, to_status, actor=actor, note=note)
     event, held = _commit_the_take_down_held(claim, to_status, actor=actor, note=note)
+    if held[0] is None:
+        # The take-down committed bare (the database refused its hold): held now, in a
+        # transaction of its own, so a taken-down claim never stands beside the decision
+        # from before it for longer than this one short write. Never fails the answer.
+        try:
+            with transaction.atomic():
+                held = (
+                    hold_unrecomputed(claim.deployment, reason=PENDING_RECOMPUTE, at_least=CLAIM_CAPS.get(to_status)),
+                    None,
+                )
+        except Exception as exc:  # noqa: BLE001 - the take-down stands; the recompute after it still runs
+            log_later(
+                logging.ERROR,
+                "deployment %s: the decision a committed claim take-down moved could not be held (%s)",
+                claim.deployment_id,
+                type(exc).__name__,
+                exc=True,
+                logger_name=__name__,
+            )
     return event, _recompute_after_the_take_down(claim.deployment_id, held)
 
 
@@ -380,19 +402,26 @@ def _commit_the_take_down_held(claim, to_status, *, actor, note):
                 event = apply_claim_transition(claim, to_status, actor=actor, note=note)
                 if attempt == "bare":
                     return event, (None, why)
-                return event, _hold_with_the_take_down(claim.deployment)
+                return event, _hold_with_the_take_down(claim.deployment, to_status)
         except _TakeDownLost as lost:
             why = lost.why
     raise AssertionError("unreachable: the bare attempt returns or raises")
 
 
-def _hold_with_the_take_down(deployment):
+def _hold_with_the_take_down(deployment, to_status):
     """Hold ``deployment``'s decision in a savepoint of the take-down's transaction:
     ``(decision held, None)``, or ``(None, why)`` when the database refused it.
-    Raises :class:`_TakeDownLost` when that refusal took the transaction with it."""
+    Raises :class:`_TakeDownLost` when that refusal took the transaction with it.
+
+    Held at least where the stop itself caps the decision, read from the rules and no
+    input: a contradiction caps it at ``CLAIM_CAPS["contradicted"]`` whatever else
+    the recompute reads, so the held decision is never more permissive than the one
+    the recompute will compute. A revoke removes a claim, which only ever lifts a cap,
+    so the hold's own floor (``needs_more_evidence``, or where it stood if worse) is
+    already at least as cautious."""
     try:
         with transaction.atomic():
-            return hold_unrecomputed(deployment, reason=PENDING_RECOMPUTE), None
+            return hold_unrecomputed(deployment, reason=PENDING_RECOMPUTE, at_least=CLAIM_CAPS.get(to_status)), None
     except Exception as exc:  # noqa: BLE001 - a hold the database refused leaves the take-down standing
         why = type(exc).__name__
         log_later(
@@ -409,59 +438,140 @@ def _hold_with_the_take_down(deployment):
         return None, why
 
 
+class _Round:
+    """One recompute of a deployment's decision, and the take-downs waiting on it: every
+    take-down that committed before the round started is read by it."""
+
+    __slots__ = ("done", "out")
+
+    def __init__(self):
+        self.done = threading.Event()
+        self.out: dict = {}
+
+
+class _Recomputing:
+    """A deployment's recompute after its take-downs: ONE thread, and at most one round
+    owed after the one running. Fifty take-downs of one deployment start one thread and
+    at most two recomputes, not fifty threads each waiting on the write lock."""
+
+    __slots__ = ("owed", "thread")
+
+    def __init__(self):
+        self.owed: _Round | None = None
+        self.thread: threading.Thread | None = None
+
+
+_RECOMPUTING: dict = {}
+_RECOMPUTING_LOCK = threading.Lock()
+
+
+def _ask_for_a_recompute(deployment_id) -> _Round:
+    """The round that will recompute ``deployment_id``'s decision after now -- the one
+    owed, or a new one -- with its thread started if none is running (or the one that
+    was has died)."""
+    with _RECOMPUTING_LOCK:
+        state = _RECOMPUTING.get(deployment_id)
+        if state is None:
+            state = _RECOMPUTING[deployment_id] = _Recomputing()
+        if state.owed is None:
+            state.owed = _Round()
+        owed = state.owed
+        if state.thread is None or not state.thread.is_alive():
+            state.thread = threading.Thread(
+                target=_recompute_rounds, args=(deployment_id, state), name=TAKE_DOWN_RECOMPUTE_THREAD, daemon=True
+            )
+            try:
+                state.thread.start()
+            except BaseException:
+                state.thread = None
+                raise
+        return owed
+
+
+def _recompute_rounds(deployment_id, state) -> None:
+    """Run every round owed for ``deployment_id``, each reading the latest state, until
+    none is owed. Whatever ends this thread, its record is removed, so the next
+    take-down starts another; a round it never ran leaves the decision held, and the
+    first publishing read recomputes it (:func:`assurance.decision.current_decision`)."""
+    current = None
+    try:
+        while True:
+            with _RECOMPUTING_LOCK:
+                current, state.owed = state.owed, None
+                if current is None:
+                    if _RECOMPUTING.get(deployment_id) is state:
+                        del _RECOMPUTING[deployment_id]
+                    return
+            _recompute_once(deployment_id, current.out)
+            current.done.set()
+            current = None
+    finally:
+        with _RECOMPUTING_LOCK:
+            if _RECOMPUTING.get(deployment_id) is state and state.thread is threading.current_thread():
+                if state.owed is None:
+                    del _RECOMPUTING[deployment_id]
+                else:
+                    # This thread is ending with a round still owed: the next take-down
+                    # starts another thread for it.
+                    state.thread = None
+        if current is not None:
+            current.out.setdefault("why", "the recompute ended before it finished")
+            current.done.set()
+        connection.close()
+
+
+def _recompute_once(deployment_id, out: dict) -> None:
+    """Recompute ``deployment_id``'s decision once; say in ``out`` what became of it."""
+    try:
+        deployment = Deployment.objects.get(pk=deployment_id)
+        try:
+            with refresh_deferred(deployment_id):
+                out["decision"] = recompute_decision(deployment)
+            out["recomputed"] = True
+        except Exception as exc:  # noqa: BLE001 - whatever the recompute raised, the take-down stands
+            out["why"] = type(exc).__name__
+            log_later(
+                logging.ERROR,
+                "deployment %s: a claim take-down landed, and the decision it moved could not be "
+                "recomputed after it (%s)",
+                deployment_id,
+                out["why"],
+                exc=True,
+                logger_name=__name__,
+            )
+            # Held again, naming what the recompute met; where that fails too the
+            # take-down's own hold stands.
+            out["decision"] = hold_unrecomputed(deployment, reason=out["why"])
+    except Exception as exc:  # noqa: BLE001 - the take-down has committed; only its decision is owed
+        out.setdefault("why", type(exc).__name__)
+        log_later(
+            logging.ERROR,
+            "deployment %s: the decision a claim take-down moved is held where it was held (%s)",
+            deployment_id,
+            type(exc).__name__,
+            exc=True,
+            logger_name=__name__,
+        )
+    finally:
+        connection.close()
+
+
 def _recompute_after_the_take_down(deployment_id, held) -> dict:
-    """Recompute the decision a committed take-down moved, on a thread of its own, and
-    say what became of it. The answer waits for it at most
-    :data:`TAKE_DOWN_RECOMPUTE_WAIT_S`; the take-down has already committed.
+    """Recompute the decision a committed take-down moved, after it, and say what became
+    of it. The answer waits for it at most :data:`TAKE_DOWN_RECOMPUTE_WAIT_S`; the
+    take-down has already committed.
 
     Recomputed in time: ``decision_recomputed`` true and the decision. Failed in time:
     the decision stays held, now naming why. Not in time: held pending its recompute,
     which lands when it can; until it does the stored decision is never READY, and its
     policy column (``unrecomputed:``) makes the first publishing read recompute it."""
     held_at, unheld = held
-    done = threading.Event()
-    out: dict = {}
-
-    def recompute():
-        try:
-            deployment = Deployment.objects.get(pk=deployment_id)
-            try:
-                with refresh_deferred(deployment_id):
-                    out["decision"] = recompute_decision(deployment)
-                out["recomputed"] = True
-            except Exception as exc:  # noqa: BLE001 - whatever the recompute raised, the take-down stands
-                out["why"] = type(exc).__name__
-                log_later(
-                    logging.ERROR,
-                    "deployment %s: a claim take-down landed, and the decision it moved could not be "
-                    "recomputed after it (%s)",
-                    deployment_id,
-                    out["why"],
-                    exc=True,
-                    logger_name=__name__,
-                )
-                # Held again, naming what the recompute met; where that fails too the
-                # take-down's own hold stands.
-                out["decision"] = hold_unrecomputed(deployment, reason=out["why"])
-        except Exception as exc:  # noqa: BLE001 - the take-down has committed; only its decision is owed
-            out.setdefault("why", type(exc).__name__)
-            log_later(
-                logging.ERROR,
-                "deployment %s: the decision a claim take-down moved is held where it was held (%s)",
-                deployment_id,
-                type(exc).__name__,
-                exc=True,
-                logger_name=__name__,
-            )
-        finally:
-            done.set()
-            connection.close()
-
     try:
-        threading.Thread(target=recompute, name=TAKE_DOWN_RECOMPUTE_THREAD, daemon=True).start()
-        finished = done.wait(TAKE_DOWN_RECOMPUTE_WAIT_S)
-    except Exception as exc:  # noqa: BLE001 - a thread that cannot start leaves the decision held, and said
-        out["why"] = f"not started: {type(exc).__name__}"
+        round_ = _ask_for_a_recompute(deployment_id)
+        finished = round_.done.wait(TAKE_DOWN_RECOMPUTE_WAIT_S)
+        out = round_.out
+    except Exception as exc:  # noqa: BLE001 - a recompute that cannot start leaves the decision held, and said
+        out = {"why": f"not started: {type(exc).__name__}"}
         finished = True
     if finished and out.get("recomputed"):
         return {"decision_recomputed": True, "decision_pending_recompute": False, "decision": out["decision"]}

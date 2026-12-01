@@ -2129,12 +2129,16 @@ bound. Its `MATRIX` is the full table. What each fault reads as:
   fail rather than publish it.
 - A claim's take-down commits before the decision it moved is recomputed. The claim
   row and the decision held (`needs_more_evidence`, or where it stood if worse) are one
-  write. The recompute runs after that commit, on a thread of its own, and the answer
-  waits for it at most 0.1 s (`TAKE_DOWN_RECOMPUTE_WAIT_S`). A recompute that hangs
-  holds neither the take-down nor its answer: the answer says
-  `"decision_pending_recompute": true`, and the decision lands when the hang ends
-  (`tests/test_a_hung_recompute_never_holds_a_take_down.py`). A take-down made inside a
-  caller's own transaction recomputes in it, as before.
+  write, held at least where the stop itself caps it (a contradiction at
+  `needs_remediation`), so it is never more permissive than the recompute will be. The
+  recompute runs after that commit, on one thread per deployment (take-downs that land
+  while it runs are read by one more round, never one thread each), and the answer does
+  not wait for it (`TAKE_DOWN_RECOMPUTE_WAIT_S` is 0). The answer says whether it was
+  recomputed or is held pending its recompute (`"decision_pending_recompute": true`). A
+  recompute that hangs holds neither the take-down nor its answer, and the decision lands
+  when the hang ends. One that dies leaves the decision held, and the first publishing
+  read recomputes it (`tests/test_a_hung_recompute_never_holds_a_take_down.py`). A
+  take-down made inside a caller's own transaction recomputes in it, as before.
 - The pause, the dispatch kill switch and a claim take-down load their row with
   nothing a stop does not need. A failed read of the findings, chain outcomes, assets
   or transition log no longer drops them.

@@ -1285,30 +1285,57 @@ def test_no_fault_holds_a_scan_stop(fault, chaos):
 @pytest.mark.django_db(transaction=True)
 def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypatch, tmp_path, settings, engine_keyring):
     """SQLite rolls a whole transaction back on some I/O, full-disk and busy errors,
-    and the savepoint the recompute ran in goes with it: rolling back to it fails.
+    and the savepoint the decision's hold ran in goes with it: rolling back to it fails.
     Carried on, the take-down would be answered 200 and never committed -- a record of
     a stop that did not happen. It is made again, in a transaction of its own, with
-    the decision held rather than recomputed: once, and landed."""
+    the decision held rather than recomputed: once, and landed.
+
+    (Bundle 4: the take-down commits with its decision HELD, and the recompute runs
+    after the commit. So the fault is the hold's write of the decision and the first
+    ROLLBACK TO SAVEPOINT after it -- the savepoint the hold is in -- and the recompute
+    after the take-down meets the findings it cannot read, as the old one did inside it.)"""
+    from assurance import views
+
     world = Chaos(monkeypatch, tmp_path)
     try:
         dep = world.ready()
         claim = AssuranceClaim.objects.filter(deployment=dep, valid_to__isnull=True).order_by("pk").first()
-        lost = []
+        lost, holds = [], []
 
         def refused(sql: str) -> bool:
-            if _reads(READ_FAULTS["findings-read-raises"])(sql):
+            if _writes_the_decision(sql) and sql.lstrip().upper().startswith("INSERT") and not holds:
+                holds.append(sql)
                 return True
             # The database already ended the transaction the savepoint was in.
-            if sql.lstrip().upper().startswith("ROLLBACK TO SAVEPOINT") and not lost:
+            if holds and sql.lstrip().upper().startswith("ROLLBACK TO SAVEPOINT") and not lost:
                 lost.append(sql)
                 return True
             return False
 
+        real = views.recompute_decision
+        recomputes = []
+
+        def findings_unreadable(deployment, **kwargs):
+            # The recompute after the take-down, on its own connection, meets the findings
+            # read that raises.
+            recomputes.append(deployment.pk)
+            raise OperationalError("disk I/O error")
+
+        monkeypatch.setattr(views, "recompute_decision", findings_unreadable)
         with connection.execute_wrapper(_Refusing(refused, "disk I/O error")):
             took, answer = _timed(lambda: world.transition(claim, "revoked"))
+        for thread in [t for t in threading.enumerate() if t.name == views.TAKE_DOWN_RECOMPUTE_THREAD]:
+            thread.join(30)
+        monkeypatch.setattr(views, "recompute_decision", real)
+        stored = Deployment.objects.get(pk=dep.pk).decision
+        # The decision is recomputed afterwards: by the first publishing read that can.
+        published = _published(dep)
+        recomputed = Deployment.objects.get(pk=dep.pk).decision_policy or ""
     finally:
         world.close()
-    assert lost, "the savepoint the recompute ran in was never rolled back to"
+    assert holds, "the decision's hold was never written"
+    assert lost, "the savepoint the hold ran in was never rolled back to"
+    assert recomputes == [dep.pk], recomputes
     assert took < STOP_WITHIN_S, f"the take-down took {took:.3f}s"
     assert answer.status_code == 200, answer.content[:600]
     body = answer.json()
@@ -1317,4 +1344,7 @@ def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypat
     assert AssuranceClaim.objects.get(pk=claim.pk).status == Status.REVOKED
     # Made once: the first attempt's writes went with its transaction.
     assert ClaimEvent.objects.filter(claim=claim, to_status=Status.REVOKED).count() == 1
-    assert Deployment.objects.get(pk=dep.pk).decision == D.NEEDS_MORE_EVIDENCE
+    assert stored == D.NEEDS_MORE_EVIDENCE
+    # Recomputed afterwards: the publishing read served a decision, and the row is no
+    # longer held.
+    assert published != REFUSED and not recomputed.startswith("unrecomputed:"), (published, recomputed)

@@ -162,7 +162,10 @@ def test_a_take_down_is_answered_in_its_bound_while_its_recompute_hangs(monkeypa
         assert body["decision_pending_recompute"] is True, body
         assert body["decision"] == row["decision"], body
         assert "held" in body["decision_unrecomputed"], body
-        assert gate.reached.is_set(), "the recompute after the take-down never started"
+        # The answer does not wait for the recompute (TAKE_DOWN_RECOMPUTE_WAIT_S is 0): it
+        # starts after the answer, and reaches its read and hangs there.
+        assert gate.reached.wait(LANDS_WITHIN), "the recompute after the take-down never started"
+        assert _held(_stored(dep)), "the decision was not held while its recompute hung"
     finally:
         gate.release()
         thread.join(HANG)
@@ -234,3 +237,166 @@ def test_a_footing_that_cannot_be_read_leaves_a_committed_take_down_intact(monke
     assert "could not be recomputed" in body["decision_unrecomputed"] or body["decision_pending_recompute"], body
     assert _held(row), row
     assert row["decision"] not in READY_FAMILY, row
+
+
+# ------------------------------------------------------------- every reader of a held decision
+
+
+def test_a_held_decision_is_read_as_not_ready_by_every_reader():
+    """Each reader of the stored decision, given one held pending its recompute (the
+    take-down's hold, on a READY deployment):
+
+    - the raw column (the claims ``assessment``, the dispatch fence's
+      ``deployment.decision`` in ``dispatch.py``): the held value, never READY and never
+      the READY it held;
+    - the transition log (``revision.decision_in_force``): the hold, recorded as the
+      decision's own move;
+    - every publishing read -- the deployment serializer, the executive summary, the
+      operational roll-up, decision-support, the receipt, the bundle, the incident pack,
+      the dispatch's ``current_decision`` -- goes through ``decision.current_decision``,
+      which recomputes a row whose policy column is not a stamp: the decision it serves
+      is the one recomputed now, never the held value served as current and never the
+      READY from before it."""
+    from assurance.decision import hold_unrecomputed
+    from assurance.revision import decision_in_force
+    from assurance.views import PENDING_RECOMPUTE
+
+    dep, _claim = _ready_with_footings()
+    held = hold_unrecomputed(Deployment.objects.get(pk=dep.pk), reason=PENDING_RECOMPUTE)
+    assert held not in READY_FAMILY
+    row = Deployment.objects.get(pk=dep.pk)
+    assert row.decision == held and _held(_stored(dep))
+    assert decision_in_force(row).decision == held
+    client = APIClient()
+    client.force_authenticate(user=dep.owner)
+    routes = {
+        "": lambda body: body["decision"],
+        "executive-summary/": lambda body: body["decision"]["decision"],
+        "operational-assurance/": lambda body: body["decision"]["decision"],
+        "decision-support/": lambda body: body["decision"],
+    }
+    for route, decision_of in routes.items():
+        hold_unrecomputed(Deployment.objects.get(pk=dep.pk), reason=PENDING_RECOMPUTE)
+        assert _held(_stored(dep))
+        answer = client.get(f"/api/assurance/deployments/{dep.uuid}/{route}")
+        assert answer.status_code == 200, (route, answer.content[:300])
+        # Recomputed by the read: no longer held, and what it served is the stored one.
+        row = _stored(dep)
+        assert not _held(row), (route, row)
+        assert decision_of(answer.json()) == row["decision"], route
+        assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"], route
+
+
+# ------------------------------------------------------------- a recompute that never finishes
+
+
+def test_a_recompute_killed_before_it_writes_leaves_the_decision_held_and_the_next_read_recomputes_it(monkeypatch):
+    """The thread dies (a worker recycled, a process killed: here the recompute ends the
+    thread before it writes). The decision stays held -- never READY -- and nothing is
+    left waiting on the thread: the first publishing read recomputes it
+    (``decision.current_decision``, which recomputes a row whose policy column is not a
+    stamp)."""
+    from assurance import views
+
+    dep, claim = _ready_with_footings()
+    _warm(dep, claim)
+    real = views.recompute_decision
+
+    def killed(deployment, **kwargs):
+        raise SystemExit("the worker was recycled")
+
+    monkeypatch.setattr(views, "recompute_decision", killed)
+    answer, _sqls = _take_down(dep, claim, Status.CONTRADICTED)
+    _join_workers()
+    monkeypatch.setattr(views, "recompute_decision", real)
+    assert answer.status_code == 200, answer.content
+    assert answer.json()["decision_recomputed"] is False
+    row = _stored(dep)
+    assert _held(row) and row["decision"] not in READY_FAMILY, row
+    assert views._RECOMPUTING == {}, "a dead recompute was left behind"
+    client = APIClient()
+    client.force_authenticate(user=dep.owner)
+    assert client.get(f"/api/assurance/deployments/{dep.uuid}/").status_code == 200
+    row = _stored(dep)
+    assert not _held(row), row
+    assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
+
+
+# ------------------------------------------------------------- many take-downs at once
+
+
+def test_fifty_take_downs_of_one_deployment_start_one_recompute_thread(monkeypatch):
+    """Fifty take-downs while the first recompute is held start one thread, and at most
+    one more recompute is owed: it reads the latest state, every take-down's."""
+    from assurance import views
+    from tests.test_a_claim_is_withdrawn_when_what_it_ran_on_changes import _claim
+
+    dep, first = _ready_with_footings()
+    claims = [first] + [_claim(dep, n) for n in range(10, 59)]
+    _warm(dep, first)
+    real = views.recompute_decision
+    calls, gate, most = [], threading.Event(), [0]
+
+    def gated(deployment, **kwargs):
+        calls.append(deployment.pk)
+        # Held before its transaction opens, so it holds no lock the take-downs need.
+        gate.wait(HANG)
+        return real(deployment, **kwargs)
+
+    monkeypatch.setattr(views, "recompute_decision", gated)
+    answers = []
+    try:
+        for claim in claims:
+            answer, _sqls = _take_down(dep, claim, Status.REVOKED)
+            answers.append(answer)
+            most[0] = max(most[0], len(_workers()))
+        assert len(calls) == 1, f"{len(calls)} recomputes ran while the first was held"
+    finally:
+        gate.set()
+        _join_workers()
+    assert most[0] == 1, f"{most[0]} recompute threads at once"
+    assert len(calls) == 2, f"{len(calls)} recomputes for fifty take-downs"
+    assert all(answer.status_code == 200 for answer in answers)
+    assert all(answer.json()["decision_pending_recompute"] is True for answer in answers)
+    assert AssuranceClaim.objects.filter(pk__in=[c.pk for c in claims], status=Status.REVOKED).count() == 50
+    row = _stored(dep)
+    assert not _held(row), row
+    assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == row["decision"]
+
+
+# ------------------------------------------------------------- inside a caller's own transaction
+
+
+def test_the_route_commits_its_take_down_first_and_only_a_callers_transaction_recomputes_inside():
+    """The transition route is the one caller of ``views._take_down`` in the service, and it
+    runs outside any transaction: its answer is the new path's (it says
+    ``decision_pending_recompute``). Called inside a transaction, the take-down takes the
+    old path, whose answer has no such field."""
+    from django.db import transaction
+
+    from assurance import views
+
+    dep, claim = _ready_with_footings()
+    answer, _sqls = _take_down(dep, claim, Status.REVOKED)
+    _join_workers()
+    assert "decision_pending_recompute" in answer.json(), answer.json()
+    other = AssuranceClaim.objects.filter(deployment=dep, valid_to__isnull=True).exclude(pk=claim.pk).first()
+    with transaction.atomic():
+        _event, decided = views._take_down(other, Status.CONTRADICTED, actor=dep.owner, note="")
+    assert "decision_pending_recompute" not in decided and decided["decision_recomputed"] is True, decided
+
+
+def test_the_take_down_is_called_from_the_transition_route_alone():
+    import ast
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parent.parent
+    callers = []
+    for path in sorted(root.glob("*/**/*.py")):
+        if "tests" in path.parts or "node_modules" in path.parts or "migrations" in path.parts:
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Call) and getattr(node.func, "id", None) == "_take_down":
+                callers.append(str(path.relative_to(root)))
+    assert sorted(set(callers)) == ["assurance/claims.py", "assurance/views.py"], callers

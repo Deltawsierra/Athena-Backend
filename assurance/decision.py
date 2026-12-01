@@ -1270,6 +1270,7 @@ def recompute_decision(
     after_claim: str | None = None,
     also_in_transaction=None,
     unrecomputed: str | None = None,
+    unrecomputed_at_least: str | None = None,
 ) -> str | None:
     """Compute and persist the deployment's decision. Returns the new decision
     (``None`` for a deployment neither findings nor claims have assessed).
@@ -1367,7 +1368,14 @@ def recompute_decision(
         pin = _current_policy_pin() if reads else None
         parts = _read_inputs_once(locked, keyring) if reads else None
         if unrecomputed is not None:
-            decision = Deployment.Decision.PAUSED if hold_pause else _worse(in_force.decision, UNRECOMPUTED_HOLD)
+            # ``unrecomputed_at_least``: a floor the caller knows from the rules alone (a
+            # contradiction's cap), so the hold is never more permissive than the
+            # decision the recompute will reach.
+            decision = (
+                Deployment.Decision.PAUSED
+                if hold_pause
+                else _worse(_worse(in_force.decision, UNRECOMPUTED_HOLD), unrecomputed_at_least)
+            )
         else:
             decision = compute_decision(locked, paused=hold_pause, parts=parts, keyring=keyring)
         moved = accept_transition(locked, to_decision=decision, in_force=in_force)
@@ -1436,7 +1444,7 @@ def _read_inputs_once(locked: Deployment, keyring) -> DecisionParts:
         return read_decision_parts(locked, keyring=keyring)
 
 
-def hold_unrecomputed(deployment: Deployment, *, reason: str) -> str | None:
+def hold_unrecomputed(deployment: Deployment, *, reason: str, at_least: str | None = None) -> str | None:
     """Hold ``deployment``'s stored decision where a recompute could not reach it, and
     return the decision held: the one writer's ``unrecomputed`` move
     (:func:`recompute_decision`), which reads no input and applies no rule.
@@ -1444,7 +1452,7 @@ def hold_unrecomputed(deployment: Deployment, *, reason: str) -> str | None:
     Its own name because it is not the refresh: a take-down whose recompute failed
     holds the decision through this, and the recompute's failure -- a table the
     decision reads that cannot be read, a rule that raises -- is not this one's."""
-    return recompute_decision(deployment, unrecomputed=reason)
+    return recompute_decision(deployment, unrecomputed=reason, unrecomputed_at_least=at_least)
 
 
 def _current_policy_pin() -> str:
