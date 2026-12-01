@@ -94,6 +94,7 @@ from .models import (
     PostureBinding,
     Provider,
     ProviderAssertion,
+    RepairVerification,
     RetestRequirement,
     ToolContractBinding,
     Unknown,
@@ -4092,8 +4093,12 @@ class FindingViewSet(
             .select_related("deployment", "asset", "owner", "assignee")
             # The closure standing reads each finding's latest closure evidence, and
             # holds it to the finding's current repair contract. The retest checks the
-            # serializer carries (its latest few) are read with the page too.
-            .prefetch_related("evidence", "closure_evidence", "repair_contracts", "retest_checks")
+            # serializer carries (its latest few) are read with the page too, and so is
+            # each property's repair verification with who recorded it (the repair state).
+            .prefetch_related(
+                "evidence", "closure_evidence", "repair_contracts", "retest_checks",
+                Prefetch("repair_verifications", queryset=RepairVerification.objects.select_related("recorded_by")),
+            )
         )
         severity = self.request.query_params.get("severity")
         if severity:

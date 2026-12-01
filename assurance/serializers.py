@@ -16,6 +16,7 @@ from .change import CHANGE_LABELS, age_days, change_status, is_stale
 from .claim_confidence import confidence_basis as claim_confidence_basis
 from .composition import EVIDENCE_LABELS, EVIDENCE_OBSERVED_EFFECT, evidence_kind
 from .receipt import finding_receipt
+from .repair_states import repair_of
 from .retest_closure import closure_standing
 from .models import (
     ApprovedWorkflow,
@@ -183,6 +184,12 @@ class FindingSerializer(serializers.ModelSerializer):
     # list is GET findings/<uuid>/retest-checks/. Checks, not closure evidence: ``closure``
     # above is what a closure stands on, and no check moves it. Read-only, additive.
     retest_checks = serializers.SerializerMethodField()
+    # What the finding's repair stands on (assurance.repair_states, item 49): one of six
+    # states, per property, with the engine's latest retest check, whose ``inconclusive``
+    # is its own result and closes nothing. ``verified_within_scope`` only when a root
+    # fix's attack retest failed AND its legitimate-work control succeeded, on every
+    # property. Read-only and additive: no field above changes for it.
+    repair = serializers.SerializerMethodField()
 
     def get_status_must_not_imply(self, obj) -> str | None:
         return Finding.MUST_NOT_IMPLY.get(obj.status)
@@ -194,6 +201,9 @@ class FindingSerializer(serializers.ModelSerializer):
         # A page's checks are prefetched (FindingViewSet.get_queryset); the slice reads
         # the prefetched rows, so a page of findings stays a fixed number of queries.
         return RetestCheckSerializer(obj.retest_checks.all()[:RETEST_CHECKS_SERVED], many=True).data
+
+    def get_repair(self, obj) -> dict:
+        return repair_of(obj)
 
     class Meta:
         model = Finding
@@ -225,6 +235,7 @@ class FindingSerializer(serializers.ModelSerializer):
             "retest_required",
             "closure",
             "retest_checks",
+            "repair",
             "evidence_class",
             "evidence",
             "asset_uuid",

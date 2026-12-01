@@ -117,3 +117,197 @@ def validate(*, property_name, kind, attack_retest, legitimate_control, reason) 
         errors["kind"] = "not applicable records no retest and no control: nothing was repaired"
     if errors:
         raise VerificationRefused(errors)
+
+
+# ------------------------------------------------------------------ recording
+
+
+def record_verification(
+    finding, *, property_name, kind, attack_retest=NOT_RUN, legitimate_control=CONTROL_MISSING, reason="", by=None,
+    now=None,
+):
+    """Record one property of ``finding``'s repair, by ``by``, as a new row. Refused with
+    :class:`VerificationRefused` naming every field that is wrong; nothing recorded then.
+    A later row of the same property is read in its place; the earlier stays."""
+    from django.utils import timezone
+
+    from .models import RepairVerification
+
+    return RepairVerification.objects.create(
+        finding=finding, property=property_name, kind=kind, attack_retest=attack_retest,
+        legitimate_control=legitimate_control, reason=reason, recorded_by=by, recorded_at=now or timezone.now(),
+    )
+
+
+# ------------------------------------------------------------------ the reads
+
+#: Least advanced first: what a finding with several properties reads is the first of
+#: these any of its properties reads. A failure on record comes before a property nobody
+#: has repaired; a verification comes last.
+_ORDER = (INVALIDATED, INCOMPLETE, OPEN, CONTAINED, REPAIRED_PENDING_VERIFICATION, VERIFIED_WITHIN_SCOPE)
+
+#: What each engine retest verdict (``RetestCheck.verdict``) says of the attack. None of
+#: them carries a legitimate-work control, so none verifies a repair.
+_RETEST_RESULTS = {"closed": "attack_not_reproduced", "still_open": "attack_reproduced", "inconclusive": INCONCLUSIVE}
+
+
+def _latest(rows, key):
+    return max(rows, key=key) if rows else None
+
+
+def _rows_of(finding) -> list:
+    """The finding's verification rows: the prefetched ones when the view prefetched them,
+    else one query. Never a write."""
+    if finding.pk is None:
+        return []
+    return list(finding.repair_verifications.all())
+
+
+def property_state(row, *, last_seen) -> str:
+    """One property's state from its latest ``row``, the finding last observed at
+    ``last_seen``. Pure.
+
+    A root fix is ``verified_within_scope`` only when its attack retest failed AND its
+    legitimate-work control succeeded; with the attack failing and the control missing or
+    failed, or the attack still working, it is ``incomplete``; untested or
+    ``inconclusive``, it is ``repaired_pending_verification``. Observed after it was
+    recorded, a verification is ``invalidated`` and a pending fix ``incomplete``. A
+    compensating control is ``contained`` -- never a root fix -- unless its attack still
+    works (``incomplete``)."""
+    seen_since = last_seen is not None and last_seen > row.recorded_at
+    if row.kind == NOT_APPLICABLE:
+        return NOT_APPLICABLE
+    if row.kind == COMPENSATING_CONTROL:
+        return INCOMPLETE if row.attack_retest == ATTACK_SUCCEEDED else CONTAINED
+    if row.kind != ROOT_FIX:
+        return OPEN  # unreadable is never a repair
+    if row.attack_retest == ATTACK_SUCCEEDED:
+        return INCOMPLETE
+    if row.attack_retest == ATTACK_FAILED:
+        if row.legitimate_control != CONTROL_SUCCEEDED:
+            return INCOMPLETE
+        return INVALIDATED if seen_since else VERIFIED_WITHIN_SCOPE
+    return INCOMPLETE if seen_since else REPAIRED_PENDING_VERIFICATION
+
+
+def mapped_state(finding, closure=None) -> str:
+    """The state of a finding with no verification on record, mapped from what it has
+    always recorded; ``closure`` is :func:`assurance.retest_closure.closure_standing` of
+    it when the caller has it. Never rewrites anything. Pure but for that read.
+
+    ===================================================  ===================================
+    recorded                                             reads
+    ===================================================  ===================================
+    status ``invalidated``                               ``invalidated``
+    status ``contained``                                 ``contained``
+    ``closed``, the gate's ``verified_closed``           ``verified_within_scope``
+    ``closed``, its retest seen past (observed since)    ``invalidated``
+    ``closed``, its replay ``cosmetic``, ``partial`` or  ``incomplete``
+    ``utility_breaking``
+    ``closed`` otherwise (no retest, or none that        ``repaired_pending_verification``
+    carries it: ``inconclusive``, not proven)
+    status ``retesting``, or remediation ``resolved``    ``repaired_pending_verification``
+    every other (open, triaged, remediating, accepted,   ``open``
+    false positive)
+    ===================================================  ===================================
+    """
+    from . import retest_closure as rc
+    from .models import Finding
+
+    status = finding.status
+    if status == Finding.Status.INVALIDATED:
+        return INVALIDATED
+    if status == Finding.Status.CONTAINED:
+        return CONTAINED
+    if status == Finding.Status.CLOSED:
+        closure = rc.closure_standing(finding) if closure is None else closure
+        if closure["standing"] == rc.VERIFIED_CLOSED:
+            return VERIFIED_WITHIN_SCOPE
+        record = rc._served_latest(finding)
+        if record is not None and finding.last_seen is not None and record.created_at < finding.last_seen:
+            return INVALIDATED
+        if record is not None and record.document is not None:
+            result, _ = rc.classify(record.document)
+            if result in (rc.RESULT_COSMETIC, rc.RESULT_PARTIAL, rc.RESULT_UTILITY_BREAKING):
+                return INCOMPLETE
+        return REPAIRED_PENDING_VERIFICATION
+    if status == Finding.Status.RETESTING:
+        return REPAIRED_PENDING_VERIFICATION
+    if status in (Finding.Status.OPEN, Finding.Status.TRIAGED, Finding.Status.REMEDIATING) and (
+        finding.remediation_state == Finding.RemediationState.RESOLVED
+    ):
+        return REPAIRED_PENDING_VERIFICATION
+    return OPEN
+
+
+def _retest(check) -> dict | None:
+    if check is None:
+        return None
+    return {
+        "engine_run_id": check.engine_run_id,
+        "verdict": check.verdict,
+        # What it says of the attack, ``inconclusive`` as its own result; ``unknown`` for
+        # a verdict this backend does not know. It never closes anything.
+        "result": _RETEST_RESULTS.get(check.verdict, "unknown") if check.verdict_known else "unknown",
+        "closes": False,
+        "collected_at": check.collected_at.isoformat(),
+    }
+
+
+def repair_of(finding, closure=None) -> dict:
+    """What ``finding``'s repair stands on, as a reader is served it (the finding's
+    ``repair``, an additive field): its ``state``, what that state rests on (``basis``:
+    ``verifications``, ``mapped`` or ``disposition``), every property's latest record
+    and state, and the engine's latest retest check. ``closure`` is the closure gate's
+    standing when the caller has it. Pure reads; never writes."""
+    from .models import Finding
+
+    rows = _rows_of(finding)
+    latest: dict = {}
+    for row in rows:
+        held = latest.get(row.property)
+        if held is None or (row.recorded_at, row.pk) > (held.recorded_at, held.pk):
+            latest[row.property] = row
+    properties = [
+        {
+            "property": name,
+            "state": property_state(row, last_seen=finding.last_seen),
+            "kind": row.kind,
+            "compensating_control": row.kind == COMPENSATING_CONTROL,
+            "attack_retest": row.attack_retest,
+            "legitimate_control": row.legitimate_control,
+            "reason": row.reason if row.kind == NOT_APPLICABLE else None,
+            "recorded_by": row.recorded_by.username if row.recorded_by_id else None,
+            "recorded_at": row.recorded_at.isoformat(),
+            "ref": str(row.uuid),
+        }
+        for name, row in sorted(latest.items())
+    ]
+    checks = list(finding.retest_checks.all()) if finding.pk is not None else []
+    check = _latest(checks, key=lambda c: (c.collected_at, c.pk))
+    if finding.status == Finding.Status.INVALIDATED:
+        state, basis, since = INVALIDATED, "disposition", None
+    elif properties:
+        states = [p["state"] for p in properties if p["state"] != NOT_APPLICABLE]
+        state = next((one for one in _ORDER if one in states), NOT_APPLICABLE)
+        basis, since = "verifications", max(row.recorded_at for row in latest.values())
+    else:
+        state, basis = mapped_state(finding, closure), "mapped"
+        from . import retest_closure as rc
+
+        record = rc._served_latest(finding)
+        since = None if record is None else record.created_at
+    # The engine reproduced the attack since what the state stands on (or when that is not
+    # known): a repair it reproduces is not one. A check only ever lowers a state.
+    if (
+        check is not None and check.verdict == "still_open" and state not in (OPEN, INVALIDATED, INCOMPLETE)
+        and (since is None or check.collected_at > since)
+    ):
+        state = INCOMPLETE
+    return {
+        "state": state,
+        "basis": basis,
+        "verified": state == VERIFIED_WITHIN_SCOPE,
+        "properties": properties,
+        "retest": _retest(check),
+    }
