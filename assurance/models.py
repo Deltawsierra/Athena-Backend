@@ -2608,6 +2608,77 @@ class RetestCheck(models.Model):
         return f"retest check {self.verdict} for finding {self.finding_id} (run {self.engine_run_id})"
 
 
+# ---------------------------------------------------------------------------
+# RepairVerification — one property's repair, its attack retest and its control
+# ---------------------------------------------------------------------------
+
+
+class RepairVerificationQuerySet(HistoryQuerySet):
+    """A recorded verification is never edited and never deleted on its own: a queryset
+    ``update``, ``bulk_update``, ``delete`` or upsert is refused
+    (:mod:`assurance.append_only`). It goes only with its finding (the cascade)."""
+
+    rewritten = "a repair verification is never edited: record a new one"
+    deleted = "a repair verification is never deleted: record a new one"
+
+    @property
+    def refused(self):
+        from .repair_states import VerificationIsAppendOnly
+
+        return VerificationIsAppendOnly
+
+
+class RepairVerification(models.Model):
+    """One property of a finding's repair as recorded (``assurance.repair_states``): what
+    the repair is (a root fix, a compensating control, or not applicable, with its
+    reason), the attack's retest and the legitimate-work control. The repair state is
+    derived from it, never stored.
+
+    Append-only: never edited, never deleted on its own, never overwritten by a fresh
+    instance carrying its key. The latest row of each property is the one read; a change
+    is a new row."""
+
+    id = models.BigAutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, db_index=True)
+    # Read (and prefetched) as finding.repair_verifications, which never moves a row
+    # (assurance.append_only).
+    finding = HistoryForeignKey(Finding, on_delete=models.CASCADE, related_name="repair_verifications")
+    property = models.CharField(max_length=128)
+    kind = models.CharField(max_length=32)
+    attack_retest = models.CharField(max_length=16, default="not_run")
+    legitimate_control = models.CharField(max_length=16, default="missing")
+    reason = models.TextField(blank=True, default="")
+    recorded_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    recorded_at = models.DateTimeField(default=timezone.now)
+
+    objects = RepairVerificationQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["finding_id", "recorded_at", "id"]
+        indexes = [models.Index(fields=["finding", "property", "recorded_at"])]
+
+    def __str__(self) -> str:
+        return f"repair verification of {self.property} ({self.kind}) for finding {self.finding_id}"
+
+    def save(self, *args, **kwargs):
+        from .repair_states import VerificationIsAppendOnly, validate
+
+        # An INSERT and nothing else (assurance.append_only).
+        kwargs = insert_only(self, kwargs, VerificationIsAppendOnly("a repair verification is never edited"))
+        validate(
+            property_name=self.property, kind=self.kind, attack_retest=self.attack_retest,
+            legitimate_control=self.legitimate_control, reason=self.reason,
+        )
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        from .repair_states import VerificationIsAppendOnly
+
+        raise VerificationIsAppendOnly("a repair verification is never deleted: record a new one")
+
+
 class RepairContractQuerySet(HistoryQuerySet):
     """An agreed contract is never edited and never deleted on its own: a queryset
     ``update``, ``bulk_update``, ``delete`` or upsert is refused
