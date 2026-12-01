@@ -1308,6 +1308,9 @@ def _signable(command, now=None):
     return False
 
 
+# Never wrapped in a request transaction (ATOMIC_REQUESTS): a stop signed ready commits
+# first, and its audit rows run after that commit; wrapped, they would run inside it.
+@transaction.non_atomic_requests
 @api_view(["POST"])
 @permission_classes([IsAdminOrAnalyst])
 def submit_signature(request, cmd_uuid):

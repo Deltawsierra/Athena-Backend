@@ -132,3 +132,22 @@ def test_a_stop_draft_is_audited_after_it_committed(wrapped, audited, settings):
     client, _keys = _failsafe_client(settings)
     drafted = _draft(client, "pause")
     _committed_and_outside(audited, drafted["uuid"])
+
+
+def _sign(client, drafted, keys, name):
+    body = {"key_id": name, "sig": keys[name].sign(bytes.fromhex(drafted["signing_bytes"])).hex()}
+    answer = client.post(f"/api/failsafe/commands/{drafted['uuid']}/signatures/", body, format="json")
+    assert answer.status_code == 200, answer.content
+    return answer.json()
+
+
+def test_a_stop_signed_ready_is_audited_after_it_committed(wrapped, audited, settings):
+    client, keys = _failsafe_client(settings)
+    drafted = _draft(client, "pause")
+    del audited[:]
+    for name in keys:
+        signed = _sign(client, drafted, keys, name)
+        if signed.get("status") == "ready":
+            break
+    assert signed["status"] == "ready", signed
+    _committed_and_outside(audited, drafted["uuid"])
