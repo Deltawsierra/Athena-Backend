@@ -2127,20 +2127,22 @@ bound. Its `MATRIX` is the full table. What each fault reads as:
   error's type in `decision_unrecomputed`. The held decision carries no policy stamp,
   so the first publishing read that can recompute it does. Until then those reads
   fail rather than publish it.
-- A claim's take-down commits before the decision it moved is recomputed. The claim
-  row and the decision held (`needs_more_evidence`, or where it stood if worse) are one
-  write, held at least where the stop itself caps it (a contradiction at
-  `needs_remediation`), so it is never more permissive than the recompute will be. The
-  recompute runs after that commit, on one thread per deployment (take-downs that land
-  while it runs are read by one more round, never one thread each), and the answer does
-  not wait for it (`TAKE_DOWN_RECOMPUTE_WAIT_S` is 0). The answer says whether it was
-  recomputed or is held pending its recompute (`"decision_pending_recompute": true`). A
-  recompute that hangs holds neither the take-down nor its answer, and the decision lands
-  when the hang ends. One that dies leaves the decision held, and the first publishing
-  read recomputes it (`tests/test_a_hung_recompute_never_holds_a_take_down.py`). No
-  request transaction wraps the route (`transaction.non_atomic_requests`), whatever
-  `ATOMIC_REQUESTS` says. A take-down made inside a caller's own transaction writes the
-  hold in it and recomputes only once it commits; a rollback leaves nothing to run.
+- A claim's take-down holds the decision it moved and answers; nothing runs after its
+  commit. The claim row and the decision held (`needs_more_evidence`, or where it stood
+  if worse) are one write, held at least where the stop itself caps it (a contradiction
+  at `needs_remediation`), so it is never more permissive than the recompute will be.
+  The answer says it is held pending its recompute (`"decision_recomputed": false`,
+  `"decision_pending_recompute": true`). The take-down starts no thread, schedules no
+  recompute and waits on none: a recompute run beside the stop lane, under the write
+  lock or not, slowed the stops made next. The first publishing read recomputes the
+  held row. It reads the inputs with no write transaction open and writes in one short
+  transaction only if the row is unchanged since; after three tries it leaves the row
+  held, never READY, and serves it held
+  (`tests/test_no_stop_waits_on_a_take_downs_recompute.py`). No request transaction
+  wraps the route (`transaction.non_atomic_requests`), whatever `ATOMIC_REQUESTS` says.
+  A take-down made inside a caller's own transaction writes the hold in it; a rollback
+  leaves nothing. Finding: a held row nobody reads stays held (the cautious state)
+  until the sweep the next bundle builds.
 - The pause, the dispatch kill switch and a claim take-down load their row with
   nothing a stop does not need. A failed read of the findings, chain outcomes, assets
   or transition log no longer drops them.
