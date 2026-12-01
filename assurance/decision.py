@@ -409,6 +409,14 @@ def claim_decision_signal(deployment: Deployment, *, keyring=_READ_KEYRING, appr
     narrowed = {
         str(c.uuid) for c in supporting if standings[str(c.uuid)]["standing"] == claim_footing.NARROWED
     }
+    # Every current claim that does not stand plain current (withdrawn, narrowed,
+    # superseded), by uuid: the briefs of the claims that cap the decision say it, so a
+    # count of them is never read as counting a claim the decision left out.
+    not_plain = {
+        str(c.uuid): standings[str(c.uuid)]["standing"]
+        for c in current
+        if standings[str(c.uuid)]["standing"] != claim_footing.CURRENT
+    }
 
     cap = _claim_cap(
         {
@@ -450,6 +458,7 @@ def claim_decision_signal(deployment: Deployment, *, keyring=_READ_KEYRING, appr
         # a deployment with neither publishes what it always did.
         **({"withdrawn": withdrawn} if withdrawn else {}),
         **({"narrowed": narrowed} if narrowed else {}),
+        **({"standings": not_plain} if not_plain else {}),
     }
 
 
@@ -774,6 +783,14 @@ def compute_decision(
         # deployment can change the answer.
         return Deployment.Decision.PAUSED
     return decide(parts if parts is not None else read_decision_parts(deployment, keyring=keyring))
+
+
+def _standing_brief(claim: AssuranceClaim, signal: dict) -> dict:
+    """:func:`_claim_brief`, with the claim's standing (assurance.claim_footing) where it
+    is not plain current. Read from what :func:`claim_decision_signal` computed: no
+    statement of its own."""
+    standing = signal.get("standings", {}).get(str(claim.uuid))
+    return {**_claim_brief(claim), **({"standing": standing} if standing else {})}
 
 
 def _claim_brief(claim: AssuranceClaim) -> dict:
@@ -1187,9 +1204,12 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
         "claims": {
             "has_claims": signal["has_claims"],
             "retest_pending": signal["retest_pending"],
-            "contradicted": [_claim_brief(c) for c in signal["contradicted"]],
-            "stale": [_claim_brief(c) for c in signal["stale"]],
-            "unknown": [_claim_brief(c) for c in signal["unknown"]],
+            # Each marked with its standing where it is not plain current (withdrawn,
+            # narrowed, superseded), as `supporting` marks narrowed: a deployment with
+            # none publishes what it always did.
+            "contradicted": [_standing_brief(c, signal) for c in signal["contradicted"]],
+            "stale": [_standing_brief(c, signal) for c in signal["stale"]],
+            "unknown": [_standing_brief(c, signal) for c in signal["unknown"]],
             "legally_stale": [_claim_brief(c) for c in signal["legally_stale"]],
             "unread_conditions": [
                 {"uuid": str(c.uuid), "state": c.state, "kind": c.kind, "subject": c.subject,
