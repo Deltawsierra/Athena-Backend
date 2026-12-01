@@ -85,7 +85,9 @@ the account's key so it outlives the account's removal.
 reader's own instant with it, as it compares the incident's current scope with the step's:
 an accepted step whose acceptance has ended by then is served at the last state before it
 that was not a recovered one, held back from nothing, its release computed (``FAIL``), and
-its standing is the core's word for it, ``acceptance_ended``. The row is history and is not
+its standing is the core's word for it, ``acceptance_ended``. A step held back from
+``recovery_accepted`` rests on its own acceptance too: once that has ended it is held back
+from nothing and reads ``FAIL``. The row is history and is not
 rewritten. **An ended acceptance can be renewed** (``mythos_core.scope.check_acceptance_reopen``,
 Mythos-Core#85, asked about every step after an accepted one): nothing follows an acceptance
 in force (``terminal``); once it has ended, the owner accepts again under the current scope
@@ -1326,6 +1328,12 @@ def served(row, scope_gaps, held_at=st.UNDER_INVESTIGATION, *, at=None, standing
             ]
             if measured.complete and not _coverage_holds(manifest)[0] and not scope_gaps:
                 held_back_from = None
+        # Held back from ``recovery_accepted`` and no lower rests on the step's own
+        # acceptance: once that has ended, nothing on record supports an accepted state, so
+        # the step is held back from nothing (``FAIL``), as an accepted step whose
+        # acceptance has ended is, and as a held step whose hold a narrowing ended is.
+        if held_back_from == st.RECOVERY_ACCEPTED and row.accepted_until is not None and row.accepted_until <= at:
+            held_back_from = None
     if standing is None:
         standing = standing_of(row, last=True, current_revision=row.scope_revision, at=at)
     return {

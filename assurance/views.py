@@ -94,6 +94,7 @@ from .models import (
     PostureBinding,
     Provider,
     ProviderAssertion,
+    RepairVerification,
     RetestRequirement,
     ToolContractBinding,
     Unknown,
@@ -2864,7 +2865,10 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
             .select_related("deployment", "asset", "human_owner", "superseded_by")
             .order_by("claim_type", "-updated_at")
         )
-        return Response(AssuranceClaimSerializer(claims, many=True).data)
+        from .claim_footing import standings_of
+
+        context = {"claim_standings": standings_of(deployment)}
+        return Response(AssuranceClaimSerializer(claims, many=True, context=context).data)
 
     @action(detail=True, methods=["post"], url_path="recompute-claims")
     def recompute_claims(self, request, uuid=None):
@@ -4092,8 +4096,12 @@ class FindingViewSet(
             .select_related("deployment", "asset", "owner", "assignee")
             # The closure standing reads each finding's latest closure evidence, and
             # holds it to the finding's current repair contract. The retest checks the
-            # serializer carries (its latest few) are read with the page too.
-            .prefetch_related("evidence", "closure_evidence", "repair_contracts", "retest_checks")
+            # serializer carries (its latest few) are read with the page too, and so is
+            # each property's repair verification with who recorded it (the repair state).
+            .prefetch_related(
+                "evidence", "closure_evidence", "repair_contracts", "retest_checks",
+                Prefetch("repair_verifications", queryset=RepairVerification.objects.select_related("recorded_by")),
+            )
         )
         severity = self.request.query_params.get("severity")
         if severity:

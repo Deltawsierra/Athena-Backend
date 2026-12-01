@@ -80,6 +80,7 @@ from assurance.models import (
     AuthorityChainRewriteRefused,
     AuthorityEdgeVersion,
     AuthorityEdgeVersionRewriteRefused,
+    ClaimFooting,
     Deployment,
     EffectReconciliationReceipt,
     EffectReconciliationRewriteRefused,
@@ -94,12 +95,15 @@ from assurance.models import (
     RecoveryRecord,
     RecoveryRecordRewriteRefused,
     RepairContract,
+    RepairVerification,
     RetestCheck,
     RetestClosureEvidence,
     ToolContract,
     ToolContractRewriteRefused,
 )
+from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
+from assurance.repair_states import VerificationIsAppendOnly
 from safety import stops
 from tests import repair_contracts
 from tests.test_an_observed_effect_proves_the_produces_hop import TOKEN
@@ -118,6 +122,8 @@ NOW = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
 APPEND_ONLY = {
     RoleGrant: ValueError,
     RepairContract: ContractIsAppendOnly,
+    RepairVerification: VerificationIsAppendOnly,
+    ClaimFooting: FootingIsAppendOnly,
     ToolContract: ToolContractRewriteRefused,
     AuthorityChain: AuthorityChainRewriteRefused,
     ApprovalVersion: ApprovalVersionRewriteRefused,
@@ -159,6 +165,7 @@ GUARDED = {
     (ApprovalVersion, "deployment"): "approval_versions",
     (ApprovalVersion, "declared_by"): "declared_approval_versions",
     (RepairContract, "finding"): "repair_contracts",
+    (RepairVerification, "finding"): "repair_verifications",
     (AchillesScanResult, "deployment"): "achilles_scan_results",
     (AchillesScanRefusal, "deployment"): "achilles_scan_refusals",
     (econ.FinancialScenario, "supersedes"): "superseded_by",
@@ -226,6 +233,8 @@ class World:
         # asset and this evidence, resolved here once so that its build reads nothing.
         self.scoped = {n: self._finding(f"fp-scoped-{n}") for n in range(1, 10)}
         self.scope = self._scope(self.finding, self.asset)
+        # A claim version for each footing built, so that its build reads nothing.
+        self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         self.rows = {}
         for model, (build, _field, _value) in RECORDS.items():
             self.rows[model] = build(self, 1)
@@ -310,6 +319,22 @@ def _repair_contract(w, n):
     )
 
 
+def _repair_verification(w, n):
+    return RepairVerification(finding=w.finding, property=f"integrity-{n}", kind="root_fix", recorded_by=w.leaver)
+
+
+def _claim(deployment, n):
+    return AssuranceClaim.objects.create(
+        deployment=deployment, claim_type="ai_bom", statement="the BOM names every component",
+        fingerprint=f"{n:064x}", system_fingerprint="ab" * 32, policy_version="p1", environment="production",
+    )
+
+
+def _claim_footing(w, n, claim=None):
+    claim = claim or w.claims[n]
+    return ClaimFooting(claim=claim, deployment=claim.deployment, ran_on={str(w.asset.uuid): "cd" * 32}, rests_on=[])
+
+
 def _tool_contract(w, n):
     return ToolContract(
         deployment=w.dep, asset=w.asset, tool_kind="mcp_server", tool_identifier="crm-mcp", digest=f"{n:02x}" * 32,
@@ -388,6 +413,8 @@ def _scope_revision(w, n, finding=None, scope=None):
 RECORDS = {
     RoleGrant: (_role_grant, "role", "admin"),
     RepairContract: (_repair_contract, "prohibited_effect", "nothing"),
+    RepairVerification: (_repair_verification, "attack_retest", "failed"),
+    ClaimFooting: (_claim_footing, "rests_on", ["00000000-0000-4000-8000-000000000000"]),
     ToolContract: (_tool_contract, "digest", "ff" * 32),
     AuthorityChain: (_authority_chain, "digest", "sha256:" + "ff" * 32),
     ApprovalVersion: (_approval_version, "digest", "ff" * 32),
@@ -705,6 +732,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
         row = build(world, 6)
         if model is RepairContract:
             row.finding = world._finding("fp-elsewhere", deployment=world.other)
+        elif model is RepairVerification:
+            row.finding = world._finding("fp-verified-elsewhere", deployment=world.other)
+        elif model is ClaimFooting:
+            row = _claim_footing(world, 6, _claim(world.other, 6))
         elif model is RecoveryRecord:
             row = _recovery_record(world, 6, world._finding("fp-incident-elsewhere", deployment=world.other))
         elif model is IncidentScopeRevision:
@@ -720,6 +751,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
         elsewhere[model] = (row, _stored(row))
     gone = {model: row.pk for model, row in world.rows.items() if getattr(row, "deployment_id", 0) == world.dep.pk}
     gone[RepairContract] = world.rows[RepairContract].pk
+    gone[RepairVerification] = world.rows[RepairVerification].pk
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     assert set(gone) >= set(RECORDS) - {RoleGrant}

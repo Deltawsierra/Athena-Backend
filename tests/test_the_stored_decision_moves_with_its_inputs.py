@@ -283,3 +283,83 @@ def test_a_pause_landing_before_the_decision_support_read_is_published_as_the_pa
     row = Deployment.objects.values("decision", "decision_revision").get(pk=dep.pk)
     assert row["decision"] == Deployment.Decision.PAUSED
     assert (support["decision"], support["revision"]) == (row["decision"], row["decision_revision"])
+
+
+# ------------------------------------- a claim's footing, and a withdrawn claim (item 48)
+
+
+def _supported(dep, n=1):
+    return AssuranceClaim.objects.create(
+        deployment=dep, claim_type="ai_bom", statement=f"supported {n}", fingerprint=f"{n:064x}",
+        system_fingerprint="ab" * 32, policy_version="p1", environment="production",
+        status=AssuranceClaim.ClaimStatus.SUPPORTED,
+    )
+
+
+def _model(dep):
+    from assurance.models import Asset
+
+    return Asset.objects.create(
+        deployment=dep, kind=Asset.Kind.MODEL, name="assistant", identifier="assistant",
+        metadata={"model": "gpt-x", "adapter": "lora-a"},
+    )
+
+
+def test_a_recorded_footing_schedules_the_stored_decisions_refresh(monkeypatch):
+    from assurance import claim_footing
+    from assurance import signals
+
+    dep = _scanned("footing")
+    claim = _supported(dep)
+    scheduled = []
+    monkeypatch.setattr(signals, "schedule_decision_refresh", lambda pk, using=None: scheduled.append(pk))
+    claim_footing.record_footing(claim)
+    assert scheduled == [dep.pk]
+
+
+def test_a_withdrawn_claim_that_was_the_only_support_is_counted_nowhere_and_the_decision_stands():
+    """The value never moves (claims only cap the decision); the note and the
+    supporting list do. Live and stored agree before and after."""
+    from assurance import claim_footing
+
+    dep = _scanned("withdrawn")
+    model = _model(dep)
+    claim = _supported(dep)
+    claim_footing.record_footing(claim)
+    recompute_decision(dep)
+    before = decision_support(dep)
+    assert before["decision"] == Deployment.Decision.READY
+    assert [c["uuid"] for c in before["claims"]["supporting"]] == [str(claim.uuid)]
+    assert "withdrawn_not_counted" not in before["claims"]  # none withdrawn: published as before
+    assert before["note"] == "Ready, and supported by 1 current assurance claim(s) with no open retest."
+
+    model.metadata = {**model.metadata, "adapter": "lora-b"}
+    model.save(update_fields=["metadata"])  # a route change: the backstop refreshes the stored decision
+    dep.refresh_from_db()
+    after = decision_support(dep)
+    assert after["decision"] == before["decision"] == dep.decision == compute_decision(dep)
+    assert after["claims"]["supporting"] == []
+    assert after["claims"]["withdrawn_not_counted"] == 1
+    assert after["note"] == (
+        "Ready, and supported by no current assurance claim: "
+        "1 current claim version(s) left out as withdrawn, none counted."
+    )
+
+
+def test_a_narrowed_supporting_claim_is_counted_and_marked_narrowed():
+    from assurance import claim_footing
+
+    dep = _scanned("narrowed")
+    _model(dep)
+    claim = _supported(dep)
+    claim_footing.record_footing(claim)
+    from assurance.models import Asset
+
+    Asset.objects.create(deployment=dep, kind=Asset.Kind.MODEL, name="fallback", identifier="fallback",
+                         metadata={"model": "gpt-y"})
+    read = decision_support(dep)
+    assert read["claims"]["supporting"] == [{
+        "uuid": str(claim.uuid), "claim_type": "ai_bom", "status": "supported", "statement": "supported 1",
+        "standing": "narrowed",
+    }]
+    assert "withdrawn_not_counted" not in read["claims"]

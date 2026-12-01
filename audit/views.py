@@ -10,6 +10,8 @@ except Exception:  # noqa: BLE001 - a missing wheel and a broken native library 
     HTML = None
     WEASYPRINT_AVAILABLE = False
 
+from assurance.inert_export import disposition
+
 from .models import AuditLog
 from .serializers import AuditLogSerializer
 from accounts.permissions import IsAdmin, IsAdminOrAnalyst
@@ -26,7 +28,7 @@ class AuditLogPDFView(APIView):
         )
         pdf = HTML(string=html_string).write_pdf()
         response = HttpResponse(pdf, content_type="application/pdf")
-        response["Content-Disposition"] = 'inline; filename="audit_logs.pdf"'
+        response["Content-Disposition"] = disposition("audit_logs", "pdf", inline=True)
         return response
 
 
