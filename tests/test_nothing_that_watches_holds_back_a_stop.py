@@ -396,8 +396,18 @@ def test_a_revoke_answers_without_waiting_on_the_backstop(monkeypatch):
     assert response.status_code == 200, response.content
     assert AssuranceClaim.objects.get(pk=revoked.pk).status == Status.REVOKED
     assert refreshed == [], "the revoke's response waited on the after-commit backstop"
+    # Bundle 4: the revoke commits the decision HELD, never READY and never more
+    # permissive than the live one, and nothing runs after it. The first publishing read
+    # recomputes it.
+    from assurance.decision import UNRECOMPUTED_PREFIX, _worse, current_decision
+
     stored = Deployment.objects.get(pk=dep.pk)
-    assert stored.decision == decision_support(Deployment.objects.get(pk=dep.pk))["decision"]
+    live = decision_support(Deployment.objects.get(pk=dep.pk))["decision"]
+    assert (stored.decision_policy or "").startswith(UNRECOMPUTED_PREFIX), stored.decision_policy
+    assert stored.decision not in (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED)
+    assert _worse(stored.decision, live) == stored.decision, (stored.decision, live)
+    current_decision(stored)
+    assert Deployment.objects.get(pk=dep.pk).decision == live
 
 
 def test_a_contradiction_answers_without_waiting_on_the_backstop(monkeypatch):

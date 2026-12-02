@@ -204,9 +204,19 @@ def test_a_signed_outcome_whose_refresh_failed_can_be_posted_again(engine_keyrin
 def test_a_reader_while_a_claim_moves_sees_one_decision(monkeypatch):
     """The claim committed, then the refresh ran in a transaction of its own. A
     reader on another connection in between saw decision-support compute the capped
-    decision live under the revision the stored READY still held."""
+    decision live under the revision the stored READY still held.
+
+    Bundle 4 (a take-down commits before the decision it moved is recomputed) states the
+    invariant in the stop's order, read by a reader on another connection in three
+    windows: (1) before the take-down commits, the old state, live and stored agreeing;
+    (2) after it has answered and before any read, the claim taken down and the stored
+    decision HELD -- marked pending recompute, never READY, never its earlier value and
+    never more permissive than the live one; (3) after the first publishing read, which
+    recomputes it, one decision, live and stored agreeing. In no window a taken-down
+    claim beside a READY stored decision."""
     from assurance import views
     from assurance.claims import derive_claims
+    from assurance.decision import UNRECOMPUTED_PREFIX, _worse
 
     dep = _scanned()
     derive_claims(dep)
@@ -217,32 +227,65 @@ def test_a_reader_while_a_claim_moves_sees_one_decision(monkeypatch):
     claim = AssuranceClaim.objects.filter(deployment=dep, valid_to__isnull=True).first()
     client = _client()
     seen = {}
-    real = views.recompute_decision
 
-    def reader():
+    def read(window):
         # Another thread is another connection: it sees only what has committed.
         # It reads without opening a transaction of its own. The test database
         # runs every transaction as BEGIN IMMEDIATE, as the deployed SQLite does,
         # so a reader that opened one would wait for this writer -- which is
         # waiting for the reader.
-        try:
-            seen["live"] = compute_decision(Deployment.objects.get(pk=dep.pk))
-            seen["stored"] = Deployment.objects.values_list("decision", flat=True).get(pk=dep.pk)
-        finally:
-            connection.close()
+        def reader():
+            try:
+                row = Deployment.objects.values("decision", "decision_policy").get(pk=dep.pk)
+                seen[window] = {
+                    "live": compute_decision(Deployment.objects.get(pk=dep.pk)),
+                    "stored": row["decision"],
+                    "policy": row["decision_policy"] or "",
+                    "claim": AssuranceClaim.objects.values_list("status", flat=True).get(pk=claim.pk),
+                }
+            finally:
+                connection.close()
 
-    def a_reader_first(deployment, **kwargs):
         thread = threading.Thread(target=reader)
         thread.start()
         thread.join()
-        return real(deployment, **kwargs)
 
-    monkeypatch.setattr(views, "recompute_decision", a_reader_first)
+    real_move = views.apply_claim_transition
+
+    def a_reader_before_the_take_down(*args, **kwargs):
+        read("before")
+        return real_move(*args, **kwargs)
+
+    monkeypatch.setattr(views, "apply_claim_transition", a_reader_before_the_take_down)
     response = client.post(
         f"/api/assurance/claims/{claim.uuid}/transition/", {"to_status": "contradicted"}, format="json"
     )
     assert response.status_code == 200, response.content
-    assert seen == {"live": Deployment.Decision.READY, "stored": Deployment.Decision.READY}, seen
+    # The take-down has answered and nothing runs after it: the row is as it left it.
+    read("between")
+    # The first publishing read recomputes the held row.
+    assert client.get(f"/api/assurance/deployments/{dep.uuid}/").status_code == 200
+    read("after")
+    ready = (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED)
+    contradicted = AssuranceClaim.ClaimStatus.CONTRADICTED
+    # (1) Before the take-down commits: the old state, one decision.
+    before = seen["before"]
+    assert before["claim"] != contradicted, before
+    assert before["live"] == before["stored"] == Deployment.Decision.READY, before
+    # (2) Committed, not yet recomputed: the stop visible, the decision held.
+    between = seen["between"]
+    assert between["claim"] == contradicted, between
+    assert between["policy"].startswith(UNRECOMPUTED_PREFIX), between
+    assert between["stored"] not in ready and between["stored"] != before["stored"], between
+    assert _worse(between["stored"], between["live"]) == between["stored"], between
+    # (3) Recomputed: one decision again.
+    after = seen["after"]
+    assert after["claim"] == contradicted, after
+    assert after["live"] == after["stored"] == Deployment.Decision.NEEDS_REMEDIATION, after
+    assert not after["policy"].startswith(UNRECOMPUTED_PREFIX), after
+    # Never a taken-down claim beside a READY stored decision.
+    for window, read_ in seen.items():
+        assert not (read_["claim"] == contradicted and read_["stored"] in ready), (window, read_)
     assert one_decision(dep, client) == Deployment.Decision.NEEDS_REMEDIATION
 
 

@@ -45,7 +45,7 @@ REASSURANCE = re.compile(r"\b(clean(?:ed|ly)?|resolve[ds]?|secured?|safe(?:ly)?)
 TOP = ("schema", "deployment", "title", "status", "scenario", "input_digest", "rule", "period", "basis", "kinds",
        "measures", "assumptions", "not_measured", "digest")
 SCENARIO = {"uuid", "title", "simulation"}
-FIGURE = {"section", "label", "shown", "kind", "why", "measure"}
+FIGURE = {"section", "label", "shown", "kind", "why", "measure", "unit", "period", "standing"}
 MEASURE = {"kind", "amount", "currency", "period", "cumulative", "basis", "source"}
 INPUT = ("name", "unit", "currency", "low", "base", "high", "source_type", "evidence_ref", "effective_date",
          "withheld")

@@ -144,7 +144,8 @@ def test_every_amount_is_a_measure_of_its_kind_and_none_changed(deployment, peop
             expected.add(f"{line}.tail_reduction.{tail}.difference_of_percentiles")
             assert gap == {"section": line, "label": f"tail_reduction.{tail}.difference_of_percentiles",
                            "shown": f"USD {difference}", "kind": measures.MODELED_EXPOSURE, "measure": None,
-                           "why": roi_measures.DIFFERENCE_IS, "estimate": False}
+                           "why": roi_measures.DIFFERENCE_IS, "estimate": False,
+                           "unit": "USD", "period": None, "standing": em.ESTIMATED}
         assert block["risk_adjusted_roi"]["value"] == base["risk_adjusted_roi"]
         assert block["payback"]["value"] == base["payback"]
     for point, value in BASE["headline"]["first_year_investment"].items():

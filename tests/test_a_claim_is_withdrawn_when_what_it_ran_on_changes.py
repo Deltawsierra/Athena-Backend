@@ -304,17 +304,21 @@ STOPS = [Status.REVOKED, Status.CONTRADICTED]
 
 @pytest.mark.parametrize("stop", STOPS)
 def test_a_claims_stop_is_applied_before_any_footing_is_read(stop):
-    """By the order of the statements: the take-down's write of the claim row comes
-    before the decision's recompute reads any footing, in the take-down's transaction."""
+    """The take-down's write of the claim row comes before the decision's recompute reads
+    any footing. Since bundle 4 the recompute runs only after the take-down commits, so no
+    statement of the take-down names the footing table at all, and the answer says the
+    decision is held pending its recompute (here, inside the test's transaction, it runs
+    once that commits)."""
     dep, claim = _ready_with_footings()
     answer, sqls = _take_down(dep, claim, stop)
     assert answer.status_code == 200, answer.content
     assert AssuranceClaim.objects.get(pk=claim.pk).status == stop
     moved = [i for i, sql in enumerate(sqls) if _written(sql) == "ASSURANCE_ASSURANCECLAIM" and "status" in sql.lower()]
     footing = [i for i, sql in enumerate(sqls) if "claimfooting" in sql.lower()]
-    assert moved and footing, (moved, footing)
-    assert max(moved) < min(footing)
-    assert answer.data["decision_recomputed"] is True
+    assert moved and not footing, (moved, footing)
+    assert answer.data["decision_recomputed"] is False
+    assert answer.data["decision_pending_recompute"] is True
+    assert answer.data["decision"] not in (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED, None)
 
 
 def _table_gone():
@@ -338,9 +342,11 @@ def _row_malformed():
 @pytest.mark.parametrize("stop", STOPS)
 @pytest.mark.parametrize("fault", ["table-gone", "operational-error", "malformed-row"])
 def test_a_footing_that_cannot_be_read_never_touches_the_stop(monkeypatch, fault, stop):
-    """The decision's recompute meets a footing it cannot read: the take-down lands (200,
-    the claim taken down), the decision is held -- never READY, never left where it stood
-    -- and the answer says it could not be recomputed, as for any failed recompute."""
+    """A footing the decision cannot read: the take-down lands (200, the claim taken
+    down), the decision is held -- never READY, never left where it stood -- and the
+    answer says it is held pending its recompute. Since bundle 4 the take-down reads no
+    footing at all; the recompute after its commit meets the fault, and leaves the
+    decision held (tests/test_a_hung_recompute_never_holds_a_take_down.py)."""
     dep, claim = _ready_with_footings()
     {"table-gone": _table_gone, "operational-error": lambda: _statement_raises(monkeypatch),
      "malformed-row": _row_malformed}[fault]()
@@ -348,7 +354,8 @@ def test_a_footing_that_cannot_be_read_never_touches_the_stop(monkeypatch, fault
     assert answer.status_code == 200, answer.content
     assert AssuranceClaim.objects.get(pk=claim.pk).status == stop
     assert answer.data["decision_recomputed"] is False
-    assert "could not be recomputed" in answer.data["decision_unrecomputed"]
+    assert answer.data["decision_pending_recompute"] is True
+    assert "held" in answer.data["decision_unrecomputed"]
     dep.refresh_from_db()
     assert dep.decision == answer.data["decision"]
     assert dep.decision not in (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED, None)
@@ -370,11 +377,9 @@ def test_reading_the_footings_adds_no_statement_and_no_write_to_a_claims_stop(mo
         counts[reading] = len(sqls)
         written[reading] = sorted({t for t in map(_written, sqls) if t})
         named = [sql for sql in sqls if "claimfooting" in sql.lower()]
-        if reading == "with":
-            assert len(named) == 1 and named[0].lstrip().upper().startswith("SELECT")
-            assert "FOR UPDATE" not in named[0].upper()
-        else:
-            assert named == []
+        # Since bundle 4 the take-down reads no footing in either case: the recompute that
+        # reads them runs after its commit.
+        assert named == []
         monkeypatch.undo()
     assert counts["with"] == counts["without"], counts
     assert written["with"] == written["without"], written

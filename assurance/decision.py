@@ -409,6 +409,14 @@ def claim_decision_signal(deployment: Deployment, *, keyring=_READ_KEYRING, appr
     narrowed = {
         str(c.uuid) for c in supporting if standings[str(c.uuid)]["standing"] == claim_footing.NARROWED
     }
+    # Every current claim that does not stand plain current (withdrawn, narrowed,
+    # superseded), by uuid: the briefs of the claims that cap the decision say it, so a
+    # count of them is never read as counting a claim the decision left out.
+    not_plain = {
+        str(c.uuid): standings[str(c.uuid)]["standing"]
+        for c in current
+        if standings[str(c.uuid)]["standing"] != claim_footing.CURRENT
+    }
 
     cap = _claim_cap(
         {
@@ -450,6 +458,7 @@ def claim_decision_signal(deployment: Deployment, *, keyring=_READ_KEYRING, appr
         # a deployment with neither publishes what it always did.
         **({"withdrawn": withdrawn} if withdrawn else {}),
         **({"narrowed": narrowed} if narrowed else {}),
+        **({"standings": not_plain} if not_plain else {}),
     }
 
 
@@ -774,6 +783,14 @@ def compute_decision(
         # deployment can change the answer.
         return Deployment.Decision.PAUSED
     return decide(parts if parts is not None else read_decision_parts(deployment, keyring=keyring))
+
+
+def _standing_brief(claim: AssuranceClaim, signal: dict) -> dict:
+    """:func:`_claim_brief`, with the claim's standing (assurance.claim_footing) where it
+    is not plain current. Read from what :func:`claim_decision_signal` computed: no
+    statement of its own."""
+    standing = signal.get("standings", {}).get(str(claim.uuid))
+    return {**_claim_brief(claim), **({"standing": standing} if standing else {})}
 
 
 def _claim_brief(claim: AssuranceClaim) -> dict:
@@ -1187,9 +1204,12 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
         "claims": {
             "has_claims": signal["has_claims"],
             "retest_pending": signal["retest_pending"],
-            "contradicted": [_claim_brief(c) for c in signal["contradicted"]],
-            "stale": [_claim_brief(c) for c in signal["stale"]],
-            "unknown": [_claim_brief(c) for c in signal["unknown"]],
+            # Each marked with its standing where it is not plain current (withdrawn,
+            # narrowed, superseded), as `supporting` marks narrowed: a deployment with
+            # none publishes what it always did.
+            "contradicted": [_standing_brief(c, signal) for c in signal["contradicted"]],
+            "stale": [_standing_brief(c, signal) for c in signal["stale"]],
+            "unknown": [_standing_brief(c, signal) for c in signal["unknown"]],
             "legally_stale": [_claim_brief(c) for c in signal["legally_stale"]],
             "unread_conditions": [
                 {"uuid": str(c.uuid), "state": c.state, "kind": c.kind, "subject": c.subject,
@@ -1226,6 +1246,44 @@ class TransactionLostInHook(Exception):
     runs the recompute again without it."""
 
 
+class DecisionMovedWhileRead(Exception):
+    """A decision computed from inputs read with no transaction open was NOT written:
+    the row it was read from has been written since (``recompute_decision(read_first=
+    ...)``). Nothing was written; the caller reads again, or leaves the decision held."""
+
+
+@dataclass(frozen=True)
+class ReadFirst:
+    """A decision computed BEFORE its write, from inputs read with no write transaction
+    open (:func:`recompute_decision_read_first`), and the row it was read from.
+
+    ``row``: the decision columns as read (:func:`_as_read`); ``in_force``: the decision
+    in force and its revision, as read; ``decision`` and the ``parts``, ``keyring`` and
+    ``pin`` it was computed from (``parts`` and ``pin`` None for a pause, which reads
+    nothing)."""
+
+    row: tuple
+    in_force: tuple
+    decision: str | None
+    parts: DecisionParts | None
+    keyring: object
+    pin: str | None
+
+
+def _as_read(row: Deployment) -> tuple:
+    """The decision columns of ``row``: what a write computed from a read of it requires
+    to be unchanged. Every write of them -- a recompute, a hold, another take-down's
+    hold, a refresh -- goes through :func:`recompute_decision`, which rewrites the policy
+    column; a hold names its own token there (:func:`recompute_decision_read_first`)."""
+    return (
+        row.decision,
+        row.decision_revision,
+        row.decision_policy,
+        row.decision_keyring,
+        row.decision_valid_until,
+    )
+
+
 #: Where a stored decision is held when it could not be recomputed
 #: (``recompute_decision(unrecomputed=...)``): the state this vocabulary already reads
 #: an input nobody can read as -- a declared precondition that cannot be read, or
@@ -1250,6 +1308,8 @@ def recompute_decision(
     after_claim: str | None = None,
     also_in_transaction=None,
     unrecomputed: str | None = None,
+    unrecomputed_at_least: str | None = None,
+    read_first: ReadFirst | None = None,
 ) -> str | None:
     """Compute and persist the deployment's decision. Returns the new decision
     (``None`` for a deployment neither findings nor claims have assessed).
@@ -1309,12 +1369,21 @@ def recompute_decision(
     and is never a stamp, so the first publishing read recomputes it, and while that
     cannot either the read fails rather than publish a decision nothing computed.
     Through this writer, as every write of the decision columns is.
+
+    ``read_first``: the decision computed already, from inputs read with NO write
+    transaction open (:func:`recompute_decision_read_first`). Nothing is read here but
+    the row and its log head: the decision is written only if the row is still as it
+    was read -- its decision columns and the decision in force -- and otherwise
+    :class:`DecisionMovedWhileRead` is raised and nothing is written. The write is the
+    same as any recompute's.
     """
     from . import observed_outcomes
     from .revision import accept_transition, decision_in_force
 
     with transaction.atomic():
         locked = Deployment.objects.select_for_update().get(pk=deployment.pk)
+        if read_first is not None and _as_read(locked) != read_first.row:
+            raise DecisionMovedWhileRead(deployment.pk)
         # Another writer's decision stays recognisable unless this caller brought it
         # current, and no recompute of that writer's has landed since it did.
         foreign = locked.decision is not None and not stamped_in_force(locked)
@@ -1325,8 +1394,10 @@ def recompute_decision(
         # from it and the move is made from it, so the two cannot disagree, and a
         # row behind its log is repaired -- and reported -- once.
         in_force = decision_in_force(locked)
+        if read_first is not None and (in_force.decision, in_force.revision) != read_first.in_force:
+            raise DecisionMovedWhileRead(deployment.pk)
         hold_pause = in_force.decision == Deployment.Decision.PAUSED if paused is None else paused
-        keyring = observed_outcomes.trusted_keyring()
+        keyring = read_first.keyring if read_first is not None else observed_outcomes.trusted_keyring()
         # ONE read of the keyring: the decision is computed under it and stamped
         # with it. Three reads (here, inside the composition, and in the
         # fingerprint) could each see a different file mid-rotation, and a READY
@@ -1344,10 +1415,24 @@ def recompute_decision(
         # A decision held where no recompute could reach (`unrecomputed`) reads no input
         # and no rule, as a pause does not.
         reads = not hold_pause and unrecomputed is None
-        pin = _current_policy_pin() if reads else None
-        parts = _read_inputs_once(locked, keyring) if reads else None
-        if unrecomputed is not None:
-            decision = Deployment.Decision.PAUSED if hold_pause else _worse(in_force.decision, UNRECOMPUTED_HOLD)
+        if read_first is not None:
+            # Read before this transaction, from the row as it still stands: nothing
+            # is read under the lock.
+            pin, parts = read_first.pin, read_first.parts
+        else:
+            pin = _current_policy_pin() if reads else None
+            parts = _read_inputs_once(locked, keyring) if reads else None
+        if read_first is not None and unrecomputed is None:
+            decision = read_first.decision
+        elif unrecomputed is not None:
+            # ``unrecomputed_at_least``: a floor the caller knows from the rules alone (a
+            # contradiction's cap), so the hold is never more permissive than the
+            # decision the recompute will reach.
+            decision = (
+                Deployment.Decision.PAUSED
+                if hold_pause
+                else _worse(_worse(in_force.decision, UNRECOMPUTED_HOLD), unrecomputed_at_least)
+            )
         else:
             decision = compute_decision(locked, paused=hold_pause, parts=parts, keyring=keyring)
         moved = accept_transition(locked, to_decision=decision, in_force=in_force)
@@ -1416,7 +1501,7 @@ def _read_inputs_once(locked: Deployment, keyring) -> DecisionParts:
         return read_decision_parts(locked, keyring=keyring)
 
 
-def hold_unrecomputed(deployment: Deployment, *, reason: str) -> str | None:
+def hold_unrecomputed(deployment: Deployment, *, reason: str, at_least: str | None = None) -> str | None:
     """Hold ``deployment``'s stored decision where a recompute could not reach it, and
     return the decision held: the one writer's ``unrecomputed`` move
     (:func:`recompute_decision`), which reads no input and applies no rule.
@@ -1424,7 +1509,137 @@ def hold_unrecomputed(deployment: Deployment, *, reason: str) -> str | None:
     Its own name because it is not the refresh: a take-down whose recompute failed
     holds the decision through this, and the recompute's failure -- a table the
     decision reads that cannot be read, a rule that raises -- is not this one's."""
-    return recompute_decision(deployment, unrecomputed=reason)
+    return recompute_decision(deployment, unrecomputed=reason, unrecomputed_at_least=at_least)
+
+
+def recompute_decision_read_first(
+    deployment: Deployment,
+    *,
+    rounds: int | None = None,
+    hold_reason: str | None = None,
+    mark: str | None = None,
+    brought_current: bool = False,
+) -> tuple[str | None, str | None]:
+    """Recompute ``deployment``'s held decision reading every input with NO write
+    transaction open, then write it in ONE short transaction, and only if the row is
+    unchanged since it was read (``recompute_decision(read_first=...)``). Returns
+    ``(decision, why not)``: ``why not`` is None when the decision was recomputed --
+    here, or by another recompute that landed after the hold this one read from.
+
+    :func:`recompute_decision` reads every input under the row lock, inside the
+    transaction that writes it; on SQLite that is the whole database's write lock
+    (BEGIN IMMEDIATE), so every other write -- a stop's among them -- waited for the
+    whole read. Here the lock is held only for the write.
+
+    The read is compared against a hold that names a token of its own in the policy
+    column (``unrecomputed:<hold_reason><mark><token>``): a take-down's hold carries
+    one; where the row carries none, one is placed first (a hold reads no input). Every
+    write of the decision columns rewrites that column, so a write that lands between
+    this read and its write -- another take-down's hold, a refresh after an input
+    moved, even one that leaves the decision where it stood -- is seen, and this one is
+    not written. Then the row is read again, for at most ``rounds`` reads. A token
+    replaced by a recompute that is not a hold is a recompute that read every input
+    under its lock after the hold: the decision is current, and nothing more is done.
+    Where none can land, the decision is left held -- never READY, never better than it
+    stood -- and its first publishing read recomputes it (:func:`current_decision`).
+
+    Inside a caller's open transaction there is no lock to keep the read out of: this
+    is :func:`recompute_decision`.
+
+    ``rounds``, ``hold_reason`` and ``mark`` default to :mod:`assurance.revision`'s
+    ``READ_FIRST_ROUNDS``, ``HELD_FOR_RECOMPUTE`` and ``HOLD_TOKEN_MARK``.
+    ``brought_current`` is :func:`recompute_decision`'s."""
+    from django.db import connection
+
+    from .revision import HELD_FOR_RECOMPUTE, HOLD_TOKEN_MARK, READ_FIRST_ROUNDS
+
+    rounds = READ_FIRST_ROUNDS if rounds is None else rounds
+    hold_reason = HELD_FOR_RECOMPUTE if hold_reason is None else hold_reason
+    mark = HOLD_TOKEN_MARK if mark is None else mark
+    if connection.in_atomic_block:
+        return recompute_decision(deployment, brought_current=brought_current), None
+    seen = False
+    row = None
+    for attempt in range(rounds + 1):
+        row = _read_with_its_log_head(deployment.pk)
+        if seen and not (row.decision_policy or "").startswith(UNRECOMPUTED_PREFIX):
+            # The token this read from was replaced by a recompute that is not a hold.
+            _level_with(deployment)
+            return row.decision, None
+        if attempt == rounds:
+            break
+        if not _held_with_a_token(row, mark):
+            hold_unrecomputed(row, reason=f"{hold_reason}{mark}{uuid.uuid4().hex[:16]}")
+            row = _read_with_its_log_head(deployment.pk)
+            if not _held_with_a_token(row, mark):
+                continue
+        seen = True
+        computed = _read_first(row)
+        try:
+            decision = recompute_decision(row, read_first=computed, brought_current=brought_current)
+        except DecisionMovedWhileRead:
+            continue
+        _level_with(deployment)
+        return decision, None
+    why = f"moved_while_read_x{rounds}"
+    logger.warning(
+        "deployment %s: the decision's recompute read its inputs %s times and the row moved each time before "
+        "its write; it is left held at %s, and its first publishing read recomputes it",
+        deployment.pk,
+        rounds,
+        row.decision if row is not None else None,
+    )
+    _level_with(deployment)
+    return deployment.decision, why
+
+
+def _level_with(deployment: Deployment) -> None:
+    """``deployment``, the caller's instance, brought to the decision columns as they
+    stand, level with its transition log."""
+    deployment.refresh_from_db(
+        fields=["decision", "decision_revision", "decision_keyring", "decision_valid_until", "decision_policy"]
+    )
+    deployment.logged_revision = deployment.decision_revision
+
+
+def _held_with_a_token(row: Deployment, mark: str) -> bool:
+    """Whether ``row`` holds a decision held by a hold that named a token of its own."""
+    policy = row.decision_policy or ""
+    return policy.startswith(UNRECOMPUTED_PREFIX) and mark in policy
+
+
+def _read_with_its_log_head(pk) -> Deployment:
+    """Deployment ``pk`` with the head of its transition log, read in ONE statement
+    (:func:`assurance.revision.logged_head`), no lock: the decision in force is read
+    off one moment of the row and its log."""
+    from .revision import logged_head
+
+    return Deployment.objects.annotate(**logged_head()).get(pk=pk)
+
+
+def _read_first(row: Deployment) -> ReadFirst:
+    """Every input of ``row``'s decision, read with no write transaction open, and the
+    decision they imply -- as :func:`recompute_decision` computes it under its lock:
+    the pause in force decides alone and reads nothing; else the rules' pin before the
+    inputs, and the inputs once (:func:`_read_inputs_once`)."""
+    from . import observed_outcomes
+    from .revision import in_force_of
+
+    in_force = in_force_of(row.decision, row.decision_revision, row.logged_revision, row.logged_decision)
+    hold_pause = in_force[0] == Deployment.Decision.PAUSED
+    keyring = observed_outcomes.trusted_keyring()
+    pin = parts = None
+    if not hold_pause:
+        pin = _current_policy_pin()
+        parts = _read_inputs_once(row, keyring)
+    return ReadFirst(
+        row=_as_read(row),
+        in_force=tuple(in_force),
+        decision=compute_decision(row, paused=hold_pause, parts=parts, keyring=keyring),
+        parts=parts,
+        keyring=keyring,
+        pin=pin,
+    )
 
 
 def _current_policy_pin() -> str:
@@ -1660,7 +1875,15 @@ def _bring_current_after_another_writer(deployment: Deployment) -> None:
     )
     # Stamped here only with no watch to read; else the refresh stamps it once it has
     # read them, and until then the next read tries again.
-    recompute_decision(deployment, brought_current=not watches)
+    if (getattr(deployment, "decision_policy", None) or "").startswith(UNRECOMPUTED_PREFIX):
+        # A decision held where nothing recomputed it -- a take-down's, which starts no
+        # recompute of its own: read with NO write transaction open, and written in one
+        # short one only if the row is unchanged since; else it stays held, never READY,
+        # and is published held (:func:`recompute_decision_read_first`). Read under the
+        # write lock, this read held back every stop made meanwhile.
+        recompute_decision_read_first(deployment, brought_current=not watches)
+    else:
+        recompute_decision(deployment, brought_current=not watches)
     if watches:
         schedule_decision_refresh(deployment.pk)
         deployment.refresh_from_db(
