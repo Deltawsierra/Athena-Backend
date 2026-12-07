@@ -47,7 +47,6 @@ from dataclasses import dataclass
 from decimal import Decimal, InvalidOperation
 
 from mythos_core import measures
-from mythos_core import status as core_status
 
 #: What each of the core's eight kinds means, in the core's words (the table of
 #: ``mythos_core.measures``' own docstring;
@@ -279,6 +278,11 @@ def standing_of(figure: Figure, *, estimated: frozenset[str] = frozenset()) -> s
     return UNKNOWN
 
 
+#: The status vocabulary's ``observed`` (``mythos_core.status.OBSERVED``), spelled here so
+#: this module imports nothing of the core but ``measures``; a test holds it to the core's.
+OBSERVED_BASIS = "observed"
+
+
 def basis_establishes_a_booking(basis: object) -> bool:
     """Whether a measure's ``basis`` can establish that its amount was booked: a snapshot
     reference (``mythos_core.measures.SourceReference``: the snapshot and its content hash,
@@ -287,7 +291,7 @@ def basis_establishes_a_booking(basis: object) -> bool:
     not know -- cannot, and is never read as one that can."""
     if type(basis) is measures.SourceReference:
         return True
-    return type(basis) is str and basis == core_status.OBSERVED
+    return type(basis) is str and basis == OBSERVED_BASIS
 
 
 def _basis_served(basis: object) -> object:

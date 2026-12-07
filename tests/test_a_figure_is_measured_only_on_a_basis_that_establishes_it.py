@@ -41,6 +41,7 @@ NOT_OBSERVED = sorted({*core_status.BASES, *lexicon.EVIDENCE_TYPES} - {core_stat
 
 def test_the_core_takes_the_two_new_bases_as_a_measures_basis():
     assert core_status.BASES == ("observed", "inferred", "reported", "simulated")
+    assert em.OBSERVED_BASIS == core_status.OBSERVED
     assert {"reported", "simulated", "inferred"} <= set(NOT_OBSERVED)
     for basis in core_status.BASES:
         assert _booked_on(basis).measure.basis == basis
