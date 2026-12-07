@@ -236,7 +236,14 @@ def test_every_observed_effect_vector_goes_through_the_intake(service, trust, at
             expected = exc.code
         else:
             raise AssertionError(f"the core accepts an invalid vector: {case['why']}")
-        assert case.get("code", expected) == expected, case["why"]
+        recorded = case.get("code", expected)
+        if isinstance(case["evidence"], dict) and case["evidence"].get("schema") in core.EVIDENCE_SCHEMAS[5:]:
+            # Mythos-Core#93 (the lead's ruling on v6, as the core's own test holds it): the v5
+            # file's case "a schema this module does not know" names v6, which is now defined.
+            # It was refused unknown_schema and is refused wrong_fields: still refused.
+            assert (name, recorded) == ("observed-effect-v5.json", "unknown_schema"), case["why"]
+            recorded = "wrong_fields"
+        assert recorded == expected, case["why"]
         refused = _post_effect(service, dep, _wire(v["envelope"]), case["evidence"])
         assert refused.status_code == 400, (case["why"], refused.content[:300])
         assert _code(_refusal(refused)) == expected, (case["why"], _refusal(refused)[:200])
