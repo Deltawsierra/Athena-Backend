@@ -38,7 +38,7 @@ leaves the revoke served. ``assurance/urls.py`` imports it in a guard of its own
 
 from __future__ import annotations
 
-from django.db import DatabaseError
+from django.db import DatabaseError, transaction
 from django.urls import path
 from rest_framework import permissions, status
 from rest_framework.exceptions import NotFound, PermissionDenied
@@ -82,6 +82,13 @@ class OverrideRevokeView(APIView):
     permission_classes = [permissions.IsAuthenticated]
     # No parser: DRF never reads the body, so no body is refused (400, 413, 415).
     parser_classes: list = []
+
+    @classmethod
+    def as_view(cls, **initkwargs):
+        """A stop route (``safety.stops.STOP_ROUTES``): never wrapped in a request
+        transaction (``ATOMIC_REQUESTS``), which would wait for the write lock at the start
+        of the request. The revocation is one insert of its own."""
+        return transaction.non_atomic_requests(super().as_view(**initkwargs))
 
     def post(self, request, uuid, override):
         if not _privileged(request.user):

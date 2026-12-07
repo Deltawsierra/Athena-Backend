@@ -1,3 +1,4 @@
+from django.db import transaction
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from accounts.views import UserViewSet
@@ -7,7 +8,20 @@ app_name = "accounts"
 router = DefaultRouter()
 router.register(r"users", UserViewSet, basename="user")
 
+#: The stop routes here (safety.stops.STOP_ROUTES): a demotion and an account's removal.
+#: Never wrapped in a request transaction (ATOMIC_REQUESTS): wrapped, each would open the
+#: request's transaction, and on SQLite wait for the database's write lock, before its
+#: view ran. The removal deletes in its own atomic() block, and a deactivation writes in
+#: its own; a role change is one UPDATE, and a promotion's grant record (not a stop)
+#: follows it in a write of its own, as it does wherever requests are not wrapped.
+NON_ATOMIC_STOP_ROUTES = frozenset({"user-set-role", "user-detail"})
+
+_routed = router.urls
+for _pattern in _routed:
+    if getattr(_pattern, "name", None) in NON_ATOMIC_STOP_ROUTES:
+        transaction.non_atomic_requests(_pattern.callback)
+
 urlpatterns = [
-    path("", include(router.urls)),
+    path("", include(_routed)),
 ]
 

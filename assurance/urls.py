@@ -109,7 +109,13 @@ router.register(r"retest-requirements", RetestRequirementViewSet, basename="rete
 #: this is deployed (ATOMIC_REQUESTS), the take-down would commit only at the end of the
 #: request, and the commit it orders first would not come first. Nothing else the route
 #: does needs the request's transaction: its writes are its own atomic() blocks.
-NON_ATOMIC_STOP_ROUTES = frozenset({"claim-transition"})
+#: The pause (``deployment-recompute``) and the dispatch kill switch
+#: (``deployment-dispatch-policy``) are stop routes too (safety.stops.STOP_ROUTES):
+#: wrapped, each would open the request's transaction, and on SQLite wait for the
+#: database's write lock, before its view ran. Each writes in its own atomic() blocks
+#: (the pause through ``recompute_decision``, the switch in one save), and what runs
+#: after the pause's commit (its owed dispatch) runs after it.
+NON_ATOMIC_STOP_ROUTES = frozenset({"claim-transition", "deployment-recompute", "deployment-dispatch-policy"})
 
 _routed = router.urls
 for _pattern in _routed:
