@@ -43,6 +43,8 @@ side to keep it query-light. Deterministic for a fixed ``now``.
 
 from __future__ import annotations
 
+from django.utils import timezone
+
 from .change import EVIDENCE_TTL_DAYS, change_status, is_stale
 
 # Ordinal operational-readiness band — a qualitative read of how well the
@@ -80,9 +82,17 @@ def _evidence_freshness(findings, now) -> dict:
     against :data:`assurance.change.EVIDENCE_TTL_DAYS`). Surfaces the stale count
     rather than hiding it; the ratio is None when there are no findings to age —
     never a fake "100% current"."""
-    total = stale = 0
+    from .roi import NO_FINDINGS, ratio_basis
+
+    total = stale = unknown = 0
+    at = now or timezone.now()
     for finding in findings:
         total += 1
+        if finding.last_seen is None or finding.last_seen > at:
+            # Its age cannot be read: never observed, or observed after this read's
+            # clock. ``is_stale`` reads it not stale, so the ratio counts it current, as
+            # it always did; ``unknown`` says how many.
+            unknown += 1
         if is_stale(finding, now):
             stale += 1
     current = total - stale
@@ -90,9 +100,13 @@ def _evidence_freshness(findings, now) -> dict:
         "total": total,
         "current": current,
         "stale": stale,
+        # Findings whose age could not be read (never observed, or observed after
+        # this read's clock): counted in ``current`` above, as before.
+        "unknown": unknown,
         "ttl_days": EVIDENCE_TTL_DAYS,
         # Fraction of findings whose evidence is still current. None with no basis.
         "freshness_ratio": _ratio(current, total),
+        "freshness_ratio_basis": ratio_basis(current, total, unknown, none_because=NO_FINDINGS),
     }
 
 
@@ -102,10 +116,17 @@ def _change_backlog(findings, latest_seen) -> dict:
     ``new`` and ``cleared`` findings are what moved — the reassessment backlog;
     ``recurring`` is steady state. No new drift metric is invented — this only
     tallies the existing change states."""
+    from .roi import NO_FINDINGS, ratio_basis
+
     by_status: dict[str, int] = {"new": 0, "recurring": 0, "cleared": 0}
-    total = 0
+    total = unknown = 0
     for finding in findings:
         total += 1
+        if finding.first_seen is None or finding.last_seen is None or finding.first_seen > finding.last_seen:
+            # Its change cannot be read from its own timestamps (one missing, or seen
+            # last before it was seen first); it is tallied where ``change_status`` puts
+            # it, as before, and named in the basis.
+            unknown += 1
         status = change_status(finding, latest_seen)
         by_status[status] = by_status.get(status, 0) + 1
     # What changed (appeared or stopped being reported) is what needs a fresh look;
@@ -120,6 +141,7 @@ def _change_backlog(findings, latest_seen) -> dict:
         "needs_reassessment": needs_reassessment,
         # Fraction of findings flagged as changed/needing reassessment. None with no basis.
         "needs_reassessment_ratio": _ratio(needs_reassessment, total),
+        "needs_reassessment_ratio_basis": ratio_basis(needs_reassessment, total, unknown, none_because=NO_FINDINGS),
     }
 
 
@@ -211,8 +233,10 @@ def assess_operational(deployment, *, now=None) -> dict:
             "current_evidence": freshness["current"],
             "stale_evidence": freshness["stale"],
             "freshness_ratio": freshness["freshness_ratio"],
+            "freshness_ratio_basis": freshness["freshness_ratio_basis"],
             "needs_reassessment": change_backlog["needs_reassessment"],
             "needs_reassessment_ratio": change_backlog["needs_reassessment_ratio"],
+            "needs_reassessment_ratio_basis": change_backlog["needs_reassessment_ratio_basis"],
             "open_remediation": remediation["open"],
             "resolved_remediation": remediation["resolved"],
             "decision": deployment.decision,

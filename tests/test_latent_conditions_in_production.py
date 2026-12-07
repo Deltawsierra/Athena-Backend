@@ -470,7 +470,7 @@ def test_a_revoke_evaluates_no_condition_before_or_after_it_commits(
     condition on the deployment inline, before it could commit -- 2.3 seconds with a
     hundred principal conditions over three hundred tools. Then it read them once it
     had committed -- still before its response, which waited 0.7 s on 5,000 watches.
-    Now the revoke recomputes the decision in its own transaction and answers; it
+    Now the revoke holds the decision, answers, and recomputes it after it commits; it
     changes nothing a watch reads, so nothing evaluates them for it."""
     with django_capture_on_commit_callbacks(execute=True):  # the set-up commits
         dep = _ready()
@@ -491,7 +491,7 @@ def test_a_revoke_evaluates_no_condition_before_or_after_it_commits(
         assert revoked.status_code == 200, revoked.content
         assert observed == [], "a condition was evaluated inside the revoke"
         dep.refresh_from_db()
-        assert dep.decision == Deployment.Decision.READY, "the decision is still recomputed in the revoke"
+        assert (dep.decision, (dep.decision_policy or "")[:13]) == (Deployment.Decision.NEEDS_MORE_EVIDENCE, "unrecomputed:")
 
     assert not any(isinstance(h, signals._RefreshAfterCommit) and h.deployment_id == dep.pk for h in hooks)
     for hook in hooks:  # the revoke commits

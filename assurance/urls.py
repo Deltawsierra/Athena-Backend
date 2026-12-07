@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from django.db import transaction
 from rest_framework.routers import DefaultRouter
 
 from .views import (
@@ -102,8 +103,21 @@ router.register(r"unknowns", UnknownViewSet, basename="unknown")
 router.register(r"claims", ClaimViewSet, basename="claim")
 router.register(r"retest-requirements", RetestRequirementViewSet, basename="retest-requirement")
 
+#: The routes whose stop must commit on its own, whatever wraps a request: a claim's
+#: take-down commits the claim and the decision held, and recomputes the decision after
+#: that commit (assurance.views._take_down). Were requests wrapped in a transaction where
+#: this is deployed (ATOMIC_REQUESTS), the take-down would commit only at the end of the
+#: request, and the commit it orders first would not come first. Nothing else the route
+#: does needs the request's transaction: its writes are its own atomic() blocks.
+NON_ATOMIC_STOP_ROUTES = frozenset({"claim-transition"})
+
+_routed = router.urls
+for _pattern in _routed:
+    if getattr(_pattern, "name", None) in NON_ATOMIC_STOP_ROUTES:
+        transaction.non_atomic_requests(_pattern.callback)
+
 urlpatterns = (
-    router.urls
+    _routed
     + economics_urlpatterns
     + economics_scenario_urlpatterns
     + economics_report_urlpatterns

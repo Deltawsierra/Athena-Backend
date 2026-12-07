@@ -146,7 +146,7 @@ def figures_of(figures: dict, runs: Runs) -> list[em.Figure]:
         reduction = block.get(REDUCTION)
         if isinstance(reduction, str) and reduction.startswith("-"):
             held.append(em.Figure(line, REDUCTION, f"{runs.reduction.currency} {reduction}",
-                                  measures.MODELED_EXPOSURE, None, NEGATIVE_IS))
+                                  measures.MODELED_EXPOSURE, None, NEGATIVE_IS, unit=runs.reduction.currency))
         else:
             put(REDUCTION, reduction, measures.MODELED_EXPOSURE, runs.reduction)
         for point in POINTS:
@@ -159,14 +159,17 @@ def figures_of(figures: dict, runs: Runs) -> list[em.Figure]:
             if part.get("difference_of_percentiles") is not None:
                 held.append(em.Figure(line, f"tail_reduction.{tail}.difference_of_percentiles",
                                       f"{runs.current.currency} {part['difference_of_percentiles']}",
-                                      measures.MODELED_EXPOSURE, None, DIFFERENCE_IS))
+                                      measures.MODELED_EXPOSURE, None, DIFFERENCE_IS, unit=runs.current.currency))
     return held
 
 
 def served(held: list[em.Figure]) -> list[dict]:
     """Every figure as data (:func:`.exposure_measures.served`), each saying whether it
     is an estimate of a cost."""
-    return [{**entry, "estimate": entry["kind"] == measures.REMEDIATION_EXPENSE} for entry in em.served(held)]
+    return [
+        {**entry, "estimate": entry["kind"] == measures.REMEDIATION_EXPENSE}
+        for entry in em.served(held, estimated=frozenset({measures.REMEDIATION_EXPENSE}))
+    ]
 
 
 def pairs_of(held: list[em.Figure]) -> list[dict]:

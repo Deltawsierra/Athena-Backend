@@ -47,6 +47,22 @@ from .models import DecisionTransition, Deployment
 
 logger = logging.getLogger(__name__)
 
+#: Why a take-down holds its decision: pending the recompute its first publishing read
+#: makes. The policy column then reads ``unrecomputed:pending_recompute#<token>``.
+HELD_FOR_RECOMPUTE = "pending_recompute"
+
+#: What sets a hold's own token apart in its policy column: a recompute that read its
+#: inputs with no write transaction open writes only if the row still names that token
+#: (:func:`assurance.decision.recompute_decision_read_first`), and every other write of
+#: the decision columns rewrites it.
+HOLD_TOKEN_MARK = "#"
+
+#: How many times a recompute that reads its inputs with no write transaction open
+#: reads them before it leaves the decision held: each read whose row was written before
+#: its own write is read again. Fixed and small: a row that keeps moving is one other
+#: writers keep writing, and a held decision is never READY.
+READ_FIRST_ROUNDS = 3
+
 
 class StaleDecisionRead(RuntimeError):
     """A fenced read found a revision older than the one the caller requires.

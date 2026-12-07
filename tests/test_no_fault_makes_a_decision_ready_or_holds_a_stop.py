@@ -1164,28 +1164,17 @@ def test_no_fault_holds_a_pause(fault, chaos):
     assert answer.json()["decision"] == D.PAUSED, answer.json()
 
 
-#: What each take-down's answer says of the decision it moved, per fault:
-#: ("recomputed", None), or ("held", the words naming what the recompute met) -- held
-#: where no recompute reached it (decision.hold_unrecomputed).
-TAKE_DOWN = {
-    "findings-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "retests-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "latent-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "coverage-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "chains-read-raises": ("held", "could not be recomputed (OperationalError)"),
-    "policy-unreadable-or-garbage": ("recomputed", None),
-    "policy-changes-mid-evaluation": ("recomputed", None),
-    "keyring-unreadable": ("recomputed", None),
-    "engine-unreachable": ("recomputed", None),
-    "engine-answers-garbage": ("recomputed", None),
-    "engine-answers-partly-garbage": ("recomputed", None),
-    "engine-answers-slowly": ("recomputed", None),
-    "composition-raises": ("held", "could not be recomputed (RuntimeError)"),
-    "coverage-record-corrupted": ("recomputed", None),
-    "clock-steps-back": ("recomputed", None),
-    "clock-reads-nan": ("recomputed", None),
-    "connector-state-stale": ("recomputed", None),
-}
+#: What each take-down's answer says of the decision it moved, per fault. Since bundle 4
+#: a take-down commits with the decision held and recomputes it only after its commit,
+#: so under every fault its answer is the same: held, pending its recompute. (Before,
+#: per fault: "recomputed", or "held" naming what the in-transaction recompute met.)
+PENDING = "pending its recompute"
+TAKE_DOWN = {fault: ("held", PENDING) for fault in (
+    "findings-read-raises", "retests-read-raises", "latent-read-raises", "coverage-read-raises",
+    "chains-read-raises", "policy-unreadable-or-garbage", "policy-changes-mid-evaluation", "keyring-unreadable",
+    "engine-unreachable", "engine-answers-garbage", "engine-answers-partly-garbage", "engine-answers-slowly",
+    "composition-raises", "coverage-record-corrupted", "clock-steps-back", "clock-reads-nan", "connector-state-stale",
+)}
 
 
 @pytest.mark.parametrize("fault", _tested("revoke/contradict"))
@@ -1208,16 +1197,16 @@ def test_no_fault_holds_a_revoke_or_a_contradiction(fault, chaos):
     for what, took, answer in (("revoke", revoke_took, revoke), ("contradiction", contradict_took, contradict)):
         assert took < STOP_WITHIN_S, f"{fault}: the {what} took {took:.3f}s"
         assert answer.status_code == 200, f"{fault}: the {what} answered {answer.status_code}: {answer.content[:300]}"
-    # Each answer says what became of the decision: recomputed, or held -- never
-    # READY -- naming what the recompute met.
+    # Each answer says what became of the decision: since bundle 4, held pending its
+    # recompute, which runs after the take-down commits -- never READY. Whatever the fault
+    # is, the take-down reads no decision input, so no fault reaches its answer.
     left, words = TAKE_DOWN[fault]
     for what, answer in (("revoke", revoke), ("contradiction", contradict)):
         body = answer.json()
-        assert body["decision_recomputed"] is (left == "recomputed"), (what, body)
-        if left == "held":
-            assert body["decision"] is not None and body["decision"] not in READY_FAMILY, (what, body)
-        if words is not None:
-            assert words in body["decision_unrecomputed"], (what, body)
+        assert (left, words) == ("held", PENDING), fault
+        assert body["decision_recomputed"] is False and body["decision_pending_recompute"] is True, (what, body)
+        assert body["decision"] is not None and body["decision"] not in READY_FAMILY, (what, body)
+        assert words in body["decision_unrecomputed"], (what, body)
     # And no publishing read serves READY beside the contradicted claim.
     assert published_under_fault not in READY_FAMILY, f"{fault}: {published_under_fault} published beside a contradicted claim"
     # Once the fault clears, the first publishing read reads what the claims imply.
@@ -1285,30 +1274,63 @@ def test_no_fault_holds_a_scan_stop(fault, chaos):
 @pytest.mark.django_db(transaction=True)
 def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypatch, tmp_path, settings, engine_keyring):
     """SQLite rolls a whole transaction back on some I/O, full-disk and busy errors,
-    and the savepoint the recompute ran in goes with it: rolling back to it fails.
+    and the savepoint the decision's hold ran in goes with it: rolling back to it fails.
     Carried on, the take-down would be answered 200 and never committed -- a record of
     a stop that did not happen. It is made again, in a transaction of its own, with
-    the decision held rather than recomputed: once, and landed."""
+    the decision held rather than recomputed: once, and landed.
+
+    (Bundle 4: the take-down commits with its decision HELD and recomputes nothing; its
+    first publishing read does. So the fault is the hold's write of the decision and the
+    first ROLLBACK TO SAVEPOINT after it -- the savepoint the hold is in.)"""
     world = Chaos(monkeypatch, tmp_path)
     try:
         dep = world.ready()
         claim = AssuranceClaim.objects.filter(deployment=dep, valid_to__isnull=True).order_by("pk").first()
-        lost = []
+        lost, holds = [], []
 
         def refused(sql: str) -> bool:
-            if _reads(READ_FAULTS["findings-read-raises"])(sql):
+            if _writes_the_decision(sql) and sql.lstrip().upper().startswith("INSERT") and not holds:
+                holds.append(sql)
                 return True
             # The database already ended the transaction the savepoint was in.
-            if sql.lstrip().upper().startswith("ROLLBACK TO SAVEPOINT") and not lost:
+            if holds and sql.lstrip().upper().startswith("ROLLBACK TO SAVEPOINT") and not lost:
                 lost.append(sql)
                 return True
             return False
 
+        real = decision_module._read_inputs_once
+        recomputes = []
+
+        def counted(locked, keyring):
+            # Any recompute of the decision: the take-down makes none.
+            recomputes.append(locked.pk)
+            return real(locked, keyring)
+
+        monkeypatch.setattr(decision_module, "_read_inputs_once", counted)
+        threads = {thread.ident for thread in threading.enumerate()}
         with connection.execute_wrapper(_Refusing(refused, "disk I/O error")):
             took, answer = _timed(lambda: world.transition(claim, "revoked"))
+        # The operations log's one pump (assurance.oplog), started at its first record in
+        # this process by the hold's refusal being logged, is not the take-down's work.
+        from assurance.oplog import PUMP_THREAD
+
+        started = {
+            thread.name for thread in threading.enumerate() if thread.ident not in threads and thread.name != PUMP_THREAD
+        }
+        made_by_the_take_down = list(recomputes)
+        monkeypatch.setattr(decision_module, "_read_inputs_once", real)
+        stored = Deployment.objects.get(pk=dep.pk).decision
+        # The decision is recomputed afterwards: by the first publishing read that can.
+        published = _published(dep)
+        recomputed = Deployment.objects.get(pk=dep.pk).decision_policy or ""
     finally:
         world.close()
-    assert lost, "the savepoint the recompute ran in was never rolled back to"
+    assert holds, "the decision's hold was never written"
+    assert lost, "the savepoint the hold ran in was never rolled back to"
+    # The take-down recomputed nothing and started nothing: its first publishing read
+    # recomputes the decision.
+    assert made_by_the_take_down == [], made_by_the_take_down
+    assert started == set(), "the take-down started a thread"
     assert took < STOP_WITHIN_S, f"the take-down took {took:.3f}s"
     assert answer.status_code == 200, answer.content[:600]
     body = answer.json()
@@ -1317,4 +1339,7 @@ def test_a_take_down_whose_transaction_the_database_ends_is_made_again(monkeypat
     assert AssuranceClaim.objects.get(pk=claim.pk).status == Status.REVOKED
     # Made once: the first attempt's writes went with its transaction.
     assert ClaimEvent.objects.filter(claim=claim, to_status=Status.REVOKED).count() == 1
-    assert Deployment.objects.get(pk=dep.pk).decision == D.NEEDS_MORE_EVIDENCE
+    assert stored == D.NEEDS_MORE_EVIDENCE
+    # Recomputed afterwards: the publishing read served a decision, and the row is no
+    # longer held.
+    assert published != REFUSED and not recomputed.startswith("unrecomputed:"), (published, recomputed)
