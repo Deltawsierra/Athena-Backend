@@ -1655,6 +1655,12 @@ class World:
         ).status_code
         self.command(docs, "check_financial_assurance", "--deployment", str(self.deployment.uuid))
         self.command(docs, "bind_economics_rows", "--dry-run")
+        # The sweep of held decisions. Every path here runs inside one transaction (the
+        # fixture's), and the sweep refuses to run inside one (it would read under that
+        # transaction's lock): what it says is its refusal, a CommandError, searched with its
+        # stdout and stderr like every command's output.
+        refused, _ = self.command(docs, "recompute_held_decisions", "--rows", "5", "--seconds", "30", raises=True)
+        signals["held_sweep_refused"] = refused
 
     def feeds(self, docs, signals):
         """MVP step 10: the operator's fetch, with the providers' key planted. FRED
@@ -2263,6 +2269,11 @@ COMMANDS: dict[str, str] = {
     # Review round 1 of #169 (spec, section 35.9): binds rows recorded before the row
     # key; prints counts only.
     "bind_economics_rows": "commands",
+    # Bundle 5: recomputes the decisions held unrecomputed that nobody read; prints each
+    # deployment pk it left held with why (an exception's class or a fixed sentence) and
+    # two counts, or refuses inside a transaction. Searched: driven in the records path,
+    # where the fixture's transaction makes it refuse.
+    "recompute_held_decisions": "commands",
     # AB-GRANT-LEASE: re-asserts each held role grant's signed record before its lease
     # ends and revokes any no longer held; prints two counts, or why it could not run
     # (a variable's name, an exception's class) -- never a key, a token or a record.
@@ -2396,6 +2407,7 @@ def test_every_path_ran(observed):
     assert broke == {}, "\n\n".join(f"{name}:\n{why}" for name, why in broke.items())
     s = {run.name: run.signals for run in observed.paths}
     assert s["boot"]["health"] == 200
+    assert "outside any transaction" in (s["records"]["held_sweep_refused"] or ""), s["records"]
     assert s["boot"]["readiness"] == 200, s["boot"]
     assert s["boot"]["sign_in"] == 200 and s["boot"]["wrong_password"] == 401
     assert s["scan_success"]["launch"] == 200, s["scan_success"]
