@@ -486,6 +486,63 @@ def test_a_reports_instant_is_never_later_than_the_clock_it_was_read_from(tmp_pa
     assert instant == the_clock, "the instant is the reading itself, cut to the microsecond"
 
 
+#: Another reading: 715,666.9 microseconds past the second. As a float of seconds it is
+#: ...715667 already (a double is good to about a quarter of a microsecond here), so no
+#: cutting of the float can give the clock's own microsecond back: only the reading can.
+_A_READING_A_FLOAT_CARRIES_UP_NS = 1_794_834_077_715_666_900
+
+
+@pytest.mark.parametrize("reading", [_ONE_READING_NS, _A_READING_A_FLOAT_CARRIES_UP_NS])
+def test_the_command_s_acknowledgement_is_never_later_than_the_clock_it_was_read_from(tmp_path, monkeypatch, reading):
+    """The management command read the clock itself, as ``time.time()``, and handed
+    ``acknowledge`` that float of seconds. ``acknowledge`` made the instant from it with
+    ``datetime.fromtimestamp``, which rounds to the NEAREST microsecond: the same step
+    ahead of the clock the test above describes, left alive on the command's path. The
+    acknowledgement test further up failed on it on Windows (8 Dec 2026):
+    ``acknowledged_at`` read ...340668 and the very next reading of the clock, which had
+    stood still, ...340667.
+
+    The command now takes ONE reading (``worker_reports.clock``) and hands over both its
+    seconds and its instant, so the record is stamped with the reading itself. The clock
+    is held at one reading here, as a coarse clock holds it."""
+    standing_clock = types.SimpleNamespace(
+        time=lambda: reading / 1e9,
+        time_ns=lambda: reading,
+        monotonic=time.monotonic,
+        sleep=time.sleep,
+    )
+    monkeypatch.setattr(worker_reports, "time", standing_clock)
+    whole, rest = divmod(reading, 1_000_000_000)
+    the_clock = datetime.datetime.fromtimestamp(whole, datetime.UTC).replace(microsecond=rest // 1000)
+
+    directory = str(tmp_path)
+    monkeypatch.setattr(worker_reports, "report_directory", lambda: directory)
+    assert worker_reports.publish({"stderr_lines_lost": 0}, exited=True, directory=directory) is True
+    report_id = worker_reports.worker_id()
+    call_command("acknowledge_worker_reports", report_id, by="operator-ann", stdout=io.StringIO())
+    kept = list((tmp_path / worker_reports.ACKNOWLEDGED).glob(f"{report_id}-*.json"))
+    assert len(kept) == 1, kept
+    record = json.loads(kept[0].read_text(encoding="utf-8"))
+    instant = datetime.datetime.fromisoformat(record["acknowledged_at"])
+    assert instant <= the_clock, f"acknowledged_at is {instant - the_clock} ahead of the clock it was read from"
+    assert instant == the_clock, "the instant is the reading the command took, cut to the microsecond"
+    # The seconds are that same reading's.
+    assert record["acknowledged"] == reading / 1e9
+
+
+def test_seconds_given_with_no_instant_are_cut_never_rounded(tmp_path, monkeypatch):
+    """A caller that gives ``acknowledge`` seconds and no instant gets those seconds cut
+    down to the microsecond: never the next one up, which ``datetime.fromtimestamp``
+    gives for half of all floats."""
+    directory = str(tmp_path)
+    assert worker_reports.publish({"stderr_lines_lost": 0}, exited=True, directory=directory) is True
+    given = _ONE_READING_NS / 1e9
+    record = worker_reports.acknowledge(worker_reports.worker_id(), by="operator-ann", directory=directory, now=given)
+    assert datetime.datetime.fromisoformat(record["acknowledged_at"]).microsecond == 715_663
+    assert datetime.datetime.fromtimestamp(given, datetime.UTC).microsecond == 715_664, "what rounding gave"
+    assert record["acknowledged"] == given
+
+
 @pytest.mark.django_db
 def test_a_stale_report_is_acknowledged_as_stale(reports, monkeypatch):
     b = reports.worker_b(lost=1)

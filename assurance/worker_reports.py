@@ -54,6 +54,7 @@ import contextlib
 import datetime
 import hashlib
 import json
+import math
 import os
 import socket
 import sys
@@ -204,6 +205,12 @@ def _clock() -> tuple[float, datetime.datetime]:
     whole, rest = divmod(reading, 1_000_000_000)
     instant = datetime.datetime.fromtimestamp(whole, datetime.UTC).replace(microsecond=rest // 1000)
     return reading / 1e9, instant
+
+
+def clock() -> tuple[float, datetime.datetime]:
+    """One reading of the clock for a caller outside this module (the acknowledgement
+    command): ``(seconds, instant)``, as :func:`_clock` reads it."""
+    return _clock()
 
 
 def publish(counts, *, exited: bool = False, directory: str | None = None) -> bool:
@@ -459,11 +466,23 @@ class NotAcknowledged(Exception):
     """A report that may not be acknowledged: a live worker's, or one not found."""
 
 
-def acknowledge(report_id: str, *, by: str, directory: str | None = None, now: float | None = None) -> dict:
+def acknowledge(
+    report_id: str,
+    *,
+    by: str,
+    directory: str | None = None,
+    now: float | None = None,
+    instant: datetime.datetime | None = None,
+) -> dict:
     """Acknowledge an exited, stale or unreadable worker's report: the report is kept,
     with who acknowledged it and when, under ``acknowledged/``, and leaves the sums.
     A live worker's report cannot be acknowledged (its counts are still moving). A
-    report rewritten while it is acknowledged is left in place. Returns the record."""
+    report rewritten while it is acknowledged is left in place. Returns the record.
+
+    ``now`` and ``instant`` are one reading of the clock, as :func:`clock` gives it: the
+    seconds the report's age is reckoned from, and the instant the record is stamped
+    with. A caller that read the clock itself hands over both, so the record is stamped
+    with that reading and not with a second one."""
     directory = directory or report_directory()
     by = (by or "").strip()
     if not by:
@@ -473,9 +492,16 @@ def acknowledge(report_id: str, *, by: str, directory: str | None = None, now: f
     path = os.path.join(directory, report_id + SUFFIX)
     if now is None:
         now, instant = _clock()
-    else:
-        # A time the caller gives is the caller's: it is recorded as given.
-        instant = datetime.datetime.fromtimestamp(now, datetime.UTC)
+    elif instant is None:
+        # Seconds given with no instant: the instant is those seconds cut down to the
+        # microsecond, never rounded (`datetime.fromtimestamp` of a float rounds to the
+        # NEAREST microsecond, which is ahead of the float for half of them). A float
+        # of seconds is itself only good to about a quarter of a microsecond today, so
+        # a caller that wants the clock's own reading hands over `clock()`'s instant.
+        whole = math.floor(now)
+        instant = datetime.datetime.fromtimestamp(whole, datetime.UTC).replace(
+            microsecond=min(999_999, int((now - whole) * 1_000_000))
+        )
     try:
         data = _read(path)
     except FileNotFoundError:
