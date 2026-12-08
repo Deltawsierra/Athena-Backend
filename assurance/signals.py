@@ -227,13 +227,15 @@ def recompute_decisions_computed_under_another_rule(sender, using=None, apps=Non
         _watches_read_since,
         policy_stamp,
         recompute_decision,
+        recompute_decision_read_first,
     )
     from .latent import fire_due_conditions
     from .models import Deployment, WorkflowChainOutcome
 
     deployment_ids = WorkflowChainOutcome.objects.values_list("deployment_id", flat=True).distinct()
     for deployment in Deployment.objects.filter(pk__in=deployment_ids, decision_keyring__isnull=True):
-        recompute_decision(deployment)
+        # Read first: no stop made while a migrate runs waits on these reads.
+        recompute_decision_read_first(deployment, hold=False)
     # And every stored decision this release's rules did not compute: stamped under
     # another pin -- a release that moved the policy pin moved what the same inputs
     # imply -- or moved since it was stamped by a writer that does not stamp, the
