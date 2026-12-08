@@ -1,8 +1,7 @@
 import logging
 
 from django.contrib.auth import get_user_model
-from django.db import transaction
-from django.db.models import ProtectedError
+from django.db import models
 
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
@@ -37,6 +36,88 @@ def _deactivate_and_revoke(user):
     announce_withdrawal(user.pk)
 
 
+#: What the answer to an account's removal says has happened, in its
+#: :data:`REMOVAL_HEADER`: the account is deactivated at once, in every answer; its
+#: records are removed once the answer is written (``pending``), or not at all, because
+#: a record depends on it (``not_removed``).
+REMOVAL_HEADER = "X-Account-Removal"
+REMOVAL_SAID = {
+    "pending": "deactivated; removal pending",
+    "not_removed": "deactivated; not removed: other records depend on it",
+}
+
+
+def _depended_on(user) -> bool:
+    """Whether a record that refuses to let go of ``user`` names it: one EXISTS for each
+    relation to the account that PROTECTs or RESTRICTs it -- a count the schema fixes,
+    never the account's history. A record that depends on it further down (through one
+    the removal would delete) is met by the removal itself, after the answer."""
+    for relation in User._meta.related_objects:
+        if getattr(relation, "on_delete", None) not in (models.PROTECT, models.RESTRICT):
+            continue
+        if relation.related_model._base_manager.filter(**{relation.field.name: user.pk}).exists():
+            return True
+    return False
+
+
+def _after_the_answer(response, job, *args) -> None:
+    """Run ``job(*args)`` once ``response`` has been written: a server closes the response
+    once it has sent it, and runs its closers then (Django's ``HttpResponseBase.close``,
+    before ``request_finished``). Never before the answer; a job that raises is logged."""
+
+    def run():
+        try:
+            job(*args)
+        except Exception:  # noqa: BLE001 - the answer is given and the account deactivated; only the log says more
+            logger.exception("work after an account's removal was answered did not complete")
+
+    response._resource_closers.append(run)
+
+
+def _revoke_deactivated(pk) -> None:
+    """Blacklist a deactivated account's outstanding refresh tokens -- already refused,
+    since the account is inactive -- and announce that its role is withdrawn."""
+    try:
+        from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+        for token in OutstandingToken.objects.filter(user_id=pk):
+            BlacklistedToken.objects.get_or_create(token=token)
+    except Exception:  # noqa: BLE001 - deactivation already refuses its tokens; blacklisting is best effort
+        logger.exception("could not blacklist outstanding tokens for deactivated user %s", pk)
+    announce_withdrawal(pk)
+
+
+def _remove_after_the_answer(pk, destroy=None) -> None:
+    """Remove deactivated account ``pk`` and let go of every record that names it, once
+    the removal has been answered.
+
+    Django's delete collector reads every related row with NO transaction open, then
+    deletes and lets go in one transaction (``Collector.delete``). An account already
+    gone -- a second removal of it answered while the first was pending -- is nothing to
+    do. One that cannot be removed -- a record further down depends on it, the database
+    refused -- stays deactivated, its outstanding tokens blacklisted, and that is said at
+    ERROR; asking to remove it again tries again. ``destroy``: the view's own
+    ``perform_destroy`` (the account's ``delete()`` where none is given)."""
+    user = User.objects.filter(pk=pk).first()
+    if user is None:
+        logger.info("account %s was already removed", pk)
+        return
+    try:
+        if destroy is None:
+            user.delete()
+        else:
+            destroy(user)
+    except Exception as exc:  # noqa: BLE001 - the account stays deactivated, its tokens refused; said below
+        _revoke_deactivated(pk)
+        logger.error(
+            "account %s is deactivated and its tokens refused, but it was not removed (%s: %s); "
+            "ask to remove it again to retry",
+            pk,
+            type(exc).__name__,
+            exc,
+        )
+
+
 class UserViewSet(viewsets.ModelViewSet):
     """
     Admin-only user management API.
@@ -47,29 +128,45 @@ class UserViewSet(viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, IsAdmin]
 
     def destroy(self, request, *args, **kwargs):
-        """Remove an operator. Removing one is a stop (the complete revoke), so
-        it must never be refused: if a protected reference keeps the row -- a
-        MaterialityDecision they decided (decided_by is PROTECT), or any other
-        protected ref -- the account is DEACTIVATED and its tokens are revoked
-        instead, and the answer says so (lead decision, round 5). Deleting when
-        nothing protects the row stays a 204."""
+        """Remove an operator. Removing one is a stop (the complete revoke), so it
+        must never be refused, and it never waits on the account's history.
+
+        ONE bounded write comes first: the account is deactivated (one UPDATE), after
+        which it cannot sign in, act, or refresh a session -- every token of its is
+        refused with it. Then one EXISTS per relation that PROTECTs or RESTRICTs the
+        account (:func:`_depended_on`), a count the schema fixes. The removal itself
+        -- Django's delete collector, whose reads grow with the account's history and
+        ran inside this request's transaction -- runs once the answer is written
+        (:func:`_remove_after_the_answer`), never before it (owner, 1 Dec).
+
+        The answer says which has happened (:data:`REMOVAL_HEADER`): deactivated, and
+        its removal pending (204, as before); or, where a record depends on it --
+        a MaterialityDecision they decided (decided_by is PROTECT) -- deactivated and
+        not removed, its tokens revoked once this is answered, and the body says so
+        (200, as before; lead decision, round 5). A second removal of the same account
+        is answered the same way; one made after it is gone is the 404 of any account
+        that does not exist."""
         user = self.get_object()
-        try:
-            with transaction.atomic():
-                self.perform_destroy(user)
-        except ProtectedError:
-            _deactivate_and_revoke(user)
-            return Response(
+        User.objects.filter(pk=user.pk).update(is_active=False)
+        if _depended_on(user):
+            response = Response(
                 {
                     "detail": (
                         f"{user.username} could not be deleted because other records depend on it; "
                         "the account has been deactivated and its tokens revoked instead."
                     ),
                     "deactivated": True,
+                    "removed": False,
                 },
                 status=status.HTTP_200_OK,
             )
-        return Response(status=status.HTTP_204_NO_CONTENT)
+            response[REMOVAL_HEADER] = REMOVAL_SAID["not_removed"]
+            _after_the_answer(response, lambda pk: _revoke_deactivated(pk), user.pk)
+            return response
+        response = Response(status=status.HTTP_204_NO_CONTENT)
+        response[REMOVAL_HEADER] = REMOVAL_SAID["pending"]
+        _after_the_answer(response, lambda pk: _remove_after_the_answer(pk, self.perform_destroy), user.pk)
+        return response
 
     @action(detail=False, methods=["get"], permission_classes=[IsAuthenticated])
     def me(self, request):
