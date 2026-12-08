@@ -125,6 +125,7 @@ EFFECTS = {
     ("finding-closure-evidence", "POST"): _RECORD,
     ("finding-retest-checks-collect", "POST"): _ENGINE_READ,
     ("finding-repair-contracts", "POST"): _RECORD,
+    ("finding-repair-verifications", "POST"): _RECORD,
     ("finding-recovery-record", "POST"): _RECORD,
     ("finding-scope-revisions", "POST"): _RECORD,
     ("finding-recovery-receipts", "POST"): _SIGNED,

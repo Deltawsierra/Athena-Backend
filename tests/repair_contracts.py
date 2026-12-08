@@ -15,13 +15,15 @@ EFFECT = "an unauthenticated caller reads another customer's orders through the 
 BEHAVIOURS = ("customer searches own orders", "admin order export")
 
 
-def agree(finding, *, effect=EFFECT, behaviours=BEHAVIOURS, by=None):
-    """Agree the next version of ``finding``'s repair contract."""
+def agree(finding, *, effect=EFFECT, behaviours=BEHAVIOURS, by=None, properties=()):
+    """Agree the next version of ``finding``'s repair contract, naming ``properties``
+    (none unless asked: every contract agreed before properties existed named none)."""
     from assurance import repair_contract
 
     return repair_contract.agree(
         finding, prohibited_effect=effect,
         preserved_behaviours=list(behaviours) if isinstance(behaviours, tuple) else behaviours, agreed_by=by,
+        properties=list(properties),
     )
 
 
