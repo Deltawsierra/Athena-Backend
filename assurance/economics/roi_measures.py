@@ -164,10 +164,13 @@ def figures_of(figures: dict, runs: Runs) -> list[em.Figure]:
 
 
 def served(held: list[em.Figure]) -> list[dict]:
-    """Every figure as data (:func:`.exposure_measures.served`), each saying whether it
-    is an estimate of a cost."""
+    """Every figure as data (:func:`.exposure_measures.served`). ``estimate`` is kept, as
+    the console reads it, and is exactly whether the figure's ``standing`` is
+    ``estimated``: the standing is the one statement. It was true for the option's stated
+    cost alone, so every modelled exposure served ``standing: "estimated"`` beside
+    ``estimate: false``, two statements that read as contradicting."""
     return [
-        {**entry, "estimate": entry["kind"] == measures.REMEDIATION_EXPENSE}
+        {**entry, "estimate": entry["standing"] == em.ESTIMATED}
         for entry in em.served(held, estimated=frozenset({measures.REMEDIATION_EXPENSE}))
     ]
 
