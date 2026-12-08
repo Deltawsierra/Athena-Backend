@@ -125,7 +125,7 @@ from .workflow_chains import (
 )
 from .ripple import assess_ripple
 from .remediation import ContractRequired, IllegalTransition, apply_transition, assign
-from . import incident_scope, recovery_receipts, recovery_record, repair_contract
+from . import incident_scope, recovery_collection, recovery_receipts, recovery_record, repair_contract, repair_states
 from . import authority_chain_records
 from . import outcome_pages
 from . import closure_evidence as evidence_route
@@ -3903,7 +3903,8 @@ class FindingViewSet(
         remediation read. ``POST`` agrees the next version -- admin-only, as every
         remediation write is, and attributed to the caller. Body:
         ``{"prohibited_effect": <text>, "preserved_behaviours": [<name>, ...]}``,
-        both required; anything else is refused by name. A contract is never edited
+        both required, and optionally ``"properties": [<name>, ...]``, the properties a
+        repair verification may be recorded for; anything else is refused by name. A contract is never edited
         or deleted: a change is a new version, which supersedes the last -- and a
         replay held to the old one can no longer close the finding."""
         finding = self.get_object()
@@ -3915,7 +3916,7 @@ class FindingViewSet(
             errors = {
                 key: "unknown field"
                 for key in sorted(str(k) for k in data)
-                if key not in ("prohibited_effect", "preserved_behaviours")
+                if key not in ("prohibited_effect", "preserved_behaviours", "properties")
             }
             for key in ("prohibited_effect", "preserved_behaviours"):
                 if key not in data:
@@ -3927,6 +3928,7 @@ class FindingViewSet(
                     finding,
                     prohibited_effect=data["prohibited_effect"],
                     preserved_behaviours=data["preserved_behaviours"],
+                    properties=data.get("properties", []),
                     agreed_by=request.user,
                 )
             except repair_contract.ContractRefused as exc:
@@ -3944,6 +3946,89 @@ class FindingViewSet(
                 "contracts": [repair_contract.served(c, current_version=current) for c in contracts],
             }
         )
+
+    @action(
+        detail=True,
+        methods=["post"],
+        url_path="repair-verifications",
+        # The engine service's credential first (the one the closure-evidence route
+        # takes); an operator's session after it, so an admin can record what an admin
+        # may, and anyone else is told 403 rather than 401.
+        authentication_classes=[
+            evidence_route.EngineServiceAuthentication,
+            *api_settings.DEFAULT_AUTHENTICATION_CLASSES,
+        ],
+        permission_classes=[permissions.IsAuthenticated],
+        parser_classes=[SafeJSONParser],
+    )
+    def repair_verifications(self, request, uuid=None):
+        """Record one property of this finding's repair (owner, 1 Dec;
+        :func:`~assurance.repair_states.record_verification`, which had no route).
+
+        - The engine's service, by its closure-evidence credential, records what its
+          retest showed: ``{"property", "kind": "root_fix"|"compensating_control",
+          "attack_retest", "legitimate_control", "reason"?}``. Both halves are carried
+          and both checked: a root fix reads verified only when the attack retest
+          ``failed`` AND the legitimate-work control ``succeeded``.
+        - An admin records only ``not_applicable`` or ``compensating_control``, with a
+          reason, and no retest result: never a root fix, so never verified.
+        - Nobody verifies their own fix: the recorder is never the finding's assignee
+          nor anyone the remediation trail records moving it to resolved
+          (:func:`~assurance.repair_states.fixers_of`). When the trail cannot name the
+          fixer, an admin's record is refused (``fixer_unknown``); the engine's service,
+          which is no person and carries the retest itself, still records.
+        - The property must be one the finding's CURRENT repair contract names.
+
+        Every refusal answers ``{"code", "detail", "recorded": false}`` with its own code
+        (:data:`~assurance.repair_states.REFUSALS`), and records nothing. Not a stop
+        (``safety.stops``): one append-only row in its own table; the decision reads
+        none of it, and nothing here starts, stops or holds back anything."""
+        as_service = isinstance(getattr(request, "auth", None), evidence_route.EngineServiceCredential)
+        if as_service:
+            # Not ``get_object``: the service account sees no deployment's findings, and
+            # needs none -- it names one finding by its uuid (as closure evidence does).
+            valid = _valid_uuid(uuid)
+            finding = Finding.objects.filter(uuid=valid).first() if valid else None
+        elif not _is_admin(request.user):
+            refused = repair_states.RecordingRefused("not_permitted")
+            return Response(refused.body(), status=refused.status)
+        else:
+            finding = self._scoped_findings().filter(uuid=_valid_uuid(uuid) or None).first()
+        if finding is None:
+            refused = repair_states.RecordingRefused("no_such_finding")
+            return Response(refused.body(), status=refused.status)
+        try:
+            arguments = repair_states.checked_request(
+                finding, request.data, caller=request.user, as_service=as_service
+            )
+        except repair_states.RecordingRefused as refused:
+            return Response(refused.body(), status=refused.status)
+        row = repair_states.record_verification(finding, **arguments)
+        return Response(
+            {
+                "recorded": True,
+                "ref": str(row.uuid),
+                "finding": str(finding.uuid),
+                "property": row.property,
+                "kind": row.kind,
+                "attack_retest": row.attack_retest,
+                "legitimate_control": row.legitimate_control,
+                "recorded_as": repair_states.ENGINE_SERVICE if as_service else repair_states.ADMIN,
+                "recorded_at": row.recorded_at.isoformat(),
+                "repair": repair_states.repair_of(Finding.objects.get(pk=finding.pk)),
+            },
+            status=status.HTTP_201_CREATED,
+        )
+
+    @action(detail=True, methods=["get"], url_path="recovery-collection", url_name="recovery-collection")
+    def recovery_collection(self, request, uuid=None):
+        """What a recovery receipt v3 will need, collected for this finding's deployment
+        from what this backend records (:func:`assurance.recovery_collection.collect`):
+        the pending provider jobs, each saying where it came from and when it was read,
+        and the credential history of AI-provider keys, which nothing here records -- each
+        source that cannot be read a gap with its reason. A read, open to any operator who
+        can see the finding; it writes nothing and reads no key's value."""
+        return Response(recovery_collection.collect(self.get_object()))
 
     @action(detail=True, methods=["get", "post"], url_path="recovery-record", url_name="recovery-record")
     def recovery_record_view(self, request, uuid=None):

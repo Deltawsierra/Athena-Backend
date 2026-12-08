@@ -745,6 +745,25 @@ def _repair_contract():
     )
 
 
+def _repair_verification():
+    """An admin records a property of a finding's repair as not applicable, with a reason
+    (assurance.repair_states): one append-only row the decision never reads."""
+    dep = _scanned()
+    finding = _finding(dep)
+    from assurance import repair_contract
+
+    repair_contract.agree(
+        finding, prohibited_effect="reads another tenant's rows", preserved_behaviours=["own rows load"],
+        properties=["confidentiality"],
+    )
+    recompute_decision(dep)
+    return dep, lambda c: c.post(
+        f"/api/assurance/findings/{finding.uuid}/repair-verifications/",
+        {"property": "confidentiality", "kind": "not_applicable", "reason": "the endpoint was removed"},
+        format="json",
+    )
+
+
 def _recovery_record():
     dep = _scanned()
     finding = _finding(dep)
@@ -1159,6 +1178,12 @@ CANNOT_MOVE = {
         "agrees what a repair must eliminate and preserve before it is worked on; the "
         "decision reads neither the contract nor the remediation workflow it gates",
         _repair_contract,
+    ),
+    ("FindingViewSet", "repair_verifications", "post"): (
+        "records one property of a finding's repair in its own append-only table "
+        "(RepairVerification); the decision reads no repair verification, and the record "
+        "reads the finding, its contract and its remediation trail, never writes them",
+        _repair_verification,
     ),
     ("FindingViewSet", "recovery_record_view", "post"): (
         "records the steps of a finding's recovery in their own append-only table; the decision "

@@ -17,7 +17,6 @@ health's sums. A live worker's report is refused: its counts are still moving.
 from __future__ import annotations
 
 import logging
-import time
 
 from django.core.management.base import BaseCommand, CommandError
 
@@ -38,7 +37,11 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         directory = worker_reports.report_directory()
-        now = time.time()
+        # ONE reading of the clock: the seconds each report's age is reckoned from, and
+        # the instant an acknowledgement is stamped with. A float of seconds made into
+        # an instant again rounds to the nearest microsecond, which stamped a record
+        # one microsecond ahead of a clock that stood still (Windows).
+        now, instant = worker_reports.clock()
         readable, unknown = worker_reports.reports(directory, now=now)
         if not options["report_ids"] and not options["all"]:
             self.stdout.write(f"worker reports in {directory}:")
@@ -64,7 +67,9 @@ class Command(BaseCommand):
         refused = []
         for report_id in named:
             try:
-                record = worker_reports.acknowledge(report_id, by=options["by"], directory=directory, now=now)
+                record = worker_reports.acknowledge(
+                    report_id, by=options["by"], directory=directory, now=now, instant=instant
+                )
             except (worker_reports.NotAcknowledged, OSError) as exc:
                 refused.append(f"{report_id}: {exc}")
                 continue
