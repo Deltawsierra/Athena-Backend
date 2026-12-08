@@ -62,10 +62,14 @@ VECTOR_FILES = {
     "observed-effect-v3.json": "eaddf06dc3f6cbe7e6b163b8e5346c60a80dd1ffc43cf2661242b67ae5114d89",
     "observed-effect-v4.json": "e2c36d58cd7522e71d33ad3b449fd3c7ce8d9d7faa7342a60a5a39c2b2204f87",
     "observed-effect-v5.json": "bc1154bc51c3e7159233b19808ab5d1ce7b85481af412775d004d0a99af1fbb4",
+    "observed-effect-v6.json": "f6547c0ab6276f46c8ef9086fe7d64e99388d526ff1dd5a1f872b7ddfc7c96dd",
     "effect-reconciliation-v1.json": "caccb2b8b434aad4c4be7760a1581b8318e8c9a12bb35fc406179a9014b26e42",
     "effect-reconciliation-v2.json": "a690ba0f40380a4f92912a5e56191ab4cd28bd93dcd82c10c72d2f74083af9fb",
 }
-EFFECT_FILES = [name for name in VECTOR_FILES if name.startswith("observed-effect")]
+#: The version 1 to 5 files, each one document, its envelope and its cases. The version 6 file
+#: is laid out otherwise (several valid documents, each with its own envelope) and is held by
+#: ``tests/test_observed_effect_v6_is_read_beside_v5.py``.
+EFFECT_FILES = [name for name in VECTOR_FILES if name.startswith("observed-effect") and name != "observed-effect-v6.json"]
 RECEIPT_FILES = [name for name in VECTOR_FILES if name.startswith("effect-reconciliation")]
 
 
@@ -201,7 +205,7 @@ def _sign_receipt(document, key: Ed25519PrivateKey) -> dict:
 
 
 def test_every_vector_file_is_the_cores_byte_for_byte():
-    """Seven files, each the sha256 of the core's own. Athena-Backend had no version 4 file:
+    """Eight files, each the sha256 of the core's own. Athena-Backend had no version 4 file:
     it gains every version through the core."""
     found = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(VECTORS.glob("*effect*.json"))}
     assert found == VECTOR_FILES
@@ -232,7 +236,14 @@ def test_every_observed_effect_vector_goes_through_the_intake(service, trust, at
             expected = exc.code
         else:
             raise AssertionError(f"the core accepts an invalid vector: {case['why']}")
-        assert case.get("code", expected) == expected, case["why"]
+        recorded = case.get("code", expected)
+        if isinstance(case["evidence"], dict) and case["evidence"].get("schema") in core.EVIDENCE_SCHEMAS[5:]:
+            # Mythos-Core#93 (the lead's ruling on v6, as the core's own test holds it): the v5
+            # file's case "a schema this module does not know" names v6, which is now defined.
+            # It was refused unknown_schema and is refused wrong_fields: still refused.
+            assert (name, recorded) == ("observed-effect-v5.json", "unknown_schema"), case["why"]
+            recorded = "wrong_fields"
+        assert recorded == expected, case["why"]
         refused = _post_effect(service, dep, _wire(v["envelope"]), case["evidence"])
         assert refused.status_code == 400, (case["why"], refused.content[:300])
         assert _code(_refusal(refused)) == expected, (case["why"], _refusal(refused)[:200])

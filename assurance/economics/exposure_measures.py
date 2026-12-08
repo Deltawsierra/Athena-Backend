@@ -241,7 +241,10 @@ ESTIMATED = "estimated"
 STANDINGS = (MEASURED, ESTIMATED, UNKNOWN)
 #: What each standing means, as every served figure's ``standing`` reads it.
 STANDING_MEANS: dict[str, str] = {
-    MEASURED: "a measure of one of the core's booked kinds: an amount as booked or confirmed for its period",
+    MEASURED: (
+        "a measure of one of the core's booked kinds, on an observed basis or a snapshot: an amount as booked or "
+        "confirmed for its period"
+    ),
     ESTIMATED: "a model computed it, or the record it rests on states it as an estimate: never booked",
     UNKNOWN: "whether it was measured or estimated is not established: never read as either",
 }
@@ -254,16 +257,49 @@ def standing_of(figure: Figure, *, estimated: frozenset[str] = frozenset()) -> s
     - A modelled exposure is an estimate, and so is a figure of a kind the record it
       rests on states as one (``estimated``: the ROI's first-year cost, which the option
       states and nobody has spent).
-    - A measure of one of the core's booked kinds is measured.
+    - A measure of one of the core's booked kinds is measured only on a basis that
+      establishes it (:func:`basis_establishes_a_booking`): a snapshot reference, or a
+      basis the core's status vocabulary calls ``observed``. On any other basis --
+      ``reported`` (its publisher stated it, and nobody else saw it), ``simulated`` (a
+      lab's, a dry run's), ``inferred``, or any other word -- it is unknown, never
+      measured: what was seen is the saying, not the booking (Mythos-Core#93).
     - Anything else -- a booked kind that is not a measure (no period, an amount the
       core refused) -- is unknown: nothing establishes that it was booked."""
     if figure.kind == UNKNOWN:
         return UNKNOWN
     if figure.kind == measures.MODELED_EXPOSURE or figure.kind in estimated:
         return ESTIMATED
-    if figure.measure is not None and figure.kind in measures.BOOKED_KINDS:
+    if (
+        figure.measure is not None
+        and figure.kind in measures.BOOKED_KINDS
+        and basis_establishes_a_booking(figure.measure.basis)
+    ):
         return MEASURED
     return UNKNOWN
+
+
+#: The status vocabulary's ``observed`` (``mythos_core.status.OBSERVED``), spelled here so
+#: this module imports nothing of the core but ``measures``; a test holds it to the core's.
+OBSERVED_BASIS = "observed"
+
+
+def basis_establishes_a_booking(basis: object) -> bool:
+    """Whether a measure's ``basis`` can establish that its amount was booked: a snapshot
+    reference (``mythos_core.measures.SourceReference``: the snapshot and its content hash,
+    under the receipt's rules), or exactly the status vocabulary's ``observed``. Every
+    other basis -- ``reported``, ``simulated``, ``inferred``, or a word this service does
+    not know -- cannot, and is never read as one that can."""
+    if type(basis) is measures.SourceReference:
+        return True
+    return type(basis) is str and basis == OBSERVED_BASIS
+
+
+def _basis_served(basis: object) -> object:
+    """A measure's basis as data: a snapshot reference as its two fields, as it always was
+    served; a word as the word."""
+    if type(basis) is measures.SourceReference:
+        return {"snapshot_id": basis.snapshot_id, "content_hash": basis.content_hash}
+    return basis
 
 
 def served(figures: list[Figure], *, estimated: frozenset[str] = frozenset()) -> list[dict]:
@@ -288,7 +324,7 @@ def served(figures: list[Figure], *, estimated: frozenset[str] = frozenset()) ->
             "currency": measure.amount.currency,
             "period": {"start": measure.period.start, "end": measure.period.end},
             "cumulative": measure.cumulative,
-            "basis": {"snapshot_id": measure.basis.snapshot_id, "content_hash": measure.basis.content_hash},
+            "basis": _basis_served(measure.basis),
             "source": measure.source,
         }})
     return held

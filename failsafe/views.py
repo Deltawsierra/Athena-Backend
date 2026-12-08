@@ -1275,6 +1275,9 @@ def _page_headers(more, following, too_large, unreadable=0):
     }
 
 
+# A stop route (safety.stops.STOP_ROUTES): never wrapped in a request transaction
+# (ATOMIC_REQUESTS), so it never waits for the write lock at the start of the request.
+@transaction.non_atomic_requests
 @api_view(["GET"])
 @permission_classes([IsAdminOrAnalyst])
 def command_detail(request, cmd_uuid):
@@ -1727,6 +1730,9 @@ def _engine_live_state():
     return (value, True) if isinstance(value, str) else (None, False)
 
 
+# A stop route (safety.stops.STOP_ROUTES): never wrapped in a request transaction
+# (ATOMIC_REQUESTS), so it never waits for the write lock at the start of the request.
+@transaction.non_atomic_requests
 @api_view(["GET"])
 @permission_classes([IsAdminOrAnalyst])
 def state(request):
@@ -1839,6 +1845,9 @@ def _poll_digest(value):
     ).digest()
 
 
+# A stop route (safety.stops.STOP_ROUTES): never wrapped in a request transaction
+# (ATOMIC_REQUESTS), so it never waits for the write lock at the start of the request.
+@transaction.non_atomic_requests
 @api_view(["GET"])
 @permission_classes([AllowAny])  # engine poll, authenticated by a shared poll token
 # No JWT authentication either: the engine sends none, and a stale bearer header

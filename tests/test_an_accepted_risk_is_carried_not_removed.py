@@ -525,6 +525,12 @@ _NOT_RULES = {
     "stamp, so every publishing read recomputes it under the rules the pin names",
     ("assurance.decision", "UNRECOMPUTED_PREFIX"): "which marker the policy column of a held decision carries; "
     "no decision is computed from it",
+    ("assurance.decision", "SWEEP_ROWS"): "how many held rows one operator's sweep recomputes; each is "
+    "recomputed under the rules the pin names, and no decision is computed from it",
+    ("assurance.decision", "SWEEP_SECONDS"): "after how many seconds an operator's sweep begins no further row; "
+    "no decision is computed from it",
+    ("assurance.decision", "SWEEP_LEFT_FOR_ITS_READ"): "the sentence a sweep says of a row it left held for its "
+    "first publishing read; nothing decides on it",
     ("assurance.decision", "RESOLVED_FINDING_STATUSES"): "imported only to be bound to _RESOLVED_STATUSES, "
     "which the code reads and the pin names",
     ("assurance.decision", "_READINESS_ORDER"): "read once, at import, into _READINESS_RANK -- which "

@@ -82,3 +82,10 @@ class RevokeView(TokenViewBase):
     exempt from them and from the gateway (safety.stops)."""
 
     serializer_class = RevokeSerializer
+
+    @classmethod
+    def as_view(cls, **initkwargs):
+        """A stop route (``safety.stops.STOP_ROUTES``): never wrapped in a request
+        transaction (``ATOMIC_REQUESTS``), which would wait for the write lock at the start
+        of the request. Its one write is its own."""
+        return transaction.non_atomic_requests(super().as_view(**initkwargs))

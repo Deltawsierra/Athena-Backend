@@ -2141,8 +2141,14 @@ bound. Its `MATRIX` is the full table. What each fault reads as:
   (`tests/test_no_stop_waits_on_a_take_downs_recompute.py`). No request transaction
   wraps the route (`transaction.non_atomic_requests`), whatever `ATOMIC_REQUESTS` says.
   A take-down made inside a caller's own transaction writes the hold in it; a rollback
-  leaves nothing. Finding: a held row nobody reads stays held (the cautious state)
-  until the sweep the next bundle builds.
+  leaves nothing. A held row nobody reads is recomputed by the sweep,
+  `python manage.py recompute_held_decisions`: run it once a process has started (after
+  `migrate`), and whenever an operator asks. It recomputes at most `--rows` held rows
+  (200) and begins none after `--seconds` (60), each read with no write transaction open
+  and written in one short transaction only if the row is unchanged since; a row it
+  cannot recompute, or one with a live watch (left for its first publishing read), stays
+  held. It runs from that command alone: never at import, in a request or inside a
+  transaction, so no stop waits on it (`tests/test_a_held_decision_nobody_reads_is_swept.py`).
 - The pause, the dispatch kill switch and a claim take-down load their row with
   nothing a stop does not need. A failed read of the findings, chain outcomes, assets
   or transition log no longer drops them.
@@ -2319,7 +2325,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned 7ac8529, imported 7ac8529 from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned 13d721c, imported 13d721c from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.

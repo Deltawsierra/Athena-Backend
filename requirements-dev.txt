@@ -41,13 +41,14 @@ pytest-django>=4.8
 # it reads in place of private names (#84, #85), and the rule that an ended acceptance can
 # be renewed (#85), and the poll's outcome and the reader of this plane's two poll
 # headers its engine poll is held to (#87, #89), and the rule that a release lands paused
-# while a later pause is outstanding, which this plane's pause is held to (#92). This pin
+# while a later pause is outstanding, which this plane's pause is held to (#92), and the
+# format wave whose observed-effect v6 the intake reads (#93). This pin
 # and the one in requirements.txt must
 # name the SAME commit -- two files that can drift apart would install two different
 # foundations for the same service. The pin guard's roster (tests/conftest.py) names
 # both files, and its files-agree check refuses the run if they ever disagree.
 cryptography>=41.0
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@7ac8529da721bceec58b0c42f4a92a150ecb4b54
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@13d721cb124087c8868f21d6de09ee58d032ed74
 
 # Ruff is a CI gate (see .github/workflows/ci.yml), so it is a pinned dependency
 # rather than whatever version a contributor happens to have. Its default rule

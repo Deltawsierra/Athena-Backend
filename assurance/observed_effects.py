@@ -18,7 +18,7 @@ to ``observed_effect`` and to nothing else. The keyring already refuses one key 
 under two engines, so the outcome key and the effect key can never be one key here.
 
 THE DOCUMENT. The signed outcome names, as its evidence digest, a
-``mythos.observed-effect`` document, version 1 to 5. Its fields, its rules, its refusal
+``mythos.observed-effect`` document, version 1 to 6. Its fields, its rules, its refusal
 codes and its largest size are defined ONCE, in Mythos-Core
 (``mythos_core.observed_effect``), for the engine that signs it and for this backend
 alike. This module keeps none of them: until the core defined it, a copy of those rules
@@ -28,7 +28,7 @@ the schema names, :data:`MAX_BODY_BYTES`) is the core's, read at its first use
 (:func:`_core`): the URL conf loads this module for the route's credential, on whatever
 request a worker serves first, a stop included, and the document's rules are not loaded
 with it. The conformance vectors are the core's own files, carried byte for byte
-(``tests/vectors/observed-effect-v1.json`` to ``-v5.json``).
+(``tests/vectors/observed-effect-v1.json`` to ``-v6.json``).
 
 What each version adds is the core's to say. In short: v2 adds ``dispatch``, the state
 the dispatch ran under and what it was ``presented``; v3 adds ``dispatch.verified``, what
@@ -38,6 +38,11 @@ keyed references (``action_ref``, ``observed.response_ref``, ``keyed_under``), s
 stage was witnessed (``execution``) and signs the tool binding the permit was decided
 for (``dispatch.verified.tool_binding``). A v5 document holding a plain digest of an
 action, an answer or a population is refused with the core's code (``plain_digest``).
+v6 (Mythos-Core#93) says its execution as accepted, reported -- the provider acknowledged
+it and nobody observed the effect -- and signs the engine's typed fence epoch at dispatch
+and the permit's (``dispatch.fence``, ``dispatch.permit_fence``), the binding the permit
+was checked against (``dispatch.verified.permit_binding``) and each approval's window as a
+typed duration. v1 to v5 are read exactly as before; none is rewritten.
 
 WHAT THIS BACKEND CAN AND CANNOT CHECK OF A v5 DOCUMENT. A keyed reference is keyed
 under the engine's chain key, which this backend does not hold. It checks the signature,
@@ -125,6 +130,7 @@ _FROM_THE_CORE = {
     "EVIDENCE_SCHEMA_V3": lambda core: core.EVIDENCE_SCHEMA_V3,
     "EVIDENCE_SCHEMA_V4": lambda core: core.EVIDENCE_SCHEMA_V4,
     "EVIDENCE_SCHEMA_V5": lambda core: core.EVIDENCE_SCHEMA_V5,
+    "EVIDENCE_SCHEMA_V6": lambda core: core.EVIDENCE_SCHEMA_V6,
     # This name has said v3 since v3 was what a dispatch signed, and what reads it here
     # reads exactly what it did. It is NOT the core's ``EVIDENCE_SCHEMA``, which names the
     # newest version: which version an engine signs is the engine's to say, never this
@@ -143,7 +149,10 @@ _FROM_THE_CORE = {
     "VERIFIED_FIELDS_V4": lambda core: core.VERIFIED_FIELDS_V4,
     "EvidenceRefused": lambda core: core.EvidenceRefused,
     # One envelope (bounded by the core) and one document of the largest size the core's
-    # field rules allow a version 5 document: both numbers are the core's.
+    # field rules allow a version 5 document: both numbers are the core's. A version 6
+    # document's bound is larger (``MAX_EVIDENCE_BYTES_V6``, 4,622 bytes more); with an
+    # envelope as an engine signs one it is well inside this bound, and only one at the
+    # envelope's own bound beside one at v6's would pass it. The bound is not raised here.
     "MAX_BODY_BYTES": lambda core: _body_bound(oc.MAX_PAYLOAD_B64, core.MAX_EVIDENCE_BYTES),
 }
 
@@ -186,7 +195,7 @@ BINDING_BOUND_OVER_APPROVAL = "binding_bound_over_approval"
 
 def validate_evidence(document: Any) -> dict[str, Any]:
     """``document`` if it is a ``mythos.observed-effect`` evidence document, version 1
-    to 5, else the core's :class:`EvidenceRefused` with the code of the first rule it
+    to 6, else the core's :class:`EvidenceRefused` with the code of the first rule it
     breaks. The core's ``validate_evidence``, as a reader calls it: nothing is checked
     here."""
     return _core().validate_evidence(document)
@@ -329,7 +338,7 @@ def shown(row, deployment_uuid: str) -> dict | None:
     served, told = core.withhold_plain_digests(document)
     execution = core.execution_reading(document)
     keyed = "action_ref" in served
-    return {
+    reading = {
         "schema": document["schema"],
         # What the record carries, and what this reader is told of it.
         "digests": core.digests_reading(document),
@@ -346,6 +355,17 @@ def shown(row, deployment_uuid: str) -> dict | None:
         "tool_binding_reading": core.tool_binding_reading(document),
         "findings": binding_findings(document),
     }
+    dispatch = served.get("dispatch")
+    if isinstance(dispatch, dict) and "fence" in dispatch:
+        # A v6 record (the core has held it to exactly its version's fields, and only v6
+        # has a fence): the engine's typed fence epoch at dispatch, the one its permit was
+        # granted under (null for a permit that carried none), and the binding the permit
+        # was checked against (null for an unbound permit), each as signed. An older
+        # record's reading is exactly what it was: none of the three is added to it.
+        reading["fence"] = dispatch["fence"]
+        reading["permit_fence"] = dispatch["permit_fence"]
+        reading["permit_binding"] = _verified(served).get("permit_binding")
+    return reading
 
 
 # ---------------------------------------------------------------- the body

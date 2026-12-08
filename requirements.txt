@@ -496,4 +496,37 @@ zopfli==0.2.3.post1
 # templates/pin_bootstrap.py and the vector files carried here before are byte for byte
 # what they were at 1de268c, so tests/pin_bootstrap.py is unchanged. The pin guard stays
 # ON (DEPENDENCY_PIN_GUARD is set nowhere).
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@7ac8529da721bceec58b0c42f4a92a150ecb4b54
+#
+# What the pin since 7ac8529 (Mythos-Core#91 and #92) adds:
+#
+# Mythos-Core#93 -- the 13d721c pin, the head of the core's main on 1 Dec 2026 (the merge
+# of #93, the format wave: items 15, 16, 45 and 46, and observed-effect v6).
+# (1) mythos_core.status has four bases: observed, inferred, reported (the performer said
+# so and nobody saw the effect) and simulated (a dry run or a lab); a committed state is
+# observed only. This service keeps no list of bases of its own: what it shows of a
+# basis is the core's reading (the observed effect's execution), so the two new ones are
+# shown as the core says them. mythos_core.measures takes a status basis as a measure's
+# basis, and the standing of an economics figure (assurance.economics.exposure_measures)
+# now reads it: a booked kind on any basis but an observed one, or a snapshot reference,
+# is never served as measured.
+# (2) Observed-effect v6 (mythos_core.observed_effect, "Version 6"): execution accepted,
+# reported; dispatch.fence and dispatch.permit_fence (typed fence epochs, epoch.py);
+# dispatch.verified.permit_binding; each approval's window a typed duration. The intake
+# takes v6 through the core's own rules, beside v1 to v5, none rewritten, and a reader is
+# shown its fences and its permit binding (assurance.observed_effects.shown). The core's
+# answer key, tests/vectors/observed-effect-v6.json, is carried byte for byte. The
+# intake's body bound is unchanged: one envelope and one v5 document at their bounds.
+# (3) mythos_core.action_assurance.approval gains six mismatch codes (tool_changed,
+# adapter_changed, effect_class_changed, wrong_deployment_identity, wrong_destination,
+# unbound_approval), the eight effect classes and the binding; epoch.py, impact.py and
+# strict.py are new. This service lists no approval mismatch code, checks no approval and
+# serves no quantified impact (its "impact" fields are a finding's text and a severity
+# word), so none of them is reached. On no stop path.
+# (4) The diff of src/ touches action_assurance/, coverage.py, epoch.py,
+# exposure_receipt.py, failsafe/governor.py, impact.py, measures.py, observed_effect.py,
+# outcome.py, recovery_receipt.py, status.py, stopline/controller.py and strict.py.
+# This service runs no governor and no controller. pinguard.py, templates/pin_bootstrap.py
+# and the vector files carried here before are byte for byte what they were at 7ac8529,
+# so tests/pin_bootstrap.py is unchanged. The pin guard stays ON (DEPENDENCY_PIN_GUARD is
+# set nowhere).
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@13d721cb124087c8868f21d6de09ee58d032ed74

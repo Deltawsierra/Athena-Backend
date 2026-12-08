@@ -1617,6 +1617,102 @@ def _read_with_its_log_head(pk) -> Deployment:
     return Deployment.objects.annotate(**logged_head()).get(pk=pk)
 
 
+#: The most held rows one sweep recomputes (:func:`sweep_held_decisions`), and the most
+#: seconds after it starts that it begins another. Each row's own work is bounded too:
+#: :func:`recompute_decision_read_first` reads at most ``READ_FIRST_ROUNDS`` times.
+SWEEP_ROWS = 200
+SWEEP_SECONDS = 60.0
+#: Why the sweep leaves a held row with a live watch held: its watches are read, and its
+#: decision brought current, by its first publishing read (:func:`current_decision`).
+SWEEP_LEFT_FOR_ITS_READ = "live_watch: left held for its first publishing read"
+
+
+class SweepInTransaction(RuntimeError):
+    """:func:`sweep_held_decisions` was called inside an open transaction. It is refused,
+    and nothing is read: inside one, a recompute reads every input under the lock that
+    transaction holds (on SQLite the database's write lock), which is what the sweep
+    exists not to do."""
+
+
+@dataclass(frozen=True)
+class HeldSweep:
+    """What one sweep did. ``recomputed``: the pks whose held decision it recomputed.
+    ``left_held``: ``(pk, why)`` for each it found and left held, never READY and never
+    better than it stood. ``more``: whether held rows were left for a later sweep, past
+    the row or the time bound."""
+
+    recomputed: tuple
+    left_held: tuple
+    more: bool
+
+
+def sweep_held_decisions(*, rows: int = SWEEP_ROWS, seconds: float = SWEEP_SECONDS, clock=None) -> HeldSweep:
+    """Recompute the stored decisions held ``unrecomputed:`` that nobody has read since.
+
+    A take-down holds its deployment's decision and starts no recompute: the first
+    publishing read recomputes it (:func:`current_decision`). A held row nobody reads --
+    the process died before anyone did -- stayed held. This brings those rows current,
+    each through :func:`recompute_decision_read_first`: every input read with NO write
+    transaction open, then one short compare-and-swap write, only if the row is unchanged
+    since; otherwise it reads again, a bounded number of times, and leaves the row held.
+    So no stop -- a pause, a take-down, a failsafe draft, any other write -- waits on this
+    sweep's reads, and a row a stop moves while the sweep reads is never written back
+    over it.
+
+    Bounded: at most ``rows`` rows, in pk order, and no row begun after ``seconds``
+    (``clock``, :func:`time.monotonic` by default). A row whose deployment has a live
+    watch is left held for its first publishing read, which reads its watches
+    (:data:`SWEEP_LEFT_FOR_ITS_READ`); this sweep evaluates none. A row the sweep cannot
+    recompute -- a fault in its read, a database that refuses the write -- stays held,
+    and the sweep goes on to the next. A recomputed row is left recognisable (its policy
+    stamp cleared, ``brought_current`` false), so its first publishing read still
+    carries and reads what a publishing read does.
+
+    Where it runs: ``manage.py recompute_held_decisions``, once a process has started
+    (after ``migrate``), and whenever an operator asks. Never at import, never in a
+    request, and so never on a stop's path. Refused inside an open transaction
+    (:class:`SweepInTransaction`)."""
+    import time
+
+    from django.db import connection
+
+    from .models import LATENT_LIVE_STATES
+
+    if connection.in_atomic_block:
+        raise SweepInTransaction("the sweep of held decisions runs outside any transaction")
+    clock = time.monotonic if clock is None else clock
+    began = clock()
+    found = list(
+        Deployment.objects.filter(decision_policy__startswith=UNRECOMPUTED_PREFIX)
+        .order_by("pk")
+        .values_list("pk", flat=True)[: rows + 1]
+    )
+    more = len(found) > rows
+    recomputed: list = []
+    left_held: list = []
+    for pk in found[:rows]:
+        if clock() - began >= seconds:
+            more = True
+            break
+        try:
+            deployment = Deployment.objects.filter(pk=pk).first()
+            if deployment is None or not (deployment.decision_policy or "").startswith(UNRECOMPUTED_PREFIX):
+                continue  # deleted, or recomputed by someone else since it was found
+            if LatentCondition.objects.filter(deployment_id=pk, state__in=LATENT_LIVE_STATES).exists():
+                left_held.append((pk, SWEEP_LEFT_FOR_ITS_READ))
+                continue
+            _decided, why = recompute_decision_read_first(deployment)
+        except Exception as exc:  # noqa: BLE001 - one row's fault leaves THAT row held, never READY; the rest are swept
+            logger.exception("the sweep of held decisions could not recompute deployment %s; it is left held", pk)
+            left_held.append((pk, f"{type(exc).__name__}: left held"))
+            continue
+        if why is None:
+            recomputed.append(pk)
+        else:
+            left_held.append((pk, why))
+    return HeldSweep(recomputed=tuple(recomputed), left_held=tuple(left_held), more=more)
+
+
 def _read_first(row: Deployment) -> ReadFirst:
     """Every input of ``row``'s decision, read with no write transaction open, and the
     decision they imply -- as :func:`recompute_decision` computes it under its lock:
