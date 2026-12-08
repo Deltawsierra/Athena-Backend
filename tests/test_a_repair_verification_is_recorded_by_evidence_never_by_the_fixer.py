@@ -289,7 +289,6 @@ def test_a_resolve_nobody_can_be_named_for_is_refused():
     resolver.delete()  # the trail keeps the move; its actor is no longer attributable
 
     _refused(_as(_user()).post(_url(finding), _admin_body(), format="json"), "fixer_unknown", 409)
-    _refused(_engine().post(_url(finding), _evidence(), format="json"), "fixer_unknown", 409)
 
 
 def test_a_finding_that_reads_resolved_with_no_recorded_move_is_refused():
@@ -298,6 +297,32 @@ def test_a_finding_that_reads_resolved_with_no_recorded_move_is_refused():
     assert not RemediationEvent.objects.filter(finding=finding).exists()
 
     _refused(_as(_user()).post(_url(finding), _admin_body(), format="json"), "fixer_unknown", 409)
+
+
+def test_the_engine_records_where_no_recorded_move_names_who_resolved_it():
+    """fixer_unknown refuses an admin's record only: the engine's service is no person and
+    carries the retest itself, the independent evidence the rule protects."""
+    finding = _finding(properties=("confidentiality",))
+    Finding.objects.filter(pk=finding.pk).update(remediation_state="resolved")
+    assert not RemediationEvent.objects.filter(finding=finding).exists()
+
+    answer = _engine().post(_url(finding), _evidence(), format="json")
+
+    assert answer.status_code == 201, answer.content
+    assert answer.json()["repair"]["state"] == rs.VERIFIED_WITHIN_SCOPE
+
+
+def test_the_engine_records_where_the_resolving_actor_is_no_longer_attributable():
+    finding = _finding(properties=("confidentiality",))
+    resolver = _user()
+    _resolved_by(finding, resolver)
+    resolver.delete()
+
+    answer = _engine().post(_url(finding), _evidence(), format="json")
+
+    assert answer.status_code == 201, answer.content
+    assert answer.json()["repair"]["state"] == rs.VERIFIED_WITHIN_SCOPE
+    assert RepairVerification.objects.get().recorded_by.username == SERVICE_ACCOUNT
 
 
 # --------------------------------------------------------------- properties come from the contract

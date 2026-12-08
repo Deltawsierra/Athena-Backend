@@ -201,8 +201,8 @@ REFUSALS = {
     ),
     "fixer_unknown": (
         409,
-        "Who made this fix cannot be known from the record, so nobody can be shown not to be "
-        "verifying their own fix; nothing was recorded.",
+        "Who made this fix cannot be known from the record, so an admin's record cannot be shown "
+        "not to be verifying their own fix; nothing was recorded.",
     ),
 }
 
@@ -297,7 +297,11 @@ def checked_request(finding, body, *, caller, as_service: bool) -> dict:
     if body["property"] not in contract.properties:
         raise RecordingRefused("property_not_in_contract")
     fixers, unknown_why = fixers_of(finding)
-    if unknown_why is not None:
+    # An admin's record only (lead, 8 Dec): the engine's service is no person and carries
+    # the retest itself, the independent evidence the rule protects; refusing it for a
+    # trail that cannot name the fixer would leave such a finding never verifiable. Its
+    # own account is still held to own_fix below.
+    if unknown_why is not None and not as_service:
         raise RecordingRefused("fixer_unknown", {"fixer": unknown_why})
     if caller.pk in fixers:
         raise RecordingRefused("own_fix")

@@ -3955,9 +3955,10 @@ class FindingViewSet(
         - An admin records only ``not_applicable`` or ``compensating_control``, with a
           reason, and no retest result: never a root fix, so never verified.
         - Nobody verifies their own fix: the recorder is never the finding's assignee
-          nor anyone the remediation trail records moving it to resolved; when that
-          cannot be known from the trail, nothing is recorded
-          (:func:`~assurance.repair_states.fixers_of`).
+          nor anyone the remediation trail records moving it to resolved
+          (:func:`~assurance.repair_states.fixers_of`). When the trail cannot name the
+          fixer, an admin's record is refused (``fixer_unknown``); the engine's service,
+          which is no person and carries the retest itself, still records.
         - The property must be one the finding's CURRENT repair contract names.
 
         Every refusal answers ``{"code", "detail", "recorded": false}`` with its own code
