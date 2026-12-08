@@ -1837,6 +1837,8 @@ ROUTES: dict[str, str] = {
     "finding-remediation-assign": _DOCS + "assigns a finding's remediation; answers it, as finding-remediation reads it",
     "finding-remediation-transition": _DOCS + "moves a remediation; answers it, as finding-remediation reads it",
     "finding-repair-contracts": _READ,
+    "finding-repair-verifications": _DOCS + "records a property of a finding's repair; answers it, as "
+    "finding-detail reads the finding's repair",
     # A finding's recovery record (SPINE SP-1): its steps, as recorded; the write answers
     # the steps it recorded, as the read serves them.
     "finding-recovery-record": _READ,

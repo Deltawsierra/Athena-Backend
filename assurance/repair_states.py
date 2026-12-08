@@ -139,6 +139,174 @@ def record_verification(
     )
 
 
+# ------------------------------------------------------------------ who may record (the route)
+#
+# Owner, 1 Dec: "A repair verification is recorded by the engine's retest evidence; an
+# admin records only 'not applicable' and compensating controls, with a reason, and never
+# the person who made the fix. Properties come from the repair contract." These are the
+# rules of ``POST /api/assurance/findings/<uuid>/repair-verifications/``; the service
+# function above stays the record's one writer.
+
+#: Who is recording: the engine's service (its closure-evidence credential) or an admin.
+ENGINE_SERVICE = "engine_service"
+ADMIN = "admin"
+
+#: What each may record. The engine records what its retest showed, a root fix or a
+#: compensating control; an admin never a root fix (so never ``verified``) and never a
+#: retest result.
+ENGINE_KINDS = (ROOT_FIX, COMPENSATING_CONTROL)
+ADMIN_KINDS = (NOT_APPLICABLE, COMPENSATING_CONTROL)
+FIELDS = frozenset({"property", "kind", "attack_retest", "legitimate_control", "reason"})
+
+#: Every refusal: its code, its HTTP status and its plain sentence. Each is its own.
+REFUSALS = {
+    "not_an_object": (400, "The body must be a JSON object naming the property and the kind of record."),
+    "unknown_field": (400, "The body names a field this route does not define, so nothing was recorded."),
+    "invalid_field": (400, "A field of the body is not one this record can hold, so nothing was recorded."),
+    "retest_not_carried": (
+        400,
+        "The engine records a verification from a retest it ran: the attack retest and the "
+        "legitimate-work control must both be carried, each as a result.",
+    ),
+    "engine_kind_not_allowed": (
+        400, "The engine records a root fix or a compensating control from its retest, never not applicable.",
+    ),
+    "reason_required": (400, "An admin's record needs a reason, written out, saying why."),
+    "not_permitted": (
+        403, "Only the engine's service or an admin may record a repair verification, and this caller is neither.",
+    ),
+    "admin_cannot_verify": (
+        403,
+        "An admin records only not applicable or a compensating control; a root fix is verified "
+        "only by the engine's retest.",
+    ),
+    "admin_records_no_retest": (
+        403, "An admin cannot record a retest result; the attack retest and the control come from the engine.",
+    ),
+    "own_fix": (
+        403,
+        "Nobody verifies their own fix: this caller is the finding's assignee or moved it to resolved.",
+    ),
+    "no_such_finding": (404, "No finding with this id is in the record this caller can see."),
+    "no_repair_contract": (
+        409, "This finding has no agreed repair contract, so no property of its repair can be verified yet.",
+    ),
+    "contract_names_no_property": (
+        409,
+        "The finding's current repair contract names no property; agree a version that names the "
+        "properties to verify first.",
+    ),
+    "property_not_in_contract": (
+        409, "The finding's current repair contract does not name this property, so it cannot be verified.",
+    ),
+    "fixer_unknown": (
+        409,
+        "Who made this fix cannot be known from the record, so nobody can be shown not to be "
+        "verifying their own fix; nothing was recorded.",
+    ),
+}
+
+
+class RecordingRefused(ValueError):
+    """A request to record a verification that is refused: ``code`` (a key of
+    :data:`REFUSALS`), its status and sentence, and ``errors`` naming fields when any."""
+
+    def __init__(self, code: str, errors: dict | None = None):
+        self.code = code
+        self.status, self.sentence = REFUSALS[code]
+        self.errors = dict(errors or {})
+        super().__init__(f"{code}: {self.sentence}")
+
+    def body(self) -> dict:
+        answer = {"code": self.code, "detail": self.sentence, "recorded": False}
+        if self.errors:
+            answer["errors"] = self.errors
+        return answer
+
+
+def fixers_of(finding) -> tuple[set, str | None]:
+    """Who made ``finding``'s fix, as the record knows it: the ids of its assignee and of
+    everyone the remediation trail records moving it to ``resolved`` (every such move,
+    also one later moved back). The second value is why that cannot be known, or None:
+
+    - a recorded move to resolved whose actor is no longer attributable (the trail keeps
+      the move; the account behind it is gone);
+    - a finding that reads ``resolved`` with no recorded move to it (it got there by a
+      path that left no trail).
+
+    One read of the trail. Never a write."""
+    from .models import Finding, RemediationEvent
+
+    resolved = Finding.RemediationState.RESOLVED
+    ids = {finding.assignee_id} if finding.assignee_id else set()
+    moves = list(
+        RemediationEvent.objects.filter(finding_id=finding.pk, to_state=resolved)
+        .exclude(from_state=resolved)
+        .values_list("actor_id", flat=True)
+    )
+    if any(actor is None for actor in moves):
+        return ids, "a move to resolved is recorded whose actor is no longer attributable"
+    if not moves and finding.remediation_state == resolved:
+        return ids, "the finding reads resolved and no recorded move names who resolved it"
+    return ids | set(moves), None
+
+
+def checked_request(finding, body, *, caller, as_service: bool) -> dict:
+    """The keyword arguments of :func:`record_verification` for ``body`` sent by
+    ``caller`` -- the engine's service when ``as_service``, else an admin (the view has
+    already refused anyone else) -- or :class:`RecordingRefused` with its code. Reads the
+    finding's current contract and remediation trail; writes nothing."""
+    from .repair_contract import current_contract
+
+    if not isinstance(body, dict):
+        raise RecordingRefused("not_an_object")
+    unknown = {str(k): "unknown field" for k in body if k not in FIELDS}
+    if unknown:
+        raise RecordingRefused("unknown_field", unknown)
+    if "property" not in body or "kind" not in body:
+        raise RecordingRefused(
+            "invalid_field", {k: "required" for k in ("property", "kind") if k not in body}
+        )
+    kind, reason = body["kind"], body.get("reason", "")
+    if as_service:
+        if kind == NOT_APPLICABLE:
+            raise RecordingRefused("engine_kind_not_allowed")
+        if "attack_retest" not in body or "legitimate_control" not in body:
+            raise RecordingRefused("retest_not_carried")
+        attack, control = body["attack_retest"], body["legitimate_control"]
+        if attack == NOT_RUN or control == CONTROL_MISSING:
+            raise RecordingRefused("retest_not_carried")
+    else:
+        if "attack_retest" in body or "legitimate_control" in body:
+            raise RecordingRefused("admin_records_no_retest")
+        if kind == ROOT_FIX:
+            raise RecordingRefused("admin_cannot_verify")
+        attack, control = NOT_RUN, CONTROL_MISSING
+        if kind in ADMIN_KINDS and (not isinstance(reason, str) or not reason.strip()):
+            raise RecordingRefused("reason_required")
+    try:
+        validate(property_name=body["property"], kind=kind, attack_retest=attack, legitimate_control=control,
+                 reason=reason)
+    except VerificationRefused as exc:
+        raise RecordingRefused("invalid_field", exc.errors) from None
+    contract = current_contract(finding)
+    if contract is None:
+        raise RecordingRefused("no_repair_contract")
+    if not contract.properties:
+        raise RecordingRefused("contract_names_no_property")
+    if body["property"] not in contract.properties:
+        raise RecordingRefused("property_not_in_contract")
+    fixers, unknown_why = fixers_of(finding)
+    if unknown_why is not None:
+        raise RecordingRefused("fixer_unknown", {"fixer": unknown_why})
+    if caller.pk in fixers:
+        raise RecordingRefused("own_fix")
+    return {
+        "property_name": body["property"], "kind": kind, "attack_retest": attack, "legitimate_control": control,
+        "reason": reason, "by": caller,
+    }
+
+
 # ------------------------------------------------------------------ the reads
 
 #: Least advanced first: what a finding with several properties reads is the first of

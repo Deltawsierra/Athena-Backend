@@ -2795,6 +2795,9 @@ class RepairContract(models.Model):
     version = models.PositiveIntegerField()
     prohibited_effect = models.TextField()
     preserved_behaviours = models.JSONField(default=list)
+    # The properties a repair verification may be recorded for (owner, 1 Dec); none on
+    # every contract agreed before it existed (assurance.repair_contract).
+    properties = models.JSONField(default=list, blank=True)
     agreed_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
     )
@@ -2820,9 +2823,10 @@ class RepairContract(models.Model):
         # recorded contract's key fails on the key rather than overwriting that contract.
         refusal = ContractIsAppendOnly("a repair contract is never edited: agree a new version")
         kwargs = insert_only(self, kwargs, refusal)
-        validate(self.prohibited_effect, self.preserved_behaviours)
+        validate(self.prohibited_effect, self.preserved_behaviours, self.properties)
         self.content_digest = content_digest(
-            str(self.finding.uuid), self.version, self.prohibited_effect, self.preserved_behaviours
+            str(self.finding.uuid), self.version, self.prohibited_effect, self.preserved_behaviours,
+            self.properties,
         )
         super().save(*args, **kwargs)
 

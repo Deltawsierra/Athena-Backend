@@ -772,6 +772,12 @@ NOT_STOPS = {
         "GET": _READ,
         "POST": "records a new version of a finding's repair contract: tracking work, not stopping it",
     },
+    # A property of a finding's repair, recorded by the engine's retest evidence or an
+    # admin (assurance.repair_states): one append-only row; it moves no decision, finding
+    # or engine, and starts or stops nothing.
+    "finding-repair-verifications": {
+        "POST": "records one property of a finding's repair: a record of a retest, not a stop",
+    },
     # A finding's recovery record (assurance.recovery_record, SPINE SP-1): its steps read,
     # and the next ones recorded, with the owner's acceptance. Its own append-only table;
     # it reads signed permits and receipts and moves no decision, finding or engine.

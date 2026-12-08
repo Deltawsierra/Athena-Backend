@@ -10,15 +10,23 @@ A :class:`~assurance.models.RepairContract` is that agreement, for one finding:
 
 - ``prohibited_effect``    -- the unauthorized effect the repair must eliminate;
 - ``preserved_behaviours`` -- the legitimate behaviours that must keep working,
-  each named once (a non-empty list of unique, non-empty names).
+  each named once (a non-empty list of unique, non-empty names);
+- ``properties``           -- the properties of the repair that are verified, each
+  named once (:data:`assurance.repair_states.PROPERTY`; owner, 1 Dec: "properties come
+  from the repair contract"). A repair verification of a property the CURRENT contract
+  does not name is refused (``POST repair-verifications/``). A contract may name none:
+  every contract agreed before this field existed names none, and takes no
+  verification until a version that names its properties is agreed.
 
 It is agreed by an operator (``agreed_by``, ``agreed_at``), versioned per finding
 (1, 2, ...) and APPEND-ONLY: a row is never edited and never deleted on its own (it
 goes only with its finding). A change of mind is a new version, and the latest
 version is the CURRENT contract. ``content_digest`` is ``sha256:`` over the canonical
 JSON (sorted keys, no spaces, UTF-8 -- :func:`assurance.closure_evidence.canonical_digest`)
-of ``{finding_ref, version, prohibited_effect, preserved_behaviours}``, so a replay
-can name the exact contract it was held to.
+of ``{finding_ref, version, prohibited_effect, preserved_behaviours}``, with
+``properties`` added only when the contract names any -- so every contract that names
+none keeps the digest it always had -- and a replay can name the exact contract it was
+held to.
 
 Two gates read it:
 
@@ -55,6 +63,8 @@ from django.utils import timezone
 MAX_EFFECT = 2000
 MAX_NAME = 500
 MAX_PRESERVED = 32
+#: The most properties a contract names.
+MAX_PROPERTIES = 32
 
 #: What a replay can say about each preserved behaviour (the replay's own utility
 #: vocabulary). Only ``retained`` carries a closure.
@@ -97,9 +107,30 @@ def _text_error(value, *, limit: int, control) -> str | None:
     return None
 
 
-def validate(prohibited_effect, preserved_behaviours) -> None:
-    """Refuse (:class:`ContractRefused`) a contract that does not say both things."""
+def _property_errors(properties, errors: dict) -> None:
+    from .repair_states import PROPERTY
+
+    if not isinstance(properties, (list, tuple)):
+        errors["properties"] = "must be a list of the properties the repair is verified on"
+        return
+    if len(properties) > MAX_PROPERTIES:
+        errors["properties"] = f"must name at most {MAX_PROPERTIES} properties"
+        return
+    seen: set = set()
+    for i, name in enumerate(properties):
+        if not isinstance(name, str) or not PROPERTY.fullmatch(name):
+            errors[f"properties[{i}]"] = "a name: lower-case letters, digits and ._:- , at most 128"
+        elif name in seen:
+            errors[f"properties[{i}]"] = f"names {name!r} twice"
+        else:
+            seen.add(name)
+
+
+def validate(prohibited_effect, preserved_behaviours, properties=()) -> None:
+    """Refuse (:class:`ContractRefused`) a contract that does not say both things, or
+    names a property that is not a name, or one twice."""
     errors: dict = {}
+    _property_errors(properties, errors)
     reason = _text_error(prohibited_effect, limit=MAX_EFFECT, control=_EFFECT_CONTROL)
     if reason:
         errors["prohibited_effect"] = reason
@@ -123,18 +154,22 @@ def validate(prohibited_effect, preserved_behaviours) -> None:
         raise ContractRefused(errors)
 
 
-def content_digest(finding_ref: str, version: int, prohibited_effect: str, preserved_behaviours) -> str:
-    """``sha256:`` over the canonical JSON of the contract's four agreed fields."""
+def content_digest(
+    finding_ref: str, version: int, prohibited_effect: str, preserved_behaviours, properties=()
+) -> str:
+    """``sha256:`` over the canonical JSON of the contract's four agreed fields, and its
+    ``properties`` when it names any (a contract naming none keeps its old digest)."""
     from .closure_evidence import canonical_digest
 
-    return canonical_digest(
-        {
-            "finding_ref": str(finding_ref),
-            "version": int(version),
-            "prohibited_effect": prohibited_effect,
-            "preserved_behaviours": list(preserved_behaviours),
-        }
-    )
+    agreed = {
+        "finding_ref": str(finding_ref),
+        "version": int(version),
+        "prohibited_effect": prohibited_effect,
+        "preserved_behaviours": list(preserved_behaviours),
+    }
+    if properties:
+        agreed["properties"] = list(properties)
+    return canonical_digest(agreed)
 
 
 def contracts_of(finding) -> list:
@@ -166,7 +201,7 @@ def served_contracts(finding) -> list:
 
 
 @transaction.atomic
-def agree(finding, *, prohibited_effect, preserved_behaviours, agreed_by=None, now=None):
+def agree(finding, *, prohibited_effect, preserved_behaviours, agreed_by=None, now=None, properties=()):
     """Agree the next version of ``finding``'s repair contract and return it.
 
     Validated first (:func:`validate`); the version is the finding's latest plus one,
@@ -174,7 +209,7 @@ def agree(finding, *, prohibited_effect, preserved_behaviours, agreed_by=None, n
     uniqueness behind it), so two agreements never take one number."""
     from .models import Finding, RepairContract
 
-    validate(prohibited_effect, preserved_behaviours)
+    validate(prohibited_effect, preserved_behaviours, properties)
     Finding.objects.select_for_update().filter(pk=finding.pk).values_list("pk", flat=True).first()
     latest = current_contract(finding)
     version = 1 if latest is None else latest.version + 1
@@ -183,6 +218,7 @@ def agree(finding, *, prohibited_effect, preserved_behaviours, agreed_by=None, n
         version=version,
         prohibited_effect=prohibited_effect,
         preserved_behaviours=list(preserved_behaviours),
+        properties=list(properties),
         agreed_by=agreed_by,
         agreed_at=now or timezone.now(),
     )
@@ -197,6 +233,7 @@ def served(contract, *, current_version=None) -> dict:
         "current": current_version is not None and contract.version == current_version,
         "prohibited_effect": contract.prohibited_effect,
         "preserved_behaviours": list(contract.preserved_behaviours),
+        "properties": list(contract.properties or []),
         "agreed_by": contract.agreed_by.username if contract.agreed_by_id else None,
         "agreed_at": contract.agreed_at.isoformat(),
         "content_digest": contract.content_digest,

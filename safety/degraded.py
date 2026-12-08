@@ -233,6 +233,9 @@ ROUTES = {
     "finding-retest-checks-collect": {"POST": _E},
     "finding-assignable": {"GET": _R},
     "finding-repair-contracts": {"GET": _R, "POST": _E},
+    # A property of a finding's repair, recorded (assurance.repair_states): read by no stop
+    # and by no decision.
+    "finding-repair-verifications": {"POST": _E},
     "finding-recovery-record": {"GET": _R, "POST": _E},
     # An incident's scope revisions (SPINE SP-3): the history read; the next revision
     # recorded. Read by no stop and by no decision.

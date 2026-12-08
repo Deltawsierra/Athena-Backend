@@ -18,7 +18,9 @@ length in constant time, accepted on its own route only. With either setting uns
 the token too short, or the account missing or inactive, the route is off: every
 request is answered 401. An operator's own session -- an admin's included -- is
 answered 403: an operator cannot type in a retest result. The credential is
-accepted nowhere else; on any other route the header is ignored.
+accepted on one other route, the engine's record of a repair verification
+(``POST .../repair-verifications/``, :mod:`assurance.repair_states`), and nowhere
+else; on any other route the header is ignored.
 
 WHAT IT TAKES, EXACTLY. ``{"document": {...}, "content_digest": "sha256:<hex>"}``.
 The ``document`` is Minotaur-Backend's remediation replay row
@@ -169,7 +171,8 @@ class EngineServiceCredential:
 
 class EngineServiceAuthentication(BaseAuthentication):
     """DRF authentication by the engine service's credential, on the closure-evidence
-    route only (it is in no other view's authentication classes). Returns None -- the
+    route and the repair-verification route only (it is in no other view's
+    authentication classes). Returns None -- the
     next class decides -- when the credential is absent, does not match, or names no
     active account."""
 
