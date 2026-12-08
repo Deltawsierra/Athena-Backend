@@ -125,7 +125,7 @@ def test_every_amount_is_a_measure_of_its_kind_and_none_changed(deployment, peop
             entry = typed[f"{line}.{key}"]
             expected.add(f"{line}.{key}")
             assert block[key] == base[key] == entry["measure"]["amount"] and entry["shown"] == f"USD {base[key]}"
-            assert entry["kind"] == entry["measure"]["kind"] == measures.MODELED_EXPOSURE and not entry["estimate"]
+            assert entry["kind"] == entry["measure"]["kind"] == measures.MODELED_EXPOSURE and entry["estimate"] is True
             assert entry["measure"]["basis"] == {"snapshot_id": f"simulation-inputs:{run.uuid}",
                                                  "content_hash": run.input_digest}
             assert entry["measure"]["period"] == {"start": DAY, "end": DAY} and entry["measure"]["cumulative"] is False
@@ -144,7 +144,7 @@ def test_every_amount_is_a_measure_of_its_kind_and_none_changed(deployment, peop
             expected.add(f"{line}.tail_reduction.{tail}.difference_of_percentiles")
             assert gap == {"section": line, "label": f"tail_reduction.{tail}.difference_of_percentiles",
                            "shown": f"USD {difference}", "kind": measures.MODELED_EXPOSURE, "measure": None,
-                           "why": roi_measures.DIFFERENCE_IS, "estimate": False,
+                           "why": roi_measures.DIFFERENCE_IS, "estimate": True,
                            "unit": "USD", "period": None, "standing": em.ESTIMATED}
         assert block["risk_adjusted_roi"]["value"] == base["risk_adjusted_roi"]
         assert block["payback"]["value"] == base["payback"]

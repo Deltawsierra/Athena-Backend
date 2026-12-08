@@ -63,6 +63,7 @@ from .decision import (
     decision_support,
     hold_unrecomputed,
     recompute_decision,
+    recompute_decision_read_first,
 )
 from .dispatch import OwedRecorder, log_later, schedule_blocking_decision_dispatch
 from .revalidation import plan_revalidation
@@ -311,6 +312,23 @@ def _refresh_stored_decision(deployment) -> None:
     """
     recompute_decision(deployment)
     schedule_decision_refresh(deployment.pk)
+
+
+def _route_recompute(deployment, *, paused, also_in_transaction=None):
+    """The recompute route's write of the decision. A pause asked for reads nothing
+    and is the one short write under the lock it always was. Any other recompute --
+    none asked for, or a lift -- reads every input first with NO write transaction
+    open, the decision left where it stands while it reads, and writes once, only if
+    the row is still as read (:func:`assurance.decision.recompute_decision_read_first`,
+    ``hold=False``): read under the write lock, it held back every stop made
+    meanwhile. Inside an open transaction there is no lock to keep the read out of,
+    and it is the recompute under the lock it always was."""
+    if paused is True or connection.in_atomic_block:
+        return recompute_decision(deployment, paused=paused, also_in_transaction=also_in_transaction)
+    decision, _why = recompute_decision_read_first(
+        deployment, hold=False, paused=paused, also_in_transaction=also_in_transaction
+    )
+    return decision
 
 
 class _TakeDownLost(Exception):
@@ -841,7 +859,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         # in the background once this has committed (#303).
         recorder = OwedRecorder()
         try:
-            decision = recompute_decision(deployment, paused=paused, also_in_transaction=recorder)
+            decision = _route_recompute(deployment, paused=paused, also_in_transaction=recorder)
         except TransactionLostInHook:
             # Writing the record ended the stop's transaction, so nothing committed.
             # The stop lands anyway, without it: the background run records what is
@@ -855,7 +873,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
                 logger_name=__name__,
             )
             recorder = None
-            decision = recompute_decision(deployment, paused=paused)
+            decision = _route_recompute(deployment, paused=paused)
         # The answer is the decision as committed, not as computed: recompute_decision
         # read the row back after its transaction (a read, which under WAL waits on no
         # writer), and that is what goes out. A 200 "paused" over a decision that is
