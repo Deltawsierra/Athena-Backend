@@ -1842,6 +1842,8 @@ ROUTES: dict[str, str] = {
     # A finding's recovery record (SPINE SP-1): its steps, as recorded; the write answers
     # the steps it recorded, as the read serves them.
     "finding-recovery-record": _READ,
+    # Receipt v3's data, collected (assurance.recovery_collection): ids, times and states.
+    "finding-recovery-collection": _READ,
     # A finding's scope revisions (SPINE SP-3): every revision, as recorded; the write
     # answers the revision it recorded, as the read serves it.
     "finding-scope-revisions": _READ,

@@ -237,6 +237,8 @@ ROUTES = {
     # and by no decision.
     "finding-repair-verifications": {"POST": _E},
     "finding-recovery-record": {"GET": _R, "POST": _E},
+    # Receipt v3's data, collected (assurance.recovery_collection): a read; no stop reads it.
+    "finding-recovery-collection": {"GET": _R},
     # An incident's scope revisions (SPINE SP-3): the history read; the next revision
     # recorded. Read by no stop and by no decision.
     "finding-scope-revisions": {"GET": _R, "POST": _E},

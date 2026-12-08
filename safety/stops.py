@@ -775,6 +775,9 @@ NOT_STOPS = {
     # A property of a finding's repair, recorded by the engine's retest evidence or an
     # admin (assurance.repair_states): one append-only row; it moves no decision, finding
     # or engine, and starts or stops nothing.
+    # Receipt v3's data, collected from what this backend records
+    # (assurance.recovery_collection): a read.
+    "finding-recovery-collection": _get(),
     "finding-repair-verifications": {
         "POST": "records one property of a finding's repair: a record of a retest, not a stop",
     },

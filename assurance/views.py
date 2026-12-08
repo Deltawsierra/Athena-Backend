@@ -124,7 +124,7 @@ from .workflow_chains import (
 )
 from .ripple import assess_ripple
 from .remediation import ContractRequired, IllegalTransition, apply_transition, assign
-from . import incident_scope, recovery_receipts, recovery_record, repair_contract, repair_states
+from . import incident_scope, recovery_collection, recovery_receipts, recovery_record, repair_contract, repair_states
 from . import authority_chain_records
 from . import outcome_pages
 from . import closure_evidence as evidence_route
@@ -4000,6 +4000,16 @@ class FindingViewSet(
             },
             status=status.HTTP_201_CREATED,
         )
+
+    @action(detail=True, methods=["get"], url_path="recovery-collection", url_name="recovery-collection")
+    def recovery_collection(self, request, uuid=None):
+        """What a recovery receipt v3 will need, collected for this finding's deployment
+        from what this backend records (:func:`assurance.recovery_collection.collect`):
+        the pending provider jobs, each saying where it came from and when it was read,
+        and the credential history of AI-provider keys, which nothing here records -- each
+        source that cannot be read a gap with its reason. A read, open to any operator who
+        can see the finding; it writes nothing and reads no key's value."""
+        return Response(recovery_collection.collect(self.get_object()))
 
     @action(detail=True, methods=["get", "post"], url_path="recovery-record", url_name="recovery-record")
     def recovery_record_view(self, request, uuid=None):
