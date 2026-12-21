@@ -15,7 +15,11 @@ waited in its own BEGIN for the whole read:
 - a publishing read after the outcome keyring changed (``current_decision``);
 - the recompute route, asked for no pause (``DeploymentViewSet.recompute``);
 - ``manage.py recompute_chain_decisions``;
-- the post-migrate receiver, for a decision never stamped with a keyring.
+- the post-migrate receiver, for a decision never stamped with a keyring;
+- the post-migrate receiver, for a decision stamped under other rules, and the claim
+  it makes first (``_claim_for_this_release``);
+- the after-commit backstop every write of a decision input schedules
+  (``refresh_stored_decisions``), and its claim on another writer's decision.
 
 Each now reads first too. A row that is not held is not held for it: a token of the
 recompute's own is placed in its policy column, its decision left where it stands
@@ -46,7 +50,7 @@ from rest_framework.test import APIClient
 from assurance import decision as decision_module
 from assurance import signals
 from assurance.composition import HELD
-from assurance.decision import recompute_decision
+from assurance.decision import recompute_decision, refresh_stored_decisions
 from assurance.models import AssuranceClaim, Deployment, WorkflowChainOutcome
 from tests.test_a_claim_is_withdrawn_when_what_it_ran_on_changes import _ready_with_footings, _take_down
 from tests.test_a_hung_recompute_never_holds_a_take_down import HANG, LANDS_WITHIN, _Gate, _held, _publish, _stored, _warm
@@ -113,6 +117,11 @@ def _receiver(dep):
     )
 
 
+def _backstop(dep):
+    """What every write of a decision input schedules for after its commit."""
+    refresh_stored_decisions([dep.pk])
+
+
 #: (name, what makes the caller recompute, the caller)
 CALLERS = [
     ("a read of another writer's decision", _another_writers, _read),
@@ -121,6 +130,9 @@ CALLERS = [
     ("the recompute route, no pause asked", lambda dep: None, _route),
     ("recompute_chain_decisions", _with_a_chain, _command),
     ("the post-migrate receiver", _never_keyed, _receiver),
+    ("the post-migrate receiver, a decision stamped under other rules", _another_writers, _receiver),
+    ("the after-commit backstop", lambda dep: None, _backstop),
+    ("the after-commit backstop, another writer's decision", _another_writers, _backstop),
 ]
 
 
@@ -299,3 +311,78 @@ def _landing(dep):
         recompute_decision(Deployment.objects.get(pk=dep.pk))
     finally:
         connection.close()
+
+
+class _SecondReadGate(_WorkerGate):
+    """Holds the recompute's own thread at its SECOND read of the inputs: the refresh's,
+    after the claim it made first read its own."""
+
+    def __init__(self, monkeypatch):
+        self.reached, self.released = threading.Event(), threading.Event()
+        real = decision_module._read_inputs_once
+        reads = []
+
+        def held(locked, keyring):
+            if threading.current_thread().name == "a-recompute":
+                reads.append(1)
+                if len(reads) == 2:
+                    self.reached.set()
+                    self.released.wait(HANG)
+            return real(locked, keyring)
+
+        monkeypatch.setattr(decision_module, "_read_inputs_once", held)
+
+
+def test_a_recompute_landing_while_a_refresh_reads_after_its_claim_leaves_the_decision_recognisable(monkeypatch):
+    """The refresh of another writer's decision claims it, reads its watches, then reads
+    its inputs with no write transaction open. A recompute under the lock lands during
+    that read: it does not wait, the refresh does not write over it, and the claim it
+    took away is not read as standing, so nothing stamps the decision as brought
+    current. It is left for the next publishing read."""
+    dep, claim = _ready_with_footings()
+    _warm(dep, claim)
+    _another_writers(dep)
+    outcomes = _watched(monkeypatch)
+    gate = _SecondReadGate(monkeypatch)
+    worker, out = _running(_backstop, dep)
+    try:
+        assert gate.reached.wait(LANDS_WITHIN), "the refresh never read the decision's inputs after its claim"
+        landed = threading.Thread(target=_landing, args=(dep,), daemon=True)
+        landed.start()
+        landed.join(LANDS_WITHIN)
+        assert not landed.is_alive(), "the recompute under the lock waited on the refresh's read"
+    finally:
+        gate.release()
+        worker.join(HANG)
+    assert "error" not in out, out
+    assert "moved" in outcomes, outcomes
+    row = Deployment.objects.get(pk=dep.pk)
+    assert not decision_module.stamped_in_force(row), row.decision_policy
+    assert not _held(_stored(dep)), _stored(dep)
+
+
+def test_a_refresh_read_first_brings_a_decision_current_only_while_its_claim_stands():
+    """``after_claim`` read first: with the claim still in the row when the read's token
+    takes its place, the refresh stamps the decision as brought current. With any
+    recompute landed between the claim and the read, the claim is gone and the decision
+    is left recognisable, as the recompute under the lock leaves it."""
+    standing, _claim = _ready_with_footings()
+    _another_writers(standing)
+    token = decision_module._claim_for_this_release(Deployment.objects.get(pk=standing.pk))
+    assert token is not None and _stored(standing)["decision_policy"] == token
+    decision_module.recompute_decision_read_first(
+        Deployment.objects.get(pk=standing.pk), hold=False, brought_current=True, after_claim=token
+    )
+    assert decision_module.stamped_in_force(Deployment.objects.get(pk=standing.pk))
+
+    taken, _claim = _ready_with_footings()
+    _another_writers(taken)
+    token = decision_module._claim_for_this_release(Deployment.objects.get(pk=taken.pk))
+    recompute_decision(Deployment.objects.get(pk=taken.pk))  # lands after the claim
+    assert _stored(taken)["decision_policy"] != token
+    decision_module.recompute_decision_read_first(
+        Deployment.objects.get(pk=taken.pk), hold=False, brought_current=True, after_claim=token
+    )
+    row = Deployment.objects.get(pk=taken.pk)
+    assert not decision_module.stamped_in_force(row), row.decision_policy
+    assert not _held(_stored(taken))

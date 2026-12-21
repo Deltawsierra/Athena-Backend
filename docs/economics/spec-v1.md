@@ -7091,7 +7091,7 @@ deployment the caller cannot see is 404, and only an admin or an analyst writes)
 | `GET deployments/<uuid>/economics/scenarios/<scenario uuid>/overrides/` | `deployment-economics-scenario-overrides` | the gate, and every override of the version with its approvals, revocations, `expires_at`, `in_force` and `not_in_force_because` |
 | `POST` the same, `{"subject": "...", "reason": "..."}` | | an override request (pending): 201 |
 | `POST deployments/<uuid>/economics/overrides/<override uuid>/approve/`, no body or `{}` | `deployment-economics-override-approve` | one approval: 200. 403 `requester_approves_own_override`, `approver_already_approved`, `author_approves_own_change`, `approver_role_not_independent`; 409 `override_revoked`, `override_expired` |
-| `POST deployments/<uuid>/economics/overrides/<override uuid>/revoke/`, any body: none, `{}`, `{"reason": "..."}`, `{"note": "..."}`, JSON or a form | `deployment-economics-override-revoke` | a revocation, a STOP (section 35.7): 200 with the override (`in_force: false`) and the revocation. No body is refused; only a viewer (403) and an override the caller cannot see on that deployment (404) are |
+| `POST deployments/<uuid>/economics/overrides/<override uuid>/revoke/`, any body: none, `{}`, `{"reason": "..."}`, `{"note": "..."}`, JSON or a form | `deployment-economics-override-revoke` | a revocation, a STOP whatever its body (section 35.7): 200 with the override (`in_force: false`) and the revocation. No body is refused; only a viewer (403) and an override the caller cannot see on that deployment (404) are |
 
 A drive that asks for receipts (Minotaur's `athena-economics` and
 `athena-economics-data`) therefore holds a SECOND admin or analyst account (the
@@ -7217,9 +7217,9 @@ snapshot loader's transaction, which still only inserts. Nothing a stop reads ca
 the row key (section 35.9): without it, nothing on a stop path changes.
 
 **The override revoke is a stop** (review round 1 of #169, H1). It is in
-`safety.stops.STOP_ROUTES` (`deployment-economics-override-revoke`, POST), recognised
-in the stop set's canonical form: no body, or a JSON or URL-encoded body of at most
-64 KiB carrying only a text `note` and/or `reason`. As a stop it is never sent to
+`safety.stops.STOP_ROUTES` (`deployment-economics-override-revoke`, POST), and every
+request on the route is a stop, whatever its body carries: the view revokes for every
+body, so a body is not judged. As a stop it is never sent to
 the Defender gateway, never refused by it, never throttled, and never counted
 against an operator's rate; the failsafe service token makes it, as every stop. Its
 view (`assurance.economics.revoke_api`, a module of its own that imports only the
@@ -7229,10 +7229,11 @@ no body -- it never parses one; it reads the body as a stop is judged
 (`safety.stops.canonical_body`) and keeps the `reason` (else the `note`), where it is
 text, cut to 2000 characters -- reads the override it names (one statement), records
 the revocation as ONE insert in autocommit (no transaction, no run slot, no economics
-service, no lock it does not own), and answers from what is in hand. A request on the
-route that is not in canonical form (another field, a remark that is not text, a
-body past 64 KiB, another media type) is not a stop: it goes through the gateway and
-the throttles like any other request, and the view still records the revocation. It
+service, no lock it does not own), and answers from what is in hand. Whatever else a
+body carries (another field, a remark that is not text, a body past 64 KiB, another
+media type) is read by nothing, so nothing that is not a stop rides the exemption.
+Judged by its body before, such a revoke still revoked but went through
+the gateway and the throttles, and the service token was refused on it. It
 refuses only authorisation: a viewer (403) and an override the caller cannot see on
 that deployment (404). Where the database refuses the insert, the answer says so (503
 `economics_busy`, nothing recorded, send it again): a revoke is never reported that

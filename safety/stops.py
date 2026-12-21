@@ -168,23 +168,11 @@ def _cancel(request, read):
     return action in _START_ACTIONS
 
 
-def _remark_only(request, read):
-    """A revoke whose body is a remark at most: no body, ``{}``, or only a text
-    ``note`` and/or ``reason``, in canonical form. Any other field, a remark that is
-    not text, or a body not in canonical form is not a stop: it goes through the
-    gateway and the throttles like any other request -- and the view still records
-    the revoke, since it refuses no body."""
-    data = read()
-    if not isinstance(data, dict):
-        return False
-    return all(name in _REMARKS and isinstance(value, str) for name, value in data.items())
-
-
 def canonical_body(request):
     """The body of ``request`` (a Django ``HttpRequest``) as a stop is judged in: a
     dict, or :data:`NOT_CANONICAL`. Reads at most :data:`STOP_BODY_LIMIT` bytes and
-    never raises. A stop view whose body is a remark at most reads it through this
-    rather than a parser, so it reads the body it was judged by and refuses none."""
+    never raises. A stop view that reads a remark at most reads it through this
+    rather than a parser, so it reads the body as a stop is judged in and refuses none."""
     try:
         return _body(request)
     except Exception:  # noqa: BLE001 - a body that cannot be read is no remark, never a refusal
@@ -401,10 +389,15 @@ STOP_ROUTES = {
     # A sensitive override of an Economic Exposure input revoked (assurance.economics.
     # revoke_api; docs/economics/spec-v1.md, section 35.5): the approval a receipt would
     # be signed on taken away, as a claim's revoke takes a claim down. It only ever
-    # takes authority away. Its body is a remark at most: none, or a text note or
-    # reason. The view refuses no body, records the revocation as one insert, and
-    # reads only the override it names.
-    "deployment-economics-override-revoke": {"POST": _remark_only},
+    # takes authority away. The view refuses no body, records the revocation as one
+    # insert, and reads only the override it names. So every request on it revokes,
+    # whatever its body carries, and every one is a stop: the body is not read here. Judged by its
+    # body, a revoke carrying another field still revoked, but the gateway in enforce
+    # mode refused it, the throttles refused it past an operator's rate and the
+    # failsafe service token was refused on it. Nothing rides this: the view keeps a
+    # text reason or note of a canonical body and reads nothing else of any body
+    # (tests/test_an_override_revoke_is_a_stop_whatever_its_body.py).
+    "deployment-economics-override-revoke": {"POST": always},
     # Sign-out (safety.revoke): a person's refresh token revoked, which only takes
     # access away -- as an operator removed or demoted does. The dashboard sends it
     # when a person's session ends (T6: it signs each person in as themselves).

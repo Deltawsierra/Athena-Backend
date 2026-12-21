@@ -267,11 +267,8 @@ NOT_STOP_REQUESTS = [
     ("sign-out with a field beside its token", "POST", "/api/token/revoke/", {"refresh": "x.y.z", "everywhere": True}, "application/json", {}),
     ("audit read", "GET", "/api/failsafe/audit/", None, "application/json", {}),
     ("a scan launched", "POST", "/api/pentest/scan/", {"url": "https://x.test"}, "application/json", {}),
-    ("override revoke with a field beside its remark", "POST", OVERRIDE_REVOKE, {"reason": "r", "subject": "s"}, "application/json", {}),
-    ("override revoke with a reason that is not text", "POST", OVERRIDE_REVOKE, {"reason": 5}, "application/json", {}),
-    ("override revoke, multipart", "POST", OVERRIDE_REVOKE, _multipart("reason", "x"), MULTIPART, {}),
-    ("override revoke, text/plain", "POST", OVERRIDE_REVOKE, b"revoke it", "text/plain", {}),
-    ("override revoke padded past 64 KiB", "POST", OVERRIDE_REVOKE, {"reason": "a" * 70_000}, "application/json", {}),
+    # Every request on the override revoke route revokes, whatever its body, so none
+    # is here (tests/test_an_override_revoke_is_a_stop_whatever_its_body.py).
 ]
 
 
@@ -816,9 +813,11 @@ DIRECTION = [
     ("POST", OVERRIDE_REVOKE, {}, True),
     ("POST", OVERRIDE_REVOKE, {"reason": "approved in error"}, True),
     ("POST", OVERRIDE_REVOKE, {"note": "x", "reason": ""}, True),
-    ("POST", OVERRIDE_REVOKE, {"reason": None}, False),
-    ("POST", OVERRIDE_REVOKE, {"reason": "r", "in_force": True}, False),
-    ("POST", OVERRIDE_REVOKE, {"approve": True}, False),
+    # Every revoke revokes, whatever else its body says: the view reads nothing of it
+    # but a text reason or note (tests/test_an_override_revoke_is_a_stop_whatever_its_body.py).
+    ("POST", OVERRIDE_REVOKE, {"reason": None}, True),
+    ("POST", OVERRIDE_REVOKE, {"reason": "r", "in_force": True}, True),
+    ("POST", OVERRIDE_REVOKE, {"approve": True}, True),
 ]
 
 
