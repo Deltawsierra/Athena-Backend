@@ -445,7 +445,12 @@ def basis_in_force(row, keyring, deployment_uuid: str) -> str:
 
 
 def read_chains(
-    deployment, keyring=observed_outcomes.READ_KEYRING, *, with_recorder: bool = False, reconciliations=None
+    deployment,
+    keyring=observed_outcomes.READ_KEYRING,
+    *,
+    with_recorder: bool = False,
+    reconciliations=None,
+    read_against=None,
 ) -> list[Recorded]:
     """Every chain recorded for ``deployment``, oldest first, each verified.
 
@@ -455,7 +460,9 @@ def read_chains(
     so it reads no user table. ``reconciliations``: a dict, for a route that publishes
     the receipts each chain's ``produces`` hop is read back by
     (:func:`assurance.effect_reconciliation.served`), filled by each chain's row id;
-    the decision never asks for them."""
+    the decision never asks for them. ``read_against``: a dict, for the single-chain read,
+    filled by each chain's row id with what its hops were read against
+    (:class:`assurance.authority_chain.Cited`); the decision never asks for it."""
     rows = AuthorityChain.objects.filter(deployment=deployment).order_by("id")
     rows = list(rows.select_related("recorded_by") if with_recorder else rows)
     if not rows:
@@ -501,12 +508,15 @@ def read_chains(
             reconciliations[row.pk] = tuple(
                 effect_reconciliation.served(chain, rule.readback(chain, inputs), receipt_rows)
             )
+    if read_against is not None:
+        for row in rows:
+            read_against[row.pk] = rule.Cited()
     return [
         Recorded(
             row=row,
             standing=row.pk in stands,
             basis=basis_in_force(row, keyring, deployment_uuid),
-            verdict=rule.verify(chains[row.pk], inputs),
+            verdict=rule.verify(chains[row.pk], inputs, read_against.get(row.pk) if read_against is not None else None),
         )
         for row in rows
     ]
@@ -725,6 +735,33 @@ def chain_payload(recorded: Recorded, reconciliations=()) -> dict:
         # when none is on record.
         "reconciliations": list(reconciliations),
     }
+
+
+def _cited_reading(r: rule.Reading, cited: rule.Cited) -> dict:
+    """A reading as the single-chain read serves it: the list's, plus the edge history
+    rows it rests on as the rule found them. ``record`` is the one row when it rests on
+    exactly one and ``None`` otherwise; ``records`` is every row, empty for none. Never
+    read from ``detail``: a chain whose readings the rule did not note serves none."""
+    records = list(cited.records.get(r, ()))
+    return {**_reading(r), "record": records[0] if len(records) == 1 else None, "records": records}
+
+
+def chain_detail_payload(recorded: Recorded, cited: rule.Cited, reconciliations=()) -> dict:
+    """One recorded chain as the single-chain read publishes it: :func:`chain_payload`,
+    and what its hops were read against, as the rule itself read it (``cited``):
+    ``dispatch_at``, the instant the graph hops were read as of (``None``: none on
+    record); per hop ``resolved``, the uuid of the component each end resolved to
+    (``None`` where the rule resolved none: a kind that is not a component, a
+    reference that dangles or is ambiguous, a hop outside the grammar); per reading
+    the edge history rows it rests on (:func:`_cited_reading`)."""
+    payload = chain_payload(recorded, reconciliations)
+    for hop, verdict in zip(payload["hops"], recorded.verdict.hops, strict=True):
+        source, target = cited.resolved.get(verdict.index, (None, None))
+        hop["resolved"] = {"source_uuid": source, "target_uuid": target}
+        hop["proven_by"] = [_cited_reading(r, cited) for r in verdict.proven_by]
+        hop["reasons"] = [_cited_reading(r, cited) for r in verdict.reasons]
+    payload["dispatch_at"] = cited.dispatch_at.isoformat() if cited.dispatch_at is not None else None
+    return payload
 
 
 def chain_brief(recorded: Recorded) -> dict:

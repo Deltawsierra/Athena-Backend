@@ -1218,6 +1218,21 @@ class ChainVerdict:
         return tuple(h for h in self.hops if h.verdict == BROKEN)
 
 
+@dataclass
+class Cited:
+    """What :func:`verify` read one chain's hops against, kept as it read it, for a
+    reader that must draw it and may infer none of it (the single-chain read): per
+    hop, the component each end resolved to (its uuid, or ``None`` where the rule
+    resolved none); per reading, the edge history rows it rests on (by
+    :attr:`EdgeVersion.record`; none for a reading that rests on no row); and the
+    dispatch instant the graph hops were read as of (``None``: none is on record).
+    Filled only when a caller asks for it; the decision never does."""
+
+    resolved: dict[int, tuple[str | None, str | None]] = field(default_factory=dict)
+    records: dict[Reading, tuple[str, ...]] = field(default_factory=dict)
+    dispatch_at: datetime | None = None
+
+
 def worst(verdicts) -> str:
     """The worst of ``verdicts``; :data:`UNPROVEN` for none -- nothing is proven by
     nothing having been checked."""
@@ -1247,9 +1262,18 @@ class _Index:
         self.graph = graph
         self.by_identifier, self.by_name = _refs.reference_index(graph.components)
         self.by_uuid = {c.uuid: c for c in graph.components}
+        #: Where :func:`verify` keeps what it read against, when its caller asks.
+        self.cited: Cited | None = None
         self.edges: dict[tuple[str, str], dict[str, tuple[EdgeVersion, ...]]] = {}
         for (kind, source, target), versions in (edge_history or {}).items():
             self.edges.setdefault((kind, source), {})[target] = tuple(versions)
+
+    def cite(self, reading: Reading, *versions: EdgeVersion) -> Reading:
+        """``reading``, noting the edge history rows it rests on when a caller asked
+        (:class:`Cited`): the rows themselves, never a parse of its detail."""
+        if self.cited is not None:
+            self.cited.records[reading] = tuple(v.record for v in versions if v.record)
+        return reading
 
     def edge_at(self, kind: str, source: str, target: str, instant: datetime) -> EdgeVersion | None:
         """The recorded change that put the edge in force at ``instant``, if it was."""
@@ -1942,10 +1966,13 @@ def _reach_at_dispatch(index: _Index, inputs: Inputs, actor: Component, tool: Co
     for kind, how in ((EDGE_INVOKES, "declared that it invokes"), (EDGE_REACH, "reached by effective access")):
         record = index.edge_at(kind, actor.uuid, tool.uuid, instant)
         if record is not None:
-            return Reading(
-                PROVEN,
-                "reach_in_force_at_dispatch",
-                f"at the dispatch at {at}, agent {actor.name!r} {how} {tool.name!r}: {_cited(record)}",
+            return index.cite(
+                Reading(
+                    PROVEN,
+                    "reach_in_force_at_dispatch",
+                    f"at the dispatch at {at}, agent {actor.name!r} {how} {tool.name!r}: {_cited(record)}",
+                ),
+                record,
             )
     if index.edge_at(EDGE_INFERRED, actor.uuid, tool.uuid, instant) is not None:
         return Reading(
@@ -2012,10 +2039,14 @@ def _through_identity(chain, i, source, target, inputs, index) -> list[Reading]:
     acts_as = index.edges_from_at(EDGE_IDENTITY, actor.uuid, instant)
     if target is not None and target.uuid in acts_as:
         return [
-            Reading(
-                PROVEN,
-                "identity_in_force_at_dispatch",
-                f"agent {actor.name!r} acted as {target.name!r} at the dispatch at {at}: {_cited(acts_as[target.uuid])}",
+            index.cite(
+                Reading(
+                    PROVEN,
+                    "identity_in_force_at_dispatch",
+                    f"agent {actor.name!r} acted as {target.name!r} at the dispatch at {at}: "
+                    f"{_cited(acts_as[target.uuid])}",
+                ),
+                acts_as[target.uuid],
             )
         ]
     if acts_as:
@@ -2210,11 +2241,14 @@ def _action_at_dispatch(chain, i, source, action: str, dispatch: DispatchState, 
         key=lambda held: (held[0], held[1].noticed_at, held[1].record),
     )
     if holders:
-        return Reading(
-            PROVEN,
-            "action_in_force_at_dispatch",
-            f"{', '.join(f'{name} ({_cited(record)})' for name, record in holders)} declared the permission "
-            f"{action!r} at the dispatch at {at}",
+        return index.cite(
+            Reading(
+                PROVEN,
+                "action_in_force_at_dispatch",
+                f"{', '.join(f'{name} ({_cited(record)})' for name, record in holders)} declared the permission "
+                f"{action!r} at the dispatch at {at}",
+            ),
+            *(record for _, record in holders),
         )
     declaring = [uuid for uuid in relevant if index.edge_at(EDGE_DECLARES, uuid, "", instant) is not None]
     if relevant and len(declaring) == len(relevant):
@@ -3142,14 +3176,21 @@ def _in_grammar(hop: Hop) -> bool:
     return spec is not None and hop.source.kind in spec[0] and hop.target.kind in spec[1]
 
 
-def verify(chain: Chain, inputs: Inputs) -> ChainVerdict:
+def verify(chain: Chain, inputs: Inputs, cited: Cited | None = None) -> ChainVerdict:
     """Every hop of ``chain``, read against ``inputs``. Pure; never raises on data.
 
     A hop in no relation the grammar in force defines -- a stored row written under
     a grammar since changed -- is unproven, read rather than refused: a stored
     chain is never dropped from the decision for being malformed. A relation in
-    :data:`NO_RECORD_RELATIONS` is unproven whatever its checks would say."""
+    :data:`NO_RECORD_RELATIONS` is unproven whatever its checks would say.
+
+    ``cited``: a :class:`Cited` to fill with what the hops were read against, for a
+    reader that serves it; the verdict is the same with it or without it."""
     index = _Index(inputs.graph, inputs.edge_history)
+    index.cited = cited
+    if cited is not None:
+        dispatch, _ = _dispatch_state(chain, inputs)
+        cited.dispatch_at = dispatch.dispatched_at if dispatch is not None else None
     out = []
     for i, hop in enumerate(chain.hops):
         if not _in_grammar(hop):
@@ -3159,6 +3200,11 @@ def verify(chain: Chain, inputs: Inputs) -> ChainVerdict:
         else:
             source, source_readings = index.resolve(hop.source)
             target, target_readings = index.resolve(hop.target)
+            if cited is not None:
+                cited.resolved[i] = (
+                    source.uuid if source is not None else None,
+                    target.uuid if target is not None else None,
+                )
             check = _no_record if hop.relation in NO_RECORD_RELATIONS else _relation_checks.get(hop.relation)
             readings = [*source_readings, *target_readings]
             if check is not None:

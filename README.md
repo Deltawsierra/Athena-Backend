@@ -709,6 +709,33 @@ those reads (`assurance/history_reads.py`). Each is a GET, newest first, bounded
 - `GET .../decision-history/`: every accepted change of the decision (revision, from,
   to, basis digest, when, and when a consumer confirmed it).
 
+Three more reads serve the graph's edge history (`AuthorityEdgeVersion`) and one chain
+with what its hops were read against (`assurance/edge_history_reads.py`). Each is a GET
+with the same sign-in and scope as the reads above, writes and locks nothing, and is in
+`safety.stops.NOT_STOPS`:
+
+- `GET .../edge-history/?at=<instant>`: every edge in force at `at` (exactly one full
+  ISO-8601 instant with an offset, such as `2026-11-02T10:00:00Z`; anything else is a
+  400 with a `code` and an `error` sentence), each with the history row it rests on
+  (`record`), its kind, its source and target, and `in_force_from`. A node is named only
+  by the `component` row in force for it at `at`; with none, its `kind` and `name` are
+  `null`. `begun` says from when the history covers the deployment (`null`: never), and
+  `covered` is false, with `edges: null`, for a history that never began or an instant
+  before it began: nothing records which edges were in force then. A row whose target
+  cannot be read is served with `target: null` and `unreadable`, and counted. At most
+  500 edges a page, oldest change first, with `returned`, `total`, `truncated`,
+  `page_size`, `offset` and `next_offset`.
+- `GET .../edge-history/changes/?kind=&source=&target=`: every recorded change of one
+  edge, oldest first (`record`, `in_force`, `noticed_at`), paged the same way. Each
+  parameter is sent exactly once; `target` is empty for a `declares` row.
+- `GET .../authority-chains/<chain uuid>/`: one chain, as the list serves it, plus
+  `dispatch_at` (the instant its graph hops were read as of; `null` when none is on
+  record), per hop `resolved` (`source_uuid` and `target_uuid`, the components the rule
+  itself resolved each end to; `null` where it resolved none) and per reading the edge
+  history rows it rests on (`records`, and `record` when it is exactly one; `null` and
+  empty for a reading that rests on none). A chain of another deployment, or none, is
+  answered 404 alike.
+
 These history reads leave the gate's approval-in-force route as it was, and it stays
 the gate's alone.
 
