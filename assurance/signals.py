@@ -226,7 +226,6 @@ def recompute_decisions_computed_under_another_rule(sender, using=None, apps=Non
         _current_policy_pin,
         _watches_read_since,
         policy_stamp,
-        recompute_decision,
         recompute_decision_read_first,
     )
     from .latent import fire_due_conditions
@@ -258,8 +257,10 @@ def recompute_decisions_computed_under_another_rule(sender, using=None, apps=Non
         since = timezone.now()
         claim = _claim_for_this_release(deployment)
         fire_due_conditions(deployment, schedule_refresh=False)
-        recompute_decision(
+        # Read first, as the loop above: no stop made while a migrate runs waits on it.
+        recompute_decision_read_first(
             deployment,
+            hold=False,
             brought_current=claim is not None and _watches_read_since(deployment.pk, since),
             after_claim=claim,
         )
