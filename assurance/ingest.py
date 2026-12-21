@@ -615,6 +615,11 @@ def _ingest_findings(scan, deployment, raw_findings) -> list[Finding]:
     # The route this scan recorded is noted as serving from now, so the outcome of
     # a run against it binds to it (assurance.served_route.route_for_outcome).
     note_route_quietly(deployment)
+    # Under the lock, inside the ingest's one transaction: the findings and the decision
+    # they move commit together. Read first here would read the same way -- there is no
+    # write lock to keep a read out of inside an open transaction -- so it stays. What a
+    # stop of another deployment waits on is this whole transaction (BEGIN IMMEDIATE),
+    # of which this read is a small part.
     with obs.span(obs.PLAN, component="recompute_decision", subject=str(deployment.pk)) as active:
         recompute_decision(deployment)
         if active is not None:

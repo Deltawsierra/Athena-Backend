@@ -628,7 +628,10 @@ def test_an_ingest_outside_a_transaction_refreshes_a_fixed_number_of_times(monke
         calls = []
 
         def counting(deployment, **kwargs):
-            calls.append(deployment.pk)
+            # A read-first recompute's token (``mark``) reads no input and moves no
+            # decision: what is counted is the recomputes.
+            if kwargs.get("mark") is None:
+                calls.append(deployment.pk)
             return real(deployment, **kwargs)
 
         monkeypatch.setattr(decision_module, "recompute_decision", counting)

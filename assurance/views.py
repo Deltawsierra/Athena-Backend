@@ -310,6 +310,10 @@ def _refresh_stored_decision(deployment) -> None:
     (:func:`assurance.decision.refresh_stored_decisions`), which notes it, and an
     outcome's binding notes it first in any case.
     """
+    # Under the lock, inside the write's own transaction, by design: the input and the
+    # decision it moves commit together. Read first would read the same way there --
+    # no lock to keep a read out of inside an open transaction -- so it stays; a stop
+    # of another deployment waits on the write's whole transaction, this read with it.
     recompute_decision(deployment)
     schedule_decision_refresh(deployment.pk)
 

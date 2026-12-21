@@ -1556,6 +1556,8 @@ def recompute_decision_read_first(
     hold: bool = True,
     paused: bool | None = None,
     also_in_transaction=None,
+    claim: str | None = None,
+    after_claim: str | None = None,
 ) -> tuple[str | None, str | None]:
     """Recompute ``deployment``'s held decision reading every input with NO write
     transaction open, then write it in ONE short transaction, and only if the row is
@@ -1585,7 +1587,8 @@ def recompute_decision_read_first(
 
     ``hold``: False for a decision that is not held and is not to be -- a publishing
     read after a rotation or a lapse, the recompute route, the keyring command, the
-    post-migrate receiver. Where the row names no token, the token placed is the
+    post-migrate receiver, the after-commit refresh and its claim
+    (:func:`refresh_stored_decisions`, :func:`_claim_for_this_release`). Where the row names no token, the token placed is the
     recompute's own (:data:`READING_PREFIX`), and the decision stays where it stands
     (``recompute_decision(mark=...)``) rather than held. Only a row that moved before
     every one of the ``rounds`` writes is held, as above, and its first publishing read
@@ -1596,7 +1599,15 @@ def recompute_decision_read_first(
     ``brought_current``, ``paused`` and ``also_in_transaction`` are
     :func:`recompute_decision`'s. With ``paused`` given (a pause or a lift asked for),
     a token another write replaced is never read as that write having done this one's
-    work: the row is read again."""
+    work: the row is read again.
+
+    ``claim`` and ``after_claim`` are :func:`recompute_decision`'s too, for a refresh of
+    a decision another writer left (:func:`_claim_for_this_release`): the claim is
+    written as the decision this read computed, kept recognisable. A recompute after
+    the claim brings the row current only if the claim still stood when this read's
+    token took its place -- every recompute since by anyone rewrote the column -- and
+    no write landed between that token and this write; a row read again has lost it,
+    and is left recognisable."""
     from django.db import connection
 
     from .revision import HELD_FOR_RECOMPUTE, HOLD_TOKEN_MARK, READ_FIRST_ROUNDS
@@ -1606,7 +1617,12 @@ def recompute_decision_read_first(
     mark = HOLD_TOKEN_MARK if mark is None else mark
     if connection.in_atomic_block:
         decided = recompute_decision(
-            deployment, brought_current=brought_current, paused=paused, also_in_transaction=also_in_transaction
+            deployment,
+            brought_current=brought_current,
+            paused=paused,
+            also_in_transaction=also_in_transaction,
+            claim=claim,
+            after_claim=after_claim,
         )
         return decided, None
     seen = False
@@ -1620,11 +1636,15 @@ def recompute_decision_read_first(
             return row.decision, None
         if attempt == rounds:
             break
+        # Whether the caller's claim stood until this read's token took its place: a
+        # token already there is another read's or a hold's, which took the claim away.
+        claim_stood = False
         if not _carries_a_token(row, mark):
             if hold:
                 hold_unrecomputed(row, reason=f"{hold_reason}{mark}{uuid.uuid4().hex[:16]}")
                 row = _read_with_its_log_head(deployment.pk)
             else:
+                claim_stood = after_claim is not None and _still_claimed(row, after_claim)
                 try:
                     _mark_for_reading(row)
                 except DecisionMovedWhileRead:
@@ -1637,9 +1657,10 @@ def recompute_decision_read_first(
             decision = recompute_decision(
                 row,
                 read_first=computed,
-                brought_current=brought_current,
+                brought_current=brought_current and (after_claim is None or claim_stood),
                 paused=paused,
                 also_in_transaction=also_in_transaction,
+                claim=claim,
             )
         except DecisionMovedWhileRead:
             continue
@@ -1910,7 +1931,8 @@ _CLAIM_PREFIX = "claim:"
 
 def _claim_for_this_release(deployment) -> str | None:
     """Before the watches are read for a decision another writer left: recompute it
-    as not yet brought current (:func:`recompute_decision`), which marks its keyring
+    as not yet brought current (:func:`recompute_decision_read_first`, its inputs read
+    with no write transaction open), which marks its keyring
     column as this release's and leaves, in place of the policy stamp, a token of
     this claim's own. The token of the claim made; ``None`` -- one query, no lock and
     no write -- for a row that is this release's.
@@ -1928,7 +1950,10 @@ def _claim_for_this_release(deployment) -> str | None:
     if row is None or row.decision is None or stamped_in_force(row):
         return None
     token = f"{_CLAIM_PREFIX}{uuid.uuid4().hex}"
-    recompute_decision(deployment, claim=token)
+    # Read first: no stop waits on the claim's read of the inputs. A write that lands
+    # meanwhile takes the claim's place, and the recompute after the watches then
+    # leaves the row recognisable, as it would after any recompute since the claim.
+    recompute_decision_read_first(deployment, hold=False, claim=token)
     return token
 
 
@@ -2026,9 +2051,12 @@ def refresh_stored_decisions(deployment_ids) -> None:
             note_edges_quietly(deployment)
         # Brought current only under the claim made here, still standing: a row this
         # release's before the watches were read is left recognisable if another
-        # writer's recompute made it not, whoever recomputed after.
-        recompute_decision(
+        # writer's recompute made it not, whoever recomputed after. Read first: this
+        # runs after every refreshing write commits, and read under the write lock it
+        # held back every stop made meanwhile, of any deployment.
+        recompute_decision_read_first(
             deployment,
+            hold=False,
             brought_current=claim is not None and _watches_read_since(deployment.pk, since),
             after_claim=claim,
         )
