@@ -80,6 +80,7 @@ class DefenderTextScanAPIView(APIView):
             file_name="text_input",
             detected=bool(engine_response.get("alerts")),
             engine_response=engine_response,
+            owner=request.user,
         )
 
         return Response(
@@ -122,6 +123,7 @@ class DefenderFileScanAPIView(APIView):
             file_name=uploaded_file.name,
             detected=bool(engine_response.get("alerts")),
             engine_response=engine_response,
+            owner=request.user,
         )
 
         return Response(
@@ -134,14 +136,30 @@ class DefenderFileScanAPIView(APIView):
         )
 
 
+def _own_scans(user):
+    """The stored scans ``user`` may read: the ones they submitted, and for staff also
+    the ones stored before scans had an owner. Another user's scan is not in it, so
+    the detail reads it as not found (404) and does not disclose that it exists."""
+    scans = ThreatDetection.objects.filter(owner=user)
+    if user.is_staff:
+        scans = scans | ThreatDetection.objects.filter(owner__isnull=True)
+    return scans
+
+
 class DefenderListAPIView(generics.ListAPIView):
-    queryset = ThreatDetection.objects.all()
     serializer_class = ThreatDetectionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return _own_scans(self.request.user)
 
 
 class DefenderDetailAPIView(generics.RetrieveAPIView):
-    queryset = ThreatDetection.objects.all()
     serializer_class = ThreatDetectionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return _own_scans(self.request.user)
 
 
 # =========================================================

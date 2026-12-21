@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -9,12 +10,24 @@ class ThreatDetection(models.Model):
     """
     Stores a single defender (blue-team) analysis result.
     The engine_response is the source of truth.
+
+    ``owner`` is the user who submitted the scan, the only one it is served to
+    (detection/views.py). A scan stored before owners existed has none, and is
+    served to staff only.
     """
 
     file_name = models.CharField(max_length=255)
     detected = models.BooleanField(default=False)
     engine_response = models.JSONField(default=dict, blank=True)
     scanned_at = models.DateTimeField(auto_now_add=True)
+    owner = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        db_index=True,
+        related_name="+",
+    )
 
     class Meta:
         ordering = ["-scanned_at"]
