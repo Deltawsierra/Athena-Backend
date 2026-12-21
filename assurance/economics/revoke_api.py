@@ -7,10 +7,11 @@ override is not in force (``override_revoked``), and never again. It only ever t
 authority away, as a claim's revoke takes a claim down, so it is in the stop set
 (``safety.stops.STOP_ROUTES``) and is held back by nothing:
 
-- no gateway and no throttle: a revoke whose body is a remark at most (none, ``{}``,
-  or a text ``note`` and/or ``reason``, JSON or URL-encoded, at most 64 KiB) is a stop
-  and rides the stop exemption (``audit.middleware``, ``safety.throttling``), the
-  failsafe service token included;
+- no gateway and no throttle: every request on the route is a stop, whatever its body
+  carries, and rides the stop exemption (``audit.middleware``, ``safety.throttling``),
+  the failsafe service token included. Nothing rides it that is not a stop: whatever a
+  body carries, this view reads the override the URL names and writes the revocation,
+  and nothing else;
 - no validation: the body is read as a stop is judged
   (:func:`safety.stops.canonical_body`), never by a parser, and no body is refused --
   not for a field, a type, a media type or its size. The ``reason`` (else the

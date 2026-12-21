@@ -2,7 +2,7 @@
 35): each test replays the reviewer's probe and asserts the fix.
 
 - H1 (SAFETY RULE): the override revoke is a STOP. It is in ``safety.stops.STOP_ROUTES``
-  (a body that is a remark at most), and no body, gateway, throttle, rule, state or
+  (every request on it, whatever its body), and no body, gateway, throttle, rule, state or
   lock holds it back: one read of the override it names, one insert, no transaction.
 - M1: a result and its card are bound by a MAC under the row key
   (``ATHENA_ECONOMICS_ROW_KEY``), which the database never holds: a record (and its
@@ -153,7 +153,9 @@ def _raw_post(user, url, data: bytes, content_type: str | None):
 
 
 def test_h1_the_override_revoke_is_in_the_stop_set():
-    """The reviewer's H1: it was in NOT_STOPS, behind the gateway and the throttles."""
+    """The reviewer's H1: it was in NOT_STOPS, behind the gateway and the throttles. And
+    every request on it is a stop, whatever its body carries: the view revokes for every
+    body (tests/test_an_override_revoke_is_a_stop_whatever_its_body.py)."""
     assert set(stops.STOP_ROUTES.get(REVOKE, {})) == {"POST"}
     assert REVOKE not in stops.NOT_STOPS
     from django.test import RequestFactory
@@ -167,10 +169,10 @@ def test_h1_the_override_revoke_is_in_the_stop_set():
         (b'{"reason": "approved in error"}', "application/json", True),
         (b'{"note": "x", "reason": "y"}', "application/json", True),
         (b"reason=approved+in+error", "application/x-www-form-urlencoded", True),
-        (b'{"reason": null}', "application/json", False),
-        (b'{"reason": "x", "approve": true}', "application/json", False),
-        (b"revoke", "text/plain", False),
-        (json.dumps({"reason": "a" * 70_000}).encode(), "application/json", False),
+        (b'{"reason": null}', "application/json", True),
+        (b'{"reason": "x", "approve": true}', "application/json", True),
+        (b"revoke", "text/plain", True),
+        (json.dumps({"reason": "a" * 70_000}).encode(), "application/json", True),
     ):
         request = factory.generic("POST", url, data=body, content_type=content_type)
         assert stops.is_stop(request) is stop, (body[:40], content_type)
