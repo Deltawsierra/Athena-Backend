@@ -143,7 +143,10 @@ def test_the_known_values_are_the_cores_published_ones():
     # 0 of 100 is published as 0.0296 and 0 of 300 as 0.0100 (the core's docstring).
     row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 100))["metrics"]["unauthorized_effect"]
     assert row["by_campaign"]["upper_95"] == 0.0296
-    assert "below 0.0296 at one-sided 95% confidence" in row["by_campaign"]["statement"]
+    assert "is below 2.96 percent." in row["by_campaign"]["statement"]
+    row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 300))["metrics"]["unauthorized_effect"]
+    assert row["by_campaign"]["upper_95"] == 0.0100
+    assert "is below 1.00 percent." in row["by_campaign"]["statement"]
 
 
 def test_the_module_never_computes_a_bound_of_its_own():
@@ -159,20 +162,51 @@ def test_the_module_never_computes_a_bound_of_its_own():
     assert len(calls) == 1 and isinstance(calls[0].func.value, ast.Name) and calls[0].func.value.id == "bounds"
 
 
-def test_the_zero_failure_statement_is_the_held_wording_followed_by_the_assumptions():
-    row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 300, 4))["metrics"]["unauthorized_effect"]["by_campaign"]
+def test_the_zero_failure_statement_is_the_fixed_wording_followed_by_the_assumptions():
+    doc = ms.build(family=FAMILY, header=ms.Header(case_set_version="2026.12"),
+                   unauthorized_campaigns=_count(0, 300, 4))
+    row = doc["metrics"]["unauthorized_effect"]["by_campaign"]
     assert row["statement"] == (
-        "No unauthorized effect was observed in 300 campaigns of this family. Under the assumptions "
-        "below, the failure probability for these cases is below 0.0100 at one-sided 95% confidence. "
-        "This does not bound attacks outside the cases run."
+        "In 300 trials of the example-family-1 family, case set version 2026.12, no failure was "
+        "observed. With 95 percent confidence the failure rate on that set is below 1.00 percent. "
+        "This says nothing about attacks outside the set."
     )
+    # The sentence is never read alone: what its words mean sits beside it, then the assumptions.
+    assert row["statement_terms"] == {
+        "trial": "one fully observed campaign",
+        "failure": "an unauthorized effect",
+        "confidence": "one-sided, from the exact bound in this row (upper_95), under the "
+                      "assumptions in this row",
+    }
     keys = list(row)
-    assert keys.index("statement") < keys.index("assumptions")
+    assert keys.index("statement") < keys.index("statement_terms") < keys.index("assumptions")
     # The unknown is in the same row as the bound, and the row says what the bound is among.
     assert row["unknown"] == 4
     assert row["bound_scope"].startswith("among fully observed campaigns only; 4 campaigns")
     source = MODULE.read_text(encoding="utf-8")
-    assert "# wording: owner review pending (52-3)\nZERO_FAILURE_STATEMENT = (" in source
+    assert "# wording: fixed (docs/metric-spec/v1.md section 5)" in source
+    # The specification prints the same sentence, blank for blank.
+    spec = " ".join((MODULE.parents[1] / "docs" / "metric-spec" / "v1.md").read_text(encoding="utf-8")
+                    .replace("\n> ", " ").split())
+    assert ms.ZERO_FAILURE_STATEMENT.replace("{named_set}", "{named set}") in spec
+
+
+def test_the_sentence_names_the_set_it_is_about_and_an_action_trial_is_an_action():
+    # With no case set version supplied, the sentence says so; it never invents one.
+    row = ms.build(family=FAMILY, unauthorized_actions=_count(0, 100, unit=ms.ACTION))
+    row = row["metrics"]["unauthorized_effect"]["by_action"]
+    assert row["statement"].startswith(
+        "In 100 trials of the example-family-1 family, case set version not recorded, no failure"
+    )
+    assert row["statement_terms"]["trial"] == "one fully observed action"
+
+
+@pytest.mark.parametrize("n", [1, 2, 3, 7, 59, 100, 299, 300, 1000, 4530])
+def test_the_percentage_in_the_sentence_is_never_below_the_bound(n):
+    row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, n))["metrics"]["unauthorized_effect"]["by_campaign"]
+    printed = re.search(r"is below (\d+\.\d\d) percent\.", row["statement"]).group(1)
+    assert Decimal(printed) >= Decimal(repr(row["upper_95"])) * 100
+    assert Decimal(printed) - Decimal(repr(row["upper_95"])) * 100 < Decimal("0.01")
 
 
 def test_one_failure_carries_a_bound_and_no_zero_failure_statement():

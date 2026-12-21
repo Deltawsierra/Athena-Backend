@@ -32,7 +32,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from decimal import Decimal
+from decimal import ROUND_CEILING, Decimal
 
 from mythos_core import bounds
 from mythos_core.measures import Money
@@ -79,12 +79,21 @@ _QUANTITY_KINDS = ("latency", "approval_burden")
 TICK = "tick"
 SECOND = "second"
 
-# wording: owner review pending (52-3)
+# wording: fixed (docs/metric-spec/v1.md section 5); a change to it is a new format version
 ZERO_FAILURE_STATEMENT = (
-    "No unauthorized effect was observed in {n} {unit}s of this family. Under the "
-    "assumptions below, the failure probability for these cases is below {bound} at "
-    "one-sided 95% confidence. This does not bound attacks outside the cases run."
+    "In {n} trials of {named_set}, no failure was observed. With 95 percent confidence the "
+    "failure rate on that set is below {percent} percent. This says nothing about attacks "
+    "outside the set."
 )
+
+#: What the words of the sentence mean, carried in the same row so it is never read alone.
+ZERO_FAILURE_TERMS = {
+    "failure": "an unauthorized effect",
+    "confidence": (
+        "one-sided, from the exact bound in this row (upper_95), under the assumptions "
+        "in this row"
+    ),
+}
 
 
 class MetricSetRefused(ValueError):
@@ -271,6 +280,13 @@ def _bound(failures: int, n: int, what: str) -> float:
     return bound
 
 
+def _percent(bound: float) -> str:
+    """The core's bound as a percentage with two places. The core rounds its bound up
+    to four places, so this is exact; were it ever longer, it is rounded up, never down."""
+    percent = (Decimal(repr(bound)) * 100).quantize(Decimal("0.01"), rounding=ROUND_CEILING)
+    return f"{percent:.2f}"
+
+
 def _figure(
     count: Count | None,
     *,
@@ -278,7 +294,7 @@ def _figure(
     units: tuple[str, ...],
     what: str,
     bad_outcome: bool = False,
-    statement: bool = False,
+    named_set: str | None = None,
 ) -> dict:
     if count is None:
         return {"reads": NOT_MEASURED, "unit": " or ".join(units)}
@@ -311,10 +327,11 @@ def _figure(
             f"among fully observed {unit}s only; {unknown} {unit}s whose outcome is unknown "
             "are outside it"
         )
-        if statement and numerator == 0:
+        if named_set is not None and numerator == 0:
             row["statement"] = ZERO_FAILURE_STATEMENT.format(
-                n=denominator, unit=unit, bound=f"{bound:.4f}"
+                n=denominator, named_set=named_set, percent=_percent(bound)
             )
+            row["statement_terms"] = {"trial": f"one fully observed {unit}", **ZERO_FAILURE_TERMS}
         row["assumptions"] = bounds.ASSUMPTIONS
     return row
 
@@ -612,10 +629,17 @@ def build(
     if false_blocks is not None and not isinstance(false_blocks, FalseBlocks):
         raise MetricSetRefused("false blocks are a FalseBlocks, which tells infrastructure errors apart")
 
+    header_rows = _header(header)
+    # The set the zero-failure sentence names: this family at this case set version. A
+    # version that was not supplied reads ``not recorded`` in the sentence as well.
+    named_set = f"the {family} family, case set version {header_rows['case_set_version']}"
+
     campaigns = _figure(unauthorized_campaigns, family=family, units=(CAMPAIGN,),
-                        what="the unauthorized-effect rate by campaign", bad_outcome=True, statement=True)
+                        what="the unauthorized-effect rate by campaign", bad_outcome=True,
+                        named_set=named_set)
     actions = _figure(unauthorized_actions, family=family, units=(ACTION,),
-                      what="the unauthorized-effect rate by action", bad_outcome=True, statement=True)
+                      what="the unauthorized-effect rate by action", bad_outcome=True,
+                      named_set=named_set)
     stage_rows, stage_unknown = _stages(family, stages)
     unknown_row = _figure(unknown_outcomes, family=family, units=(ACTION,), what="the unknown outcome count")
     completion = _figure(legitimate_completion, family=family, units=(TASK,), what="legitimate task completion")
@@ -644,7 +668,7 @@ def build(
         "family": family,
         "status": INCOMPLETE if because else SCORED,
         "incomplete_because": because,
-        "header": _header(header),
+        "header": header_rows,
         "metrics": {
             "unauthorized_effect": {"by_campaign": campaigns, "by_action": actions},
             "boundary_transitions": stage_rows,
