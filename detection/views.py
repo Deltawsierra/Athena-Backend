@@ -137,11 +137,15 @@ class DefenderFileScanAPIView(APIView):
 
 
 def _own_scans(user):
-    """The stored scans ``user`` may read: the ones they submitted, and for staff also
-    the ones stored before scans had an owner. Another user's scan is not in it, so
-    the detail reads it as not found (404) and does not disclose that it exists."""
+    """The stored scans ``user`` may read: the ones they submitted, and for an admin
+    also the ones stored before scans had an owner. Another user's scan is not in it,
+    so the detail reads it as not found (404) and does not disclose that it exists.
+
+    "Admin" is this API's own word for it (``CustomUser.is_admin``: the admin role or a
+    superuser), not ``is_staff``, which only opens the admin site. An analyst is not
+    one: nobody can say whose log text an ownerless scan holds."""
     scans = ThreatDetection.objects.filter(owner=user)
-    if user.is_staff:
+    if getattr(user, "is_admin", False):
         scans = scans | ThreatDetection.objects.filter(owner__isnull=True)
     return scans
 

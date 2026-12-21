@@ -13,7 +13,7 @@ class ThreatDetection(models.Model):
 
     ``owner`` is the user who submitted the scan, the only one it is served to
     (detection/views.py). A scan stored before owners existed has none, and is
-    served to staff only.
+    served to an admin only (the admin role or a superuser).
     """
 
     file_name = models.CharField(max_length=255)

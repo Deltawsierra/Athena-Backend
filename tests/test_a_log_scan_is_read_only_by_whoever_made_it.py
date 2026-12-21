@@ -9,7 +9,9 @@ user could list and open every other user's scans.
 A scan now carries the user who submitted it. The list and the detail name
 ``IsAuthenticated`` themselves and serve only the caller's own scans. Another user's scan
 reads as not found (404), never 403, so its existence is not disclosed. A scan stored
-before owners existed has no owner; it is served to staff and to nobody else.
+before owners existed has no owner; it is served to an admin (the admin role or a
+superuser, as everywhere in this API) and to nobody else. ``is_staff`` only opens the admin
+site and opens no scan; an analyst is not an admin.
 
 The engine is replaced by a stub, so these tests need none.
 """
@@ -57,9 +59,9 @@ def engine(monkeypatch):
     return _Engine
 
 
-def _user(**extra):
+def _user(role=None, **extra):
     return User.objects.create_user(
-        username=f"u-{uuid.uuid4().hex[:10]}", password=None, role=User.Roles.ANALYST, **extra
+        username=f"u-{uuid.uuid4().hex[:10]}", password=None, role=role or User.Roles.ANALYST, **extra
     )
 
 
@@ -115,24 +117,36 @@ def test_the_owner_opens_their_own_scan_and_its_answer_does_not_name_them():
 
 
 @pytest.mark.django_db
-def test_a_scan_stored_before_owners_existed_is_read_by_staff_and_by_nobody_else():
-    staff, alice = _user(is_staff=True), _user()
+def test_a_scan_stored_before_owners_existed_is_read_by_an_admin_and_by_nobody_else():
+    admin, alice = _user(role=User.Roles.ADMIN), _user()
     legacy = _scan(None)
 
-    assert legacy.pk in _ids(_client(staff).get(LIST))
-    assert _client(staff).get(f"{LIST}{legacy.pk}/").status_code == 200
+    assert legacy.pk in _ids(_client(admin).get(LIST))
+    assert _client(admin).get(f"{LIST}{legacy.pk}/").status_code == 200
 
+    # alice is an analyst: she reads the assurance graph, and still not this.
     assert legacy.pk not in _ids(_client(alice).get(LIST))
     assert _client(alice).get(f"{LIST}{legacy.pk}/").status_code == 404
 
 
 @pytest.mark.django_db
-def test_staff_do_not_read_another_users_owned_scan():
-    staff, bob = _user(is_staff=True), _user()
+def test_a_superuser_reads_an_ownerless_scan_and_admin_site_access_alone_does_not():
+    root, site_only = _user(is_superuser=True), _user(is_staff=True)
+    legacy = _scan(None)
+
+    assert _client(root).get(f"{LIST}{legacy.pk}/").status_code == 200
+
+    assert legacy.pk not in _ids(_client(site_only).get(LIST))
+    assert _client(site_only).get(f"{LIST}{legacy.pk}/").status_code == 404
+
+
+@pytest.mark.django_db
+def test_an_admin_does_not_read_another_users_owned_scan():
+    admin, bob = _user(role=User.Roles.ADMIN), _user()
     theirs = _scan(bob)
 
-    assert theirs.pk not in _ids(_client(staff).get(LIST))
-    assert _client(staff).get(f"{LIST}{theirs.pk}/").status_code == 404
+    assert theirs.pk not in _ids(_client(admin).get(LIST))
+    assert _client(admin).get(f"{LIST}{theirs.pk}/").status_code == 404
 
 
 @pytest.mark.django_db
