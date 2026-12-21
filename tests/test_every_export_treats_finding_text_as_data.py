@@ -120,7 +120,9 @@ def test_the_cve_pdf_is_named_by_its_id_and_draws_hostile_text_as_text():
     from detection.models import CVEClassifyResult
 
     user = User.objects.create_user(username="cve-reader", password="x")
-    cve = CVEClassifyResult.objects.create(input_text=HOSTILE_TEXT, engine_response={"title": HOSTILE_TEXT})
+    cve = CVEClassifyResult.objects.create(
+        input_text=HOSTILE_TEXT, engine_response={"title": HOSTILE_TEXT}, owner=user
+    )
     client = APIClient()
     client.force_authenticate(user=user)
     response = client.get(f"/api/detection/cve/{cve.pk}/pdf/")
