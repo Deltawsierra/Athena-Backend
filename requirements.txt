@@ -529,4 +529,30 @@ zopfli==0.2.3.post1
 # and the vector files carried here before are byte for byte what they were at 7ac8529,
 # so tests/pin_bootstrap.py is unchanged. The pin guard stays ON (DEPENDENCY_PIN_GUARD is
 # set nowhere).
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@13d721cb124087c8868f21d6de09ee58d032ed74
+#
+# What the pin since 13d721c (Mythos-Core#93) adds:
+#
+# Mythos-Core#94 to #98 -- the 4b069d7 pin, the head of the core's main on 24 Dec 2026
+# (the merge of #98, the claims file).
+# (1) mythos_core.claims_file is new (#98; docs/claims-file/v1.md in the core): a signed
+# file of what may be said outward about the product or one deployment, and how far each
+# sentence has been earned. The claimsfile app reads and checks every file it records
+# through it, and keeps no rule of the format of its own.
+# (2) mythos_core.testing_receipt is new (#97): the consent to a test, signed by its
+# issuer and by the engagement's owner. claims_file imports it; this service issues none
+# and reads none.
+# (3) A child forked while another thread holds a stop's lock gets new locks (#95), in
+# db.py, failsafe/commands.py and http/safe_http.py, so its first stop, revoke or spent
+# command waits on no thread of its parent's. A stop no longer waits without a bound for
+# the stop page's writer (#96, stopline/controller.py). The control rows' writer leaves
+# the ledger's write lock to every other writer, and a scan may carry one header of the
+# engine's on every request (#94, authority/ledger.py and http/safe_http.py). Those are
+# the engines' paths: this service runs no controller, writes no effect ledger and sets no
+# scan header. It reads the target guard's rules from mythos_core.http and verifies
+# operator commands with mythos_core.failsafe, whose answers are unchanged.
+# (4) The diff of src/ touches authority/ledger.py, claims_file.py, db.py,
+# failsafe/commands.py, http/safe_http.py, stopline/controller.py and testing_receipt.py.
+# pinguard.py, templates/pin_bootstrap.py and the vector files carried here are byte for
+# byte what they were at 13d721c, so tests/pin_bootstrap.py is unchanged. The pin guard
+# stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@4b069d79b5dc6bcc334e799d577a7d5a1bbf5d35
