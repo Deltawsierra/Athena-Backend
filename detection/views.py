@@ -80,6 +80,7 @@ class DefenderTextScanAPIView(APIView):
             file_name="text_input",
             detected=bool(engine_response.get("alerts")),
             engine_response=engine_response,
+            owner=request.user,
         )
 
         return Response(
@@ -122,6 +123,7 @@ class DefenderFileScanAPIView(APIView):
             file_name=uploaded_file.name,
             detected=bool(engine_response.get("alerts")),
             engine_response=engine_response,
+            owner=request.user,
         )
 
         return Response(
@@ -134,14 +136,45 @@ class DefenderFileScanAPIView(APIView):
         )
 
 
+def _own_scans(user):
+    """The stored scans ``user`` may read: the ones they submitted, and for an admin
+    also the ones stored before scans had an owner. Another user's scan is not in it,
+    so the detail reads it as not found (404) and does not disclose that it exists.
+
+    "Admin" is this API's own word for it (``CustomUser.is_admin``: the admin role or a
+    superuser), not ``is_staff``, which only opens the admin site. An analyst is not
+    one: nobody can say whose log text an ownerless scan holds."""
+    return _owned_by(ThreatDetection, user)
+
+
+def _own_classifications(user):
+    """The stored CVE classifications ``user`` may read, by the same rule as
+    :func:`_own_scans`: their own, and for an admin also the ones stored before
+    classifications had an owner. Every route that reads one by id reads it from here."""
+    return _owned_by(CVEClassifyResult, user)
+
+
+def _owned_by(model, user):
+    rows = model.objects.filter(owner=user)
+    if getattr(user, "is_admin", False):
+        rows = rows | model.objects.filter(owner__isnull=True)
+    return rows
+
+
 class DefenderListAPIView(generics.ListAPIView):
-    queryset = ThreatDetection.objects.all()
     serializer_class = ThreatDetectionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return _own_scans(self.request.user)
 
 
 class DefenderDetailAPIView(generics.RetrieveAPIView):
-    queryset = ThreatDetection.objects.all()
     serializer_class = ThreatDetectionSerializer
+    permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return _own_scans(self.request.user)
 
 
 # =========================================================
@@ -169,6 +202,7 @@ class CVEClassifyAPIView(APIView):
         result = CVEClassifyResult.objects.create(
             input_text=text,
             engine_response=engine_response,
+            owner=request.user,
         )
 
         return Response(
@@ -178,23 +212,28 @@ class CVEClassifyAPIView(APIView):
 
 
 class CVEClassifyListAPIView(ListAPIView):
-    queryset = CVEClassifyResult.objects.all()
     serializer_class = CVEClassifyResultSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return _own_classifications(self.request.user)
 
 
 class CVEClassifyDetailAPIView(RetrieveAPIView):
-    queryset = CVEClassifyResult.objects.all()
     serializer_class = CVEClassifyResultSerializer
     permission_classes = [IsAuthenticated]
+
+    def get_queryset(self):
+        return _own_classifications(self.request.user)
 
 
 class CVEPDFAPIView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request, pk):
-        # An id that does not exist raised DoesNotExist and became a 500.
-        cve = get_object_or_404(CVEClassifyResult, pk=pk)
+        # An id that does not exist raised DoesNotExist and became a 500. Another
+        # user's classification reads as not found too.
+        cve = get_object_or_404(_own_classifications(request.user), pk=pk)
         filename, pdf_bytes = generate_cve_pdf(cve)
 
         response = HttpResponse(
@@ -219,7 +258,11 @@ class CVEEmailAPIView(APIView):
         The success path of this method was empty, so it returned None and
         Django raised on every well-formed request. It is not implemented, and
         now says so instead of failing as a server error.
+
+        A classification the caller may not read is not found (404), before
+        anything else is said about the request.
         """
+        get_object_or_404(_own_classifications(request.user), pk=pk)
         recipient = request.data.get("recipient_email")
         if not recipient:
             return Response(

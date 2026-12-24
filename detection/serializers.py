@@ -56,11 +56,14 @@ class CVEClassifyInputSerializer(serializers.Serializer):
 class CVEClassifyResultSerializer(serializers.ModelSerializer):
     """
     Read-only CVE classification output.
+
+    The fields are named, not ``"__all__"``: the owner is not returned, and nor is a
+    column added later.
     """
 
     class Meta:
         model = CVEClassifyResult
-        fields = "__all__"
+        fields = ("id", "input_text", "engine_response", "classified_at")
 
 
     
