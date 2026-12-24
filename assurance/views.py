@@ -3133,6 +3133,84 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         offset = self._history_offset(request)
         return Response(history_reads.decision_history(deployment, offset=offset, page_size=self.HISTORY_PAGE_SIZE))
 
+    # ---- The graph's edge history, and one chain with what it was read against ------
+    #
+    # What one deployment could reach as of an instant, every change of one edge, and
+    # one recorded chain with the components and history rows its hops were read
+    # against (assurance.edge_history_reads, assurance.authority_chain_records). GET
+    # only, through `get_object()` first, like the histories above: same sign-in, same
+    # scope, and a deployment or chain the person cannot read answers as an unknown one
+    # does. Each module is imported in its read, so nothing of it loads for a stop.
+
+    @action(detail=True, methods=["get"], url_path="edge-history", url_name="edge-history")
+    def edge_history(self, request, uuid=None):
+        """Every edge of the deployment's graph history in force at ``?at=`` (exactly
+        one full ISO-8601 instant with an offset): the row each rests on, its kind,
+        source and target, and the names its nodes had then, from the ``component``
+        rows in force then only (``null`` where none was). ``begun`` says from when the
+        history covers the deployment (``null``: never); an instant before it is
+        ``covered: false`` with ``edges: null``. ``?offset=`` pages it."""
+        from . import edge_history_reads
+
+        deployment = self.get_object()
+        try:
+            instant = edge_history_reads.requested_instant(request.query_params)
+        except edge_history_reads.Refused as refused:
+            return Response(refused.body, status=status.HTTP_400_BAD_REQUEST)
+        offset = self._history_offset(request)
+        return Response(edge_history_reads.edges_at(deployment, instant, offset=offset))
+
+    @action(detail=True, methods=["get"], url_path="edge-history/changes", url_name="edge-history-changes")
+    def edge_history_changes(self, request, uuid=None):
+        """Every recorded change of one edge (``?kind=``, ``?source=``, ``?target=``,
+        each exactly once), oldest first: the row, whether it put the edge in force or
+        took it out, and when the platform noticed. ``?offset=`` pages it."""
+        from . import edge_history_reads
+
+        deployment = self.get_object()
+        try:
+            kind, source, target = edge_history_reads.requested_edge(request.query_params)
+        except edge_history_reads.Refused as refused:
+            return Response(refused.body, status=status.HTTP_400_BAD_REQUEST)
+        offset = self._history_offset(request)
+        return Response(edge_history_reads.edge_changes(deployment, kind, source, target, offset=offset))
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"authority-chains/(?P<chain>[^/.]+)",
+        url_name="authority-chain",
+    )
+    def authority_chain(self, request, uuid=None, chain=None):
+        """One recorded chain, as the authority-chains read serves it, and what its hops
+        were read against, as the rule read it: ``dispatch_at``, per hop ``resolved``
+        (the uuid each end resolved to, ``null`` where none) and per reading the edge
+        history rows it rests on (``record``, ``records``). A chain of another
+        deployment, or none, is answered 404 alike."""
+        from rest_framework.exceptions import NotFound
+
+        from .models import AuthorityChain
+
+        deployment = self.get_object()
+        unknown = NotFound("No authority chain matches the given query.")
+        try:
+            wanted = uuidlib.UUID(chain)
+        except (TypeError, ValueError):
+            raise unknown from None
+        if not AuthorityChain.objects.filter(deployment=deployment, uuid=wanted).exists():
+            raise unknown
+        receipts: dict = {}
+        cited: dict = {}
+        read = authority_chain_records.read_chains(
+            deployment, with_recorder=True, reconciliations=receipts, read_against=cited
+        )
+        found = next((r for r in read if r.row.uuid == wanted), None)
+        if found is None:
+            raise unknown
+        return Response(
+            authority_chain_records.chain_detail_payload(found, cited[found.row.pk], receipts.get(found.row.pk, ()))
+        )
+
     #: How many incidents one recovery-records read returns, the rest from ``?offset=``:
     #: each carries every step of its recovery record.
     RECOVERY_PAGE_SIZE = 50

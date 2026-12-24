@@ -719,6 +719,13 @@ NOT_STOPS = {
     "deployment-tool-contracts": _get(),
     "deployment-tool-contract-bindings": _get(),
     "deployment-decision-history": _get(),
+    # The graph's edge history and one recorded chain with what its hops were read
+    # against (assurance.edge_history_reads, assurance.authority_chain_records): the
+    # edges in force at an instant, every change of one edge, and one chain. GET only;
+    # they write, lock, recompute and repair nothing.
+    "deployment-edge-history": _get(),
+    "deployment-edge-history-changes": _get(),
+    "deployment-authority-chain": _get(),
     # A deployment's recovery records (assurance.recovery_record, SPINE SP-1): each
     # incident's steps as recorded. GET only; it records, derives and repairs nothing.
     "deployment-recovery-records": _get(),

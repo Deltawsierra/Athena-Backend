@@ -1187,7 +1187,7 @@ class World:
         from tests.test_spine_authority_chain import WF, _base, _world
         from tests.test_the_gate_attests_the_approval_it_read import _record
 
-        dep, _client, permit, _ = _world()
+        dep, world_client, permit, _ = _world()
         self.world_deployment = dep
         gate = self.client(HTTP_X_GATE_APPROVAL_TOKEN=CANARY["gate.token"])
         read = self.call(
@@ -1219,6 +1219,22 @@ class World:
             HTTP_ACCEPT="application/json",
         )
         signals["signed_receipt"] = (signed.status_code, (signed.json() or {}).get("signed"))
+        # One chain recorded for that permit, and the read of that one chain with what
+        # its hops were read against; read_everything reads it and the edge history
+        # it rests on again.
+        from tests.test_spine_authority_chain import _chain_body
+
+        chained = self.call(
+            docs, "api.answers", world_client, "post", _base(dep) + "authority-chains/", "deployment-authority-chains",
+            data=_chain_body(world_client, dep, permit, person=True), format="json",
+        )
+        signals["chain"] = chained.status_code
+        if chained.status_code == 201:
+            chain = chained.json()["chains"][0]["uuid"]
+            signals["chain_read"] = self.call(
+                docs, "api.answers", self.client(self.admin), "get",
+                _base(dep) + f"authority-chains/{chain}/", "deployment-authority-chain",
+            ).status_code
 
     def failsafe(self, docs, signals):
         poll = self.client(HTTP_X_FAILSAFE_POLL_TOKEN=CANARY["failsafe.poll_token"])
@@ -1878,6 +1894,9 @@ _DEPLOYMENT_READS = (
     # The histories behind approved-workflows, authority-chains and decision-support
     # (field guide G10): searched like them, over every deployment the paths made.
     "approval-history", "tool-contracts", "tool-contract-bindings", "decision-history",
+    # The graph's edge history and one recorded chain with what its hops were read
+    # against: read with the instant, the edge and the chain the paths recorded.
+    "edge-history", "edge-history-changes", "authority-chain",
     # A deployment's recovery records (SPINE SP-1): every incident's steps, as recorded.
     "recovery-records",
 )
@@ -2054,6 +2073,12 @@ def _readable_urls(world):
                     for o in options
                     for obligation in am.LegalObligation.objects.filter(deployments__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
+            if name == "deployment-authority-chain":
+                # The chains the paths recorded, whichever deployment each is of.
+                options = [
+                    {"uuid": str(chain.deployment.uuid), "chain": str(chain.uuid)}
+                    for chain in am.AuthorityChain.objects.select_related("deployment").order_by("pk")[:3]
+                ]
             if name == "deployment-assurance-pack":
                 from assurance.packs import _PACKS_BY_KEY
 
@@ -2093,7 +2118,25 @@ def _readable_urls(world):
                 url = reverse(namespace_free, kwargs=kwargs or None)
             except NoReverseMatch:
                 continue
-            yield name, url
+            for query in _read_queries(name, kwargs):
+                yield name, url + query
+
+
+def _read_queries(name, kwargs):
+    """The query a read needs to answer its rows and not a refusal: the instant for
+    the edges in force, and the edges the paths recorded for one edge's changes."""
+    from urllib.parse import urlencode
+
+    from assurance import models as am
+    from assurance.edge_history import BEGUN
+
+    if name == "deployment-edge-history":
+        return ["?" + urlencode({"at": datetime.now(UTC).replace(microsecond=0).isoformat()})]
+    if name == "deployment-edge-history-changes":
+        rows = am.AuthorityEdgeVersion.objects.filter(deployment__uuid=kwargs["uuid"]).exclude(kind=BEGUN)
+        edges = sorted({(row.kind, row.source, row.target) for row in rows})[:2]
+        return ["?" + urlencode({"kind": k, "source": s, "target": t}) for k, s, t in edges] or [""]
+    return [""]
 
 
 # ---------------------------------------------------------------------------
@@ -2440,6 +2483,8 @@ def test_every_path_ran(observed):
     assert s["retest_check"]["engine_detail_quoted_login"] is True, s["retest_check"]
     assert s["gate_and_effects"]["gate_read"] == 200, s["gate_and_effects"]
     assert s["gate_and_effects"]["effect"] == "recorded", s["gate_and_effects"]
+    assert s["gate_and_effects"]["chain"] == 201, s["gate_and_effects"]
+    assert s["gate_and_effects"]["chain_read"] == 200, s["gate_and_effects"]
     assert s["failsafe"]["poll"] == 200 and s["failsafe"]["draft"] in (200, 201), s["failsafe"]
     assert s["proxy"]["engine"] == {"stop": (200, "delivered"), "owed": "owed", "delivered": "delivered"}, s["proxy"]
     assert s["proxy"]["engine_through_proxy"] > 0 and s["proxy"]["proxy_got_login"] is True, s["proxy"]
