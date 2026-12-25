@@ -1,5 +1,5 @@
 """The core's claims-file format loads when a claims file is first read or recorded, and
-never with the URL configuration (the SAFETY RULE; docs/claims-file/record.md, section 6).
+never with the URL configuration (the SAFETY RULE; docs/claims-file/record.md, section 7).
 
 The URL configuration is loaded by whatever request a worker serves first, a stop
 included. The routes and their views load with it, and the format, which brings the

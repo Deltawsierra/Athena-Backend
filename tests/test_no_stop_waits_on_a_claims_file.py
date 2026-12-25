@@ -305,7 +305,7 @@ def test_an_import_written_into_a_stops_path_is_caught():
 
 
 #: The modules outside the app that name it, each inside a function only.
-READERS: set[str] = set()
+READERS = {"assurance.economics.exposure_report", "pentest.utils"}
 
 
 def test_the_app_is_named_outside_itself_by_no_module_but_its_readers():

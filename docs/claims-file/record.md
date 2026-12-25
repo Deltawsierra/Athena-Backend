@@ -10,6 +10,7 @@ Its tests are `tests/test_no_stop_waits_on_a_claims_file.py`,
 `tests/test_a_claims_file_reads_in_one_named_state.py`,
 `tests/test_the_claims_file_format_loads_when_it_is_used.py`,
 `tests/test_a_deployment_line_stands_only_while_its_assurance_claim_does.py`,
+`tests/test_a_report_says_only_what_its_claim_line_holds.py`,
 `tests/test_a_claims_keyring_is_read_by_the_claims_app_alone.py` and
 `tests/test_the_claims_files_table_comes_back_after_a_restore.py`.
 
@@ -161,7 +162,30 @@ touched. When the core's word list comes to forbid a word that one of its lines 
 reads `unreadable` with the reason `line_text_forbidden`. The next version, which takes
 the word out, can still be recorded.
 
-## 6. Nothing here holds back a stop
+## 6. How a report cites a line
+
+The scan report (`pentest/report_mythos.py`) and the economic-exposure report
+(`assurance/economics/exposure_report.py`) hold their fixed sentences about the product in
+a table, `CITED`. Each has its text, the line it cites, the level it states the line at, the
+block it is printed in and a fallback. When a report is built, `claimsfile.said` reads the
+product's file once and gives them all to the core's check. A sentence is printed when the
+check refuses nothing about it. In every other case its fallback is printed: when the file
+is in any state but `current`, when the line is at `planned`, when the wording is not the
+line's own, when a companion of the line is not printed beside it, and when the file lists
+wording that only a person can judge (`review_only`), since nobody has acknowledged that for
+a report made on request.
+
+The exposure report asks `claimsfile.said` itself. The scan report imports nothing outside
+the standard library and its renderer, so its caller (`pentest/utils.py`) hands it the check.
+
+Every fallback is the sentence itself today, so a report reads the same whatever the file
+says. A weaker fallback is a change to what a customer reads, and is agreed first.
+
+A report never fails with the claims file. A read or a check that raises is logged, and the
+report prints its fallbacks. What a scan found, what the stored rows hold and what follows
+from them are not sentences about the product, and cite nothing.
+
+## 7. Nothing here holds back a stop
 
 A stop needs the database's one write lock, and so does recording a version. The lock is
 held for the one insert, after every check is done. No module a stop runs through imports

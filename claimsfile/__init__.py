@@ -12,6 +12,10 @@ stop runs through imports this one, reads its table or waits for it
 
 from __future__ import annotations
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 def read(subject, *, at_least=None):
     """How ``subject``'s newest recorded claims file reads now, as the core's
@@ -23,3 +27,22 @@ def read(subject, *, at_least=None):
     from .reading import read_subject
 
     return read_subject(subject, at_least=at_least)
+
+
+def said(sentences, *, subject="product"):
+    """What a report says for each of ``sentences``, by its name: the sentence, when the
+    line it cites in ``subject``'s claims file lets it be said now, and its plain fallback
+    in every other case.
+
+    Each is ``{"text", "cites", "level", "block", "fallback"}``. ``block`` is a number that
+    sentences printed together share, since a line's companions stand beside it
+    (:mod:`claimsfile.citing`). Never raises into the report that asks: a file that cannot
+    be read or checked leaves every fallback."""
+    try:
+        from .citing import allowed
+
+        names = allowed(sentences, subject=subject)
+    except Exception:
+        logger.exception("a report's sentences could not be checked against the claims file; it says their fallbacks")
+        names = set()
+    return {name: each["text"] if name in names else each["fallback"] for name, each in sentences.items()}
