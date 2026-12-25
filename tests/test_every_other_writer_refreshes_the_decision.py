@@ -182,13 +182,13 @@ def test_an_admin_bulk_delete_refreshes_the_decision_in_the_deletes_transaction(
     # always true here and would assert nothing: the depth has to grow.
     outside = len(connection.atomic_blocks)
     depths = []
-    real = assurance_admin.refresh_stored_decisions
+    real = assurance_admin.recompute_decision
 
-    def recording(deployment_ids):
+    def recording(deployment):
         depths.append(len(connection.atomic_blocks))
-        return real(deployment_ids)
+        return real(deployment)
 
-    monkeypatch.setattr(assurance_admin, "refresh_stored_decisions", recording)
+    monkeypatch.setattr(assurance_admin, "recompute_decision", recording)
     web = _admin_web()
     response = web.post(
         "/admin/assurance/finding/",

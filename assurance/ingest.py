@@ -560,11 +560,6 @@ def _ingest_findings(scan, deployment, raw_findings) -> list[Finding]:
     # honest reading and is what the Coverage Manifest then says out loud.
     _record_reported_coverage(scan, deployment)
 
-    # And what it actually ASKED. The two are independent: an engine can assess
-    # every component while never running whole checks against them, and the
-    # asset column cannot show that.
-    _record_reported_checks(scan, deployment)
-
     # Turn every "we couldn't verify this" into a managed gap before we score the
     # deployment, so the Unknowns Register is current alongside the findings
     # (Phase 0.4).
@@ -572,6 +567,38 @@ def _ingest_findings(scan, deployment, raw_findings) -> list[Finding]:
 
     with obs.span(obs.PLAN, component="derive_unknowns", subject=str(deployment.pk)):
         derive_unknowns(deployment)
+
+    # A scan culminates in a decision, not just a finding list: refresh the
+    # deployment's six-state decision from its now-current findings (Phase 0.5).
+    # A deployment an operator has PAUSED via the failsafe stays paused -- an
+    # automated re-ingest must not silently clear a human's stop. That is
+    # `recompute_decision`'s default, judged on the LOCKED row: a guard here read
+    # the pause from the instance loaded when the ingest began, so an unpause
+    # committed meanwhile left the refresh skipped and the decision stale.
+    from .decision import recompute_decision
+    from .served_route import note_route_quietly
+    from .signals import schedule_decision_refresh
+
+    # A declared latent condition this scan made true -- a capability granted, an
+    # asset appearing -- fires once the ingest commits: the backstop evaluates the
+    # conditions and refreshes the decision again. Not in here: every condition would
+    # be read under the write lock this transaction holds, which a stop of any other
+    # deployment waits on.
+    schedule_decision_refresh(deployment.pk)
+    # The route this scan recorded is noted as serving from now, so the outcome of
+    # a run against it binds to it (assurance.served_route.route_for_outcome).
+    note_route_quietly(deployment)
+
+    # THE DEPLOYMENT'S OWN ROW IS WRITTEN LAST, and nothing goes between here and the
+    # commit but the decision's recompute. A pause writes that row too, so from the first
+    # write of it until this transaction ends a pause waits: written before the unknowns
+    # were derived, it held one for 4.9 s on a thousand findings
+    # (tests/test_a_pause_waits_for_no_open_insert.py).
+    #
+    # What the scan actually ASKED. Independent of what it assessed, above: an engine can
+    # assess every component while never running whole checks against them, and the
+    # asset column cannot show that.
+    _record_reported_checks(scan, deployment)
 
     # Whether the evidence this decision will rest on is complete. The engine
     # marks a run it stopped early with an internal `scan_incomplete` row, and
@@ -594,27 +621,6 @@ def _ingest_findings(scan, deployment, raw_findings) -> list[Finding]:
         changed.append("last_complete_scan_at")
     if changed:
         deployment.save(update_fields=[*changed, "updated_at"])
-
-    # A scan culminates in a decision, not just a finding list: refresh the
-    # deployment's six-state decision from its now-current findings (Phase 0.5).
-    # A deployment an operator has PAUSED via the failsafe stays paused -- an
-    # automated re-ingest must not silently clear a human's stop. That is
-    # `recompute_decision`'s default, judged on the LOCKED row: a guard here read
-    # the pause from the instance loaded when the ingest began, so an unpause
-    # committed meanwhile left the refresh skipped and the decision stale.
-    from .decision import recompute_decision
-    from .served_route import note_route_quietly
-    from .signals import schedule_decision_refresh
-
-    # A declared latent condition this scan made true -- a capability granted, an
-    # asset appearing -- fires once the ingest commits: the backstop evaluates the
-    # conditions and refreshes the decision again. Not in here: every condition would
-    # be read under the write lock this transaction holds, which a stop of any other
-    # deployment waits on.
-    schedule_decision_refresh(deployment.pk)
-    # The route this scan recorded is noted as serving from now, so the outcome of
-    # a run against it binds to it (assurance.served_route.route_for_outcome).
-    note_route_quietly(deployment)
     # Under the lock, inside the ingest's one transaction: the findings and the decision
     # they move commit together. Read first here would read the same way -- there is no
     # write lock to keep a read out of inside an open transaction -- so it stays. What a

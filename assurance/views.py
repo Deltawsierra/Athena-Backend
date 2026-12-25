@@ -10,6 +10,7 @@ matching how ``pentest`` already scopes visibility.
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
 import uuid as uuidlib
@@ -25,7 +26,7 @@ from rest_framework.exceptions import ParseError, PermissionDenied, ValidationEr
 from rest_framework.response import Response
 from rest_framework.settings import api_settings
 
-from django.db import connection, transaction
+from django.db import OperationalError, connection, transaction
 
 from config.parsers import SafeJSONParser
 from safety.stops import STOP_ROUTES, view_name
@@ -67,7 +68,7 @@ from .decision import (
 )
 from .dispatch import OwedRecorder, log_later, schedule_blocking_decision_dispatch
 from .revalidation import plan_revalidation
-from .revision import HELD_FOR_RECOMPUTE, HOLD_TOKEN_MARK, logged_head
+from .revision import HELD_FOR_RECOMPUTE, HOLD_TOKEN_MARK, logged_head, published_decision
 from .tool_contract import TOOL_KINDS, ToolApprovalRefused, approve_workflow_tools
 from .tool_contract import current_digests as current_tool_digests
 from .incident import assemble_incident_pack
@@ -318,6 +319,73 @@ def _refresh_stored_decision(deployment) -> None:
     schedule_decision_refresh(deployment.pk)
 
 
+#: How long a pause waits for a lock another transaction holds before it answers that it
+#: is owed (:func:`_pause_owed`). A write of the deployment's own row is its transaction's
+#: last, so what a pause waits for in the ordinary way is one recompute and a commit; past
+#: this, somebody holds the row -- a transaction opened by hand and left open, a client
+#: that hung -- and a longer wait would only be a pause that hangs with it.
+PAUSE_WAITS_AT_MOST_SECONDS = 2.0
+#: How long an operator's client waits before it sends an owed pause again.
+PAUSE_RETRY_AFTER_SECONDS = 1
+
+#: PostgreSQL's codes for a lock this transaction was not given: not in time
+#: (``lock_not_available``), or refused to end a deadlock (``deadlock_detected``). Either
+#: way the statement waiting for it did nothing, and the transaction is rolled back.
+_LOCK_REFUSED = frozenset({"55P03", "40P01"})
+
+
+@contextlib.contextmanager
+def _waiting_for_a_lock_at_most(seconds):
+    """A transaction in which no statement waits longer than ``seconds`` for a lock
+    (PostgreSQL's ``lock_timeout``, for this transaction alone); one that would is refused
+    (:func:`_lock_refused`). On SQLite, nothing: there the write lock is the whole
+    database's, and the connection's own busy timeout bounds the wait for it."""
+    if connection.vendor != "postgresql":
+        yield
+        return
+    with transaction.atomic():
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT set_config('lock_timeout', %s, true)", [f"{int(seconds * 1000)}ms"])
+        yield
+
+
+def _lock_refused(exc) -> bool:
+    """Whether the database raised ``exc`` because a lock was not given."""
+    return getattr(exc.__cause__, "sqlstate", None) in _LOCK_REFUSED
+
+
+def _pause_owed(deployment):
+    """The answer to a pause that was not given the deployment's row: nothing was saved,
+    the pause is owed, and why. A 503 with ``Retry-After``, as an override's revoke the
+    database refused is answered: never a 200, and never a 202, which would say it is kept
+    here and will land by itself. Reads the decision in force with no lock, so the
+    operator is told what stands meanwhile."""
+    log_later(
+        logging.ERROR,
+        "deployment %s: a pause was not given the deployment's row within %s s and was answered as owed; "
+        "another transaction holds it",
+        deployment.pk,
+        PAUSE_WAITS_AT_MOST_SECONDS,
+        logger_name=__name__,
+    )
+    in_force = published_decision(deployment.pk)
+    return Response(
+        {
+            "code": "pause_owed",
+            "paused": False,
+            "owed": True,
+            "decision": None if in_force is None else in_force[0],
+            "detail": (
+                "Not paused. Another transaction holds this deployment's record and did not let go within "
+                f"{PAUSE_WAITS_AT_MOST_SECONDS:g} seconds, so the pause was not saved. It is still owed: send it "
+                "again. If it is refused again, end the transaction that holds the record."
+            ),
+        },
+        status=503,
+        headers={"Retry-After": str(PAUSE_RETRY_AFTER_SECONDS), "Cache-Control": "no-store"},
+    )
+
+
 def _route_recompute(deployment, *, paused, also_in_transaction=None):
     """The recompute route's write of the decision. A pause asked for reads nothing
     and is the one short write under the lock it always was. Any other recompute --
@@ -326,13 +394,40 @@ def _route_recompute(deployment, *, paused, also_in_transaction=None):
     the row is still as read (:func:`assurance.decision.recompute_decision_read_first`,
     ``hold=False``): read under the write lock, it held back every stop made
     meanwhile. Inside an open transaction there is no lock to keep the read out of,
-    and it is the recompute under the lock it always was."""
-    if paused is True or connection.in_atomic_block:
+    and it is the recompute under the lock it always was.
+
+    A pause waits for that lock for :data:`PAUSE_WAITS_AT_MOST_SECONDS` and no longer
+    (:func:`_waiting_for_a_lock_at_most`)."""
+    if paused is True:
+        with _waiting_for_a_lock_at_most(PAUSE_WAITS_AT_MOST_SECONDS):
+            return recompute_decision(deployment, paused=paused, also_in_transaction=also_in_transaction)
+    if connection.in_atomic_block:
         return recompute_decision(deployment, paused=paused, also_in_transaction=also_in_transaction)
     decision, _why = recompute_decision_read_first(
         deployment, hold=False, paused=paused, also_in_transaction=also_in_transaction
     )
     return decision
+
+
+def _recompute_recording_what_is_owed(deployment, *, paused):
+    """The recompute route's write, and the record of the dispatch it owes:
+    ``(decision, recorder)``, ``recorder`` None where the record could not be kept with it."""
+    recorder = OwedRecorder()
+    try:
+        return _route_recompute(deployment, paused=paused, also_in_transaction=recorder), recorder
+    except TransactionLostInHook:
+        # Writing the record ended the stop's transaction, so nothing committed.
+        # The stop lands anyway, without it: the background run records what is
+        # owed, and says so at ERROR if it cannot either.
+        # Logged from another thread: a stop never waits on a log sink.
+        log_later(
+            logging.ERROR,
+            "deployment %s: recording its blocking-decision dispatch ended the stop's transaction; "
+            "the stop is committed again without the record, and the background run writes it",
+            deployment.pk,
+            logger_name=__name__,
+        )
+        return _route_recompute(deployment, paused=paused), None
 
 
 class _TakeDownLost(Exception):
@@ -861,23 +956,15 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         # answered, up to thirteen seconds a push against a hung one. Now the stop
         # only RECORDS it as owed, in its own transaction, and schedules it to run
         # in the background once this has committed (#303).
-        recorder = OwedRecorder()
+        #
+        # A pause never hangs on a row somebody else holds: past a short wait it saves
+        # nothing and answers that it is owed (`_pause_owed`), to be sent again.
         try:
-            decision = _route_recompute(deployment, paused=paused, also_in_transaction=recorder)
-        except TransactionLostInHook:
-            # Writing the record ended the stop's transaction, so nothing committed.
-            # The stop lands anyway, without it: the background run records what is
-            # owed, and says so at ERROR if it cannot either.
-            # Logged from another thread: a stop never waits on a log sink.
-            log_later(
-                logging.ERROR,
-                "deployment %s: recording its blocking-decision dispatch ended the stop's transaction; "
-                "the stop is committed again without the record, and the background run writes it",
-                deployment.pk,
-                logger_name=__name__,
-            )
-            recorder = None
-            decision = _route_recompute(deployment, paused=paused)
+            decision, recorder = _recompute_recording_what_is_owed(deployment, paused=paused)
+        except OperationalError as exc:
+            if paused is not True or not _lock_refused(exc):
+                raise
+            return _pause_owed(deployment)
         # The answer is the decision as committed, not as computed: recompute_decision
         # read the row back after its transaction (a read, which under WAL waits on no
         # writer), and that is what goes out. A 200 "paused" over a decision that is

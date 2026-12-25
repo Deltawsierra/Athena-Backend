@@ -2003,8 +2003,7 @@ def refresh_stored_decisions(deployment_ids) -> None:
     """Recompute the stored decision of each deployment named, by pk.
 
     For writers that know which deployments they touched but hold no instance of
-    them: the Django admin, and the after-commit backstop in
-    :mod:`assurance.signals`. A deployment deleted since its input was written has
+    them: the after-commit backstop in :mod:`assurance.signals`. A deployment deleted since its input was written has
     no decision left to refresh and is skipped. Each keeps its operator's pause as
     it is in force under its LOCKED row, as every refresh does.
 

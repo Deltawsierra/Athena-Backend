@@ -15,6 +15,13 @@ long as the case says.
 ``FOR UPDATE`` waits for that share. ``FOR NO KEY UPDATE`` does not, and still waits for
 every other writer of the row.
 
+CI has no PostgreSQL server, so these cases do not run there: the test that runs them is
+skipped, and says so. Run them by hand, with a driver installed (``psycopg[binary]``), on a
+server whose role may create a database::
+
+    ATHENA_TEST_POSTGRES_URL=postgresql://role@host:port/database \\
+        python -m pytest tests/test_a_pause_waits_for_no_open_insert.py
+
 Its name does not match ``test_*.py``, so the suite never collects it on its own.
 """
 
@@ -361,6 +368,117 @@ def test_a_pause_answers_while_a_legal_review_of_its_deployment_is_being_settled
     )
     assert pause.answer.status_code == 200, pause.answer.content
     assert not LegalReviewOwed.objects.exists()
+
+
+# -------------------------------- no long transaction holds the deployment's own row
+
+
+def _held_in(monkeypatch, module, name):
+    """``module.name`` held on its first call until the event returned second is set; the
+    first is set when it is reached."""
+    reached, go_on = threading.Event(), threading.Event()
+    real = getattr(module, name)
+
+    def held(*args, **kwargs):
+        if not reached.is_set():
+            reached.set()
+            go_on.wait(LANDS_WITHIN)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(module, name, held)
+    return reached, go_on
+
+
+def _pauses_while(operator, dep, name, work, reached, go_on):
+    """A pause of ``dep`` answers while ``work`` is held where it is, and stands after it."""
+    working = _Doing(work)
+    try:
+        assert reached.wait(LANDS_WITHIN), f"{name} never got to where it is held"
+        pause = _Doing(_pause(operator, dep))
+        answered = pause.ended(within=OPEN_FOR)
+    finally:
+        go_on.set()
+    assert working.ended() and pause.ended()
+    assert answered, (
+        f"a pause waited for {name}: it answered after {pause.took:.2f} s, once {name}, held for {OPEN_FOR:.2f} s, "
+        f"went on"
+    )
+    assert pause.answer.status_code == 200, pause.answer.content
+    dep.refresh_from_db()
+    assert dep.decision == D.PAUSED, dep.decision
+    _unbroken(dep)
+
+
+def _scan_of(dep):
+    return PentestScan.objects.create(
+        user=dep.owner, target_url="https://client.example/", consent=True, status=PentestScan.STATUS_COMPLETED,
+        engine_response={
+            "findings": [{"type": "xss", "severity": "low", "title": "t"}],
+            "coverage": {"checks": [{"check": "xss", "state": "performed"}]},
+        },
+    )
+
+
+@pytest.mark.parametrize("step", ["unknowns.derive_unknowns", "served_route.note_route_quietly"])
+def test_a_pause_answers_while_a_scans_ingest_is_still_at_work(operator, monkeypatch, step):
+    """An ingest wrote the deployment's row and then derived its unknowns, 4.1 s for a
+    thousand findings, all of it before it committed: a pause pressed then waited 4.9 s."""
+    from assurance import served_route, unknowns
+    from assurance.ingest import ingest_scan
+
+    dep = _deployment()
+    scan = _scan_of(dep)
+    module, name = {"unknowns": unknowns, "served_route": served_route}[step.split(".")[0]], step.split(".")[1]
+    reached, go_on = _held_in(monkeypatch, module, name)
+    _pauses_while(
+        operator, dep, "a scan's ingest",
+        lambda: ingest_scan(scan, deployment=Deployment.objects.get(pk=dep.pk)), reached, go_on,
+    )
+    # And what the ingest wrote of the row is there, beside the pause it did not lift.
+    assert dep.check_coverage["performed"] == ["xss"] and dep.last_complete_scan_at is not None
+    assert dep.findings.count() == 1
+
+
+def test_a_pause_answers_while_the_watches_of_a_deployment_saved_in_the_admin_are_read(operator, monkeypatch):
+    """The admin's change form saved the deployment and then evaluated its every watch, up
+    to ten seconds of it, inside the form's own transaction."""
+    from assurance import latent
+    from tests.test_every_other_writer_refreshes_the_decision import _admin_web, _change_form, _saved
+
+    dep = _deployment()
+    web = _admin_web()
+    url = f"/admin/assurance/deployment/{dep.pk}/change/"
+    posted = _change_form(web, url, name="renamed in the admin")
+    saved = {}
+
+    def save():
+        saved["answer"] = web.post(url, posted)
+
+    reached, go_on = _held_in(monkeypatch, latent, "fire_due_conditions")
+    _pauses_while(operator, dep, "the admin's change form", save, reached, go_on)
+    _saved(saved["answer"])
+    assert dep.name == "renamed in the admin"
+
+
+def test_a_pause_gives_up_on_a_row_somebody_holds_says_it_is_owed_and_lands_when_sent_again(operator):
+    """A transaction opened by hand on the deployment's row, and left open. No lock mode
+    helps: the pause writes that row. It stops waiting, saves nothing and says so."""
+    dep = _deployment()
+    before = _log(dep)
+    with _Open(lambda: Deployment.objects.filter(pk=dep.pk).update(name="held by hand")):
+        pause = _Doing(_pause(operator, dep))
+        assert pause.ended(within=OPEN_FOR), "a pause hung on a row held by hand"
+        assert pause.answer.status_code == 503, pause.answer.content
+        assert pause.answer["Retry-After"] == "1"
+        said = pause.answer.json()
+        assert (said["code"], said["paused"], said["owed"]) == ("pause_owed", False, True), said
+        assert "Not paused" in said["detail"] and "send it again" in said["detail"], said
+        # Said of the deployment as it stands: nothing was written.
+        assert _log(dep) == before and said["decision"] == Deployment.objects.get(pk=dep.pk).decision
+    print(f"a pause of a row held by hand: {pause.took:.2f} s")
+    again = _pause(operator, dep)()
+    assert again.status_code == 200 and again.json()["decision"] == D.PAUSED, again.content
+    _unbroken(dep)
 
 
 # ------------------------------------------ what the lock is for, it still does

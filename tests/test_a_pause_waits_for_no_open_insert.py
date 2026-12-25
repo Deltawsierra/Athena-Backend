@@ -24,7 +24,15 @@ running here can show a wait. Two things hold it instead:
   locks it asks for are looked at (:func:`test_no_stop_asks_for_a_lock_an_insert_can_hold_up`);
 - the real case, two transactions on a PostgreSQL server
   (``tests/postgres_lock_cases.py``), runs where ``ATHENA_TEST_POSTGRES_URL`` names one, and
-  is skipped, saying so, where it does not.
+  is skipped, saying so, where it does not. CI has no PostgreSQL server, so it is skipped
+  there: run it by hand (the command is in that file).
+
+What no lock mode helps is a transaction that has written the deployment's own row: a pause
+writes that row too, and waits until it ends. So a transaction writes it last, just before
+it commits: a scan's ingest wrote it and then derived its unknowns, and a pause waited 4.9 s
+for a thousand findings; the admin's change form saved it and then read every watch. And
+where somebody holds the row all the same, the pause waits a short time, saves nothing,
+answers that it is owed and why, and lands when it is sent again.
 """
 
 from __future__ import annotations
@@ -41,7 +49,9 @@ from typing import NamedTuple
 
 import pytest
 from django.apps import apps
+from django.db import OperationalError, connection
 from django.db.models.query import QuerySet
+from django.test.utils import CaptureQueriesContext
 
 from tests.test_a_stop_in_force_keeps_being_served import _draft, _sign, clock, keys  # noqa: F401 - fixtures, used by name
 from tests.test_an_override_revoke_is_a_stop_whatever_its_body import _override
@@ -338,6 +348,113 @@ def test_no_stop_asks_for_a_lock_an_insert_can_hold_up(rates, keys, asked):  # n
         assert locks <= {model for model, _holds in asked}, (name, asked)
         waits = sorted({model.__name__ for model, holds in asked if holds and _referred_to(model)})
         assert waits == [], f"{name} asks for a lock that waits for an insert under a row of {waits}"
+
+
+_WRITE = re.compile(r'^\s*(?:INSERT INTO|UPDATE|DELETE FROM)\s+"(\w+)"', re.IGNORECASE)
+_THE_ROW = "assurance_deployment"
+
+
+def _written_after_the_row(queries) -> list:
+    """The tables written after the first write of the deployment's row, but that row and
+    the log of its decision's moves."""
+    written = [found.group(1) for query in queries if (found := _WRITE.match(query["sql"]))]
+    assert _THE_ROW in written, written
+    after = written[written.index(_THE_ROW):]
+    return [table for table in after if table not in (_THE_ROW, "assurance_decisiontransition")]
+
+
+@pytest.mark.django_db
+def test_a_scans_ingest_writes_the_deployments_row_last():
+    """Whatever else it writes comes first, however much of it there is: from that write to
+    the commit is as long as a pause can wait for it."""
+    from assurance.ingest import ingest_scan
+    from pentest.models import PentestScan
+
+    dep = _deployment()
+    scan = PentestScan.objects.create(
+        user=dep.owner, target_url="https://client.example/", consent=True, status=PentestScan.STATUS_COMPLETED,
+        engine_response={
+            "findings": [{"type": "xss", "severity": "low", "title": "t"}],
+            "coverage": {"checks": [{"check": "xss", "state": "performed"}]},
+        },
+    )
+    with CaptureQueriesContext(connection) as queries:
+        ingest_scan(scan, deployment=dep)
+    assert _written_after_the_row(queries) == []
+    # It wrote what it always did.
+    dep.refresh_from_db()
+    assert dep.check_coverage["performed"] == ["xss"] and dep.last_complete_scan_at is not None
+    assert any('INTO "assurance_unknown"' in query["sql"] for query in queries), "it derived no unknown"
+
+
+@pytest.mark.django_db
+def test_a_deployment_saved_in_the_admin_reads_no_watch_before_it_commits(monkeypatch):
+    """The form saves the row, recomputes the decision and commits. The watches are read by
+    the refresh that follows the commit, as after every other write."""
+    from assurance import latent
+    from tests.test_every_other_writer_refreshes_the_decision import _admin_web, _change_form, _saved
+
+    dep = _deployment()
+    read = []
+    monkeypatch.setattr(latent, "fire_due_conditions", lambda *args, **kwargs: read.append(args))
+    web = _admin_web()
+    url = f"/admin/assurance/deployment/{dep.pk}/change/"
+    posted = _change_form(web, url, evidence_incomplete=True)
+    with CaptureQueriesContext(connection) as queries:
+        _saved(web.post(url, posted))
+    # The test's own transaction never commits, so what follows a commit does not run here.
+    assert read == [], "the watches were read inside the form's transaction"
+    assert set(_written_after_the_row(queries)) <= {"django_admin_log", "django_session"}
+    dep.refresh_from_db()
+    assert dep.evidence_incomplete is True and dep.decision == type(dep).Decision.NEEDS_MORE_EVIDENCE
+
+
+class _Refused(Exception):
+    """What the PostgreSQL driver raises for a lock not granted in time, by its code."""
+
+    def __init__(self, sqlstate):
+        super().__init__(sqlstate)
+        self.sqlstate = sqlstate
+
+
+def _database_refuses(monkeypatch, sqlstate):
+    from assurance import views
+
+    def refuse(*args, **kwargs):
+        raise OperationalError("refused") from _Refused(sqlstate)
+
+    monkeypatch.setattr(views, "recompute_decision", refuse)
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize("sqlstate", ["55P03", "40P01"], ids=["lock not granted in time", "deadlock"])
+def test_a_pause_the_database_would_not_let_in_says_it_is_owed(monkeypatch, sqlstate):
+    dep = _deployment()
+    operator = _client_for(_admin())
+    before = type(dep).objects.values("decision", "decision_revision").get(pk=dep.pk)
+    _database_refuses(monkeypatch, sqlstate)
+    answer = operator.post(f"/api/assurance/deployments/{dep.uuid}/recompute/", {"paused": True}, format="json")
+    assert (answer.status_code, answer["Retry-After"]) == (503, "1"), answer.content
+    said = answer.json()
+    assert (said["code"], said["paused"], said["owed"]) == ("pause_owed", False, True), said
+    assert said["decision"] == before["decision"]
+    assert said["detail"].startswith("Not paused.") and "send it again" in said["detail"]
+    assert type(dep).objects.values("decision", "decision_revision").get(pk=dep.pk) == before
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(("body", "sqlstate"), [({"paused": True}, "08006"), ({}, "55P03")])
+def test_only_a_pause_refused_its_lock_is_answered_as_owed(monkeypatch, body, sqlstate):
+    """Any other failure may have come after the pause was committed, so it is not called
+    unsaved; and a recompute that is no pause is owed nothing."""
+    from assurance import views
+
+    dep = _deployment()
+    operator = _client_for(_admin())
+    _database_refuses(monkeypatch, sqlstate)
+    monkeypatch.setattr(views, "recompute_decision_read_first", views.recompute_decision)
+    with pytest.raises(OperationalError):
+        operator.post(f"/api/assurance/deployments/{dep.uuid}/recompute/", body, format="json")
 
 
 @pytest.mark.skipif(
