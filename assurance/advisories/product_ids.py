@@ -19,8 +19,8 @@ from urllib.parse import quote, unquote
 
 MAX_PRODUCT_ID = 300
 MAX_VERSION = 128
-#: The longest package address read, and the longest name.
-MAX_ADDRESS = 2_000
+#: The longest name an id is made from.
+MAX_NAME = 2_000
 
 _KIND = re.compile(r"[a-z][a-z0-9.+-]*")
 _RUN = re.compile(r"[-_.]+")
@@ -31,7 +31,7 @@ def product_id(kind: str, name: str, space: str | None = None) -> str | None:
     """The id of ``name`` among products of ``kind``, or None. ``name`` may hold its own
     slashes (npm's scope, a Go module's path); ``space`` stands before it: a distribution, a
     vendor."""
-    if any(type(part) is not str or len(part) > MAX_ADDRESS for part in (kind, name, space or "")):
+    if any(type(part) is not str or len(part) > MAX_NAME for part in (kind, name, space or "")):
         return None
     if kind != "other" and not _KIND.fullmatch(kind):
         return None
@@ -55,7 +55,7 @@ def of_address(address: object) -> tuple[str, str | None] | None:
     """The product id a package address holds, and the version it states or None. What
     follows ``?`` or ``#`` is not read: it can hold a path on the machine that wrote it, or an
     address with a login in it."""
-    if type(address) is not str or len(address) > MAX_ADDRESS:
+    if type(address) is not str:
         return None
     scheme, colon, rest = address.partition(":")
     if scheme.lower() != "pkg" or not colon:
@@ -64,7 +64,8 @@ def of_address(address: object) -> tuple[str, str | None] | None:
     kind, slash, path = rest.partition("/")
     folder, _, last = path.rpartition("/")
     last, at, stated = last.rpartition("@") if "@" in last[1:] else (last, "", "")
-    if not slash or not last:
+    # An "@" anywhere but before the version or a scope is a login in an address, not a name.
+    if not slash or not last or any("@" in part[1:] for part in (*folder.split("/"), last)):
         return None
     path = f"{folder}/{last}" if folder else last
     made = product_id(kind.lower(), "/".join(unquote(part) for part in path.split("/")))
@@ -74,10 +75,10 @@ def of_address(address: object) -> tuple[str, str | None] | None:
 def version(text: object) -> str | None:
     """A version as written, or None for a text that is not one: nothing, more than one
     line, longer than a version is, or a path or an address where a version should stand,
-    which is dropped and never kept."""
+    which can hold a login: it is dropped and never kept."""
     if type(text) is not str or not 0 < len(text) <= MAX_VERSION:
         return None
-    if text != text.strip() or not text.isprintable() or "/" in text or "\\" in text:
+    if text != text.strip() or not text.isprintable() or any(mark in text for mark in "/\\@"):
         return None
     return text
 
