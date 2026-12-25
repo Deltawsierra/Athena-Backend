@@ -72,8 +72,9 @@ def span(
     row it lands on in the latency table, prefixed with the engine name here
     rather than at the call site -- so a row can never be filed under a misspelled
     engine. Pass one wherever a single span name covers work a reader would change
-    separately: claim derivation, invalidation and the ripple traversal are all
-    ``plan``, and one ``plan`` row averaging them names nothing to go and fix.
+    separately: claim derivation, invalidation and the decision recompute are all
+    ``plan``, and one ``plan`` row averaging them names nothing to go and fix. (The
+    ripple traversal is a ``retrieval``: it walks the graph and derives no plan.)
 
     Yields the underlying span when one exists and ``None`` otherwise, so a caller
     must treat the yielded value as optional.

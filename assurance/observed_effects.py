@@ -279,7 +279,7 @@ def _verified(document: dict) -> dict:
 
 def approval_recipients(row, deployment_uuid: str) -> list[dict] | None:
     """The approval-recipient entries the permit of ``row``'s dispatch bound, exactly
-    as a v4 or v5 document signs them (``dispatch.verified.approval_recipients``; ``[]``
+    as a v4, v5 or v6 document signs them (``dispatch.verified.approval_recipients``; ``[]``
     for a permit resting on no approval) -- read from the document its signed digest
     names (:func:`evidence_in_force`), never from a column of its own. ``None`` for every
     other row: a v1, v2 or v3 document records none, and a row with no document in

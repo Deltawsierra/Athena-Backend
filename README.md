@@ -263,11 +263,12 @@ account while its identical draft (same engine, same action, same reason) is
 unsigned and has at least half its window (`FAILSAFE_COMMAND_TTL_SECONDS`, 600 s)
 left, it returns that draft (200: the same uuid, the same bytes to sign, and the
 window it has left, at least 300 s) instead of adding one; with another reason
-it is a new draft. Identical drafts sent at once are one row. A reason is at
-most 1,000 characters: a longer one is answered 400 naming the limit. One
-account has at most `FAILSAFE_UNSIGNED_STOP_DRAFTS_PER_ACCOUNT` (default 100)
-unsigned stop drafts awaiting a signature: a draft past that is made, and the
-account's OLDEST unsigned stop drafts are superseded (status `superseded`, with
+it is a new draft. Identical drafts sent at once are one row. A stop keeps the
+first 2,000 characters of its reason: a longer one is shortened, and the stop is
+drafted, never refused for it. Only the reason of a resume or a release past 2,000
+characters is answered 400, naming the limit. One account has at most
+`FAILSAFE_UNSIGNED_STOP_DRAFTS_PER_ACCOUNT` (default 100) unsigned stop drafts
+awaiting a signature: a draft past that is made, and the account's OLDEST unsigned stop drafts are superseded (status `superseded`, with
 an audit event naming the draft that superseded each; no longer signable; drafted
 again, a new draft). Never another account's, and never one already carrying a
 signature -- but the dashboard's service account is one account, so every
@@ -522,7 +523,7 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
 - `observed_effect`: signed by Achilles' observed-effect key (observer
   `achilles-effect`, a key that signs nothing else): the dispatch that carried a
   permitted action out saw its provider complete it. Recorded only with its
-  `mythos.observed-effect` evidence document (v1 to v5), through
+  `mythos.observed-effect` evidence document (v1 to v6), through
   `POST /api/assurance/deployments/<uuid>/observed-effects/` and the observed-effect
   service's credential (`assurance/observed_effects.py`); it proves an authority
   chain's `produces` hop when the document names that chain's tool and gate decision.
@@ -537,9 +538,9 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
   `contract_digest_contradicts_gate`), and the effect's read
   (`GET .../chain-outcomes/`) serves `approval_recipients` as signed: each says
   whether the approval was recipient-bound (`"bound"`) or legacy (`"unbound"`), and
-  it is `null` on every row that is not a v4 or v5 observed effect.
+  it is `null` on every row that is not a v4, v5 or v6 observed effect.
 
-  **The format is Mythos-Core's.** The document, versions 1 to 5, and the reconciliation
+  **The format is Mythos-Core's.** The document, versions 1 to 6, and the reconciliation
   receipt below, versions 1 and 2, are defined once, in `mythos_core.observed_effect`:
   the fields of every version, the validator, the verifier, the refusal codes and the
   largest size. This backend kept a copy of those rules by hand and now keeps none:
@@ -564,6 +565,8 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
     `max_targets`, the population as a keyed `targets_ref`, and each approval it rests on
     with its own population, limit per window and what was `counted`.
   - `permit_digest` is unchanged and plain: it covers the issuer's MAC.
+
+  What version 6 adds to it is in `assurance/observed_effects.py`.
 
   **What this backend checks of a v5 record, and what it cannot.** It does not hold the
   chain key. It checks the signature, the exact fields, the links to the gate decision,
@@ -1816,9 +1819,9 @@ figures it may, with `banner: "Unknown: not for capital decisions"` and
 fails closed (the report's own digest, and a grade of A to D). The builder's events
 route (above) applies the same rule to the version's latest result. One 120 s deadline
 bounds a simulate request, shared by the run, the analysis and the series.
-Access, tenancy (404), strict JSON, 64 KiB and the 503 while the currency table
-cannot be read are the parameter set's; a run the engine cannot make now is 503 and
-records nothing. None of its routes (the review and override routes above
+Access, tenancy (404), strict JSON, 64 KiB and, on a route that needs the currency
+table, the 503 while it cannot be read are the parameter set's; a run the engine
+cannot make now is 503 and records nothing. None of its routes (the review and override routes above
 included) is a stop -- the override revoke, which is, is served from a module of its
 own -- and a fault in this module leaves only these routes unserved. A residual run under a remediation option (below) is never the
 scenario's exposure: `results/`, the scenario list and the scenario document serve only
@@ -1991,8 +1994,9 @@ is kept. It sends nothing until the owner sets the keys (`ECONOMICS_FRED_API_KEY
 `ECONOMICS_BLS_API_KEY`; `source_key_missing` otherwise) and turns on
 `ECONOMICS_LIVE_FEEDS_ENABLED`, and every source's licence stays `unreviewed` until the
 owner's review. Each source has a freshness SLA (ECB 3 days, H.10 10, FRED and BLS
-monthly 45): a stale source lowers the grade of every figure it feeds one step, and one
-past twice its SLA makes the Validity Card's claim stale and refuses the receipt
+monthly 45): where a run reads a figure a stale source feeds, the grade of each of its
+lines is one step lower, once however many such figures it reads, and a source past
+twice its SLA makes the Validity Card's claim stale and refuses the receipt
 (`source_stale`). An FX or cost-index source behind a production receipt must be
 `authoritative` (`source_not_authoritative`). `GET
 /api/assurance/deployments/<uuid>/economics/data-health/` lists each feed's latest
@@ -2721,8 +2725,12 @@ not do its work twice. What each operation that reaches outside this backend doe
   an answer is kept whole up to 1 MiB (`IDEMPOTENCY_MAX_RESPONSE_BYTES`; a larger one is
   replayed as its status and top-level fields). A forgotten key is a new request.
   **Without a key nothing changes: a request sent again scans again, mails the report
-  again or files a second ticket.** The athena-dashboard server does not send one yet.
-  This backend's own frontend does, on the one keyed route it calls (the Penetration
+  again or files a second ticket.** The athena-dashboard server sends one on a scan
+  launch (`POST /api/pentest/scan/`) and on a tracker push, where the request from its
+  page carried one: a hash of the page's key and the account that sent it, so two
+  accounts never share one. It makes none of its own, so a request that came without a
+  key goes on without one.
+  This backend's own frontend sends one on the one keyed route it calls (the Penetration
   Testing page's Start Scan, `frontend/src/pages/pentest.tsx` through
   `frontend/src/lib/idempotency.ts`). Each press gets its own key. The key is sent
   again only with the same request, and only while that request's outcome is unknown:

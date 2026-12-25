@@ -789,6 +789,34 @@ def test_the_specs_refusal_list_is_the_verifiers_and_the_vectors():
     )
 
 
+def _defined_in(path: Path) -> set[str]:
+    """Every name ``path`` defines at its top level, and every method of a class it
+    defines, as ``Class.method``."""
+    found = set()
+    for node in ast.parse(path.read_text(encoding="utf-8")).body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            found.add(node.name)
+        if isinstance(node, ast.ClassDef):
+            found |= {f"{node.name}.{m.name}" for m in node.body if isinstance(m, (ast.FunctionDef, ast.AsyncFunctionDef))}
+        if isinstance(node, ast.Assign):
+            found |= {t.id for t in node.targets if isinstance(t, ast.Name)}
+        if isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            found.add(node.target.id)
+    return found
+
+
+def test_the_spec_cites_this_backend_by_names_its_files_define():
+    """The current specification cites this backend's code by name: a line number is
+    wrong at the next edit of the file it names, and nothing says so. Every
+    ``name`` in ``file`` it writes is one that file defines."""
+    text = _spec()
+    assert not re.findall(r"`(?:assurance|ai_engine)/[\w/]+\.py:\d+", text)
+    cited = re.findall(r"`([A-Za-z_][\w.]*)`\s+in\s+`((?:assurance|ai_engine)/[\w/]+\.py)`", text)
+    assert ("envelope_over", "assurance/receipt.py") in cited
+    defined = {path: _defined_in(ROOT / path) for path in {path for _, path in cited}}
+    assert not [(name, path) for name, path in cited if name not in defined[path]]
+
+
 def test_the_spec_is_the_version_the_code_emits_and_names_every_version_it_reads():
     text = _spec()
     assert receipt.RECEIPT_VERSION in text.splitlines()[0]

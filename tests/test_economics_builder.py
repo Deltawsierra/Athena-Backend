@@ -23,6 +23,7 @@ import contextlib
 import json
 import os
 import random
+import re
 import subprocess
 import sys
 import types
@@ -1838,6 +1839,28 @@ def test_the_builders_routes_and_writer_cite_section_24():
     urls = " ".join((REPO / "assurance" / "urls.py").read_text(encoding="utf-8").replace("#", " ").split())
     assert "sections 2, 19 and 24" in urls
     assert "the builder step adds another (section 24)" in " ".join(SPEC.read_text(encoding="utf-8").split())
+
+
+@pytest.mark.usefixtures("engine_keyring")
+def test_the_specs_example_body_builds(deployment, people):
+    """Section 24.8's example, with each placeholder filled in and its two optional
+    fields left out, is a body the build route takes."""
+    asset, (finding,) = _payment_world(deployment, people, 1)
+    row = _observed(deployment)
+    (example,) = re.findall(r"\nThe body:\n\n```json\n(.*?)```", SPEC.read_text(encoding="utf-8"), re.DOTALL)
+    for placeholder, value in (
+        (r"<the SPINE row's uuid>", str(row.uuid)),
+        (r"sha256:<the SPINE effect\b[^>]*>", _spine(deployment, row)),
+        (r"<asset uuid>", str(asset.uuid)),
+        (r"<finding uuid>", str(finding.uuid)),
+    ):
+        example, filled = re.subn(placeholder, value, example)
+        assert filled == 1, placeholder
+    body = json.loads(example)
+    for optional in ("supersedes", "normalization"):
+        assert "optional" in body.pop(optional)
+    response = _build(_client(people["analyst"]), deployment, body)
+    assert response.status_code == 201, response.content
 
 
 def test_the_spec_names_every_builder_code():

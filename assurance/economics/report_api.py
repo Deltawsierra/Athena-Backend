@@ -2,7 +2,7 @@
 section 27).
 
 Mounted under ``/api/assurance/`` by :mod:`assurance.urls`, GUARDED, in a guard of
-its own: a fault here leaves these eight routes unserved and nothing else -- not the
+its own: a fault here leaves its routes unserved and nothing else -- not the
 parameter-set or builder routes, not the URLconf, not a stop
 (``tests/test_economics_report.py``, ``test_a_report_fault_never_takes_down_a_stop``).
 
@@ -118,9 +118,13 @@ Access is the parameter-set routes' (:mod:`assurance.economics.api`): a signed-i
 account; a deployment the caller cannot see, or a scenario or result of another
 deployment, is 404; only an admin or an analyst simulates, and a viewer reads. The
 body is strict JSON of at most 64 KiB (413 on the declared length, and the parser
-never reads past it). While economics cannot read its currency table, every route
-answers 503 and records nothing; a run the engine cannot make now (it will not
-import, the time budget, memory) is 503 too, and nothing is recorded.
+never reads past it). While economics cannot read its currency table, a route whose
+answer needs the table answers 503 and records nothing: the scenario version, a
+simulation, a refresh and the results always, and the exposure report, the freshness
+and the assurance routes where what they read needs it. The scenario list, the receipt,
+the reviews and the overrides do not check it, and answer without it. A run the engine
+cannot make now (it will not import, the time budget, memory) is 503 too, and nothing
+is recorded.
 
 None of these routes is a stop, and none reads or writes anything a stop or the
 decision reads: each is in ``safety.stops.NOT_STOPS``. The reads hold no lock and open

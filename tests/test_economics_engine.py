@@ -27,6 +27,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -1124,3 +1125,100 @@ def test_the_spec_names_every_code():
     ]
     missing = [str(code) for code in codes if f"`{code}`" not in text]
     assert not missing, missing
+
+
+def _spec_table(heading: str, header: str) -> list[str]:
+    """The first column of the one table headed ``header`` in the spec's section
+    ``heading``, each row's code or model, in order."""
+    section = SPEC.read_text(encoding="utf-8").split(f"\n{heading}", 1)[1]
+    section = re.split(r"\n#{2,3} ", section, maxsplit=1)[0]
+    rows = section.split(f"\n{header}\n", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
+    return [re.match(r"\| `(\w+)`", row).group(1) for row in rows]
+
+
+def test_the_specs_code_tables_are_the_codes_the_code_gives():
+    """Each table that says it lists a module's codes lists all of them, each once, and
+    no other. The parameters' are in two tables: section 14's, and the industry packs' in
+    section 37.11, which section 14 names."""
+    from assurance.economics import models, receipt_service
+    from assurance.economics.engine import distributions, sensitivity, templates
+
+    refused = "| Code | Refused |"
+    packs = _spec_table("### 37.11 Codes", refused)
+    tables = {
+        "governance": (_spec_table("## 7. Governance rules", "| Code | Rule |"), governance.REFUSALS),
+        "money": (_spec_table("### 11.5 Refusal codes", refused), money.REFUSALS),
+        "parameters": (_spec_table("## 14. Parameters", refused) + packs, parameters.REFUSALS),
+        "distributions": (_spec_table("### 23.2 Refusal codes", refused), distributions.REFUSALS),
+        "templates": (_spec_table("### 24.8 The routes", refused), templates.REFUSALS),
+        # card_failed is the card service's own: a fault while making a card.
+        "receipts": (_spec_table("### 26.7 Codes", "| Code | Meaning |"),
+                     {*receipt_service.REFUSALS, *sensitivity.REFUSALS, *models.CARD_RECORD_REFUSALS, "card_failed"}),
+    }
+    for name, (listed, codes) in tables.items():
+        assert len(listed) == len(set(listed)), name
+        assert set(listed) == set(codes), (name, set(listed) ^ set(codes))
+
+
+def _codes_given(tree: ast.AST) -> set[str]:
+    """The codes a module spells out where it gives one: the ``code`` of an answer or of
+    an outcome, and what a refusal or an outcome is made with."""
+    given = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Dict):
+            given += [v for k, v in zip(node.keys, node.values, strict=True) if isinstance(k, ast.Constant) and k.value == "code"]
+        if isinstance(node, ast.Call):
+            name = getattr(node.func, "attr", getattr(node.func, "id", ""))
+            given += [keyword.value for keyword in node.keywords if keyword.arg == "code"]
+            if name.endswith(("Refused", "_refused")):
+                given += node.args[:1]
+            if name.endswith("Outcome"):
+                given += node.args
+    return {
+        found.value for value in given for found in ast.walk(value)
+        if isinstance(found, ast.Constant) and isinstance(found.value, str) and re.fullmatch(r"[a-z]+(_[a-z0-9]+)+", found.value)
+    }
+
+
+def test_the_spec_names_every_code_the_economics_package_can_give():
+    """Every code a table of the package publishes, whichever module holds it, and every
+    code a module spells out where it gives one, is named in the spec. The modules are
+    found, not listed, so a new one is held too."""
+    from collections.abc import Mapping
+    from importlib import import_module
+
+    package = REPO / "assurance" / "economics"
+    text = SPEC.read_text(encoding="utf-8")
+    codes, tables = {}, 0
+    for path in sorted(package.rglob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        where = path.relative_to(REPO).as_posix()
+        for code in _codes_given(ast.parse(path.read_text(encoding="utf-8"))):
+            codes.setdefault(code, where)
+        module = import_module(".".join(path.relative_to(REPO).with_suffix("").parts))
+        for name, table in vars(module).items():
+            if name.endswith("REFUSALS") and isinstance(table, Mapping):
+                tables += 1
+                codes.update(dict.fromkeys(table, f"{where} {name}"))
+    assert tables >= 23 and {"events_missing", "economics_busy", "unreviewed_license"} <= set(codes)
+    missing = {code: where for code, where in sorted(codes.items()) if f"`{code}`" not in text}
+    assert not missing, missing
+
+
+def test_the_specs_writer_table_names_every_economics_model():
+    from django.apps import apps
+
+    held = {m.__name__ for m in apps.get_app_config("assurance").get_models()
+            if m.__module__ == "assurance.economics.models"}
+    listed = _spec_table("## 6. Records and their permitted writers", "| Model | Holds | Permitted writers |")
+    assert len(listed) == len(set(listed))
+    assert set(listed) == held, set(listed) ^ held
+
+
+def test_the_engine_package_names_every_module_it_holds():
+    from assurance.economics import engine
+
+    held = {path.stem for path in ENGINE.glob("*.py")} - {"__init__"}
+    named = set(re.findall(r":mod:`\.(\w+)`", engine.__doc__))
+    assert named == held, named ^ held
