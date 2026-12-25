@@ -2703,8 +2703,10 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         observed.
 
         GET returns the declaration plus the drift assessment (open read). PUT
-        REPLACES the whole declared set from a list of components (admin-only — it
-        mutates the record) and returns the fresh declaration and drift. Declaring
+        REPLACES the whole declared set from a list of components, or an object with a
+        ``components`` list (admin-only — it mutates the record), and returns the fresh
+        declaration and drift. An object without that list is refused (400), never read
+        as an empty set: clearing the declaration is said, as ``[]``. Declaring
         an architecture is a separate axis from the running system, so it does not
         move the system fingerprint.
 
@@ -2715,7 +2717,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         deployment = self.get_object()
         if request.method == "PUT":
             _require_admin(request)
-            payload = request.data if isinstance(request.data, list) else request.data.get("components", [])
+            payload, _ = _rows_from_body(request.data, key="components", single_allowed=False)
             serializer = DeclaredComponentSerializer(data=payload, many=True)
             serializer.is_valid(raise_exception=True)
             with transaction.atomic():
