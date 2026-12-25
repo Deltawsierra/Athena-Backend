@@ -153,6 +153,11 @@ needs set to the same host for the scan to reach it.
   permitted; a different port, a different host, or another spelling of loopback
   is refused as before. It never widens the engagement scope, and the engine's
   own egress policy still applies.
+- **Never a cloud's metadata service or a link-local address.** Neither is permitted
+  though it is listed: by any spelling of the address, by the clouds' own names for the
+  service, or by any address a listed name resolves to when it is looked at. The rule is
+  Mythos-Core's, asked and not copied. A listed name that does not resolve here goes on
+  to the engine, whose own policy decides.
 - **Audited.** Every target permitted this way is logged at WARNING
   (`pentest.views`) naming the variable, so the deviation is visible.
 - **Never a production setting.** A deployment that scans anything real leaves it
