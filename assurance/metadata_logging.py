@@ -10,9 +10,10 @@ signals that already exist, inventing no sink:
 
 - **Logging sinks** are the graph's log destinations: a component whose provider
   is an observability/logging vendor (the one signal :mod:`assurance.route` uses
-  for its logs layer), a component its recorded ``metadata`` flags as a log sink,
-  and a provider that carries a ``logging`` assertion. Each is carried at the
-  evidence strength of the signal behind it.
+  for its logs layer), and a component its recorded ``metadata`` flags as a log sink.
+  Each is carried at the evidence strength of the signal behind it. A provider's
+  ``logging`` assertion makes nothing a sink: it is read only for the control it names
+  on a sink one of those two signals found (the gaps below).
 - **Sensitive categories** that *could* reach a sink are grounded in what the
   deployment actually handles: **prompts/traces** when a model or gateway is
   present, **embeddings** when a vector store is present, **PII** when a

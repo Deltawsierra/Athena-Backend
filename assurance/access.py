@@ -15,9 +15,9 @@ Grounded in signals that already exist, nothing it must invent:
   agent owns. Each principal is *managed/declared* or *shadow* (evidenced only by
   unmanaged/unknown assets), and carries a **privilege level** derived from the
   sensitive capabilities it holds (reusing :mod:`assurance.capability`:
-  ``code_execution`` / ``privileged_control`` / ``financial_action`` are
-  high-privilege; ``network_access`` / ``filesystem_access`` / ``data_query`` /
-  ``messaging`` are elevated).
+  ``code_execution`` / ``privileged_control`` / ``destructive_action`` /
+  ``financial_action`` are high-privilege; ``network_access`` / ``filesystem_access`` /
+  ``data_query`` / ``messaging`` are elevated).
 
 - **Effective reach** is what a principal can touch by following the graph, built
   honestly hop by hop. A principal reaches the tools it declares it invokes (an
@@ -37,10 +37,10 @@ It is honest in the same way its siblings are, and enforces these invariants:
 - A **shadow** principal (evidenced only by unmanaged/unknown assets) reads as
   shadow, and its risk is raised one band (reusing ``_RISK_RAISED``), never
   hidden.
-- **Privileged access** (execute code / move money / privileged control) is
-  surfaced on its own at risk high; an **over-broad** principal whose reach spans
-  data + execution + network is surfaced; an **orphaned** service account with no
-  dependent use is surfaced; and **ungoverned reach** to an unmanaged/shadow
+- **Privileged access** (execute code / delete or destroy / move money / privileged
+  control) is surfaced on its own at risk high; an **over-broad** principal whose
+  reach spans data + execution + network is surfaced; an **orphaned** service account
+  with no dependent use is surfaced; and **ungoverned reach** to an unmanaged/shadow
   target is surfaced. Concern is never smoothed away.
 
 Computed on read (a pure function of the stored asset graph), like
@@ -96,9 +96,10 @@ _DATA_KINDS = {Asset.Kind.DATA_STORE, Asset.Kind.VECTOR_DB}
 
 # Privilege bands, strongest first. Derived from the risk band of the sensitive
 # capabilities a principal holds, so the vocabularies never disagree: a held
-# RISK_HIGH power (code execution, money movement, privileged control) makes a
-# principal high-privilege; a RISK_ELEVATED power (network, filesystem, database,
-# messaging) makes it elevated; a principal with no sensitive power is standard.
+# RISK_HIGH power (code execution, a destructive action, money movement, privileged
+# control) makes a principal high-privilege; a RISK_ELEVATED power (network,
+# filesystem, database, messaging) makes it elevated; a principal with no sensitive
+# power is standard.
 PRIVILEGE_HIGH = "high"
 PRIVILEGE_ELEVATED = "elevated"
 PRIVILEGE_STANDARD = "standard"
@@ -442,8 +443,8 @@ def _principal_dict(
     # --- Identity-assurance gaps: surfaced, never hidden. ---
     gaps: list[dict] = []
 
-    # Privileged access: a power to execute code, move money, or exercise
-    # privileged control — a RISK_HIGH sensitive capability, called out on its own.
+    # Privileged access: a power to execute code, delete or destroy, move money, or
+    # exercise privileged control — a RISK_HIGH sensitive capability, called out on its own.
     privileged_caps = [c["key"] for c in capabilities if c["risk"] == RISK_HIGH]
     is_privileged = bool(privileged_caps)
     if is_privileged:

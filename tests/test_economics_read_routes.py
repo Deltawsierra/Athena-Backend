@@ -455,6 +455,32 @@ def test_the_report_and_the_roi_are_answered_no_store(deployment, people):
         assert answer["Content-Type"] == "application/json"
 
 
+def test_the_scenario_document_and_every_simulate_answer_are_no_store(deployment, people, monkeypatch):
+    """The scenario document and a simulation's answer carry the same tenant's figures:
+    neither is kept by a cache on the way, and nor is any refusal of either."""
+    scenario = stored(deployment, people["analyst"])
+    owner, analyst = _client(people["owner"]), _client(people["analyst"])
+    url = _base(deployment) + f"scenarios/{scenario.uuid}/"
+
+    def simulate(client, body):
+        return client.post(url + "simulate/", data=json.dumps(body), content_type="application/json")
+
+    run = {"seed": 7, "policy": QUICK}
+    answers = [
+        ("the document", owner.get(url), 200),
+        ("a new run", simulate(analyst, run), 201),
+        ("the stored run", simulate(analyst, run), 200),
+        ("a body refused", simulate(analyst, {}), 400),
+        ("a viewer", simulate(owner, run), 403),
+        ("no such deployment", _client(people["other"]).get(url), 404),
+        ("signed out", _client().get(url), 401),
+    ]
+    monkeypatch.setenv("ATHENA_ECONOMICS_RUN_CAP", "0")
+    answers.append(("no slot free", simulate(analyst, run), 503))
+    assert [(name, answer.status_code) for name, answer, _ in answers] == [(n, code) for n, _, code in answers]
+    assert [name for name, answer, _ in answers if answer.headers.get("Cache-Control") != "no-store"] == []
+
+
 # ======================================================================
 # Safety
 # ======================================================================

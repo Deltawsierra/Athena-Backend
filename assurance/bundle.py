@@ -12,7 +12,10 @@ Assembling that client-side is not merely inconvenient, it is wrong. The streams
 are read at different moments, so an ingest between two of them yields a bundle
 in which a claim has been invalidated by drift the drift stream does not contain
 — and the inconsistency looks exactly like an engine that failed to invalidate.
-Here the whole bundle is read inside one transaction-consistent pass.
+Here the whole bundle is read in one request, one query after another, so that window
+is the request's own and not a client's round trips. It is narrowed, not closed: this
+module opens no transaction, so unless its caller holds one snapshot, an ingest that
+commits between two of its queries can still show in one stream and not in another.
 
 Five streams, because five different things can accuse a deployment:
 

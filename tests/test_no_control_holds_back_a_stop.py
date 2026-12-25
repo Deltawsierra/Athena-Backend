@@ -89,6 +89,7 @@ import time
 import types
 import uuid
 from datetime import timedelta
+from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -3340,6 +3341,8 @@ def test_a_stop_is_never_refused_for_its_reason_length(rates, operator_key):
     from failsafe.serializers import REASON_LIMIT
 
     assert REASON_LIMIT == 2000
+    readme = " ".join((Path(__file__).resolve().parent.parent / "README.md").read_text(encoding="utf-8").split())
+    assert f"A stop keeps the first {REASON_LIMIT:,} characters of its reason" in readme
     client = _client_for(_admin())
     reasons = {
         "1,001 ASCII": "r" * 1001,

@@ -595,18 +595,31 @@ def test_an_engine_that_will_not_import_is_503_and_records_nothing(deployment, p
     assert not SimulationResult.objects.exists()
 
 
-def test_without_the_currency_table_every_route_is_503(deployment, people, monkeypatch):
+def test_without_the_currency_table_a_route_that_needs_it_is_503_and_the_rest_answer(deployment, people, monkeypatch):
+    """While the table cannot be read, a run, a refresh, the results, the scenario
+    version and the exposure report (which has an approved run to read) are 503 and
+    record nothing. The scenario list, the reviews and the overrides do not read it, and
+    answer."""
     scenario, _ = _simulated(deployment, people)
+    approve_for_receipt(scenario, people["admin"])
 
     def unavailable():
         raise currency_engine.CurrencyTableInvalid("injected: the table is not the one pinned")
 
     monkeypatch.setattr(currency_engine, "require_pinned", unavailable)
     analyst = _client(people["analyst"])
+    base = _base(deployment, scenario)
+    economics = f"/api/assurance/deployments/{deployment.uuid}/economics/"
     assert _simulate(analyst, deployment, scenario, {"seed": 9, "policy": QUICK}).status_code == 503
+    refresh = analyst.post(base + "refresh/", data=json.dumps({"seed": 9, "policy": QUICK}),
+                           content_type="application/json")
+    assert refresh.status_code == 503, refresh.content
     assert _report(analyst, deployment, scenario).status_code == 503
-    assert analyst.get(_base(deployment, scenario)).status_code == 503
-    assert SimulationResult.objects.count() == 1
+    assert analyst.get(base).status_code == 503
+    assert analyst.get(economics + "exposure-report/").status_code == 503
+    assert SimulationResult.objects.count() == 1 and FinancialScenario.objects.count() == 1
+    for path in (economics + "scenarios/", base + "reviews/", base + "overrides/"):
+        assert analyst.get(path).status_code == 200, path
 
 
 def test_the_scenario_document_links_its_evidence_by_id_and_names_every_parameters_provenance(deployment, people):

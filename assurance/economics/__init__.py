@@ -32,13 +32,16 @@ distributions, the seeded sampler and the simulation of a stored scenario versio
   either.
 - :mod:`assurance.economics.simulation_service` simulates a stored scenario version
   and records the run (MVP step 7b); it imports the probabilistic engine, and
-  numpy, only when called. No route serves it yet, and nothing on Django's load
-  path imports it.
+  numpy, only when called. The simulate and refresh routes of
+  :mod:`assurance.economics.report_api` call it, and so does the residual run of
+  :mod:`assurance.economics.remediation_api`, each importing it only inside its view;
+  nothing on Django's load path imports it.
 - :mod:`assurance.economics.validity_service` makes a stored result's sensitivity
   analysis, confidence grade and Financial Exposure Validity Card, and
   :mod:`assurance.economics.receipt_service` its signed Financial Exposure Receipt
   (MVP step 8), recording each once per result. Both import the engine, numpy and
-  ``mythos_core.exposure_receipt`` only when called; no route serves them yet, and
+  ``mythos_core.exposure_receipt`` only when called. The simulate and refresh routes
+  issue both, and :mod:`assurance.economics.report_api` serves a stored receipt;
   nothing on Django's load path imports them.
 - :mod:`assurance.economics.feeds` fetches a live feed into the snapshot store and
   says how fresh each feed source is (MVP step 10), run by the operator's ``manage.py
@@ -47,8 +50,9 @@ distributions, the seeded sampler and the simulation of a stored scenario versio
   feed module only inside its view.
 - :mod:`assurance.economics.normalization_service` normalizes an amount for a
   deployment from the source versions a run of it may use, the policy's primary first
-  and every disagreeing source listed (MVP step 12, spec section 12.8). No route serves
-  it, and nothing on Django's load path imports it.
+  and every disagreeing source listed (MVP step 12, spec section 12.8). The
+  normalization route of :mod:`assurance.economics.health_api` serves it, importing it
+  only inside its view, and nothing on Django's load path imports it.
 - MVP step 11 adds the cloud price catalogs, SEC EDGAR and the regulators'
   enforcement listings to the same fetch and store, and
   :mod:`assurance.economics.context_service`, the two CONTEXT ONLY readers of their
@@ -56,8 +60,13 @@ distributions, the seeded sampler and the simulation of a stored scenario versio
   precedents -- served by two more routes in the same guarded route module, each
   importing it only inside its view.
 
-This package is never on a stop, pause, stand-down, terminate or revoke path:
-:mod:`assurance.models` (registering the models) and :mod:`assurance.urls`
-(mounting the routes, none of them a stop) are the only modules that import it,
-and a test pins that.
+One route of this package is a stop: the override revoke, in
+:mod:`assurance.economics.revoke_api` (``deployment-economics-override-revoke`` in
+``safety.stops.STOP_ROUTES``; spec, section 35.7). It imports the models and
+``safety.stops`` and nothing else of this package, and is mounted in a guard of its
+own, so a fault anywhere else here leaves it served. Nothing else in this package is on
+a stop, pause, stand-down, terminate or revoke path: :mod:`assurance.models`
+(registering the models), :mod:`assurance.urls` (mounting the routes) and the
+operator's own management commands are the only modules that import it, and a test
+pins that.
 """
