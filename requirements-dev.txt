@@ -49,7 +49,7 @@ pytest-django>=4.8
 # name the SAME commit -- two files that can drift apart would install two different
 # foundations for the same service. The pin guard's roster (tests/conftest.py) names
 # both files, and its files-agree check refuses the run if they ever disagree.
-cryptography>=41.0
+cryptography==51.0.1
 mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@f52fe29b0f3c65d2d880122774fdcb901e1f2d6e
 
 # Ruff is a CI gate (see .github/workflows/ci.yml), so it is a pinned dependency
