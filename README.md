@@ -3041,8 +3041,12 @@ reconcile is asked for by an admin or analyst who can see the scan, and is judge
 a launch is: the engagement must still authorise the target, the target must still
 be in bounds, and the preflight gate is asked again. Otherwise nothing is sent and
 the scan stays `unknown`. A reconcile mails no report. Only `unknown` scans are
-reconciled. Not covered: the LLM scan's launch (`/api/llm-scan`, a route athena-engine
-does not serve) carries no engine key and is not reconciled.
+reconciled. Not covered: the LLM scan's launch (`/api/llm-scan`) carries no engine key and
+is not reconciled. Athena-Engine does not serve that route: Achilles tests assistants. The
+engine is asked first, by a GET that launches nothing, and where it has no such route the
+launch is refused (501, `engine_tests_no_assistants`) before a scan is recorded. Start the
+test in Achilles and send its signed result to
+`POST /api/assurance/deployments/<uuid>/achilles-scan-results/`.
 
 **While a Stop is owed on the scan, a reconcile never sends the launch.** When the
 engine never saw the first send, the resend is that launch: it would start the scan the

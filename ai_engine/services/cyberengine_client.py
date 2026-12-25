@@ -1588,6 +1588,16 @@ class CyberEngineClient:
         base_url = payload.get("base_url") if isinstance(payload, dict) else None
         return self._post("/api/llm-scan", payload, logins=outbound.logins_in(base_url))
 
+    def serves_llm_scans(self) -> bool:
+        """Whether this engine has the route :meth:`run_llm_scan` posts to. Athena-Engine has
+        none since the tests of an assistant moved to Achilles, and every such launch was
+        recorded here as a scan the engine had failed.
+
+        Asked with a GET, which launches nothing on any engine: one that has the route answers
+        that it takes a POST only, one that has not answers 404. An engine that cannot be asked
+        raises, as every read of it does."""
+        return self._send_get("/api/llm-scan").status_code != 404
+
     def classify_cve(self, text: str) -> dict:
         return self._post("/api/classify-cve", {"text": text})
 

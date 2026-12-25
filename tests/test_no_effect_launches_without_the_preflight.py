@@ -410,6 +410,9 @@ class _Answers:
     def attestation_check(self, *_args, **_kwargs):
         return {"verdict": "unchanged"}
 
+    def serves_llm_scans(self):
+        return True
+
     def run_llm_scan(self, payload):  # replaced by _post
         raise AssertionError("not patched")
 
