@@ -3049,7 +3049,7 @@ any is owed. A Stop never sends a launch again to learn the run: a stop starts n
 **An owed Stop is sent again by itself** (`pentest/owed_stops.py`). Each process that
 serves this backend keeps one thread for it, from its start and whether or not it gets a
 request; a worker forked from it keeps its own. It sends an owed Stop a second after it
-was asked, then after a wait that doubles to 30 seconds and stays there, until the engine
+was asked, then after a wait that doubles to 5 seconds for the first ten minutes and to 30 after them, until the engine
 says the stop is in force or that nothing is left to stop. An answer that it is not in
 force yet never settles it. The scan's read says when it was asked (`stop.requested_at`),
 last tried (`stop.last_tried_at`) and is tried next (`stop.next_try_at`). Where several

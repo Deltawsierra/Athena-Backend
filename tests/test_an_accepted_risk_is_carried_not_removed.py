@@ -539,6 +539,8 @@ _NOT_RULES = {
     "every worse-of reads and the pin names",
     ("assurance.decision", "_NO_CHAINS"): "a composition of nothing: the counterfactual a note is "
     "explained with; the decision never reads it",
+    ("assurance.decision", "_ROW_VERSION"): "the query for the version of the deployment's row; it says "
+    "whether a decision may be written on what was read, and no decision is computed from it",
     ("assurance.composition", "EVIDENCE_LABELS"): "the words shown beside a kind; nothing decides on them",
     ("assurance.composition", "_UNEXERCISED_NAMED"): "how many workflows one sentence names",
     ("assurance.workflow_chains", "PROVENANCE_LIMIT"): "how many sources the provenance census lists",
