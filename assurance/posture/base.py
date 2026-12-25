@@ -411,18 +411,19 @@ def judge_presence(
 def judge_after(
     data: Any, flag_name: str, absent: str, not_done: str, unsaid: str, judge: "Callable[[], tuple[str, str, str]]",
 ) -> "tuple[str, str, str]":
-    """A check that means something only once ``flag_name`` says so (a scan was run, a
-    baseline exists). One that says neither yes nor no never lets it pass, and loses no
-    gap the list holds."""
-    if not isinstance(data, dict) or flag_name not in data:
+    """A check that passes only once ``flag_name`` says so (a scan was run, a baseline
+    exists). The list is the evidence: what it holds is a gap whatever the flag says, and
+    a flag that contradicts it, or says neither yes nor no, is said beside it."""
+    if not isinstance(data, dict):
         return unknown(absent)
-    if not data[flag_name]:
-        return unknown(not_done)
     status, evidence_class, detail = judge()
-    said = pages.flag(data[flag_name])
-    if said is not True and status == STATUS_PASS:
-        return unknown(not_done if said is False else unsaid)
-    return status, evidence_class, detail
+    said = pages.flag(data.get(flag_name))
+    if said is True:
+        return status, evidence_class, detail
+    if status == STATUS_GAP:
+        beside = f"the same answer says that {not_done}" if said is False else unsaid
+        return status, evidence_class, f"{detail}; {beside}"
+    return unknown(absent if flag_name not in data else not_done if said is False else unsaid)
 
 
 def kinds_of(rows: list) -> str:

@@ -206,6 +206,36 @@ def test_a_flag_that_says_neither_yes_nor_no_never_lets_an_empty_list_pass(check
     assert _answer(check, **{flag: "true"})["status"] == STATUS_PASS
 
 
+@pytest.mark.parametrize("check", [check for check, held in LISTED.items() if held[3]])
+def test_a_list_that_its_flag_contradicts_is_a_gap_and_the_contradiction_is_said(check):
+    """The list is the evidence. A scan said not to have run, beside the vulnerabilities it
+    found, read unknown and showed none of them."""
+    flag, plain = LISTED[check][3], _answer(check, [{"name": "one"}])
+    for value in (False, "false"):
+        finding = _answer(check, [{"name": "one"}], **{flag: value})
+        assert (finding["status"], finding["evidence_class"]) == (STATUS_GAP, plain["evidence_class"]), finding["detail"]
+        assert finding["detail"].startswith(f"{plain['detail']}; the same answer says that "), finding["detail"]
+        _unknown(_answer(check, [], **{flag: value}))
+    for value in (None, "", 0, "perhaps"):
+        finding = _answer(check, [{"name": "one"}], **{flag: value})
+        assert finding["status"] == STATUS_GAP
+        assert finding["detail"].startswith(f"{plain['detail']}; the answer does not say whether "), finding["detail"]
+    domain, resource, key = EVERY[check]
+    findings, _ = _read(domain, resource, _Answer({key: [{"name": "one"}]}))
+    assert findings[check]["status"] == STATUS_GAP and "the answer does not say whether " in findings[check]["detail"]
+    findings, _ = _read(domain, resource, _Answer({key: []}))
+    _unknown(findings[check])
+
+
+def test_the_scan_that_says_it_did_not_run_and_lists_what_it_found():
+    finding = _answer("repo_dependency_risk", [{"package": "p"}, None], assessed=False)
+    assert finding["status"] == STATUS_GAP
+    assert finding["detail"] == (
+        "2 dependency/dependencies carry known vulnerabilities; 1 of 2 rows could not be read; the same answer says "
+        "that dependencies have not been scanned for known vulnerabilities"
+    )
+
+
 # ------------------------------------------------------- what does not change
 
 
