@@ -18,6 +18,8 @@ IP, or credential value is emitted — only presence/hygiene facts and counts.
 
 from __future__ import annotations
 
+import ipaddress
+
 from django.conf import settings
 
 from ..capability import RISK_ELEVATED, RISK_HIGH
@@ -25,12 +27,17 @@ from .base import (
     PostureAssessment,
     PostureCheck,
     PostureConfig,
-    _as_dict,
+    UNMEASURED,
+    UNREAD,
     config_gap,
     config_pass,
+    gap_when_off,
+    gap_when_set,
+    judge_after,
+    judge_presence,
+    judge_rows,
     measured_gap,
     measured_pass,
-    unknown,
 )
 from dataclasses import dataclass
 
@@ -55,147 +62,95 @@ class CloudPostureConfig(PostureConfig):
 
 
 def _eval_public_exposure(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "public_endpoints" not in d:
-        return unknown("no public-exposure data was read for this account")
-    endpoints = d.get("public_endpoints") or []
-    if not isinstance(endpoints, list):
-        return unknown("public-exposure data was malformed")
-    if endpoints:
-        return config_gap(
-            f"{len(endpoints)} internet-facing endpoint(s) front the deployment"
-        )
-    return config_pass("no internet-facing endpoints were observed in the read scope")
+    return judge_presence(
+        data, "public_endpoints", "no public-exposure data was read for this account",
+        lambda rows: config_gap(f"{len(rows)} internet-facing endpoint(s) front the deployment"),
+        config_pass("no internet-facing endpoints were observed in the read scope"),
+    )
+
+
+def _open_to_any(group: dict) -> "bool | str":
+    """Whether a security group lets any address in: a range of every address, however it
+    is spelled. A value that is no address range is one this check cannot read."""
+    value = group.get("ingress_cidr")
+    try:
+        return ipaddress.ip_network(value, strict=False).prefixlen == 0 if isinstance(value, str) else UNREAD
+    except ValueError:
+        return UNREAD
 
 
 def _eval_unrestricted_ingress(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "security_groups" not in d:
-        return unknown("no network security-group configuration was read")
-    groups = d.get("security_groups") or []
-    if not isinstance(groups, list):
-        return unknown("network security-group data was malformed")
-    open_groups = [
-        g.get("name", "?")
-        for g in groups
-        if isinstance(g, dict) and g.get("ingress_cidr") in ("0.0.0.0/0", "::/0")
-    ]
-    if open_groups:
-        return config_gap(
-            f"{len(open_groups)} security group(s) allow ingress from any address"
-        )
-    return config_pass("no security group was observed open to any address")
+    return judge_rows(
+        data, "security_groups", "no network security-group configuration was read", _open_to_any,
+        lambda gaps: config_gap(f"{len(gaps)} security group(s) allow ingress from any address"),
+        config_pass("no security group was observed open to any address"),
+    )
 
 
 def _eval_network_reachability(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "probes" not in d:
-        return unknown("no network reachability was measured for this account")
-    probes = d.get("probes") or []
-    if not isinstance(probes, list):
-        return unknown("network reachability data was malformed")
     # Only a probe carrying an actual measured result is treated as verified
-    # behaviour; a probe without ``measured`` is configuration, not observation.
-    measured = [p for p in probes if isinstance(p, dict) and p.get("measured")]
-    if not measured:
-        return unknown("network probes were listed but none carried a measured result")
-    reachable = [p.get("target", "?") for p in measured if p.get("reachable")]
-    if reachable:
-        return measured_gap(
-            f"{len(reachable)} sensitive target(s) were reachable when probed"
-        )
-    return measured_pass("no probed sensitive target was reachable")
+    # behaviour; a probe without ``measured`` is configuration, not observation, so
+    # what it was to find out is not known.
+    return judge_rows(
+        data, "probes", "no network reachability was measured for this account",
+        lambda p: gap_when_set(p, "reachable") if p.get("measured") else UNMEASURED,
+        lambda gaps: measured_gap(f"{len(gaps)} sensitive target(s) were reachable when probed"),
+        measured_pass("no probed sensitive target was reachable"),
+        none="no network probe carried a measured result",
+    )
+
+
+def _wildcard(principal: dict) -> "bool | str":
+    """Whether a principal holds wildcard actions: a flag, or the list or count of them."""
+    value = principal.get("wildcard_actions")
+    return True if value else False if value is False or value == [] or value == 0 else UNREAD
 
 
 def _eval_iam_wildcard(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "principals" not in d:
-        return unknown("no IAM principal data was read for this account")
-    principals = d.get("principals") or []
-    if not isinstance(principals, list):
-        return unknown("IAM principal data was malformed")
-    wildcard = [
-        p.get("name", "?")
-        for p in principals
-        if isinstance(p, dict) and p.get("wildcard_actions")
-    ]
-    if wildcard:
-        return config_gap(
-            f"{len(wildcard)} principal(s) hold wildcard ('*') action permissions"
-        )
-    return config_pass("no principal was observed holding wildcard action permissions")
+    return judge_rows(
+        data, "principals", "no IAM principal data was read for this account", _wildcard,
+        lambda gaps: config_gap(f"{len(gaps)} principal(s) hold wildcard ('*') action permissions"),
+        config_pass("no principal was observed holding wildcard action permissions"),
+    )
 
 
 def _eval_iam_admin_sprawl(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "principals" not in d:
-        return unknown("no IAM principal data was read for this account")
-    principals = d.get("principals") or []
-    if not isinstance(principals, list):
-        return unknown("IAM principal data was malformed")
-    admins = [p.get("name", "?") for p in principals if isinstance(p, dict) and p.get("admin")]
-    if admins:
-        return config_gap(f"{len(admins)} principal(s) hold administrator-equivalent access")
-    return config_pass("no principal was observed holding administrator-equivalent access")
+    return judge_rows(
+        data, "principals", "no IAM principal data was read for this account", lambda p: gap_when_set(p, "admin"),
+        lambda gaps: config_gap(f"{len(gaps)} principal(s) hold administrator-equivalent access"),
+        config_pass("no principal was observed holding administrator-equivalent access"),
+    )
 
 
 def _eval_storage_public(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "buckets" not in d:
-        return unknown("no storage-bucket configuration was read for this account")
-    buckets = d.get("buckets") or []
-    if not isinstance(buckets, list):
-        return unknown("storage-bucket data was malformed")
-    public = [b.get("name", "?") for b in buckets if isinstance(b, dict) and b.get("public")]
-    if public:
-        return config_gap(f"{len(public)} storage bucket(s) are publicly readable")
-    return config_pass("no storage bucket was observed to be publicly readable")
+    return judge_rows(
+        data, "buckets", "no storage-bucket configuration was read for this account",
+        lambda b: gap_when_set(b, "public"),
+        lambda gaps: config_gap(f"{len(gaps)} storage bucket(s) are publicly readable"),
+        config_pass("no storage bucket was observed to be publicly readable"),
+    )
 
 
 def _eval_storage_encryption(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "buckets" not in d:
-        return unknown("no storage-bucket configuration was read for this account")
-    buckets = d.get("buckets") or []
-    if not isinstance(buckets, list):
-        return unknown("storage-bucket data was malformed")
-    # A bucket with no ``encrypted`` field is unknown-per-bucket; only an explicit
-    # ``encrypted: false`` is a gap, so an absent field never reads as encrypted.
-    unencrypted = [
-        b.get("name", "?")
-        for b in buckets
-        if isinstance(b, dict) and b.get("encrypted") is False
-    ]
-    undeclared = [
-        b.get("name", "?")
-        for b in buckets
-        if isinstance(b, dict) and "encrypted" not in b
-    ]
-    if unencrypted:
-        return config_gap(
-            f"{len(unencrypted)} storage bucket(s) have encryption-at-rest disabled"
-        )
-    if undeclared:
-        return unknown(
-            f"{len(undeclared)} storage bucket(s) did not report an encryption-at-rest state"
-        )
-    return config_pass("every read bucket reported encryption-at-rest enabled")
+    return judge_rows(
+        data, "buckets", "no storage-bucket configuration was read for this account",
+        lambda b: gap_when_off(b, "encrypted"),
+        lambda gaps: config_gap(f"{len(gaps)} storage bucket(s) have encryption-at-rest disabled"),
+        config_pass("every read bucket reported encryption-at-rest enabled"),
+    )
 
 
 def _eval_drift(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "baseline_present" not in d:
-        return unknown("no infrastructure baseline was available to compare against")
-    if not d.get("baseline_present"):
-        return unknown("no declared baseline exists for the running estate")
-    drifted = d.get("drifted_resources") or []
-    if not isinstance(drifted, list):
-        return unknown("drift data was malformed")
-    if drifted:
-        return config_gap(
-            f"{len(drifted)} running resource(s) have drifted from the declared baseline"
-        )
-    return config_pass("no drift from the declared baseline was observed")
+    return judge_after(
+        data, "baseline_present", "no infrastructure baseline was available to compare against",
+        "no declared baseline exists for the running estate",
+        "the answer does not say whether a declared baseline exists for the running estate",
+        lambda: judge_presence(
+            data, "drifted_resources", "no comparison with the declared baseline was read",
+            lambda rows: config_gap(f"{len(rows)} running resource(s) have drifted from the declared baseline"),
+            config_pass("no drift from the declared baseline was observed"),
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------

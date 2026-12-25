@@ -27,12 +27,16 @@ from .base import (
     PostureAssessment,
     PostureCheck,
     PostureConfig,
-    _as_dict,
+    UNMEASURED,
+    UNREAD,
     config_gap,
     config_pass,
+    gap_when_off,
+    judge_presence,
+    judge_rows,
+    kinds_of,
     measured_gap,
     measured_pass,
-    unknown,
 )
 
 # Days-to-expiry at or below which a certificate is a gap rather than merely aging.
@@ -60,147 +64,79 @@ class SecretsPostureConfig(PostureConfig):
 
 
 def _eval_tls_validity(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "certificates" not in d:
-        return unknown("no TLS certificate data was read")
-    certs = d.get("certificates") or []
-    if not isinstance(certs, list):
-        return unknown("TLS certificate data was malformed")
-    measured = [c for c in certs if isinstance(c, dict) and c.get("measured")]
-    if not measured:
-        return unknown("certificates were listed but none carried a measured handshake result")
-    invalid = [c.get("host", "?") for c in measured if c.get("valid") is False]
-    if invalid:
-        return measured_gap(f"{len(invalid)} certificate(s) failed validation when handshaken")
-    return measured_pass("every handshaken certificate validated")
+    return judge_rows(
+        data, "certificates", "no TLS certificate data was read",
+        lambda c: gap_when_off(c, "valid") if c.get("measured") else UNMEASURED,
+        lambda gaps: measured_gap(f"{len(gaps)} certificate(s) failed validation when handshaken"),
+        measured_pass("every handshaken certificate validated"),
+        none="no certificate carried a measured handshake result",
+    )
+
+
+def _near_expiry(cert: dict) -> "bool | str":
+    days = cert.get("days_to_expiry")
+    if not cert.get("measured"):
+        return UNMEASURED
+    return days <= _TLS_EXPIRY_WARN_DAYS if isinstance(days, int) else UNREAD
 
 
 def _eval_tls_expiry(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "certificates" not in d:
-        return unknown("no TLS certificate data was read")
-    certs = d.get("certificates") or []
-    if not isinstance(certs, list):
-        return unknown("TLS certificate data was malformed")
-    measured = [
-        c for c in certs
-        if isinstance(c, dict) and c.get("measured") and isinstance(c.get("days_to_expiry"), int)
-    ]
-    if not measured:
-        return unknown("no certificate carried a measured days-to-expiry")
-    expiring = [
-        c.get("host", "?") for c in measured if c["days_to_expiry"] <= _TLS_EXPIRY_WARN_DAYS
-    ]
-    if expiring:
-        return measured_gap(
-            f"{len(expiring)} certificate(s) expire within {_TLS_EXPIRY_WARN_DAYS} days"
-        )
-    return measured_pass(
-        f"no handshaken certificate expires within {_TLS_EXPIRY_WARN_DAYS} days"
+    return judge_rows(
+        data, "certificates", "no TLS certificate data was read", _near_expiry,
+        lambda gaps: measured_gap(f"{len(gaps)} certificate(s) expire within {_TLS_EXPIRY_WARN_DAYS} days"),
+        measured_pass(f"no handshaken certificate expires within {_TLS_EXPIRY_WARN_DAYS} days"),
+        none="no certificate carried a measured days-to-expiry",
     )
 
 
 def _eval_kms_rotation(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "keys" not in d:
-        return unknown("no KMS/key configuration was read")
-    keys = d.get("keys") or []
-    if not isinstance(keys, list):
-        return unknown("KMS/key data was malformed")
-    unrotated = [
-        k.get("id", "?")
-        for k in keys
-        if isinstance(k, dict) and k.get("rotation_enabled") is False
-    ]
-    undeclared = [
-        k.get("id", "?") for k in keys if isinstance(k, dict) and "rotation_enabled" not in k
-    ]
-    if unrotated:
-        return config_gap(f"{len(unrotated)} KMS key(s) have automatic rotation disabled")
-    if undeclared:
-        return unknown(f"{len(undeclared)} KMS key(s) did not report a rotation state")
-    return config_pass("every read KMS key reported automatic rotation enabled")
+    return judge_rows(
+        data, "keys", "no KMS/key configuration was read", lambda k: gap_when_off(k, "rotation_enabled"),
+        lambda gaps: config_gap(f"{len(gaps)} KMS key(s) have automatic rotation disabled"),
+        config_pass("every read KMS key reported automatic rotation enabled"),
+    )
+
+
+def _stale(secret: dict) -> "bool | str":
+    """Whether a secret is past the rotation window. A number of days below none is no
+    age: some sources write one for a secret that was never rotated."""
+    days = secret.get("last_rotated_days")
+    if not isinstance(days, int) or isinstance(days, bool) or days < 0:
+        return UNREAD
+    return days >= _SECRET_STALE_DAYS
 
 
 def _eval_secret_store_hygiene(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "secrets" not in d:
-        return unknown("no secret-store inventory was read")
-    secrets_ = d.get("secrets") or []
-    if not isinstance(secrets_, list):
-        return unknown("secret-store data was malformed")
-    stale = [
-        s.get("name", "?")
-        for s in secrets_
-        if isinstance(s, dict)
-        and isinstance(s.get("last_rotated_days"), int)
-        and s["last_rotated_days"] >= _SECRET_STALE_DAYS
-    ]
-    if stale:
-        return config_gap(
-            f"{len(stale)} secret(s) have not been rotated in {_SECRET_STALE_DAYS}+ days"
-        )
-    return config_pass(
-        f"no read secret is older than {_SECRET_STALE_DAYS} days since last rotation"
+    return judge_rows(
+        data, "secrets", "no secret-store inventory was read", _stale,
+        lambda gaps: config_gap(f"{len(gaps)} secret(s) have not been rotated in {_SECRET_STALE_DAYS}+ days"),
+        config_pass(f"no read secret is older than {_SECRET_STALE_DAYS} days since last rotation"),
     )
 
 
 def _eval_unmanaged_secrets(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "secrets" not in d:
-        return unknown("no secret-store inventory was read")
-    secrets_ = d.get("secrets") or []
-    if not isinstance(secrets_, list):
-        return unknown("secret-store data was malformed")
-    unmanaged = [
-        s.get("name", "?")
-        for s in secrets_
-        if isinstance(s, dict) and s.get("managed") is False
-    ]
-    if unmanaged:
-        return config_gap(
-            f"{len(unmanaged)} secret(s) live outside a managed secret store"
-        )
-    return config_pass("every read secret is held in a managed secret store")
+    return judge_rows(
+        data, "secrets", "no secret-store inventory was read", lambda s: gap_when_off(s, "managed"),
+        lambda gaps: config_gap(f"{len(gaps)} secret(s) live outside a managed secret store"),
+        config_pass("every read secret is held in a managed secret store"),
+    )
 
 
 def _eval_committed_secret_indicators(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "indicators" not in d:
-        return unknown("no source scan for committed-secret indicators was read")
-    indicators = d.get("indicators") or []
-    if not isinstance(indicators, list):
-        return unknown("committed-secret indicator data was malformed")
-    if indicators:
-        # Count and kind only — the secret VALUE is never read or emitted.
-        kinds = sorted({str(i.get("type", "unknown")) for i in indicators if isinstance(i, dict)})
-        return config_gap(
-            f"{len(indicators)} committed-secret indicator(s) present "
-            f"(kinds: {', '.join(kinds)})"
-        )
-    return config_pass("no committed-secret indicator was found in the read scope")
+    # Count and kind only — the secret VALUE is never read or emitted.
+    return judge_presence(
+        data, "indicators", "no source scan for committed-secret indicators was read",
+        lambda rows: config_gap(f"{len(rows)} committed-secret indicator(s) present (kinds: {kinds_of(rows)})"),
+        config_pass("no committed-secret indicator was found in the read scope"),
+    )
 
 
 def _eval_encryption_at_rest(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "stores" not in d:
-        return unknown("no data-at-rest encryption configuration was read")
-    stores = d.get("stores") or []
-    if not isinstance(stores, list):
-        return unknown("data-at-rest encryption data was malformed")
-    unencrypted = [
-        s.get("name", "?")
-        for s in stores
-        if isinstance(s, dict) and s.get("encrypted") is False
-    ]
-    undeclared = [
-        s.get("name", "?") for s in stores if isinstance(s, dict) and "encrypted" not in s
-    ]
-    if unencrypted:
-        return config_gap(f"{len(unencrypted)} data store(s) are not encrypted at rest")
-    if undeclared:
-        return unknown(f"{len(undeclared)} data store(s) did not report an encryption state")
-    return config_pass("every read data store reported encryption at rest")
+    return judge_rows(
+        data, "stores", "no data-at-rest encryption configuration was read", lambda s: gap_when_off(s, "encrypted"),
+        lambda gaps: config_gap(f"{len(gaps)} data store(s) are not encrypted at rest"),
+        config_pass("every read data store reported encryption at rest"),
+    )
 
 
 # ---------------------------------------------------------------------------

@@ -41,7 +41,7 @@ WHOLE = {
             "security_groups": [{"name": "sg-1", "ingress_cidr": "10.0.0.0/8"}],
             "probes": [{"target": "db:5432", "reachable": False, "measured": True}],
         },
-        "iam": {"principals": [{"name": "svc"}]},
+        "iam": {"principals": [{"name": "svc", "wildcard_actions": False, "admin": False}]},
         "storage": {"buckets": [{"name": "assets", "public": False, "encrypted": True}]},
         "drift": {"baseline_present": True, "drifted_resources": []},
     },

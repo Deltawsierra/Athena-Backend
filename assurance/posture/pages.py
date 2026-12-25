@@ -105,7 +105,7 @@ def _statements(body: Mapping) -> Iterator[tuple[str, str, Any]]:
             yield from ((_name(k), str(k), v) for k, v in value.items() if _name(k) in _STATEMENTS)
 
 
-def _flag(value: Any) -> bool | None:
+def flag(value: Any) -> bool | None:
     """A flag's value, or None for one that says neither."""
     if isinstance(value, str):
         value = {"true": True, "false": False}.get(value.strip().lower())
@@ -154,7 +154,7 @@ def said(body: Mapping, headers: Any = None, status: int = 200) -> Said:
     # Whether each flag says the answer was cut. One that is there and says neither yes nor
     # no does not say that the list ended.
     flags = [
-        _flag(value) is not (name in _WHOLE)
+        flag(value) is not (name in _WHOLE)
         for name, _, value in stated if (name in _CUT or name in _WHOLE) and value is not None
     ]
     cut = True in flags or status == 206
@@ -215,16 +215,33 @@ def short_of(body: Mapping, last: Said, total: int | None, followed: bool) -> st
     return ""
 
 
-def join(body: dict, page: Mapping) -> bool:
-    """Add ``page`` to ``body``, the pages before it: its lists after theirs, and what they
-    did not say. False when the two do not fit: a list where the other has none, or a yes
-    where the other says no."""
+class Rows(list):
+    """A list of an answer read a page at a time. ``without``: how many of the pages read
+    had no such list, or a null one. What such a page would have listed is not known."""
+
+    def __init__(self, rows: list, without: int = 0) -> None:
+        super().__init__(rows)
+        self.without = without
+
+
+def opened(page: Mapping) -> dict:
+    """The first page, as the answer the pages after it are joined to."""
+    return {key: Rows(value) if isinstance(value, list) else value for key, value in page.items()}
+
+
+def join(body: dict, page: Mapping, before: int) -> bool:
+    """Add ``page`` to ``body``, the ``before`` pages read before it: its lists after
+    theirs, and what they did not say. False when the two do not fit: a list where the
+    other has something else, or a yes where the other says no."""
+    for key, held in body.items():
+        if isinstance(held, Rows) and page.get(key) is None:
+            held.without += 1
     for key, value in page.items():
         held = body.get(key)
         if is_statement(key) or value is None:
             continue
         if held is None:
-            body[key] = list(value) if isinstance(value, list) else value
+            body[key] = Rows(value, without=before) if isinstance(value, list) else value
         elif isinstance(held, list) and isinstance(value, list):
             held.extend(value)
         elif isinstance(held, list) or isinstance(value, list):

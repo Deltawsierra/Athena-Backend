@@ -36,6 +36,11 @@ The honesty discipline the assurance layer holds everywhere is enforced here:
   reads. An answer that says there is more and was not read to the end, for whatever
   reason, turns a pass into ``unknown``, saying how much was read and why no more; a
   gap seen on the part that was read stays a gap, and says that there may be more.
+- **What could not be judged is counted, and never a pass.** A list that is null or
+  absent, a row that is not an object, and a row without a readable value where the
+  check looks for one each turn a pass into ``unknown`` ("2 of 9 rows could not be
+  read"); a gap seen on another row stays a gap, with the same count beside it
+  (:func:`judge_rows`, :func:`judge_presence`, :func:`judge_after`).
 - **Evidence honesty.** Every finding carries the
   :class:`~assurance.models.EvidenceClass` that reflects *how it was actually
   determined*. Observed configuration is ``configuration_verified``; a measured
@@ -57,6 +62,7 @@ from __future__ import annotations
 
 from abc import ABC
 from dataclasses import dataclass, field
+from collections import Counter
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
@@ -286,8 +292,118 @@ def measured_gap(detail: str) -> "tuple[str, str, str]":
     return STATUS_GAP, EvidenceClass.TECHNICALLY_VERIFIED.value, detail
 
 
-def _as_dict(data: Any) -> dict | None:
-    return data if isinstance(data, dict) else None
+# -- the rows of a list -------------------------------------------------------------
+#
+# A check over a list passes only when every row of it was judged. A list that is null,
+# absent or no list, a row that is not an object, and a row without the field the check
+# judges, or with a value it cannot read there, were each taken as "nothing wrong here".
+# Each is missing data now: counted, said, and never a pass. A gap seen on another row
+# stays a gap, and says beside it how many rows were not judged.
+
+#: Why a row was not judged, as the report says it.
+UNREAD = "could not be read"
+UNMEASURED = "carried no measured result"
+
+#: What a check says of one row: True, a gap; False, no gap; None, a row the check is not
+#: about; or why it could not be judged (:data:`UNREAD`, :data:`UNMEASURED`).
+RowJudge = Callable[[dict], "bool | str | None"]
+
+
+def gap_when_set(row: dict, field_name: str) -> "bool | str":
+    """A row whose ``field_name`` is a gap when it is set. Only a stated ``false`` is none."""
+    value = row.get(field_name)
+    return True if value else False if value is False else UNREAD
+
+
+def gap_when_off(row: dict, field_name: str) -> "bool | str":
+    """A row whose ``field_name`` is a gap when it is off. Only a stated ``true`` is none."""
+    value = row.get(field_name)
+    return True if value is False else False if value is True else UNREAD
+
+
+def _listed(data: Any, key: str, absent: str) -> "tuple[list, None] | tuple[None, tuple[str, str, str]]":
+    """``(the list under key, None)``, or ``(None, unknown)`` when the answer has none."""
+    if not isinstance(data, dict) or key not in data:
+        return None, unknown(absent)
+    rows = data[key]
+    if isinstance(rows, list):
+        return rows, None
+    return None, unknown(f"{absent}: its list is {'null' if rows is None else 'not a list'}")
+
+
+def _not_judged(rows: list, skipped: Counter) -> str:
+    """How many of ``rows``, and of the pages they came on, were not judged; blank for none."""
+    said = [f"{n} of {len(rows)} rows {why}" for why, n in sorted(skipped.items())]
+    without = getattr(rows, "without", 0)
+    if without:
+        said.append(f"{without} of the pages read held no such list")
+    return " and ".join(said)
+
+
+def _verdict(gap: "tuple[str, str, str] | None", clear: "tuple[str, str, str]", aside: str) -> "tuple[str, str, str]":
+    """A gap with what was not judged beside it; a pass only when nothing is."""
+    if gap is not None:
+        return (gap[0], gap[1], f"{gap[2]}; {aside}") if aside else gap
+    return unknown(f"{aside}; no gap was seen on the rest") if aside else clear
+
+
+def judge_rows(
+    data: Any, key: str, absent: str, judge: RowJudge,
+    gap: "Callable[[list[dict]], tuple[str, str, str]]", clear: "tuple[str, str, str]", *, none: str = "",
+) -> "tuple[str, str, str]":
+    """A check of each row of the list under ``key``. ``gap`` is given the rows that are
+    one; ``clear`` is the answer when every row was judged and none is. ``none``: what is
+    said, as ``unknown``, where the check needs a row to judge and had not one."""
+    rows, missing = _listed(data, key, absent)
+    if rows is None:
+        return missing
+    gaps, judged, skipped = [], 0, Counter()
+    for row in rows:
+        said = judge(row) if isinstance(row, dict) else UNREAD
+        if isinstance(said, str):
+            skipped[said] += 1
+        elif said is not None:
+            judged += 1
+            if said:
+                gaps.append(row)
+    aside = _not_judged(rows, skipped)
+    if none and not judged:
+        return unknown(f"{none}; {aside}" if aside else none)
+    return _verdict(gap(gaps) if gaps else None, clear, aside)
+
+
+def judge_presence(
+    data: Any, key: str, absent: str, gap: "Callable[[list], tuple[str, str, str]]", clear: "tuple[str, str, str]",
+) -> "tuple[str, str, str]":
+    """A check of a list whose every row IS the gap, whatever is in it: one that is not an
+    object is still counted as one, and said to be unreadable."""
+    rows, missing = _listed(data, key, absent)
+    if rows is None:
+        return missing
+    aside = _not_judged(rows, Counter(UNREAD for row in rows if not isinstance(row, dict)))
+    return _verdict(gap(rows) if rows else None, clear, aside)
+
+
+def judge_after(
+    data: Any, flag_name: str, absent: str, not_done: str, unsaid: str, judge: "Callable[[], tuple[str, str, str]]",
+) -> "tuple[str, str, str]":
+    """A check that means something only once ``flag_name`` says so (a scan was run, a
+    baseline exists). One that says neither yes nor no never lets it pass, and loses no
+    gap the list holds."""
+    if not isinstance(data, dict) or flag_name not in data:
+        return unknown(absent)
+    if not data[flag_name]:
+        return unknown(not_done)
+    status, evidence_class, detail = judge()
+    said = pages.flag(data[flag_name])
+    if said is not True and status == STATUS_PASS:
+        return unknown(not_done if said is False else unsaid)
+    return status, evidence_class, detail
+
+
+def kinds_of(rows: list) -> str:
+    """The kinds a list of indicators names, never a value."""
+    return ", ".join(sorted({str(row.get("type", "unknown")) for row in rows if isinstance(row, dict)})) or "unknown"
 
 
 # ---------------------------------------------------------------------------
@@ -467,7 +583,7 @@ class PostureAssessment(ABC):
         bound.pages += 1
         if read is None or not isinstance(read[0], dict):
             return (None if read is None else read[0]), ""
-        body, last = {key: list(value) if isinstance(value, list) else value for key, value in read[0].items()}, read[1]
+        body, last = pages.opened(read[0]), read[1]
         asked, total, count = [first or {}], last.total, 1
 
         def part(why: str) -> tuple[dict, str]:
@@ -488,7 +604,7 @@ class PostureAssessment(ABC):
             bound.pages += 1
             if read is None or not isinstance(read[0], dict):
                 return part("the answer says there is more, and the next page could not be read")
-            if not pages.join(body, read[0]):
+            if not pages.join(body, read[0], count):
                 return part("the next page does not fit the ones before it")
             count, last = count + 1, read[1]
             total = max((n for n in (total, last.total) if n is not None), default=None)

@@ -28,10 +28,14 @@ from .base import (
     PostureAssessment,
     PostureCheck,
     PostureConfig,
-    _as_dict,
+    UNREAD,
     config_gap,
     config_pass,
-    unknown,
+    gap_when_off,
+    judge_after,
+    judge_presence,
+    judge_rows,
+    kinds_of,
 )
 
 
@@ -54,147 +58,124 @@ class RepoPostureConfig(PostureConfig):
 # ---------------------------------------------------------------------------
 
 
-def _default_branches(d: dict) -> list:
-    branches = d.get("branches") or []
-    return branches if isinstance(branches, list) else []
+_NO_DEFAULT = "no default branch was identified in the read scope"
+
+
+def _of_default(branch: dict, judge) -> "bool | str | None":
+    """``judge`` of a default branch; None for one that says it is not. A branch that does
+    not say may be one, so it is not passed over."""
+    default = branch.get("default")
+    return judge(branch) if default else None if default is False else UNREAD
+
+
+def _names(branches: list) -> str:
+    return ", ".join(str(b.get("name", "?")) for b in branches)
 
 
 def _eval_branch_protection(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "branches" not in d:
-        return unknown("no branch-protection configuration was read")
-    branches = _default_branches(d)
-    defaults = [b for b in branches if isinstance(b, dict) and b.get("default")]
-    if not defaults:
-        return unknown("no default branch was identified in the read scope")
-    unprotected = [b.get("name", "?") for b in defaults if b.get("protected") is not True]
-    if unprotected:
-        return config_gap(
-            f"the default branch ({', '.join(unprotected)}) has no branch protection"
-        )
-    return config_pass("the default branch has branch protection enabled")
+    return judge_rows(
+        data, "branches", "no branch-protection configuration was read",
+        lambda b: _of_default(b, lambda d: gap_when_off(d, "protected")),
+        lambda gaps: config_gap(f"the default branch ({_names(gaps)}) has no branch protection"),
+        config_pass("the default branch has branch protection enabled"), none=_NO_DEFAULT,
+    )
+
+
+def _unreviewed(branch: dict) -> "bool | str":
+    count = branch.get("required_reviews")
+    if not isinstance(count, int) or count is True:
+        return UNREAD
+    return count < 1
 
 
 def _eval_required_reviews(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "branches" not in d:
-        return unknown("no branch-protection configuration was read")
-    branches = _default_branches(d)
-    defaults = [b for b in branches if isinstance(b, dict) and b.get("default")]
-    if not defaults:
-        return unknown("no default branch was identified in the read scope")
-    declared = [b for b in defaults if isinstance(b.get("required_reviews"), int)]
-    if not declared:
-        return unknown("the default branch did not report a required-review count")
-    unreviewed = [b.get("name", "?") for b in declared if b["required_reviews"] < 1]
-    if unreviewed:
-        return config_gap(
-            f"the default branch ({', '.join(unreviewed)}) requires no pull-request review"
-        )
-    return config_pass("the default branch requires at least one pull-request review")
+    return judge_rows(
+        data, "branches", "no branch-protection configuration was read", lambda b: _of_default(b, _unreviewed),
+        lambda gaps: config_gap(f"the default branch ({_names(gaps)}) requires no pull-request review"),
+        config_pass("the default branch requires at least one pull-request review"),
+        none="no default branch with a required-review count was identified in the read scope",
+    )
+
+
+def _exposed(runner: dict) -> "bool | str":
+    """A self-hosted runner on a public repository. A runner that states it is not one, or
+    not on one, is not exposed whatever else it leaves out."""
+    hosted, public = runner.get("self_hosted"), runner.get("public_repo")
+    return True if hosted and public else False if hosted is False or public is False else UNREAD
 
 
 def _eval_runner_exposure(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "runners" not in d:
-        return unknown("no CI/CD runner inventory was read")
-    runners = d.get("runners") or []
-    if not isinstance(runners, list):
-        return unknown("CI/CD runner data was malformed")
-    exposed = [
-        r.get("name", "?")
-        for r in runners
-        if isinstance(r, dict) and r.get("self_hosted") and r.get("public_repo")
-    ]
-    if exposed:
-        return config_gap(
-            f"{len(exposed)} self-hosted runner(s) are attached to public repositories"
-        )
-    return config_pass("no self-hosted runner is exposed to a public repository")
+    return judge_rows(
+        data, "runners", "no CI/CD runner inventory was read", _exposed,
+        lambda gaps: config_gap(f"{len(gaps)} self-hosted runner(s) are attached to public repositories"),
+        config_pass("no self-hosted runner is exposed to a public repository"),
+    )
+
+
+def _write_all(workflow: dict) -> "bool | str":
+    """Whether a workflow's token may write everywhere. One that states no permissions has
+    the repository's default, which this read does not show."""
+    granted = workflow.get("token_permissions")
+    if isinstance(granted, dict) or (isinstance(granted, str) and granted.strip()):
+        return granted == "write-all"
+    return UNREAD
 
 
 def _eval_workflow_permissions(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "workflows" not in d:
-        return unknown("no CI/CD workflow configuration was read")
-    workflows = d.get("workflows") or []
-    if not isinstance(workflows, list):
-        return unknown("CI/CD workflow data was malformed")
-    overbroad = [
-        w.get("name", "?")
-        for w in workflows
-        if isinstance(w, dict) and w.get("token_permissions") == "write-all"
-    ]
-    if overbroad:
-        return config_gap(
-            f"{len(overbroad)} workflow(s) grant the pipeline token write-all permissions"
-        )
-    return config_pass("no workflow grants the pipeline token write-all permissions")
+    return judge_rows(
+        data, "workflows", "no CI/CD workflow configuration was read", _write_all,
+        lambda gaps: config_gap(f"{len(gaps)} workflow(s) grant the pipeline token write-all permissions"),
+        config_pass("no workflow grants the pipeline token write-all permissions"),
+    )
 
 
 def _eval_dependency_risk(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "assessed" not in d:
-        return unknown("no dependency scan was read")
-    if not d.get("assessed"):
-        return unknown("dependencies have not been scanned for known vulnerabilities")
-    vulnerable = d.get("vulnerable") or []
-    if not isinstance(vulnerable, list):
-        return unknown("dependency scan data was malformed")
-    if vulnerable:
-        return config_gap(
-            f"{len(vulnerable)} dependency/dependencies carry known vulnerabilities"
-        )
-    return config_pass("the dependency scan reported no known-vulnerable dependencies")
+    return judge_after(
+        data, "assessed", "no dependency scan was read",
+        "dependencies have not been scanned for known vulnerabilities",
+        "the answer does not say whether dependencies were scanned for known vulnerabilities",
+        lambda: judge_presence(
+            data, "vulnerable", "no dependency scan result was read",
+            lambda rows: config_gap(f"{len(rows)} dependency/dependencies carry known vulnerabilities"),
+            config_pass("the dependency scan reported no known-vulnerable dependencies"),
+        ),
+    )
 
 
 def _eval_iac_misconfig(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "assessed" not in d:
-        return unknown("no infrastructure-as-code scan was read")
-    if not d.get("assessed"):
-        return unknown("infrastructure-as-code has not been scanned for misconfiguration")
-    misconfigs = d.get("misconfigurations") or []
-    if not isinstance(misconfigs, list):
-        return unknown("infrastructure-as-code scan data was malformed")
-    if misconfigs:
-        return config_gap(
-            f"{len(misconfigs)} infrastructure-as-code misconfiguration(s) were found"
-        )
-    return config_pass("the infrastructure-as-code scan reported no misconfiguration")
+    return judge_after(
+        data, "assessed", "no infrastructure-as-code scan was read",
+        "infrastructure-as-code has not been scanned for misconfiguration",
+        "the answer does not say whether infrastructure-as-code was scanned for misconfiguration",
+        lambda: judge_presence(
+            data, "misconfigurations", "no infrastructure-as-code scan result was read",
+            lambda rows: config_gap(f"{len(rows)} infrastructure-as-code misconfiguration(s) were found"),
+            config_pass("the infrastructure-as-code scan reported no misconfiguration"),
+        ),
+    )
 
 
 def _eval_embedded_secrets(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "indicators" not in d:
-        return unknown("no source scan for embedded-secret indicators was read")
-    indicators = d.get("indicators") or []
-    if not isinstance(indicators, list):
-        return unknown("embedded-secret indicator data was malformed")
-    if indicators:
-        # Count and kind only — never the secret value.
-        kinds = sorted({str(i.get("type", "unknown")) for i in indicators if isinstance(i, dict)})
-        return config_gap(
-            f"{len(indicators)} embedded-secret indicator(s) present in the repository "
-            f"(kinds: {', '.join(kinds)})"
-        )
-    return config_pass("no embedded-secret indicator was found in the read scope")
+    # Count and kind only — never the secret value.
+    return judge_presence(
+        data, "indicators", "no source scan for embedded-secret indicators was read",
+        lambda rows: config_gap(
+            f"{len(rows)} embedded-secret indicator(s) present in the repository (kinds: {kinds_of(rows)})"),
+        config_pass("no embedded-secret indicator was found in the read scope"),
+    )
 
 
 def _eval_repo_drift(data) -> "tuple[str, str, str]":
-    d = _as_dict(data)
-    if d is None or "baseline_present" not in d:
-        return unknown("no pipeline-configuration baseline was available to compare against")
-    if not d.get("baseline_present"):
-        return unknown("no declared baseline exists for the pipeline configuration")
-    drifted = d.get("drifted") or []
-    if not isinstance(drifted, list):
-        return unknown("pipeline drift data was malformed")
-    if drifted:
-        return config_gap(
-            f"{len(drifted)} pipeline setting(s) have drifted from the declared baseline"
-        )
-    return config_pass("no drift from the declared pipeline baseline was observed")
+    return judge_after(
+        data, "baseline_present", "no pipeline-configuration baseline was available to compare against",
+        "no declared baseline exists for the pipeline configuration",
+        "the answer does not say whether a declared baseline exists for the pipeline configuration",
+        lambda: judge_presence(
+            data, "drifted", "no comparison with the declared pipeline baseline was read",
+            lambda rows: config_gap(f"{len(rows)} pipeline setting(s) have drifted from the declared baseline"),
+            config_pass("no drift from the declared pipeline baseline was observed"),
+        ),
+    )
 
 
 # ---------------------------------------------------------------------------
