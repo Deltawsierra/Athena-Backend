@@ -101,6 +101,8 @@ from assurance.models import (
     ToolContract,
     ToolContractRewriteRefused,
 )
+from assurance.advisories import packing
+from assurance.advisories.models import AdvisoryCopy, AdvisoryReading, AdvisoryRecordRewriteRefused, OwnedList
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.repair_states import VerificationIsAppendOnly
@@ -137,6 +139,9 @@ APPEND_ONLY = {
     IncidentScopeRevision: IncidentScopeRewriteRefused,
     RecoveryReceipt: RecoveryReceiptRewriteRefused,
     ClaimsFileVersion: ClaimsFileRewriteRefused,
+    OwnedList: AdvisoryRecordRewriteRefused,
+    AdvisoryCopy: AdvisoryRecordRewriteRefused,
+    AdvisoryReading: AdvisoryRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -235,6 +240,9 @@ class World:
         # asset and this evidence, resolved here once so that its build reads nothing.
         self.scoped = {n: self._finding(f"fp-scoped-{n}") for n in range(1, 10)}
         self.scope = self._scope(self.finding, self.asset)
+        # A list for the readings built, so that their build reads nothing.
+        self.owned_list = _owned_list(self, 900)
+        self.owned_list.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         self.rows = {}
@@ -296,6 +304,10 @@ class World:
             return self._finding(f"fp-{n}")
         if model is Asset:
             return Asset.objects.create(deployment=self.dep, kind=Asset.Kind.MCP_SERVER, name=f"a{n}", identifier=f"a{n}")
+        if model is OwnedList:
+            row = _owned_list(self, 1000 + n)
+            row.save()
+            return row
         if model is econ.FinancialSource:
             return _source(source_key=f"source-{n}")
         if model is econ.FinancialScenario:
@@ -410,6 +422,30 @@ def _scope_revision(w, n, finding=None, scope=None):
     )
 
 
+def _owned_list(w, n):
+    components = [{"product_id": "pkg:pypi/sample", "id_basis": "exact", "name": "sample", "version": str(n),
+                   "version_basis": "installed"}]
+    return OwnedList(
+        deployment=w.dep, place=f"host {n}", source="package_list", format="pip", total=1,
+        packed=packing.pack(components), digest=packing.digest_of(components), recorded_by_ref="user:1",
+    )
+
+
+def _advisory_copy(w, n):
+    return AdvisoryCopy(
+        source="osv", ecosystem="PyPI", state="whole", sha256=f"{n:064x}", size=n, records=n, newest_change=NOW,
+        fetched_at=NOW, brought_by="person", recorded_by_ref="user:1",
+    )
+
+
+def _advisory_reading(w, n):
+    content = {"named": [], "rest": [], "advisories": {}, "schema": f"sample/{n}"}
+    return AdvisoryReading(
+        owned_list=w.owned_list, as_of=NOW, rule="sha256:" + f"{n:064x}", copies=[], counts={},
+        packed=packing.pack(content), digest=packing.digest_of(content),
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -431,6 +467,9 @@ RECORDS = {
     # without an acceptance.
     RecoveryRecord: (_recovery_record, "accepted_until", NOW + timedelta(days=1)),
     IncidentScopeRevision: (_scope_revision, "reason", "nothing else was in scope"),
+    OwnedList: (_owned_list, "whole", "yes"),
+    AdvisoryCopy: (_advisory_copy, "records", 1_000),
+    AdvisoryReading: (_advisory_reading, "counts", {"affected": 0}),
 }
 
 ECONOMICS_ROWS = (
@@ -745,6 +784,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             theirs = world._finding("fp-scoped-elsewhere", deployment=world.other)
             asset = Asset.objects.create(deployment=world.other, kind=Asset.Kind.MCP_SERVER, name="crm", identifier="s")
             row = _scope_revision(world, 6, theirs, world._scope(theirs, asset))
+        elif model is AdvisoryReading:
+            row.owned_list = _owned_list(world, 901)
+            row.owned_list.deployment = world.other
+            row.owned_list.save()
         elif hasattr(row, "deployment_id"):
             row.deployment = world.other
         if model is ToolContract:
@@ -756,7 +799,9 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RepairVerification] = world.rows[RepairVerification].pk
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
-    assert set(gone) >= set(RECORDS) - {RoleGrant}
+    gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
+    # A role grant is an account's, and an advisory copy the installation's.
+    assert set(gone) >= set(RECORDS) - {RoleGrant, AdvisoryCopy}
 
     world.dep.delete()
 

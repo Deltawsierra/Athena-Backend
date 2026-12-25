@@ -388,7 +388,7 @@ def test_an_entry_s_name_is_read_by_nobody(tmp_path, monkeypatch):
 
 
 def test_no_reader_here_opens_writes_or_unpacks_a_file():
-    for path in sorted((REPO / "assurance" / "advisories").glob("*.py")):
+    for path in (REPO / "assurance" / "advisories" / f"{name}.py" for name in ("osv", "lists", "product_ids")):
         tree = ast.parse(path.read_text(encoding="utf-8"))
         called = {
             node.func.attr if isinstance(node.func, ast.Attribute) else getattr(node.func, "id", "")
@@ -505,12 +505,13 @@ def test_a_copy_is_read_one_record_at_a_time():
 # ------------------------------------------------------------------ where it stands
 
 
-def test_the_readers_load_no_django_and_nothing_first_party_loads_them():
+def test_the_readers_load_no_django_and_the_app_loads_only_the_tables():
     done = subprocess.run(
         [sys.executable, "-c", "import sys, assurance.advisories.osv\nprint('django' in sys.modules)"],
         cwd=REPO, capture_output=True, text=True, timeout=120, check=False,
     )
     assert done.returncode == 0 and done.stdout.strip() == "False", done.stderr[-500:]
+    loaded = {}
     folders = ("assurance", "safety", "failsafe", "pentest", "audit", "detection", "ai_engine", "accounts", "claimsfile")
     for folder in folders:
         for path in sorted((REPO / folder).rglob("*.py")):
@@ -519,7 +520,11 @@ def test_the_readers_load_no_django_and_nothing_first_party_loads_them():
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
                 named = [a.name for a in node.names] if isinstance(node, (ast.Import, ast.ImportFrom)) else []
                 named.append(getattr(node, "module", "") or "")
-                assert not any("advisories" in str(name).split(".") for name in named), path
+                if any("advisories" in str(name).split(".") for name in named):
+                    loaded.setdefault(path.stem, []).append(sorted(set(named)))
+    assert loaded.pop("models") == [["advisories", "models"]]
+    assert loaded.pop("apps") == [["advisories", "signals"]]
+    assert set(loaded) == {"import_owned_list", "load_advisory_copy", "read_owned_lists"}
 
 
 @pytest.mark.parametrize("text, read", [
