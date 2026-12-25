@@ -988,30 +988,78 @@ Owner freeze exception 22, second half. `POST
 results as findings (`assurance/achilles_results.py`). Admin-only, JSON only:
 
 ```
-{"envelope": <DSSE envelope>, "result": <mythos.achilles-scan-result/v1 document>}
+{"envelope": <DSSE envelope>, "result": <mythos.achilles-scan-result/v2 or v1 document>}
 ```
+
+Post those two fields and nothing else of what Achilles serves: its case records stay
+with it.
 
 The envelope is a `mythos.chain-outcome/v1` signed by Achilles' scan-result key:
 observer `achilles-scan`, a key that signs nothing else, filed under that name in
 `ASSURANCE_OUTCOME_KEYRING`. Its `deployment` is this deployment's uuid (the
-deployment is the tenant), its `workflow` is `achilles-scan`, its status is `held`
-for a completed scan or `incomplete` for an aborted or failed one, its observer
+deployment is the tenant), its `workflow` is `achilles-scan`, its observer
 `version` and `run_id` are the Achilles release and scan id, and its
-`evidence_digest` names the result document. The document repeats those, carries
-the evidence pack's head, and lists each scenario's `scenario_id`, `capability`
-(catalogue slug), `verdict`, `severity`, `evidence_tier`, `confidence`, `title`,
-`implication` and `recommendation`. It carries no transcript and none of the
-target's replies.
+`evidence_digest` names the result document. Neither version carries a transcript or
+any of the target's replies.
 
-Refused and recorded with why (`GET` on the same route lists both): `unsigned`,
-`tampered`, `wrong_signer`, `wrong_tenant`, `replayed` (an outcome or a scan already
-recorded, older than the newest result recorded here, or older than 30 days),
-`malformed`, and `keyring_unavailable` (503). The chain-outcome route refuses a
-scan-result envelope.
+**Version 2** is the document Achilles signs (`assurance/achilles_signed_result.py`).
+It says how the run ended and why, the testing receipt and the target, the build, each
+selected case with one word (`held`, `violated`, `not_demonstrated`, `incomplete`) and
+how it ended, what was not tested, the engine's own control check, and the core's scan
+word for the whole. Its envelope's status is `incomplete` for a scan that was stopped
+or failed, whatever it saw; then `violated`; then what is missing; and `held` only for a
+scan whose word is `no_finding_in_checks_run`. A document that contradicts itself is
+refused whoever signed it: counts that are not the cases', a held case that did not run
+whole, a favourable word over a run that was stopped or a control that did not hold.
 
-What a result becomes, for a capability Achilles has been screened for: a `fail` is
-a finding at its severity with `partially_verified` evidence; an `inconclusive` is an
-info finding with `unknown` evidence (needs more evidence); a `pass` is no finding.
+**Version 1** lists each scenario's `scenario_id`, `capability` (catalogue slug),
+`verdict`, `severity`, `evidence_tier`, `confidence`, `title`, `implication` and
+`recommendation`, with the evidence pack's head. Its envelope's status is `held` for a
+completed scan or `incomplete` for an aborted or failed one. It does not say what its
+scan left out, so it never reads as nothing found.
+
+Refused and recorded with why (`GET` on the same route lists both): `unsigned` (a key
+this deployment does not trust, or no longer does, among them), `tampered`,
+`wrong_signer`, `wrong_tenant`, `replayed` (an outcome or a scan already recorded, older
+than the newest result recorded here, or older than 30 days), `malformed` (another
+version of the document among them), and `keyring_unavailable` (503). The chain-outcome
+route refuses a scan-result envelope.
+
+Each recorded result is read again at every `GET`, against the keyring as it is then:
+
+- `signature` is how it stands now: `checks`, `checks_key_retired_since`,
+  `key_retired_before`, `key_withdrawn`, `key_not_trusted`, `does_not_check` or
+  `not_checked`, with a sentence.
+- `word` is the core's scan word, and `also` has `audit_incomplete` beside a finding when
+  something was not seen as well. For any `signature` but the first two, `word` is
+  `audit_incomplete`, whatever the result says of itself.
+- `says` is what the scan came to, in one sentence. `reservations` is what keeps it from
+  being a whole result. `not_checked` is what this service took on the document's word:
+  the receipt, the times, the replies, the case records, the evidence pack, and the first
+  run a retest names.
+
+**When a key is changed or lost.** A keyring entry may say how its key stands, in the
+words of Achilles' own list of its keys: copy an entry of the file
+`python -m achilles.scan_result_keys` keeps, and add its `engine`.
+
+```
+[{"engine": "achilles-scan", "public_key": "<base64 raw Ed25519>",
+  "status": "retired", "retired_at": "2026-12-25T10:00:00+00:00"}]
+```
+
+An entry with no `status` is an active key, as before. `retired` is read for the
+`achilles-scan` key: what is dated up to `retired_at` still counts, and nothing after.
+`revoked` withdraws a key of any engine: nothing it signed counts, whatever date it
+carries, and `retired_at` may be left out. An entry that cannot be read, or one that
+retires another engine's key, makes that key vouch for nothing and is logged; the other
+entries stand. The findings a result made stay when its key is withdrawn: they hold the
+decision back, and taking them out would lift it.
+
+What a result becomes, for a capability Achilles has been screened for: a `fail` or a
+`violated` is a finding at its severity with `partially_verified` evidence; an
+`inconclusive`, a `not_demonstrated` or an `incomplete` is an info finding with `unknown`
+evidence (needs more evidence), and so is a violation with no severity rating; a `pass`
+or a `held` is no finding.
 Each finding carries its provenance (engine, release, scan id, outcome id, evidence
 digest, pack head, signing key). Findings count in the decision by the same rule as
 Athena's. An Achilles result never lifts a decision: a clean scan is not recorded as
@@ -1022,9 +1070,8 @@ A capability is screened only by an entry in `SCREENED` in
 Minotaur answer key by digest, a passed benchmark screen, and the Achilles releases
 the screen measured. **The registry is empty**: no Achilles capability has a Validity
 Card yet. Until one does, every result is recorded as informational and grades
-nothing. Achilles does not sign scan results yet either. Until its signer ships, no
-`achilles-scan` key is in the keyring, and every post is refused as `unsigned` and
-recorded.
+nothing. Until an `achilles-scan` key is in the keyring, every post is refused as
+`unsigned` and recorded.
 
 ## Claim confidence
 
