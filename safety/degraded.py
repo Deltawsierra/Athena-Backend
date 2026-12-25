@@ -220,6 +220,7 @@ ROUTES = {
     "deployment-edge-history": {"GET": _R},
     "deployment-edge-history-changes": {"GET": _R},
     "deployment-authority-chain": {"GET": _R},
+    "deployment-citing-chains": {"GET": _R},
     "deployment-recovery-records": {"GET": _R},
     "deployment-coverage-manifest-view": {"GET": _A},
     "deployment-revalidation-plan": {"GET": _A},

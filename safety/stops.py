@@ -735,6 +735,9 @@ NOT_STOPS = {
     "deployment-edge-history": _get(),
     "deployment-edge-history-changes": _get(),
     "deployment-authority-chain": _get(),
+    # The recorded chains that cite one observed effect (assurance.authority_chain_records):
+    # GET only; it writes, locks, recomputes and repairs nothing.
+    "deployment-citing-chains": _get(),
     # A deployment's recovery records (assurance.recovery_record, SPINE SP-1): each
     # incident's steps as recorded. GET only; it records, derives and repairs nothing.
     "deployment-recovery-records": _get(),

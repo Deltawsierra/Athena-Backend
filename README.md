@@ -742,6 +742,18 @@ with the same sign-in and scope as the reads above, writes and locks nothing, an
   empty for a reading that rests on none). A chain of another deployment, or none, is
   answered 404 alike.
 
+`GET .../chain-outcomes/<outcome_id>/citing-chains/` answers which recorded chains cite
+one observed effect, by the effect's `outcome_id`, with the same sign-in and scope and
+writing and locking nothing. `chains` holds each as the authority-chains read serves it,
+newest first, at most 100 (`returned`, `truncated`, `page_size`), beside `matching_count`
+and `standing_count` (those in force). With two or more in force the observation proves
+none of them. `effect_recorded` is false where this deployment holds no observed effect
+under that id: another deployment's id and one nobody recorded are answered alike, and a
+chain that cites such an id is still listed. An id that is not 32 lowercase hex digits
+(`bad_outcome_id`) and any parameter (`unknown_parameter`) is a 400, never "none". A read
+that fails is answered as unknown, never with an empty list. A chain that cites only the
+gate decision the effect came from is not listed.
+
 These history reads leave the gate's approval-in-force route as it was, and it stays
 the gate's alone.
 

@@ -52,7 +52,11 @@ User = get_user_model()
 
 T0 = datetime(2026, 10, 1, 9, 0, tzinfo=dt_timezone.utc)
 
-ROUTES = ("edge-history", "edge-history/changes", "authority-chains/<chain>")
+#: An observed effect's outcome id, which the chain `_record_everything` records cites.
+CITED = "5e" * 16
+CITING = f"chain-outcomes/{CITED}/citing-chains"
+
+ROUTES = ("edge-history", "edge-history/changes", "authority-chains/<chain>", CITING)
 #: The authority read beside them, whose answers they mirror.
 NEIGHBOUR = "authority-chains"
 
@@ -459,7 +463,8 @@ def test_a_chain_of_another_deployment_or_none_is_answered_as_an_unknown_one():
 def _record_everything(dep):
     _history(dep)
     AuthorityChain.objects.bulk_create(
-        [AuthorityChain(deployment=dep, workflow=WF, effect="e", hops=[], digest="sha256:" + "0" * 64)]
+        [AuthorityChain(deployment=dep, workflow=WF, effect="e", hops=[], digest="sha256:" + "0" * 64,
+                        effect_outcome_id=CITED)]
     )
     return str(AuthorityChain.objects.get(deployment=dep).uuid)
 
@@ -468,6 +473,7 @@ _QUERY = {
     "edge-history": {"at": stamp(at(5))},
     "edge-history/changes": {"kind": "invokes", "source": AGENT, "target": TOOL},
     "authority-chains/<chain>": {},
+    CITING: {},
 }
 
 
@@ -514,7 +520,7 @@ def test_whoever_reads_the_authority_chains_reads_these(route):
 @pytest.mark.parametrize(
     ("name", "route"),
     [("edge_history", "edge-history"), ("edge_history_changes", "edge-history-changes"),
-     ("authority_chain", "authority-chain")],
+     ("authority_chain", "authority-chain"), ("citing_chains", "citing-chains")],
 )
 def test_each_read_is_a_get_with_the_viewsets_own_authentication_and_permission_and_no_stop(name, route):
     read = getattr(DeploymentViewSet, name)
@@ -522,7 +528,7 @@ def test_each_read_is_a_get_with_the_viewsets_own_authentication_and_permission_
     assert "authentication_classes" not in read.kwargs and "permission_classes" not in read.kwargs
     assert DeploymentViewSet.permission_classes == [IsAuthenticated]
     path = {"edge-history": "edge-history", "edge-history-changes": "edge-history/changes",
-            "authority-chain": f"authority-chains/{uuid.uuid4()}"}[route]
+            "authority-chain": f"authority-chains/{uuid.uuid4()}", "citing-chains": CITING}[route]
     match = resolve(_url(uuid.uuid4(), path))
     assert match.func.cls is DeploymentViewSet
     assert match.url_name == f"deployment-{route}"
@@ -559,6 +565,7 @@ _HELD = {
     "edge-history": (edge_history_reads, "edges_at"),
     "edge-history/changes": (edge_history_reads, "edge_changes"),
     "authority-chains/<chain>": (authority_chain_records, "chain_detail_payload"),
+    CITING: (authority_chain_records, "chain_payload"),
 }
 
 

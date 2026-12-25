@@ -31,6 +31,7 @@ authority nobody recorded, and that reads unproven (the owner's decision of 7 Oc
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
 
 from django.db.models import Q
@@ -520,6 +521,51 @@ def read_chains(
         )
         for row in rows
     ]
+
+
+#: An outcome's id, as every signed outcome is given one: 32 lowercase hex digits.
+OUTCOME_ID = re.compile(r"[0-9a-f]{32}")
+
+
+def _records_the_effect(deployment, outcome_id: str) -> bool:
+    """Whether ``deployment`` holds ``outcome_id`` recorded as an observed effect, as the
+    chain-outcomes read's own filter tells one."""
+    from . import outcome_pages
+
+    recorded = outcome_pages.FILTERS[_composition.EVIDENCE_OBSERVED_EFFECT]()
+    return deployment.chain_outcomes.filter(recorded, outcome_id=outcome_id).exists()
+
+
+def citing_chains(deployment, outcome_id: str, *, page_size: int) -> dict:
+    """The chains of ``deployment`` that cite ``outcome_id`` as the outcome that observed
+    their effect, newest first and at most ``page_size``, each as the chains read serves
+    it (:func:`chain_payload`); the whole count of them and of those in force; and whether
+    the deployment holds that id as an observed effect (``effect_recorded``).
+
+    ``effect_recorded`` false is not "nothing cites it": a chain can cite an id nobody
+    recorded, and its ``produces`` hop reads unproven. A chain that cites only the gate
+    decision the effect came from is not among them.
+
+    When no chain cites it nothing more is read. Otherwise every chain is verified, as
+    each chains read does: whether one is in force, and whether one observation is cited
+    twice, are read off all of them. A read; it raises rather than answer short."""
+    recorded = _records_the_effect(deployment, outcome_id)
+    receipts: dict = {}
+    citing: list[Recorded] = []
+    if AuthorityChain.objects.filter(deployment=deployment, effect_outcome_id=outcome_id).exists():
+        read = read_chains(deployment, with_recorder=True, reconciliations=receipts)
+        citing = [r for r in reversed(read) if r.row.effect_outcome_id == outcome_id]
+    page = citing[:page_size]
+    return {
+        "effect_outcome_id": outcome_id,
+        "effect_recorded": recorded,
+        "matching_count": len(citing),
+        "standing_count": sum(1 for r in citing if r.standing),
+        "returned": len(page),
+        "truncated": len(page) < len(citing),
+        "page_size": page_size,
+        "chains": [chain_payload(r, receipts.get(r.row.pk, ())) for r in page],
+    }
 
 
 def read_approved(deployment) -> dict:
