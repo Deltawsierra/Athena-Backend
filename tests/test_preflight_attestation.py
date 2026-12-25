@@ -289,7 +289,9 @@ def test_an_engine_that_cannot_be_asked_is_unobservable_not_unchanged():
 
     assert report["verdict"] == "unobservable"
     assert report["routes"][0]["verdict"] == "unobservable"
-    assert "allowlist" in report["routes"][0]["detail"]
+    # Said by its kind: what the engine wrote is not quoted.
+    assert "could not measure this route" in report["routes"][0]["detail"]
+    assert report["routes"][0]["kind"] == ENGINE_REFUSED and "allowlist" not in report["routes"][0]["detail"]
 
 
 def test_a_verdict_this_module_does_not_recognise_is_not_a_pass():

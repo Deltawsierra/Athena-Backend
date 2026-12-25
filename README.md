@@ -2803,6 +2803,15 @@ license launching it again. The launch answers it 202 with `status: "unknown"` a
 the reason. (The Penetration Testing page shows any 202 as still running; it does not
 read `status` yet.) An unknown scan is not ingested and has no report.
 
+A failure is told by its KIND, in this service's words, wherever it is told: a failed
+launch's 502 (`error`, `kind`, `engine_status`) and its scan's `error_message`, the
+`detail` of a launch still running and of a collect that could not read the run, and the
+gate's report in the 409 of a launch it held (`assurance.kind`,
+`assurance.engine_status`). An engine that refused because it is paused, stood down,
+terminated or holding itself is said to be. The engine's own text, which can carry its
+address, a traceback or a proxy's page, is not answered, stored or logged. Of a run's own
+record, why it was stopped is still said, and why it failed is said by the error's type.
+
 It is reconciled by `POST /api/pentest/scans/<uuid>/reconcile/`: the same launch,
 sent again with the same key.
 
@@ -2936,7 +2945,7 @@ reconcile is the only route that does, for an `unknown` launch on an operator's 
 | not done, or done in a state this backend does not read | `pending`, untouched | 202 `{scan_id, status, engine_run_id, detail: "still running"}` |
 | `completed` | the launch's own completion: the refusal check, the engagement re-authorised under its lock, `completed` with its verdict (the assurance ingest fires on commit), the report rendered, and mailed if the launch named a recipient | 200, the scan as detail serves it |
 | `aborted` (stopped on the engine) | **`stopped`**: `error_message` "Stopped on the engine: <reason>", what the run had when it stopped kept in `engine_response`, no verdict, nothing ingested, no report, no mail | 200 |
-| `failed` | `failed`: "Failed on the engine: <error>", the partial result kept | 200 |
+| `failed` | `failed`: "Failed on the engine (<the error's type>). The engine's own log says why.", the partial result kept | 200 |
 | the engine's own 404 (`No such scan run`) | `failed`: "the engine has no run <id>" | 200 |
 | unreachable, any other status, an unreadable body, a 404 anything else wrote | `pending`, untouched | 503 `{detail}` |
 | the scan is not `pending`, or names no run | unchanged | 409 `{detail, status}` |

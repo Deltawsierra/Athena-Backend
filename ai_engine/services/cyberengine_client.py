@@ -98,6 +98,47 @@ def _saying_no_login_of_its_target(method):
     return call
 
 
+def _type_of(exc: BaseException | None) -> str:
+    """The type of what ``exc`` was raised from, for a sentence: `` (ReadTimeout)``, or
+    nothing. A type names no host and quotes no body."""
+    cause = getattr(exc, "__cause__", None)
+    return f" ({type(cause).__name__})" if cause is not None else ""
+
+
+#: What an engine that takes no work begins its refusal with, and what is said of it. An
+#: operator acts on these, so they are told apart from any other refusal, in our words.
+_STOPPED_ENGINE = {
+    "the engine is paused": "the engine is paused",
+    "the engine is stood_down": "the engine is stood down",
+    "the engine is terminated": "the engine is terminated",
+    "the engine's process-wide stop is in force": "the engine is holding itself and takes no work",
+}
+_STOPPED_ENGINE_SAID = re.compile(r'"detail"\s*:\s*"(' + "|".join(map(re.escape, _STOPPED_ENGINE)) + ")")
+
+#: How the engine writes an exception it ended a run with: its type, then its text.
+_ERROR_TYPE = re.compile(r"((?:[A-Za-z_]\w*\.)*[A-Z]\w{0,60}(?:Error|Exception|Timeout|Interrupt))(?::|\s*$)")
+
+
+def _refusal(resp: requests.Response) -> str:
+    """A refusal by its status, and that the engine is stopped where it says so. Looked
+    for in the head of the body, never parsed: a stop's refusal is read here too."""
+    said = _STOPPED_ENGINE_SAID.search(resp.text[:MAX_BODY_EXCERPT])
+    return f"HTTP {resp.status_code}" + (f": {_STOPPED_ENGINE[said.group(1)]}" if said else "")
+
+
+def _named_type(error) -> str:
+    """`` (OperationalError)`` for a sentence, or nothing where ``error`` names no type."""
+    named = failure_type(error)
+    return f" ({named})" if named else ""
+
+
+def failure_type(error) -> str | None:
+    """The type a run's recorded ``error`` begins with (``OperationalError: ...``), or None.
+    The text after it is the engine's: it can name a path, a host or a row."""
+    found = _ERROR_TYPE.match(error) if isinstance(error, str) else None
+    return found.group(1) if found else None
+
+
 def _no_health_answer(why: str) -> "EngineError":
     """The engine did not answer /health in time: unreachable, raised from a requests
     timeout (``from requests.ReadTimeout(why)``), which readiness reads as ``unknown``
@@ -193,16 +234,41 @@ class EngineError(Exception):
     run was dropped. None when the engine named no run -- or named one whose
     work, it said, never started (athena-engine #71's 500 ``state: "failed"``,
     and its 429): there is nothing to stop, and nothing is recorded.
+
+    ``told`` is what a reader may be told: an answer, a scan's record, a report. It is
+    this service's words and never the engine's. A raise site gives its own where it can
+    say more than the kind does; one that gives none is told by its kind, never by its
+    message, so nothing is published by leaving it out.
     """
 
     def __init__(self, message: str, *, kind: str, status: int | None = None,
-                 run_id: str | None = None) -> None:
+                 run_id: str | None = None, told: str | None = None) -> None:
         super().__init__(message)
         if kind not in ENGINE_FAILURE_KINDS:
             raise ValueError(f"unknown engine failure kind {kind!r}")
         self.kind = kind
         self.status = status
         self.run_id = run_id
+        self._told = told
+
+    @property
+    def told(self) -> str:
+        if self._told is not None:
+            return self._told
+        answered = f" (HTTP {self.status})" if self.status is not None else ""
+        return f"{_TOLD_BY_KIND[self.kind]}{_type_of(self)}{answered}."
+
+
+#: What a failure is told as when its raise site said nothing of its own.
+_TOLD_BY_KIND = {
+    ENGINE_UNREACHABLE: "The engine did not answer",
+    ENGINE_REFUSED: "The engine refused this",
+    ENGINE_UNREADABLE: "The engine answered with something this service could not read",
+    ENGINE_RUN_FAILED: "The run failed on the engine",
+    ENGINE_STILL_RUNNING: "The engine is still running this",
+    ENGINE_OUTCOME_UNKNOWN: "No answer the engine wrote came back, so whether this started anything is unknown",
+    ENGINE_STOP_NOT_IN_FORCE: "The engine has the stop and does not say it is in force",
+}
 
 
 class ScanStillRunning(EngineError):
@@ -214,8 +280,8 @@ class ScanStillRunning(EngineError):
     for a customer that nobody has a record of.
     """
 
-    def __init__(self, message: str, run_id: str):
-        super().__init__(message, kind=ENGINE_STILL_RUNNING, run_id=run_id)
+    def __init__(self, message: str, run_id: str, *, told: str | None = None):
+        super().__init__(message, kind=ENGINE_STILL_RUNNING, run_id=run_id, told=told)
 
 
 class ScanUncollected(ScanStillRunning):
@@ -267,8 +333,8 @@ class LaunchOutcomeUnknown(EngineError):
     made) is not this: it is ``ENGINE_UNREACHABLE``, and nothing was sent.
     """
 
-    def __init__(self, message: str, *, status: int | None = None) -> None:
-        super().__init__(message, kind=ENGINE_OUTCOME_UNKNOWN, status=status)
+    def __init__(self, message: str, *, status: int | None = None, told: str | None = None) -> None:
+        super().__init__(message, kind=ENGINE_OUTCOME_UNKNOWN, status=status, told=told)
 
 
 class LaunchNotLookedUp(EngineError):
@@ -753,6 +819,7 @@ class CyberEngineClient:
             f"Engine error {resp.status_code}: {_excerpt(resp.text)}",
             kind=ENGINE_REFUSED,
             status=resp.status_code,
+            told=f"The engine refused this ({_refusal(resp)}).",
         )
 
     def _get(self, path: str, *, max_body: int | None = None) -> dict:
@@ -807,10 +874,14 @@ class CyberEngineClient:
         if not isinstance(record, dict):
             return None
         held = "with no answer recorded" if resp.status_code == 409 else "for a different request"
+        state, since = record.get("state"), record.get("since")
+        said = f", state {state}" if state in ("in_flight", "done", "unknown") else ""
+        if isinstance(since, str) and len(since) <= 40:
+            with contextlib.suppress(ValueError):
+                said += f", since {datetime.fromisoformat(since).isoformat()}"
         return (
-            f"The engine holds this launch's Idempotency-Key {held} (HTTP {resp.status_code}, "
-            f"state {record.get('state')!r} since {record.get('since')!r}). It names no run, "
-            f"so whether the launch started one is still unknown."
+            f"The engine holds this launch's Idempotency-Key {held} (HTTP {resp.status_code}{said}). "
+            f"It names no run, so whether the launch started one is still unknown."
         )
 
     @staticmethod
@@ -1113,36 +1184,34 @@ class CyberEngineClient:
         except EngineError as exc:
             cause = exc.__cause__
             if resend:
-                raise LaunchOutcomeUnknown(
-                    f"The launch was sent again to learn what became of it, and that send "
-                    f"failed ({cause.__class__.__name__}), so whether the first send started a "
-                    f"run is still unknown."
-                ) from cause
+                said = (f"The launch was sent again to learn what became of it, and that send "
+                        f"failed ({cause.__class__.__name__}), so whether the first send started a "
+                        f"run is still unknown.")
+                raise LaunchOutcomeUnknown(said, told=said) from cause
             if _never_reached_the_engine(cause):
-                raise
-            raise LaunchOutcomeUnknown(
-                f"The launch was sent and no answer came back ({cause.__class__.__name__}): it "
-                f"may have reached the engine, which may have started a run."
-            ) from cause
+                raise EngineError(
+                    str(exc), kind=ENGINE_UNREACHABLE,
+                    told=f"Engine unreachable: the connection was never made ({cause.__class__.__name__}), "
+                         f"so nothing was sent and nothing was started.",
+                ) from cause
+            said = (f"The launch was sent and no answer came back ({cause.__class__.__name__}): it "
+                    f"may have reached the engine, which may have started a run.")
+            raise LaunchOutcomeUnknown(said, told=said) from cause
 
         held = self._key_held(resp)
         if held is not None:
-            raise LaunchOutcomeUnknown(held, status=resp.status_code)
+            raise LaunchOutcomeUnknown(held, status=resp.status_code, told=held)
         if 300 <= resp.status_code < 400:
             # A redirect that stays on the engine's host was followed (safety.outbound);
             # this one was not -- another host, a downgrade, a POST turned into a GET,
             # one hop too many -- and whatever answered may have passed the launch on.
-            raise LaunchOutcomeUnknown(
-                f"The launch was answered {resp.status_code}, a redirect, which is not "
-                f"followed: it may have reached the engine, which may have started a run.",
-                status=resp.status_code,
-            )
+            said = (f"The launch was answered {resp.status_code}, a redirect, which is not "
+                    f"followed: it may have reached the engine, which may have started a run.")
+            raise LaunchOutcomeUnknown(said, status=resp.status_code, told=said)
         if resp.status_code >= 500 and _header_run_id(resp) is None and not self._engine_wrote(resp):
-            raise LaunchOutcomeUnknown(
-                f"The launch was answered {resp.status_code} with nothing the engine wrote: it "
-                f"may have reached the engine, which may have started a run.",
-                status=resp.status_code,
-            )
+            said = (f"The launch was answered {resp.status_code} with nothing the engine wrote: it "
+                    f"may have reached the engine, which may have started a run.")
+            raise LaunchOutcomeUnknown(said, status=resp.status_code, told=said)
         if resend and not (200 <= resp.status_code < 300) and _header_run_id(resp) is None \
                 and _body_run_id(resp) is None:
             raise LaunchOutcomeUnknown(
@@ -1150,6 +1219,9 @@ class CyberEngineClient:
                 f"the key ({resp.status_code}: {self._said(resp)}). That says nothing about the "
                 f"first send, so whether it started a run is still unknown.",
                 status=resp.status_code,
+                told=f"The launch was sent again and the engine refused that send before it read "
+                     f"the key ({_refusal(resp)}). That says nothing about the first send, so "
+                     f"whether it started a run is still unknown.",
             )
 
         replayed = (resp.headers or {}).get(REPLAYED_HEADER) == "true"
@@ -1178,6 +1250,8 @@ class CyberEngineClient:
                         f"Nothing was sent to the target.",
                         kind=ENGINE_REFUSED,
                         status=resp.status_code,
+                        told=f"The engine failed before the scan's work started (run {run_id}"
+                             f"{_named_type(named.get('error'))}). Nothing was sent to the target.",
                     )
                 # Its work started: it is scanning the customer, and this id is
                 # the only handle on it.
@@ -1237,33 +1311,24 @@ class CyberEngineClient:
                         raise self._unread(
                             resp.status_code, run_id, f"a finished status with no end state ({accepted.get('state')!r})"
                         )
-                    raise EngineError(
-                        "The engine answered a scan start with a finished status that names "
-                        "neither its run nor how it ended. Nothing was read from it.",
-                        kind=ENGINE_UNREADABLE,
-                        status=resp.status_code,
-                    )
+                    said = ("The engine answered a scan start with a finished status that names "
+                            "neither its run nor how it ended. Nothing was read from it.")
+                    raise EngineError(said, kind=ENGINE_UNREADABLE, status=resp.status_code, told=said)
                 return self._finished_scan(accepted, run_id)
             if run_id is None:
                 if ANSWER_FIELD in accepted:
-                    raise EngineError(
-                        "The engine answered a scan start with a status that names no "
-                        "run, so there is nothing to collect. Nothing was read from it.",
-                        kind=ENGINE_UNREADABLE,
-                        status=resp.status_code,
-                    )
+                    said = ("The engine answered a scan start with a status that names no "
+                            "run, so there is nothing to collect. Nothing was read from it.")
+                    raise EngineError(said, kind=ENGINE_UNREADABLE, status=resp.status_code, told=said)
                 # An older engine that still answers synchronously.
                 return accepted
             return self._collect(run_id, on_run, collect_seconds)
 
         # A 202 (or any other 2xx): the run is not over, whatever state it names.
         if run_id is None:
-            raise EngineError(
-                f"The engine accepted the scan (HTTP {resp.status_code}) without naming "
-                f"a run, so there is nothing to collect. Nothing was read from it.",
-                kind=ENGINE_UNREADABLE,
-                status=resp.status_code,
-            )
+            said = (f"The engine accepted the scan (HTTP {resp.status_code}) without naming "
+                    f"a run, so there is nothing to collect. Nothing was read from it.")
+            raise EngineError(said, kind=ENGINE_UNREADABLE, status=resp.status_code, told=said)
         return self._collect(run_id, on_run, collect_seconds)
 
     @staticmethod
@@ -1271,11 +1336,13 @@ class CyberEngineClient:
         """An answer about run ``run_id`` that this backend cannot read: the run is
         read as still running, with its id -- never as a failed scan -- because the
         answer says nothing about whether it ended."""
+        kept = (f" about scan run {run_id}. Nothing was read from it: the scan may still be running, "
+                f"is stopped by that id, and can be collected later.")
+        answered = f" (HTTP {http_status})" if http_status is not None else ""
         return ScanUncollected(
-            f"The engine answered a shape this backend does not read ({said}) about scan run "
-            f"{run_id}. Nothing was read from it: the scan may still be running, is stopped by "
-            f"that id, and can be collected later.",
+            f"The engine answered a shape this backend does not read ({said}){kept}",
             run_id=run_id,
+            told=f"The engine answered a shape this backend does not read{answered}{kept}",
         )
 
     @classmethod
@@ -1294,11 +1361,19 @@ class CyberEngineClient:
         if state == RUN_COMPLETED:
             return status.get("result") or {}
         result = status.get("result") if isinstance(status.get("result"), dict) else {}
+        reason = status.get("reason")
         raise EngineError(
             f"Scan {state}: "
-            f"{status.get('reason') or result.get('error') or 'no reason given'}",
+            f"{reason or result.get('error') or 'no reason given'}",
             kind=ENGINE_RUN_FAILED,
             run_id=run_id,
+            told=(
+                # Why a run was stopped is the words of whoever stopped it.
+                f"Scan aborted: {_excerpt(reason) if isinstance(reason, str) and reason else 'no reason given'}"
+                if state == RUN_ABORTED else
+                f"Scan failed on the engine{_named_type(status.get('error') or reason or result.get('error'))}. "
+                f"The engine's own log says why."
+            ),
         )
 
     def collect_scan(self, run_id: str, *, collect_seconds: float | None = None) -> dict:
@@ -1326,11 +1401,8 @@ class CyberEngineClient:
                 return self._finished_scan(status, run_id)
 
             if time.monotonic() >= deadline:
-                raise ScanStillRunning(
-                    f"The engine is still running this scan after "
-                    f"{budget:.0f}s; it can be collected later.",
-                    run_id=run_id,
-                )
+                said = f"The engine is still running this scan after {budget:.0f}s; it can be collected later."
+                raise ScanStillRunning(said, run_id=run_id, told=said)
 
             time.sleep(SCAN_POLL_SECONDS)
 
@@ -1360,43 +1432,29 @@ class CyberEngineClient:
                 said = None
             if isinstance(said, dict) and said.get("detail") == NO_SUCH_RUN:
                 # The engine has no such run: definite, and nothing to stop.
-                raise EngineError(
-                    f"The engine has no scan run {run_id}.",
-                    kind=ENGINE_REFUSED,
-                    status=resp.status_code,
-                    run_id=run_id,
-                )
-            raise ScanUncollected(
-                f"A 404 the engine did not write was answered when asked about scan run "
-                f"{run_id}; the scan may still be running, and can be collected later: "
-                f"{_excerpt(resp.text)}",
-                run_id=run_id,
-            )
+                said = f"The engine has no scan run {run_id}."
+                raise EngineError(said, kind=ENGINE_REFUSED, status=resp.status_code, run_id=run_id, told=said)
+            said = (f"A 404 the engine did not write was answered when asked about scan run "
+                    f"{run_id}; the scan may still be running, and can be collected later")
+            raise ScanUncollected(f"{said}: {_excerpt(resp.text)}", run_id=run_id, told=f"{said}.")
         if not (200 <= resp.status_code < 300):
-            raise ScanUncollected(
-                f"The engine answered {resp.status_code} when asked about scan run "
-                f"{run_id}; the scan may still be running, and can be collected "
-                f"later: {_excerpt(resp.text)}",
-                run_id=run_id,
-            )
+            said = (f"The engine answered {resp.status_code} when asked about scan run "
+                    f"{run_id}; the scan may still be running, and can be collected later")
+            raise ScanUncollected(f"{said}: {_excerpt(resp.text)}", run_id=run_id, told=f"{said}.")
         try:
             return self._read_json(resp, path)
         except EngineError as exc:
-            raise ScanUncollected(
-                f"The engine's answer about scan run {run_id} could not be read; the "
-                f"scan may still be running, and can be collected later: {exc}",
-                run_id=run_id,
-            ) from exc
+            said = (f"The engine's answer about scan run {run_id} could not be read; the "
+                    f"scan may still be running, and can be collected later")
+            raise ScanUncollected(f"{said}: {exc}", run_id=run_id, told=f"{said}.") from exc
 
     def _send_get_or_uncollected(self, path: str, run_id: str) -> requests.Response:
         try:
             return self._send_get(path)
         except EngineError as exc:
-            raise ScanUncollected(
-                f"The engine could not be reached about scan run {run_id}; the scan may "
-                f"still be running, and can be collected later: {exc}",
-                run_id=run_id,
-            ) from exc
+            said = (f"The engine could not be reached about scan run {run_id}{_type_of(exc)}; the scan "
+                    f"may still be running, and can be collected later")
+            raise ScanUncollected(f"{said}: {exc}", run_id=run_id, told=f"{said}.") from exc
 
     def abort_scan(self, run_id: str, reason: str | None = None) -> dict:
         """Stop exactly one run: ``POST /api/scans/{run_id}/abort``.
