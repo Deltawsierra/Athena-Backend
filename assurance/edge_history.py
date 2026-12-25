@@ -44,6 +44,8 @@ import logging
 from django.db import transaction
 from django.utils import timezone
 
+from .short_writes import in_short_writes
+
 logger = logging.getLogger(__name__)
 
 #: The kind of the one row per deployment that says from when its edge history
@@ -108,7 +110,15 @@ def note_edges(deployment, *, now=None) -> list:
 
     if deployment.pk in _NOTED_ONCE.get():
         return []
-    now = now or timezone.now()
+    rows = _to_note(deployment, now or timezone.now())
+    in_short_writes(rows, AuthorityEdgeVersion.objects.bulk_create)
+    return rows
+
+
+def _to_note(deployment, now) -> list:
+    """The rows :func:`note_edges` would append now. Reads, and writes nothing."""
+    from .models import AuthorityEdgeVersion
+
     current = edges_now(deployment)
     begun, latest = _latest(deployment)
     rows = []
@@ -134,8 +144,6 @@ def note_edges(deployment, *, now=None) -> list:
                 deployment=deployment, kind=kind, source=source, target=target, in_force=in_force, noticed_at=instant
             )
         )
-    if rows:
-        AuthorityEdgeVersion.objects.bulk_create(rows)
     return rows
 
 
@@ -143,8 +151,13 @@ def note_edges_quietly(deployment, *, now=None) -> None:
     """:func:`note_edges`, for the decision refresh, which must not fail for it. A
     failure is logged and rolled back to before the note, and costs only that: the next
     note sees the change instead, and a late note only ever leaves a dispatch before it
-    reading the edge as it was. Never raises."""
+    reading the edge as it was. Never raises.
+
+    Asked first with no transaction open whether there is anything to note: a refresh that
+    changed no edge read the whole graph under the write lock, and a stop waited for it."""
     try:
+        if not transaction.get_connection().in_atomic_block and not _to_note(deployment, now or timezone.now()):
+            return
         with transaction.atomic():
             note_edges(deployment, now=now)
     except Exception:

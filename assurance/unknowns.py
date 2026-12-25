@@ -55,6 +55,7 @@ from .models import (
     Unknown,
     severity_rank,
 )
+from .short_writes import in_short_writes
 
 # The evidence classes that mean "we saw something but cannot stand behind it":
 # a low-strength observation the scan could not confirm, an unknown, or nothing
@@ -140,9 +141,15 @@ def _evidence_needed(finding: Finding) -> str:
 # by design — a gap a human raised is theirs.
 _MACHINE_SOURCES = (Unknown.Source.DERIVED, Unknown.Source.POSTURE)
 
+#: The fields of a machine-owned gap that every re-derive refreshes.
+_MACHINE_FIELDS = (
+    "finding", "subject", "question", "why_it_matters", "evidence_needed", "deployment_impact", "source", "last_seen",
+)
+
 
 def _upsert(deployment: Deployment, fingerprint: str, machine_fields: dict, now) -> Unknown:
-    """Create or refresh one machine-owned Unknown, keyed by its fingerprint.
+    """Create or refresh ONE machine-owned Unknown, keyed by its fingerprint; many are
+    :func:`_reconcile`'s, by the same rules.
 
     Refreshes only the machine-owned fields; status, owner, review date and notes
     are a human's and are never written here. The one exception is a gap the
@@ -168,10 +175,56 @@ def _upsert(deployment: Deployment, fingerprint: str, machine_fields: dict, now)
     return unknown
 
 
-def _derive_finding_unknowns(deployment: Deployment, now) -> tuple[set[str], list[Unknown]]:
-    """Reconcile the register's finding-derived gaps. Returns (live, open)."""
-    live: set[str] = set()
-    open_unknowns: list[Unknown] = []
+def _reconcile(deployment: Deployment, planned: dict[str, dict], now) -> list[Unknown]:
+    """Create or refresh the machine-owned Unknowns ``planned``: ``{fingerprint: fields}``.
+    Returns those that are open.
+
+    Refreshes only the machine-owned fields; status, owner, review date and notes
+    are a human's and are never written here. The one exception is a gap the
+    *machine* auto-resolved that has since come back -- it is re-opened, because
+    the question it asks is live again -- and a gap a human resolved or accepted
+    stays exactly as they left it: the re-open is written only where the row still
+    says the machine closed it.
+
+    Read first and written in bulk (:mod:`assurance.short_writes`): a get and a save per
+    gap held the write lock, and every stop with it, for seconds on a thousand findings."""
+    held = {
+        unknown.fingerprint: unknown for unknown in Unknown.objects.filter(deployment=deployment)
+        if unknown.fingerprint in planned
+    }
+    rows, reopened, open_unknowns = [], set(), []
+    for fingerprint, fields in planned.items():
+        row = Unknown(deployment=deployment, fingerprint=fingerprint, first_seen=now, **fields)
+        rows.append(row)
+        unknown = held.get(fingerprint)
+        if unknown is None:
+            unknown = row
+        else:
+            for key, value in fields.items():
+                setattr(unknown, key, value)
+            if unknown.status == Unknown.Status.RESOLVED and unknown.auto_resolved:
+                reopened.add(unknown.pk)
+                unknown.status, unknown.auto_resolved = Unknown.Status.OPEN, False
+        if unknown.is_open:
+            open_unknowns.append(unknown)
+
+    def write(batch):
+        Unknown.objects.bulk_create(
+            batch, update_conflicts=True, unique_fields=["deployment", "fingerprint"],
+            update_fields=[*_MACHINE_FIELDS, "updated_at"],
+        )
+        back = [held[row.fingerprint].pk for row in batch if row.fingerprint in held]
+        Unknown.objects.filter(
+            pk__in=reopened.intersection(back), status=Unknown.Status.RESOLVED, auto_resolved=True
+        ).update(status=Unknown.Status.OPEN, auto_resolved=False)
+
+    in_short_writes(rows, write)
+    return open_unknowns
+
+
+def _derive_finding_unknowns(deployment: Deployment, now) -> dict[str, dict]:
+    """The finding-derived gaps, as they stand: ``{fingerprint: machine fields}``."""
+    planned: dict[str, dict] = {}
 
     active = deployment.findings.exclude(
         status__in=RESOLVED_FINDING_STATUSES
@@ -180,10 +233,7 @@ def _derive_finding_unknowns(deployment: Deployment, now) -> tuple[set[str], lis
     for finding in active:
         if finding.evidence_class not in UNVERIFIED_CLASSES:
             continue
-        fingerprint = _fingerprint(finding)
-        live.add(fingerprint)
-
-        machine_fields = {
+        planned[_fingerprint(finding)] = {
             "finding": finding,
             "subject": _subject_for(finding),
             "question": _question(finding),
@@ -193,11 +243,8 @@ def _derive_finding_unknowns(deployment: Deployment, now) -> tuple[set[str], lis
             "source": Unknown.Source.DERIVED,
             "last_seen": now,
         }
-        unknown = _upsert(deployment, fingerprint, machine_fields, now)
-        if unknown.is_open:
-            open_unknowns.append(unknown)
 
-    return live, open_unknowns
+    return planned
 
 
 # ---------------------------------------------------------------------------
@@ -341,10 +388,9 @@ def _posture_gaps(deployment: Deployment) -> dict[str, list[str]]:
     return gaps
 
 
-def _derive_posture_unknowns(deployment: Deployment, now) -> tuple[set[str], list[Unknown]]:
-    """Reconcile the register's posture gaps. Returns (live fingerprints, open)."""
-    live: set[str] = set()
-    open_unknowns: list[Unknown] = []
+def _derive_posture_unknowns(deployment: Deployment, now) -> dict[str, dict]:
+    """The posture gaps, as they stand: ``{fingerprint: machine fields}``."""
+    planned: dict[str, dict] = {}
 
     for code, provider_names in _posture_gaps(deployment).items():
         spec = _POSTURE_GAPS.get(code)
@@ -353,10 +399,7 @@ def _derive_posture_unknowns(deployment: Deployment, now) -> tuple[set[str], lis
             # honest choice over inventing a question: a gap with no substance
             # would be an empty row that looks worked and asks nothing.
             continue
-        fingerprint = _posture_fingerprint(code)
-        live.add(fingerprint)
-
-        machine_fields = {
+        planned[_posture_fingerprint(code)] = {
             # A posture gap has no finding behind it — that is the whole point of
             # this source — so the link stays null.
             "finding": None,
@@ -368,11 +411,8 @@ def _derive_posture_unknowns(deployment: Deployment, now) -> tuple[set[str], lis
             "source": Unknown.Source.POSTURE,
             "last_seen": now,
         }
-        unknown = _upsert(deployment, fingerprint, machine_fields, now)
-        if unknown.is_open:
-            open_unknowns.append(unknown)
 
-    return live, open_unknowns
+    return planned
 
 
 # ---------------------------------------------------------------------------
@@ -391,28 +431,36 @@ def derive_unknowns(deployment: Deployment) -> list[Unknown]:
     disposition survives every re-derive. Safe to call repeatedly."""
     now = timezone.now()
 
-    from_findings, open_from_findings = _derive_finding_unknowns(deployment, now)
-    from_posture, open_from_posture = _derive_posture_unknowns(deployment, now)
-
     # One live set across both sources. Keeping them separate would make each
     # pass auto-resolve the other's rows on sight, so the register would flap
     # between two halves of itself on every ingest.
-    live_fingerprints = from_findings | from_posture
-    open_unknowns = open_from_findings + open_from_posture
+    live = {**_derive_finding_unknowns(deployment, now), **_derive_posture_unknowns(deployment, now)}
+    open_unknowns = _reconcile(deployment, live, now)
 
     # Auto-resolve machine-owned Unknowns whose gap has closed: the finding was
     # resolved or its evidence upgraded, or the posture has since been declared.
     # Manual Unknowns and already-closed ones are left alone.
-    stale = deployment.unknowns.filter(
-        source__in=_MACHINE_SOURCES,
-        status__in=[Unknown.Status.OPEN, Unknown.Status.INVESTIGATING],
-    ).exclude(fingerprint__in=live_fingerprints)
-    for unknown in stale:
-        unknown.status = Unknown.Status.RESOLVED
-        # Mark this a *machine* resolution so a later re-derive can re-open it if
-        # the gap comes back, without ever disturbing a human's disposition.
-        unknown.auto_resolved = True
-        unknown.last_seen = now
-        unknown.save(update_fields=["status", "auto_resolved", "last_seen", "updated_at"])
+    still_open = [Unknown.Status.OPEN, Unknown.Status.INVESTIGATING]
+    stale = [
+        pk for pk, fingerprint in deployment.unknowns.filter(
+            source__in=_MACHINE_SOURCES, status__in=still_open
+        ).values_list("pk", "fingerprint")
+        if fingerprint not in live
+    ]
+    # Marked as a *machine* resolution so a later re-derive can re-open it if the gap comes
+    # back, and written only where the row is still open: a human's disposition is never
+    # disturbed.
+    in_short_writes(
+        stale,
+        lambda pks: Unknown.objects.filter(pk__in=pks, status__in=still_open).update(
+            status=Unknown.Status.RESOLVED, auto_resolved=True, last_seen=now, updated_at=timezone.now()
+        ),
+    )
+    if live or stale:
+        # Written in bulk, which no signal sees: the decision these gaps feed is refreshed
+        # once this commits, as a save of any one of them would have it.
+        from .signals import schedule_decision_refresh
+
+        schedule_decision_refresh(deployment.pk)
 
     return open_unknowns

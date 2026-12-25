@@ -62,6 +62,7 @@ from .models import (
     Finding,
 )
 from . import oplog as _oplog
+from . import unfinished_ingests as _unfinished_ingests
 from . import worker_reports as _worker_reports
 from .oplog import emit_now, log_later
 from .revision import deployment_in_force, in_force_of, logged_head
@@ -1648,6 +1649,8 @@ def _sweeper(interval: float, stop) -> None:
             sweep_owed_blocking_dispatches()
         except Exception:  # noqa: BLE001 - it never raises; if it did, sweep again next time
             logger.exception("the sweeper's sweep raised")
+        # A scan's ingest that was cut off, on a thread of its own: a sweep never waits for it.
+        _unfinished_ingests.start()
         try:
             connections.close_all()
         except Exception:  # noqa: BLE001 - a connection that will not close is not a reason to stop sweeping

@@ -7,10 +7,10 @@ stop of EVERY deployment waited 7.2 to 8.6 s behind it; one of three thousand he
 47 s, and every stop failed after 20 s, a pause, a revoke and a signature with a bare 500.
 Only the engine's poll, which reads, got through.
 
-The measurement is kept here. Each stop is pressed at the same moment, through its real
-route, on rows the ingest never touches. It is EXPECTED TO FAIL until an ingest holds the
-lock for its writing alone and a stop needs no lock everybody shares; ``strict`` makes it
-fail the run the day it passes, so the mark cannot outlive the fault.
+A large scan is ingested in parts now, each holding the lock for about a fifth of a second
+and nothing between two (:mod:`assurance.ingest`). The measurement is kept here: each stop
+is pressed at the same moment, through its real route, on rows the ingest never touches,
+and is in force within :data:`IN_FORCE_WITHIN`.
 
 And a failsafe stop's draft waited twice: refused the lock after 20 s, it was made afresh,
 and waited 20 s more.
@@ -152,10 +152,6 @@ def test_every_stop_is_in_force_at_once_with_nothing_else_writing(on_disk, keys)
     assert _late_or_lost(_pressed_at_once(operator, stops)) == {}
 
 
-@pytest.mark.xfail(
-    strict=True, raises=AssertionError,
-    reason="an ingest computes inside its one transaction, and a stop needs the lock it holds",
-)
 @pytest.mark.parametrize("findings", [1000, 3000])
 def test_every_stop_is_in_force_at_once_while_an_ingest_is_written(on_disk, keys, findings):  # noqa: F811
     operator = _client_for(_admin())
@@ -180,8 +176,7 @@ def test_every_stop_is_in_force_at_once_while_an_ingest_is_written(on_disk, keys
     writer.join(0.3)  # well into it, or done
     out = _pressed_at_once(operator, stops)
     writer.join(ANSWERED_WITHIN * 3)
-    if ingest.get("findings") != findings:  # not an AssertionError: the mark above expects those
-        raise RuntimeError(f"the ingest did not end whole, so this measured nothing: {ingest}")
+    assert ingest.get("findings") == findings, f"the ingest did not end whole, so this measured nothing: {ingest}"
     print(f"an ingest of {findings} findings, {ingest['took']} s: {out}")
     assert _late_or_lost(out) == {}, f"behind an ingest of {findings} findings that took {ingest['took']} s"
 

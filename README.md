@@ -449,6 +449,13 @@ with a busy timeout of 0 at connect time and closed after, so the stop's own
 connection makes no statement more than it did. A supersede, which only a draft
 past its account's limit makes, stays on the draft's own connection, with its
 busy timeout set to 0 for that write alone.
+The stop's mark stays in its transaction, beside it. A process that ends
+between a stop's commit and its audit insert loses those rows without a count;
+the stop's row still holds its signers, their times and `ready_at`. The count
+is this process's, in memory: the state view always says it (`0` when none) and
+since when it counts (`X-Failsafe-Audit-Missed-Since`, the process's start), so
+after a restart a `0` reads "none since then".
+
 **A stop the database does not let in says so within about two seconds**
 (`safety/limit.py`, on every stop route). On SQLite every write takes one lock,
 and while something else holds it, a stop waits two seconds at most for it. Past
@@ -457,12 +464,22 @@ that it answers 503 with `Retry-After: 1` and
 Nothing was saved: send the same request again. Every stop answers in this one
 shape (a pause's `code` is `pause_owed`, an override's revoke `economics_busy`), so
 whoever sent it can read `owed` and send it again by itself.
-The stop's mark stays in its transaction, beside it. A process that ends
-between a stop's commit and its audit insert loses those rows without a count;
-the stop's row still holds its signers, their times and `ready_at`. The count
-is this process's, in memory: the state view always says it (`0` when none) and
-since when it counts (`X-Failsafe-Audit-Missed-Since`, the process's start), so
-after a restart a `0` reads "none since then".
+
+**A scan of a deployment with more than a hundred findings is ingested in parts**
+(`assurance/ingest.py`). On SQLite one transaction for all of it held every stop of every
+deployment back: 8.6 s for a thousand findings, and past twenty seconds, for three
+thousand, each stop failed. Each part is a transaction of about a fifth of a second now,
+with a tenth between two in which nothing is held. From the first part to the last the
+deployment's evidence is marked incomplete and its decision is held: it does not read READY
+for those seconds, and its decision log shows it going into the hold and out of it. A
+process that ends in between leaves the mark standing. The scan keeps the engine's answer,
+and a worker takes the ingest up again five to ten minutes later, five times at most. No
+finding is dispatched before the last part is in, and a scan that is in is not taken up
+again.
+
+`manage.py loaddata` does not write in parts: five thousand rows held the lock for three
+seconds, and a stop made meanwhile may answer that it is NOT in force. Load a large file
+when no stop could be needed, or stand the engines down first.
 
 None of this adds a read or a write to drafting, signing or serving a stop.
 

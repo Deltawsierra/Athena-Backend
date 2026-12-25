@@ -74,6 +74,7 @@ def ingest_completed_scan(sender, instance, created, update_fields=None, **kwarg
         try:
             ingest_scan(instance)
         except Exception:  # recording findings must never break completion
+            # Still owed on the scan, and taken up again (assurance.unfinished_ingests).
             logger.exception("assurance ingestion failed for scan %s", scan_pk)
 
     transaction.on_commit(_do_ingest)
