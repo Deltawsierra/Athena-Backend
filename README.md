@@ -221,12 +221,15 @@ A token that does not verify is answered 401, writes nothing, and is not exempt.
 The athena-dashboard server sends it when a person's session ends: it signs each
 person in to this backend as themselves (T6), and so it holds their refresh tokens.
 A stop is recognised only in its canonical form: JSON or a URL-encoded form in
-UTF-8 or ASCII, at most 64 KiB. It is told by what the request does. An empty body
+UTF-8 or ASCII, at most 64 KiB, under a `Content-Type` of at most 256 characters, which
+is read here and not by the framework. It is told by what the request does. An empty body
 is a stop where the route needs none, and a field the view never reads, or a `note`
 or `reason` of any length within that bound, changes nothing. A field the view does
 read and that is more than the stop makes it something else (`ALSO_READ` in
 `safety/stops.py`): an engagement paused and widened is no stop. A body that cannot
-be read as either, too long or malformed, is judged like any other request. So the
+be read as either, too long or malformed, is judged like any other request. A stop is
+answered in JSON whatever its `Accept` says: the framework answered 406 to one that
+accepted nothing it writes, before anything was stopped. So the
 engine no longer sees stops, including stops that will fail authentication.
 
 What a person goes through to reach a stop is not held either (`WAYS_TO_A_STOP`):
@@ -531,6 +534,37 @@ the stop's row still holds its signers, their times and `ready_at`. The count
 is this process's, in memory: the state view always says it (`0` when none) and
 since when it counts (`X-Failsafe-Audit-Missed-Since`, the process's start), so
 after a restart a `0` reads "none since then".
+
+**A stop the database does not let in says so within about two seconds**
+(`safety/limit.py`, on every stop route). On SQLite every write takes one lock,
+and while something else holds it, a stop waits two seconds at most for it. Past
+that it answers 503 with `Retry-After: 1` and
+`{"code": "stop_owed", "in_force": false, "owed": true, "detail": "NOT in force: ..."}`.
+Nothing was saved: send the same request again. Every stop answers in this one
+shape (a pause's `code` is `pause_owed`, an override's revoke `economics_busy`), so
+whoever sent it can read `owed` and send it again by itself.
+
+**A worker's first stop waits for no import** (`safety/ready.py`). A process imported the
+URL configuration, and every view with it, at its first request: 1.0 to 4.3 s on a busy
+machine, for a stop that happened to be that request. It is loaded where the server builds
+its request handler now, before the worker takes one, and that first stop took 0.07 to
+0.19 s. A route module that cannot be loaded ends the worker's start and says why.
+
+**A scan of a deployment with more than a hundred findings is ingested in parts**
+(`assurance/ingest.py`). On SQLite one transaction for all of it held every stop of every
+deployment back: 8.6 s for a thousand findings, and past twenty seconds, for three
+thousand, each stop failed. Each part is a transaction of about a fifth of a second now,
+with a tenth between two in which nothing is held. From the first part to the last the
+deployment's evidence is marked incomplete and its decision is held: it does not read READY
+for those seconds, and its decision log shows it going into the hold and out of it. A
+process that ends in between leaves the mark standing. The scan keeps the engine's answer,
+and a worker takes the ingest up again five to ten minutes later, five times at most. No
+finding is dispatched before the last part is in, and a scan that is in is not taken up
+again.
+
+`manage.py loaddata` does not write in parts: five thousand rows held the lock for three
+seconds, and a stop made meanwhile may answer that it is NOT in force. Load a large file
+when no stop could be needed, or stand the engines down first.
 
 None of this adds a read or a write to drafting, signing or serving a stop.
 
@@ -1096,6 +1130,111 @@ The rank a finding's weakest evidence is taken by
 assurance policy pins the table's order of the classes, so a change to that order
 moves the policy pin. The order is the one this service kept before, so the pin
 did not move.
+
+## Assurance records: lists fixed before they are answered
+
+Some of what an assessment rests on is not a finding: a checklist, what must follow an
+incident, the criteria a run is judged by. Each is a list whose items are fixed before any
+is answered (`assurance/records/`). A list is versioned and append-only: a change is its
+next version, which is answered from nothing, and the version before it keeps its answers.
+
+- `GET /api/assurance/deployments/<uuid>/fixed-lists/`: the deployment's lists, every
+  version, the newest first, 20 to a page (`?offset=`, and `?purpose=` and `?key=` to
+  narrow it). Each has `in_force` and its `reading`: the counts `yes`, `no` and
+  `not_checked`, every item by name with the records its answer rests on, and `release`,
+  the core's word for it. `templates` holds the words of each kind of list that has them.
+- `POST` on the same route fixes the next version (201). The body is `purpose`, `key`,
+  `template_version`, and for a `fraud_follow_through` list the incident's `finding`;
+  after version 1 it is also `supersedes`, the `content_digest` of the version in force.
+- `GET .../fixed-lists/<list uuid>/answers/`: one version's reading, and every answer
+  recorded to it, the newest first.
+- `POST` on the same route records an answer (201): `item`, `answer` (`yes`, `no` or
+  `not_checked`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`. A kind is
+  `evidence`, `finding`, `unknown`, `chain_outcome` or `effect_receipt`, and each must be a
+  record of this deployment that stands now; another deployment's is refused as one that
+  does not exist. A `not_checked` names the record that says why.
+
+| What is on record | `release` |
+|---|---|
+| no answer | `NOT_RUN` |
+| any `no` | `FAIL` |
+| no `no`, and any item not checked or not answered | `AUDIT_INCOMPLETE` |
+| every item `yes` | `PASS` |
+
+An item nobody answered reads `not_checked` and says that no answer is recorded. An answer
+that names a record which no longer stands reads `not_checked`, beside what was answered. A
+list whose row is not as it was fixed is unreadable: its counts are `null`, never 0, and it
+is never `PASS`. These are machine words; show a person the counts.
+
+The words of the checklist and of the fraud follow-through are not set. Until they are, a
+list of either is refused (409 `template_not_set`), and `templates` says so.
+`assurance/records/DRAFT_WORDS.md` holds a draft of both that nobody has agreed to, and no
+code reads it. A `running_copies` list cannot be fixed yet, and nobody types an answer to
+one, nor to `acceptance_criteria`, which the measured runs answer (below). Every role that sees the deployment reads; only an admin writes. A refusal
+has a `code` and `"recorded": false`.
+
+What a run measured is recorded beside them, as its counts and never as a figure:
+
+- `GET /api/assurance/deployments/<uuid>/measured-runs/`: the runs, the newest first, 20 to
+  a page (`?offset=`, and `?family=` to narrow it). Each has the metric-set document its
+  counts make (`docs/metric-spec/v1.md`), what those counts rest on (`basis`, and the
+  sentence `rests_on`), and the run that corrected it, if one did.
+- `POST` on the same route records a run (201). The body is `inputs`, a
+  `mythos.measured-run/v1` object (`assurance/records/run_inputs.py` names every field);
+  `envelope` where an engine signed it; and `supersedes`, the `inputs_digest` of the run it
+  corrects. Each count names its evidence: records of this deployment that stand now, or
+  `{"kind": "artifact", "ref": "sha256:..."}` for one the measurer holds, which nothing
+  here has read.
+
+| `basis` | What it rests on |
+|---|---|
+| `observed` | an engine's measuring key signed the counts, and the signature verifies now |
+| `reported` | an admin posted them, or their signature does not verify now |
+| `simulated` | the run was made in a lab, whoever signed it: not a figure of this deployment |
+
+The envelope is the platform's signed outcome, whose evidence digest names the inputs, with
+the workflow `measured-run`. Its key is filed in `ASSURANCE_OUTCOME_KEYRING` under
+`achilles-measure`, `athena-measure` or `minotaur-measure`, names that sign nothing else. No
+engine signs one yet. A run a stop ended is recorded too, and must count the cases it did
+not reach as unknown, so it reads `INCOMPLETE`. A correction is a new row, from whoever
+measured the run, of the same family, setting and criteria; both rows stay.
+
+Acceptance criteria are written before the run they judge, by one admin, and agreed to by
+another. The same routes take them:
+
+- `POST .../fixed-lists/` with `purpose` `acceptance_criteria`, a `key` and `items`, the one
+  that matters most first. An item is `id`, `text`, `family`, `figure`, `on`, `unit`,
+  `min_items`, `evidence` (`observed`, `reported` or `simulated`), and its limit as text,
+  `at_most` or `at_least`. `assurance/records/acceptance.py` (`FIGURES`) names each figure
+  and the one way its limit goes.
+- `POST .../fixed-lists/<list uuid>/answers/` with `item` `agreed_here`, `answer` `yes` and
+  `evidence` `[{"kind": "criteria", "ref": <content_digest>}]` agrees to them. Whoever wrote
+  them is refused (409 `agreed_by_the_writer`). The reading then says "agreed here by
+  <person>; the customer's own agreement is not recorded", and nothing says more than that.
+- `GET` on that route reads each criterion against the runs that name the criteria:
+
+| A criterion reads | When |
+|---|---|
+| `not met` | a run shows it, whatever was left unknown would have been |
+| `met` | every run judged by it, of its family, meets it even if all that was unknown had gone badly |
+| `not known` | anything else, with why |
+
+What was not measured is never met. Too few cases, a repeated case under a bound that
+assumes none, a run a stop ended and evidence that is less than the criterion asks for all
+read `not known`. There is no total and no percentage, and a run that says nothing is not
+passed over for one that does: the way on is a new version of the criteria, which starts at
+`NOT_RUN` while the old one stays as it reads.
+
+A run is judged only by the version it names (`criteria`, its `content_digest`), and only
+when it opened after that version was agreed to and before a later one was. Every other run
+that names it is listed under `not_judged` with why.
+
+Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
+waits for it. Each write is checked first and is then one insert, and a row's deployment
+key has no database constraint, so an insert takes no lock on the row a pause locks
+(`tests/test_no_stop_waits_on_an_assurance_record.py`; its PostgreSQL cases run where
+`ATHENA_TEST_POSTGRES_URL` names a server). A migration that would drop a recorded row is
+refused before it unapplies anything.
 
 ## Legal staleness and the legal-obligations routes
 
@@ -2573,10 +2712,30 @@ transitively; the same behaviours are tested on its own spans and on the
 scan-target guard (`tests/test_the_target_guard_decides_on_the_host_the_client_dials.py`).
 Nothing here says any deployment was affected.
 
+The register also holds PyJWT, which reads every token, Django and the REST framework. The
+versions of these pinned before had published flaws that reach this service before anybody is
+signed in, so an installation made from them should be updated. `requirements.txt` names an
+exact version of everything production installs, `cryptography` included, and
+`tests/test_every_library_is_at_or_above_the_version_that_cures.py` keeps each library that
+had a published flaw from going back below the release that cures it. A package that nothing
+here imports is not listed.
+
 The register reads every way a requirement can be declared -- `-r` and `-c`
 includes, `\` continuations and `--hash` options, setup.py through `ast` --
 probes both ranges' edges so an exact pin inside an affected range is seen, and
 fails on any declaration it cannot read rather than passing over it.
+
+## Reading advisories and component lists
+
+`assurance/advisories/` reads the two inputs of a check that is not wired to anything yet: which published advisories name something a deployment is built from.
+
+- `osv.py` reads one downloaded OSV file, record by record, and keeps the records that name an owned product, as documents in the core's advisory format. No request ever names a component. Each bound (file, directory, record, total, count, time) is asked before what it bounds is read, and a copy that meets one is refused whole.
+- `lists.py` reads a customer's own list: `pip list --format=json`, `npm ls --all --json`, the `dpkg-query` and `rpm` commands in its first lines, and CycloneDX or SPDX 2 bills of materials in JSON. It keeps no path of the customer's machine and no address with a login in it.
+
+Neither loads Django, opens a file or a connection, or is on a stop path.
+
+Real lists printed by pip, npm and dpkg, and real CycloneDX and SPDX 2 bills, have been read
+with it. No real OSV file and no real rpm list has been read yet: only files its tests make.
 
 ## Where a secret cannot go
 

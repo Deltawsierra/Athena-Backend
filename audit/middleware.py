@@ -29,7 +29,8 @@ from assurance.observed_effects import MAX_BODY_BYTES as _OBSERVED_EFFECT_BOUND
 from assurance.observed_outcomes import MAX_BODY_BYTES as _OUTCOME_BATCH_BOUND
 from assurance.oplog import log_later
 from safety import collection, outbound
-from safety.stops import is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
+from safety.ready import load_what_a_request_needs
+from safety.stops import answer_in_json, is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
 
 logger = logging.getLogger(__name__)
 
@@ -53,6 +54,8 @@ class RequestMetadataMiddleware:
 
     def __init__(self, get_response):
         self.get_response = get_response
+        # The handler is being built: every app is ready and no request was taken yet.
+        load_what_a_request_needs()
 
     def __call__(self, request):
         request.audit_metadata = {
@@ -1476,6 +1479,7 @@ class DefenderMiddleware:
         # attached, it is let go at once; and if letting go fails, the stop is
         # still answered (HOLD_LIMIT bounds a hold nobody let go).
         if is_stop(request):
+            answer_in_json(request)
             try:
                 hold = collection.hold_for_a_stop()
             except Exception:  # noqa: BLE001 - a stop is served without the hold rather than not at all

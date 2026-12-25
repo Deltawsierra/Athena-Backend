@@ -396,9 +396,20 @@ def record_assessment(assets, *, assessed_by: str, when=None) -> int:
     assets = [a for a in assets if a is not None]
     if not assets:
         return 0
+    from .short_writes import in_short_writes
+    from .signals import schedule_decision_refresh
+
     stamp = when or timezone.now()
     for asset in assets:
         asset.assessed_at = stamp
         asset.assessed_by = assessed_by[:128]
-        asset.save(update_fields=["assessed_at", "assessed_by"])
+    in_short_writes(
+        assets,
+        lambda batch: type(batch[0]).objects.filter(pk__in=[asset.pk for asset in batch]).update(
+            assessed_at=stamp, assessed_by=assessed_by[:128]
+        ),
+    )
+    # Written in bulk, which no signal sees: the decision is refreshed as a save would have it.
+    for deployment_id in {asset.deployment_id for asset in assets}:
+        schedule_decision_refresh(deployment_id)
     return len(assets)

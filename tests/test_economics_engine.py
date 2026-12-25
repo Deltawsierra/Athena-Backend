@@ -905,10 +905,13 @@ def test_nothing_but_the_models_registration_imports_economics():
     Review round 1 of #169 (section 35) adds the operator's ``manage.py
     bind_economics_rows`` on the same terms, and ``assurance.economics.revoke_api``,
     mounted guarded: the override revoke, which IS a stop (section 35.7). It imports
-    the economics models (which assurance/models.py loads already) and
-    ``safety.stops``, and no economics route module, service, report or engine
+    the economics models (which assurance/models.py loads already), ``safety.stops``
+    and ``safety.limit``, and no economics route module, service, report or engine
     (checked below), so a fault in any of those leaves it served
-    (``tests/economics_fault_cases.py``)."""
+    (``tests/economics_fault_cases.py``). ``safety.limit`` is what every stop route
+    has: how long its writes wait, and what it answers when they were not let in. Of
+    this service it imports ``safety.stops`` and, as it says that a stop is owed, the
+    log that writes from a thread of its own (guarded: the answer goes out without it)."""
     importers = set()
     command_importers = set()
     commands = (
@@ -949,6 +952,12 @@ def test_nothing_but_the_models_registration_imports_economics():
     assert {m for m in revoke if m.startswith(("assurance", "safety"))} == {
         "assurance.economics.models", "assurance.economics.models.OverrideRevocation",
         "assurance.economics.models.SensitiveOverride", "safety.stops", "safety.stops.canonical_body",
+        "safety.limit", "safety.limit.limited", "safety.limit.not_in_force_body",
+    }
+    limit = _imports(REPO / "safety" / "limit.py", "safety")
+    assert {m for m in limit if m.split(".")[0] not in {"django", "functools", "logging", "contextlib", "__future__"}} == {
+        "safety.stops", "safety.stops.is_stop", "safety.stops.view_name",
+        "assurance.oplog", "assurance.oplog.log_later",
     }
     mounted = _imports(REPO / "assurance" / "urls.py", "assurance")
     # The scenario step's route module, (section 24) the scenario builder's,

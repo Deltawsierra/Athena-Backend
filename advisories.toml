@@ -134,3 +134,305 @@ tests = [
   "tests/test_no_client_here_meets_an_advisory_s_precondition.py::test_no_client_here_disables_redirects_through_a_pool_manager",
   "tests/test_no_outbound_call_follows_a_redirect_or_reads_the_environment.py::test_a_redirect_to_another_origin_carries_none_of_its_headers",
 ]
+
+# Django and the REST framework, which take every request. 5.2.5 and 3.16.1, the versions this
+# service ran on, had fifty and five published flaws; every one is fixed in the versions pinned
+# now. These are the framework's five, and the two of Django's that were seen to reach this service.
+
+[[advisory]]
+id = "GHSA-76g2-x83x-73r7"
+dependency = ["Django"]
+summary = "Some headers take long to read (CVE-2026-84429)"
+affected = [">=5.2,<5.2.18", ">=6.0,<6.0.9", ">=6.1,<6.1.2"]
+fixed = ["5.2.18", "6.0.9", "6.1.2"]
+installed = true
+use = "Used here for every request, before anybody is signed in. The judging of a stop reads the header itself and not through it."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_stop_does_not_wait_on_the_frameworks_reader_of_headers.py::test_a_stop_is_judged_without_the_frameworks_reader",
+]
+
+[[advisory]]
+id = "GHSA-5mf9-h53q-7mhq"
+dependency = ["Django"]
+summary = "Some forms with files take long to read (CVE-2026-33033)"
+affected = [">=4.2,<4.2.30", ">=5.2,<5.2.13", ">=6.0,<6.0.4"]
+fixed = ["4.2.30", "5.2.13", "6.0.4"]
+installed = true
+use = "Used here for every form with files, before anybody is signed in."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+]
+
+[[advisory]]
+id = "GHSA-33wh-fxxf-88vv"
+dependency = ["djangorestframework"]
+summary = "Some requests hold a worker while an answer is chosen for them (CVE-2026-114138)"
+affected = ["<3.18.2"]
+fixed = ["3.18.2"]
+installed = true
+use = "Used here for every request to the API, before anybody is signed in. For a stop it is not read at all."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_stop_does_not_wait_on_the_frameworks_reader_of_headers.py::test_a_stop_is_made_whatever_it_says_it_accepts",
+]
+
+[[advisory]]
+id = "GHSA-3547-9m27-7rxg"
+dependency = ["djangorestframework"]
+summary = "Some small bodies take much memory to read (CVE-2026-114136)"
+affected = ["<3.18.2"]
+fixed = ["3.18.2"]
+installed = true
+use = "Used here for every JSON body, before anybody is signed in."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_body_past_the_limit_is_refused.py::test_a_charset_that_is_none_of_text_is_a_bad_request",
+]
+
+[[advisory]]
+id = "GHSA-2m8g-3cmr-wg3w"
+dependency = ["djangorestframework"]
+summary = "A JSON or form body is read past the size Django is told to take (CVE-2026-73228)"
+affected = ["<3.17.2"]
+fixed = ["3.17.2"]
+installed = true
+use = "Used here for every JSON and form body, before anybody is signed in."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_body_past_the_limit_is_refused.py::test_a_body_past_the_limit_is_refused_and_one_within_it_is_read",
+]
+
+[[advisory]]
+id = "GHSA-g47c-3xmw-q6m2"
+dependency = ["djangorestframework"]
+summary = "AdminRenderer shows what a GET would have refused, in its answer to a bad write (CVE-2026-73229)"
+affected = ["<3.17.2"]
+fixed = ["3.17.2"]
+installed = true
+use = "Not reached: no route here is written by AdminRenderer."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+]
+
+[[advisory]]
+id = "GHSA-xw6w-gcfp-cf8m"
+dependency = ["djangorestframework"]
+summary = "Deleting a stored token through TokenProxy deletes nothing and says it did (CVE-2026-114137)"
+affected = ["<3.18.2"]
+fixed = ["3.18.2"]
+installed = true
+use = "Not reached: the framework's stored tokens are not installed here; a sign-out is recorded by SimpleJWT."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+]
+
+# PyJWT, which reads every bearer token, refresh and sign-out (through SimpleJWT) before
+# anybody is signed in. The ranges are the releases PyPI lists each advisory against, from
+# 1.5.0 on. PYSEC-2025-183 (CVE-2025-45768) is not here: it has no fixed release, its supplier
+# disputes it, and it is about a short key, which is this service's own to choose.
+
+[[advisory]]
+id = "GHSA-752w-5fwx-jx9f"
+dependency = ["PyJWT"]
+summary = "The crit header is not validated, so a token that says something critical is accepted by a verifier that does not understand it (CVE-2026-32597)"
+affected = ["<2.12.0"]
+fixed = ["2.12.0"]
+installed = true
+use = "Used here for every bearer, refresh and sign-out. Only this service signs them, so nobody else could make such a token."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+]
+
+[[advisory]]
+id = "GHSA-w7vc-732c-9m39"
+dependency = ["PyJWT"]
+summary = "Some tokens are worked on further than they need before they are refused (CVE-2026-48525)"
+affected = [">=2.8.0,<2.13.0"]
+fixed = ["2.13.0"]
+installed = true
+use = "Used here for every bearer, refresh and sign-out. What it could cost was bounded by the size of a request."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+]
+
+[[advisory]]
+id = "GHSA-hxm8-2xgr-2p9m"
+dependency = ["PyJWT"]
+summary = "Characters that are no base64url are passed over in a signature, so one token has many spellings (CVE-2026-102269)"
+affected = ["<2.14.0"]
+fixed = ["2.14.0"]
+installed = true
+use = "Used here for every bearer, refresh and sign-out. A token is spent and revoked by its id and never by its text, so no other spelling of it outlived either."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_a_token_that_is_spent_or_revoked_is_so_in_every_spelling",
+]
+
+[[advisory]]
+id = "GHSA-42vr-xj54-vc7v"
+dependency = ["PyJWT"]
+summary = "A badly formed payload can end in an error that no documented handler catches (CVE-2026-101918)"
+affected = [">=2.0.0,<2.15.0"]
+fixed = ["2.15.0"]
+installed = true
+use = "Used here for every bearer, refresh and sign-out: a badly formed token could end in an error instead of a refusal. It opened nothing."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+]
+
+[[advisory]]
+id = "GHSA-993g-76c3-p5m4"
+dependency = ["PyJWT"]
+summary = "PyJWKClient fetches a key set from any scheme, files included (CVE-2026-48522)"
+affected = ["<2.13.0"]
+fixed = ["2.13.0"]
+installed = true
+use = "Not reached: no key set is fetched here and no key is made from a JWK."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-fhv5-28vv-h8m8"
+dependency = ["PyJWT"]
+summary = "PyJWKClient fetches the key set again for every unknown kid, and loses its cache when a fetch fails (CVE-2026-48524)"
+affected = ["<2.13.0"]
+fixed = ["2.13.0"]
+installed = true
+use = "Not reached: no key set is fetched here and no key is made from a JWK."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-2gx3-rcp4-g85q"
+dependency = ["PyJWT"]
+summary = "PyJWKClient fetches the key set again for every unknown kid, with no limit (CVE-2026-101917)"
+affected = ["<2.14.0"]
+fixed = ["2.14.0"]
+installed = true
+use = "Not reached: no key set is fetched here and no key is made from a JWK."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-9v7f-9g4p-ffgj"
+dependency = ["PyJWT"]
+summary = "PyJWKClient follows redirects while it fetches a key set (CVE-2026-102267)"
+affected = ["<2.14.0"]
+fixed = ["2.14.0"]
+installed = true
+use = "Not reached: no key set is fetched here and no key is made from a JWK."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-w6j9-cwv2-h6wq"
+dependency = ["PyJWT"]
+summary = "One malformed RSA key makes a whole key set unreadable (CVE-2026-102274)"
+affected = [">=2.9.0,<2.14.0"]
+fixed = ["2.14.0"]
+installed = true
+use = "Not reached: no key set is fetched here and no key is made from a JWK."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-jq35-7prp-9v3f"
+dependency = ["PyJWT"]
+summary = "With a PyJWK key the signature is verified by the key's algorithm and not by the one that was allowed (CVE-2026-48523)"
+affected = [">=2.9.0,<2.13.0"]
+fixed = ["2.13.0"]
+installed = true
+use = "Not reached: no key set is fetched here and no key is made from a JWK."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-x33g-cr3x-6449"
+dependency = ["PyJWT"]
+summary = "An OKP private JWK is accepted whose public part belongs to another key (CVE-2026-102275)"
+affected = [">=2.1.0,<2.15.0"]
+fixed = ["2.15.0"]
+installed = true
+use = "Not reached: no key set is fetched here and no key is made from a JWK."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-pxh4-856f-4h89"
+dependency = ["PyJWT"]
+summary = "A symmetric JWK with an empty key is accepted, and verifies what anybody signs with an empty key"
+affected = ["<2.14.0"]
+fixed = ["2.14.0"]
+installed = true
+use = "Not reached: no key set is fetched here and no key is made from a JWK."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-xgmm-8j9v-c9wx"
+dependency = ["PyJWT"]
+summary = "With symmetric and asymmetric algorithms both allowed, a public key given as a JWK is taken as an HMAC secret (CVE-2026-48526)"
+affected = ["<2.13.0"]
+fixed = ["2.13.0"]
+installed = true
+use = "Not reached: one symmetric algorithm is allowed here, with this service's own key."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-ffc3-869f-jxw9"
+dependency = ["PyJWT"]
+summary = "With both kinds of algorithm allowed, a public key in an odd PEM form is taken as an HMAC secret (CVE-2026-102268)"
+affected = ["<2.14.0"]
+fixed = ["2.14.0"]
+installed = true
+use = "Not reached: one symmetric algorithm is allowed here, with this service's own key."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-p4g4-x82p-q773"
+dependency = ["PyJWT"]
+summary = "With both kinds of algorithm allowed, a public key in DER form is taken as an HMAC secret (CVE-2026-102271)"
+affected = [">=2.4.0,<2.14.0"]
+fixed = ["2.14.0"]
+installed = true
+use = "Not reached: one symmetric algorithm is allowed here, with this service's own key."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]
+
+[[advisory]]
+id = "GHSA-jwrc-g2q2-pq5p"
+dependency = ["PyJWT"]
+summary = "Looking for a PEM key takes quadratic time in a crafted key (CVE-2026-102270)"
+affected = ["<2.14.0"]
+fixed = ["2.14.0"]
+installed = true
+use = "Not reached: the only key looked at is this service's own, and no caller names one."
+tests = [
+  "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
+  "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
+]

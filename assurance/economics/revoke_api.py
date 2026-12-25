@@ -46,6 +46,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from safety.limit import limited, not_in_force_body
 from safety.stops import canonical_body
 
 from .models import OverrideRevocation, SensitiveOverride
@@ -89,7 +90,7 @@ class OverrideRevokeView(APIView):
         """A stop route (``safety.stops.STOP_ROUTES``): never wrapped in a request
         transaction (``ATOMIC_REQUESTS``), which would wait for the write lock at the start
         of the request. The revocation is one insert of its own."""
-        return transaction.non_atomic_requests(super().as_view(**initkwargs))
+        return limited(transaction.non_atomic_requests(super().as_view(**initkwargs)))
 
     def post(self, request, uuid, override):
         if not _privileged(request.user):
@@ -107,8 +108,9 @@ class OverrideRevokeView(APIView):
             revocation.save()
         except DatabaseError:
             return Response(
-                {"code": "economics_busy", "detail": "The database refused the write and nothing was recorded; "
-                 "send the revoke again."},
+                # Every stop's one shape (safety.limit), under this package's own code.
+                {**not_in_force_body(code="economics_busy"), "detail": "NOT in force: the database refused the "
+                 "write and nothing was recorded. Send it again."},
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
                 headers={"Retry-After": str(RETRY_AFTER_SECONDS), "Cache-Control": "no-store"},
             )

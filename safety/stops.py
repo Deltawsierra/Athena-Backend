@@ -29,7 +29,9 @@ a predicate that says whether one request is a stop.
 A stop is recognised only in its canonical form, and judging it is cheap and
 bounded, because it runs before authentication: a body of at most
 :data:`STOP_BODY_LIMIT` bytes, JSON or a URL-encoded form, in UTF-8 or ASCII,
-parsed strictly (no duplicate keys, no NaN), saying the stop its predicate names.
+parsed strictly (no duplicate keys, no NaN), under a Content-Type of at most
+:data:`CONTENT_TYPE_LIMIT` characters read here and not by the framework, saying the
+stop its predicate names.
 A field the view never reads changes nothing the request does, so a stop that
 carries one is still that stop, and so is one whose ``note`` or ``reason`` is
 long. A field the view does read, and that is more than the stop, makes it
@@ -59,7 +61,6 @@ import json
 from django.conf import settings
 from django.http import QueryDict
 from django.urls import Resolver404, resolve
-from django.utils.http import parse_header_parameters
 
 #: The largest body a stop is recognised in. Every stop body is a few hundred
 #: bytes; judging runs before authentication, so it reads no more than this.
@@ -73,6 +74,9 @@ _CANONICAL_TYPES = frozenset({"application/json", "application/x-www-form-urlenc
 #: than linear (audit.middleware._SLOW_CHARSETS); here nothing but these two is
 #: decoded at all.
 CANONICAL_CODECS = frozenset({"utf-8", "ascii"})
+
+#: The longest Content-Type a stop is recognised with. Clients send some thirty characters.
+CONTENT_TYPE_LIMIT = 256
 
 #: The fields of a body that a stop is recognised by, by route. A ``note`` or a ``reason``
 #: is a remark on any of them, and no part of what the request does.
@@ -745,6 +749,24 @@ NOT_STOPS = {
         "every bound deployment's current claims for a materiality review, one deployment per short transaction, "
         "judging none: legal records, append-only; it starts and stops nothing",
     },
+    # The assurance records (assurance.records.api): lists fixed before they are answered,
+    # their answers, and what a run measured. Read by any role, written by an admin. No stop reads, writes or
+    # waits for one (tests/test_no_stop_waits_on_an_assurance_record.py).
+    "deployment-fixed-lists": {
+        "GET": _READ,
+        "POST": "fixes the next version of one of a deployment's lists: an append-only record, checked first and "
+        "written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-fixed-list-answers": {
+        "GET": _READ,
+        "POST": "records an answer to one item of a fixed list: an append-only record, checked first and written by "
+        "one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-measured-runs": {
+        "GET": _READ,
+        "POST": "records what a run measured, as its counts: an append-only record, checked first and written by one "
+        "insert; it starts and stops no run, and the release decision does not read it",
+    },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).
@@ -1050,6 +1072,35 @@ def _no_constants(name):
     raise ValueError(f"{name} is not JSON")
 
 
+def _declared(content_type):
+    """The type a Content-Type names and the charset it gives, or None for either; both None
+    for one longer than :data:`CONTENT_TYPE_LIMIT`, or that could be read two ways.
+
+    It is read here and not by the library's reader of headers. This runs before anybody is
+    signed in, on a header anybody can send, so what that reader costs, or raises, for some
+    header would be cost or an error in judging a stop. Every header read here is one the view
+    reads the same way."""
+    if len(content_type) > CONTENT_TYPE_LIMIT:
+        return None, None
+    kind, *params = content_type.split(";")
+    charset = None
+    for param in params:
+        name, equals, value = param.partition("=")
+        name, value = name.strip().lower(), value.strip()
+        if not name and not equals:
+            continue
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        # A quote left over holds a separator or an escape; a starred name is a value in parts.
+        if not equals or "*" in name or '"' in value or "\\" in value:
+            return None, None
+        if name == "charset":
+            if charset is not None:
+                return None, None
+            charset = value
+    return kind.strip().lower(), charset
+
+
 def _body(request):
     """The body in canonical form, or NOT_CANONICAL.
 
@@ -1065,10 +1116,10 @@ def _body(request):
         return {}
     if length > STOP_BODY_LIMIT:
         return NOT_CANONICAL
-    content_type, params = parse_header_parameters(request.META.get("CONTENT_TYPE") or "")
-    if content_type.lower() not in _CANONICAL_TYPES:
+    content_type, charset = _declared(request.META.get("CONTENT_TYPE") or "")
+    if content_type not in _CANONICAL_TYPES:
         return NOT_CANONICAL
-    codec = _codec(params.get("charset") or settings.DEFAULT_CHARSET)
+    codec = _codec(charset or settings.DEFAULT_CHARSET)
     if codec not in CANONICAL_CODECS:
         return NOT_CANONICAL
     try:
@@ -1081,7 +1132,7 @@ def _body(request):
         text = raw.decode(codec)
     except UnicodeError:
         return NOT_CANONICAL
-    if content_type.lower() == "application/json":
+    if content_type == "application/json":
         try:
             data = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constants)
         except (ValueError, RecursionError):
@@ -1138,6 +1189,15 @@ def stands_before(request):
     if not is_way_to_a_stop(request):
         return None
     return "sign_in" if view_name(request) == "token_obtain_pair" else "what_to_stop"
+
+
+def answer_in_json(request):
+    """Have ``request``, a stop, answered in JSON whatever it says it accepts.
+
+    The framework reads that header before the view runs, and answers 406 where nothing it
+    writes is in it: a stop with ``Accept: text/plain`` stopped nothing."""
+    request.META["HTTP_ACCEPT"] = "application/json"
+    request.__dict__.pop("headers", None)  # what was read of the headers before
 
 
 def _judge(request):
