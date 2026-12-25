@@ -18,9 +18,11 @@ Proves the drift engine is honest and closes the loop:
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from django.contrib.auth import get_user_model
-from rest_framework.test import APIRequestFactory, force_authenticate
+from rest_framework.test import APIClient, APIRequestFactory, force_authenticate
 
 from assurance.bom_drift import assess_bom_drift, record_bom_drift_findings
 from assurance.claims import derive_claims
@@ -282,6 +284,30 @@ def test_declared_architecture_put_is_admin_only_and_get_returns_drift():
     gresp = view(got, uuid=str(dep.uuid))
     assert gresp.status_code == 200
     assert gresp.data["drift"]["summary"]["undeclared"] == 1
+
+
+@pytest.mark.parametrize("body", [{"a": 1}, {}, {"component": []}, {"components": None}, "components", None, 5])
+def test_a_body_without_the_component_list_does_not_clear_the_declared_set(body):
+    """``PUT {"a": 1}`` read as "no components" and emptied the declared architecture:
+    the baseline drift and coverage are measured against, gone by a misspelt key.
+    Clearing it is said on purpose, as the approved-workflows route already asks."""
+    admin = _user("boss", role=User.Roles.ADMIN)
+    dep = Deployment.objects.create(name="d", owner=admin)
+    _declared(dep, name="search")
+    client = APIClient()
+    client.force_authenticate(user=admin)
+    client.raise_request_exception = False
+    url = f"/api/assurance/deployments/{dep.uuid}/declared-architecture/"
+
+    refused = client.put(url, json.dumps(body), content_type="application/json")
+    assert refused.status_code == 400, refused.content
+    assert DeclaredComponent.objects.filter(deployment=dep).count() == 1
+
+    for empty in ([], {"components": []}):
+        DeclaredComponent.objects.filter(deployment=dep).delete()
+        _declared(dep, name="search")
+        assert client.put(url, json.dumps(empty), content_type="application/json").status_code == 200
+        assert not DeclaredComponent.objects.filter(deployment=dep).exists()
 
 
 def test_record_bom_drift_endpoint_is_admin_only():

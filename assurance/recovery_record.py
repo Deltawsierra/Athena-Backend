@@ -93,9 +93,10 @@ Mythos-Core#85, asked about every step after an accepted one): nothing follows a
 in force (``terminal``); once it has ended, the owner accepts again under the current scope
 revision, or a step records any state S1 lets follow the state before acceptance. The new
 step is a new row; the ended one stays as it was, superseded.
-Each step's ``standing`` is the core's word for how it stands now, decided in the
-core's order: ``superseded`` (a later step is the latest), ``acceptance_ended``, ``unknown``
-(the scope is behind the step), ``scope_moved`` (a revision since) or ``current``.
+Each step's ``standing`` is the core's word for how it stands now: ``superseded`` (a later
+step is the latest) before ``acceptance_ended``, and otherwise ``current`` (the scope is at
+the step's revision, or none is declared and the step was taken under none), ``unknown``
+(the scope is behind the step) or ``scope_moved`` (a revision since).
 
 **Scope (SPINE SP-3).** Each step names the revision of the incident's scope it was
 derived under (``scope_revision``; :mod:`assurance.incident_scope`), and a recovered state
@@ -1256,9 +1257,10 @@ def standing_of(row, *, last: bool, current_revision, at) -> str:
     latest step, and the incident's ``current_revision`` (None: none declared).
 
     ``superseded`` when a later step is the latest; then ``acceptance_ended`` when the step
-    carries an acceptance that has ended by ``at``; ``unknown`` when the scope is behind the
-    revision the step was taken under (a head behind the step is not the head);
-    ``scope_moved`` when a revision was declared since; else ``current``. Pure."""
+    carries an acceptance that has ended by ``at``; then ``current`` when the incident's scope
+    stands at the revision the step was taken under, a step taken under none while none is
+    declared included; then ``unknown`` when the scope is behind that revision (a head behind
+    the step is not the head); else ``scope_moved``: a revision was declared since. Pure."""
     core = _receipt()
     if not last:
         return core.SUPERSEDED

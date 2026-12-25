@@ -2350,7 +2350,8 @@ COMMANDS: dict[str, str] = {
     "collect_pending_scans": "commands: collects pending scans' runs from the engine; prints per scan its uuid, "
     "run id, status and the recorded end (login withheld), and a count",
     "reconcile_dispatch_attempt": "commands: settles one dispatch attempt by hand; prints its id and state",
-    "recompute_chain_decisions": "commands: re-derives decisions; prints counts",
+    "recompute_chain_decisions": "commands: re-derives decisions; prints counts, and the pk and the exception's class "
+    "(never its text) of each it could not",
     "retry_blocking_dispatches": "commands: retries owed dispatches; prints counts and ids",
     "retry_closure_forwards": "commands",
     "raise_source_trust": "commands",

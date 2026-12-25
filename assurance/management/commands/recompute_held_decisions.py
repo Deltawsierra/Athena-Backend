@@ -8,6 +8,10 @@ beginning none after ``--seconds``, each reading its inputs with no write transa
 open and writing in one short transaction only if the row is unchanged since
 (``assurance.decision.sweep_held_decisions``). No stop waits on it. A row it cannot
 recompute stays held, and is said.
+
+Exits non-zero while a decision is still held once it has done all it can: one it could
+not recompute, one with a live watch (its first publishing read brings that current, not
+another run), or one past the row or the time bound (run it again).
 """
 
 from __future__ import annotations
@@ -51,3 +55,8 @@ class Command(BaseCommand):
             f"recomputed {len(swept.recomputed)} held decision(s); {len(swept.left_held)} left held"
             + ("; more are held: run it again" if swept.more else "")
         )
+        owed = [f"deployment {pk} ({why})" for pk, why in swept.left_held]
+        if swept.more:
+            owed.append("more past this run's bound: run it again")
+        if owed:
+            raise CommandError("decisions still held: " + "; ".join(owed))

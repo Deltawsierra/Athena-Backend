@@ -49,7 +49,8 @@ Raising a financial source's trust tier (the owner's decision of 12 Oct 2026;
   (200, ``done``, the new version recorded). This route is the ONLY approver: the
   operator's command never approves.
 - ``POST economics/trust-raises/<uuid>/withdraw/``: a pending raise withdrawn by any
-  admin (200, ``withdrawn``, naming who withdrew it).
+  admin (200, ``withdrawn``, naming who withdrew it; 409, and still pending, where that
+  account was removed meanwhile and cannot be named).
 
 Each raise records the channel it came through, ``api`` here. A source is visible as
 a deployment is: a platform-wide one to every signed-in account, a tenant's to those
@@ -528,6 +529,16 @@ class TrustRaiseWithdrawView(APIView):
             withdrawn = found.withdraw(by=request.user, channel="api")
         except EconomicsRefused as refused:
             return _trust_refused(refused)
+        except IntegrityError:
+            # Not _raced(): a withdrawal records no version. What it does record is who
+            # withdrew it, and an account removed since it signed in cannot be named.
+            return Response(
+                {
+                    "detail": "The withdrawal could not be recorded under this account, which may have been "
+                    "removed; nothing was recorded, and the request is still pending. Another admin can withdraw it."
+                },
+                status=status.HTTP_409_CONFLICT,
+            )
         except OperationalError:
             return _busy()
         return Response(withdrawn.as_dict())

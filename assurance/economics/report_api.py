@@ -203,8 +203,8 @@ SCENARIO_PAGE_SIZE_MAX = 100
 #: refused before it is read as a number.
 MAX_QUERY_DIGITS = 9
 #: What every answer of the read routes the dashboard needs carries (section 30), and
-#: the report and the ROI document too: a tenant's figures and signed receipts are
-#: never kept by a cache on the way.
+#: the scenario document, a simulation's and a refresh's answer, the report and the ROI
+#: document too: a tenant's figures and signed receipts are never kept by a cache on the way.
 NO_STORE = "no-store"
 
 _SIMULATE_REQUIRED = frozenset({"seed"})
@@ -302,7 +302,16 @@ def _issued(row, outcome, describe) -> dict:
     return {"issued": True, "created": outcome.created, **describe(row)}
 
 
-class ScenarioView(APIView):
+class _NoStoreView(APIView):
+    """Every answer, a refusal included, carries ``Cache-Control: no-store``."""
+
+    def finalize_response(self, request, response, *args, **kwargs):
+        response = super().finalize_response(request, response, *args, **kwargs)
+        response["Cache-Control"] = NO_STORE
+        return response
+
+
+class ScenarioView(_NoStoreView):
     """One scenario version: its parameters with provenance, validity and evidence."""
 
     permission_classes = [permissions.IsAuthenticated]
@@ -323,7 +332,7 @@ class ScenarioView(APIView):
         return Response({"deployment": str(deployment.uuid), **served})
 
 
-class ScenarioSimulateView(APIView):
+class ScenarioSimulateView(_NoStoreView):
     """Run, or return, a simulation of one scenario version."""
 
     permission_classes = [permissions.IsAuthenticated]
@@ -687,7 +696,7 @@ class AssuranceView(APIView):
         return response
 
 
-class ScenarioRefreshView(APIView):
+class ScenarioRefreshView(_NoStoreView):
     """Refresh a stale scenario version: rebuild, run, card and receipt it, and close
     its obligations once the new run stands."""
 
@@ -700,6 +709,8 @@ class ScenarioRefreshView(APIView):
         if not _may_write(request.user):
             raise PermissionDenied("Refreshing a scenario requires an admin or analyst role.")
         found = _scenario(deployment, scenario)
+        # Everything a refresh takes is in its body: a query key is refused, never ignored.
+        _strict_query(request, ())
         try:
             declared = int(request.META.get("CONTENT_LENGTH") or 0)
         except ValueError:

@@ -507,6 +507,12 @@ not recorded, and not quoted in the answer or the log, and the declared-length c
 only a length the client declares: a web server in front that caps request bodies is what
 stops a body being received at all.
 
+Where the engine gives no analysis, both routes and `POST /api/detection/cve/classify/`
+answer 502 with the KIND of failure in this service's words: `error`, `kind`
+(`unreachable`, `refused` or `unreadable`) and `engine_status`. The engine's own message,
+which carries its address and what it answered with, is neither answered nor logged, and
+nothing is recorded.
+
 ## Signed chain outcomes
 
 `POST /api/assurance/deployments/<uuid>/chain-outcomes/observed/` records chain
@@ -1826,7 +1832,8 @@ included) is a stop -- the override revoke, which is, is served from a module of
 own -- and a fault in this module leaves only these routes unserved. A residual run under a remediation option (below) is never the
 scenario's exposure: `results/`, the scenario list and the scenario document serve only
 its own runs. The list and the receipt read their query strictly (an unknown key is
-400), answer `Cache-Control: no-store` (as `results/` and the ROI route now do too),
+400), answer `Cache-Control: no-store` (as `results/`, the ROI route, the scenario
+document, `simulate/` and `refresh/` do too),
 and hold no lock or transaction, so a Stop is
 answered while one is held open.
 
@@ -2178,8 +2185,11 @@ bound. Its `MATRIX` is the full table. What each fault reads as:
   (200) and begins none after `--seconds` (60), each read with no write transaction open
   and written in one short transaction only if the row is unchanged since; a row it
   cannot recompute, or one with a live watch (left for its first publishing read), stays
-  held. It runs from that command alone: never at import, in a request or inside a
-  transaction, so no stop waits on it (`tests/test_a_held_decision_nobody_reads_is_swept.py`).
+  held. The command does all it can, then exits non-zero while any row is still held,
+  naming each it tried; so does `python manage.py recompute_chain_decisions` while any
+  decision it was run for is not brought current. The sweep runs from its command alone:
+  never at import, in a request or inside a transaction, so no stop waits on it
+  (`tests/test_a_held_decision_nobody_reads_is_swept.py`).
 - The pause, the dispatch kill switch and a claim take-down load their row with
   nothing a stop does not need. A failed read of the findings, chain outcomes, assets
   or transition log no longer drops them.
@@ -2367,7 +2377,8 @@ overrides only the database, mail and throttling. The engine contract tests in
 `CYBERENGINE_OPERATOR_KEY` are set, because they need a live engine.
 
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
-`frontend/src/lib/refresh-token.test.ts` and `frontend/src/lib/idempotency.test.ts`.
+`refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts` and
+`page-data.test.ts`, all in `frontend/src/lib/`.
 
 ### SPINE's query paths: the golden output and the database-size guard
 
