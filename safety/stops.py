@@ -433,6 +433,10 @@ STOP_ROUTES = {
     # text reason or note of a canonical body and reads nothing else of any body
     # (tests/test_an_override_revoke_is_a_stop_whatever_its_body.py).
     "deployment-economics-override-revoke": {"POST": always},
+    # The gateway's blocking turned off (safety.gateway): one person's press. It only ever ends
+    # a control, it refuses no body, and a gateway that wrongly holds an office must not be able
+    # to refuse the request that ends it. Turning blocking on is no route's.
+    "gateway-watch": {"POST": always},
     # Sign-out (safety.revoke): a person's refresh token revoked, which only takes
     # access away -- as an operator removed or demoted does. The dashboard sends it
     # when a person's session ends (T6: it signs each person in as themselves).
@@ -476,6 +480,7 @@ SHOWN_BY = {
         "deployment-list", "deployment-economics-scenarios", "deployment-economics-scenario-overrides",
     ),
     "token_revoke": (),
+    "gateway-watch": ("gateway-mode",),
 }
 
 #: URL name -> methods: what a person goes through to reach a stop. Signing in, being told
@@ -531,6 +536,7 @@ NOT_STOPS = {
         "PATCH": "edits an account, but every field of its serializer is read-only, so it changes nothing",
     },
     "audit_log_list": _get(),
+    "gateway-mode": _get("says whether the gateway blocks, since when and by whom: a read that changes nothing"),
     "export_pdf": _get("renders a page of the stop trail as a PDF: a read that changes nothing"),
     "asset-detail": _get(),
     "asset-list": _get(),

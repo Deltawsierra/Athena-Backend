@@ -109,6 +109,7 @@ ROUTES = {
     "accounts:user-me": {"GET": _R},
     "accounts:user-detail": {"GET": _R, "PUT": _E, "PATCH": _E},
     "audit_log_list": {"GET": _R},
+    "gateway-mode": {"GET": _R},
     "export_pdf": {"GET": _R},
     "asset-detail": {"GET": _R},
     "asset-list": {"GET": _R},

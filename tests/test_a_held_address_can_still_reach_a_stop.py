@@ -112,6 +112,7 @@ def _at(address, user=None):
 #: What each read is asked at, for the ways that need a row named in their path.
 READS = {
     "accounts:user-me": "/api/accounts/users/me/",
+    "gateway-mode": "/api/audit/gateway/",
     "accounts:user-list": "/api/accounts/users/",
     "accounts:user-detail": "/api/accounts/users/7/",
     "claim-list": "/api/assurance/claims/",
