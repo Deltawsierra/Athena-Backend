@@ -1917,6 +1917,9 @@ _DEPLOYMENT_READS = (
     # The graph's edge history and one recorded chain with what its hops were read
     # against: read with the instant, the edge and the chain the paths recorded.
     "edge-history", "edge-history-changes", "authority-chain",
+    # The chains that cite one observed effect: read for the gate decision and the effect
+    # each recorded chain cites.
+    "citing-chains",
     # A deployment's recovery records (SPINE SP-1): every incident's steps, as recorded.
     "recovery-records",
 )
@@ -2103,6 +2106,13 @@ def _readable_urls(world):
                 options = [
                     {"uuid": str(chain.deployment.uuid), "chain": str(chain.uuid)}
                     for chain in am.AuthorityChain.objects.select_related("deployment").order_by("pk")[:3]
+                ]
+            if name == "deployment-citing-chains":
+                options = [
+                    {"uuid": str(chain.deployment.uuid), "outcome": cited}
+                    for chain in am.AuthorityChain.objects.select_related("deployment").order_by("pk")[:3]
+                    for cited in (chain.effect_outcome_id or chain.gate_outcome_id,)
+                    if cited
                 ]
             if name == "deployment-assurance-pack":
                 from assurance.packs import _PACKS_BY_KEY
@@ -2350,7 +2360,8 @@ COMMANDS: dict[str, str] = {
     "collect_pending_scans": "commands: collects pending scans' runs from the engine; prints per scan its uuid, "
     "run id, status and the recorded end (login withheld), and a count",
     "reconcile_dispatch_attempt": "commands: settles one dispatch attempt by hand; prints its id and state",
-    "recompute_chain_decisions": "commands: re-derives decisions; prints counts",
+    "recompute_chain_decisions": "commands: re-derives decisions; prints counts, and the pk and the exception's class "
+    "(never its text) of each it could not",
     "retry_blocking_dispatches": "commands: retries owed dispatches; prints counts and ids",
     "retry_closure_forwards": "commands",
     "raise_source_trust": "commands",

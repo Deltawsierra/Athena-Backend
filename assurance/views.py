@@ -2708,8 +2708,10 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         observed.
 
         GET returns the declaration plus the drift assessment (open read). PUT
-        REPLACES the whole declared set from a list of components (admin-only — it
-        mutates the record) and returns the fresh declaration and drift. Declaring
+        REPLACES the whole declared set from a list of components, or an object with a
+        ``components`` list (admin-only — it mutates the record), and returns the fresh
+        declaration and drift. An object without that list is refused (400), never read
+        as an empty set: clearing the declaration is said, as ``[]``. Declaring
         an architecture is a separate axis from the running system, so it does not
         move the system fingerprint.
 
@@ -2720,7 +2722,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         deployment = self.get_object()
         if request.method == "PUT":
             _require_admin(request)
-            payload = request.data if isinstance(request.data, list) else request.data.get("components", [])
+            payload, _ = _rows_from_body(request.data, key="components", single_allowed=False)
             serializer = DeclaredComponentSerializer(data=payload, many=True)
             serializer.is_valid(raise_exception=True)
             with transaction.atomic():
@@ -3215,6 +3217,46 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
             raise unknown
         return Response(
             authority_chain_records.chain_detail_payload(found, cited[found.row.pk], receipts.get(found.row.pk, ()))
+        )
+
+    #: An outcome's id, as every signed outcome is given one.
+    _OUTCOME_ID = re.compile(r"[0-9a-f]{32}")
+
+    @action(
+        detail=True,
+        methods=["get"],
+        url_path=r"chain-outcomes/(?P<outcome>[^/.]+)/citing-chains",
+        url_name="citing-chains",
+    )
+    def citing_chains(self, request, uuid=None, outcome=None):
+        """The recorded chains that cite one observed effect, by the effect's
+        ``outcome_id``, newest first and at most ``AUTHORITY_CHAIN_PAGE_SIZE``
+        (:func:`assurance.authority_chain_records.citing_chains`), with the whole counts.
+        ``effect_recorded`` says whether this deployment holds that id as an observed
+        effect: an unknown id and another deployment's are answered alike. An id that is
+        not one, and any parameter, is a ``400`` with a ``code``: neither is read as
+        "none". A path of its own, not a filter on the chains read, which ignores a
+        parameter it does not know and would answer every chain."""
+        deployment = self.get_object()
+        unknown = sorted(set(request.query_params) - outcome_pages.read_by_the_framework(request))
+        if unknown:
+            names = [name[: outcome_pages.MAX_NAME_CHARS] for name in unknown[: outcome_pages.MAX_NAMES]]
+            return Response(
+                {
+                    "error": "this read takes no parameters, and does not know " + ", ".join(map(repr, names)),
+                    "code": outcome_pages.UNKNOWN_PARAMETER,
+                    "parameters": names,
+                    "unknown_count": len(unknown),
+                },
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if not self._OUTCOME_ID.fullmatch(outcome or ""):
+            return Response(
+                {"error": "an outcome's id is 32 lowercase hex digits", "code": "bad_outcome_id"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        return Response(
+            authority_chain_records.citing_chains(deployment, outcome, page_size=self.AUTHORITY_CHAIN_PAGE_SIZE)
         )
 
     #: How many incidents one recovery-records read returns, the rest from ``?offset=``:

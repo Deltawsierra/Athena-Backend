@@ -575,13 +575,13 @@ def test_a_stop_on_an_unknown_launch_is_owed_and_says_its_run_is_not_stopped(eng
 
 
 @pytest.mark.parametrize("first", ["gateway-502-before-engine", "lost-reset"])
-def test_a_reconcile_sends_nothing_to_the_engine_while_a_stop_is_owed(engine, first):
+def test_a_reconcile_sends_no_launch_to_the_engine_while_a_stop_is_owed(engine, first):
     """HIGH (#119 review). With a Stop owed and a launch the engine never saw, the
     resend WAS that launch: the reconcile started the scan the operator had stopped,
     and the owed Stop landed up to the engine's inline wait later. While a Stop is
-    owed a reconcile sends the engine nothing -- #77 offers no lookup by launch key
-    that cannot launch -- and answers 409 saying why. The scan stays unknown, the
-    Stop owed."""
+    owed a reconcile sends the engine no launch: only a lookup of it, which starts
+    nothing and which this engine does not offer, so it answers 409 saying why. The
+    scan stays unknown, the Stop owed."""
     client, _response, scan = _lost_launch(engine, first)
     runs = set(engine.runs)
     assert _stop(client, scan).status_code == 202
@@ -591,12 +591,12 @@ def test_a_reconcile_sends_nothing_to_the_engine_while_a_stop_is_owed(engine, fi
 
     sent = [(m, p) for m, p, _h in engine.requests[before:] if p.startswith("/api/")]
     assert ("POST", "/api/scan") not in sent, "the reconcile sent a launch while a Stop was owed"
-    assert sent == []
+    assert sent == [("POST", "/api/scans/launch-lookup")]
     assert set(engine.runs) == runs, "the reconcile started the scan the operator had stopped"
     assert reconciled.status_code == 409, reconciled.content
     said = reconciled.json()["error"]
     for words in ("a Stop is owed on this scan", "could start the scan it stops",
-                  "no lookup by launch key that cannot launch", "Nothing was sent to the engine"):
+                  "only a lookup of the launch, which starts nothing"):
         assert words in said
     scan.refresh_from_db()
     assert scan.status == UNKNOWN and scan.stop_owed

@@ -28,6 +28,10 @@ LIFTED_ONLY_BY = {"pause": "resume", "stand_down": "release", "terminate": None}
 class FailsafeCommand(models.Model):
     STATUS_AWAITING = "awaiting_signatures"
     STATUS_READY = "ready"
+    # Nothing here sets this one: the engine's poll reports nothing back, so a command
+    # the engine has taken stays ready until its window ends, or, for a stop in force,
+    # until a signed start lifts it. The word stays for a row that already holds it
+    # (migrations 0005 and 0006 read it), which the reads list as history.
     STATUS_CONSUMED = "consumed"
     STATUS_EXPIRED = "expired"
     STATUS_CANCELED = "canceled"
@@ -162,7 +166,8 @@ class FailsafeCommand(models.Model):
         self.save(update_fields=["status", "ready_at", "in_force", "updated_at"])
 
     # A stop in force stays ready: none of the three below moves it, and each
-    # says so (False). It ends only by a signed start (failsafe.views).
+    # says so (False). It ends only by a signed start (failsafe.views). Nothing
+    # calls the first (STATUS_CONSUMED).
     def mark_consumed(self):
         if self.in_force:
             return False
@@ -254,8 +259,16 @@ class FailsafeStopMark(models.Model):
 class FailsafeAuditEvent(models.Model):
     """A first-class audit trail for the failsafe. The repo's audit.AuditLog is
     email-alert shaped and never written by code, so the failsafe keeps its own
-    -- every draft, signature, readiness, consumption, and refusal, with the
-    acting operator and request metadata, next to the command it governed."""
+    -- every draft, signature, readiness, refused signature, cancel and supersede,
+    and every stop lifted or put back in force, with the acting operator and
+    request metadata, next to the command it governed.
+
+    What it does NOT record: that the engine's poll was answered with a command,
+    that the engine took one (it reports nothing back), and that a command passed
+    its window (the row's own status says that). The poll writes nothing for what
+    it answers, so no stop waits on this trail. Their three words
+    (EVENT_SERVED_TO_ENGINE, EVENT_CONSUMED, EVENT_EXPIRED) are written by nothing
+    here: a trail without them says nothing about whether the engine was served."""
 
     EVENT_DRAFTED = "drafted"
     EVENT_SIGNED = "signed"
