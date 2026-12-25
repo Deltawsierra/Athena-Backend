@@ -31,20 +31,6 @@ const severityColor: Record<string, string> = {
   info: "#70a1ff",
 };
 
-const sparklineMap: Record<string, number[]> = {
-  "Total Scans": [12, 15, 14, 18, 16, 20, 22, 24],
-  "Threats Detected": [8, 10, 12, 15, 14, 18, 20, 22],
-  "Active Monitors": [5, 6, 5, 7, 8, 7, 8, 8],
-  "Detection Rate": [92, 93, 95, 94, 96, 97, 97, 98],
-};
-
-const sparklineColors: Record<string, string> = {
-  "Total Scans": "#22d3ee",
-  "Threats Detected": "#ec4899",
-  "Active Monitors": "#34d399",
-  "Detection Rate": "#8b5cf6",
-};
-
 const mapMarkers = [
   { lat: 40.7128, lng: -74.006, size: 0.6, color: "#ff4757", label: "NYC" },
   { lat: 51.5074, lng: -0.1278, size: 0.5, color: "#ffa502", label: "London" },
@@ -153,19 +139,16 @@ function RadialProgressRing({ value, max, label, color, size = 80 }: {
 }
 
 function StatCard({
-  title, value, suffix, change, icon: Icon, gradient, delay,
+  title, value, suffix, icon: Icon, gradient, delay,
 }: {
   title: string;
   value: number;
   suffix?: string;
-  change?: string;
   icon: typeof ScanSearch;
   gradient: string;
   delay: number;
 }) {
   const { ref, inView } = useCustomInView();
-  const sparkData = (sparklineMap[title] || []).map((v, i) => ({ i, v }));
-  const accentColor = sparklineColors[title] || "#8b5cf6";
 
   return (
     <div
@@ -184,38 +167,9 @@ function StatCard({
             {inView ? <CountUp end={value} duration={1.8} /> : 0}
             {suffix}
           </span>
-          {change && (
-            <Badge
-              variant="secondary"
-              className="text-[10px] px-1.5 py-0 mb-1 no-default-hover-elevate no-default-active-elevate"
-            >
-              {change}
-            </Badge>
-          )}
         </div>
-        {sparkData.length > 0 && (
-          <div style={{ minHeight: "32px" }} className="mt-2">
-            <ResponsiveContainer width="100%" height={32}>
-              <AreaChart data={sparkData} margin={{ top: 0, right: 0, left: 0, bottom: 0 }}>
-                <defs>
-                  <linearGradient id={`sparkGrad-${title.replace(/\s+/g, "")}`} x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={accentColor} stopOpacity={0.3} />
-                    <stop offset="100%" stopColor={accentColor} stopOpacity={0.05} />
-                  </linearGradient>
-                </defs>
-                <Area
-                  type="monotone"
-                  dataKey="v"
-                  stroke={accentColor}
-                  strokeWidth={1.5}
-                  fill={`url(#sparkGrad-${title.replace(/\s+/g, "")})`}
-                  dot={false}
-                  isAnimationActive={false}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
-        )}
+        {/* No earlier reading is kept, so there is no trend to show. */}
+        <span className="text-[10px] text-muted-foreground" data-testid="text-no-trend">No earlier reading to compare with</span>
       </div>
       <div className={`h-[2px] w-full ${gradient} dark:shadow-[0_0_8px_rgba(0,230,255,0.3)]`} />
     </div>
@@ -826,7 +780,6 @@ export default function Dashboard() {
         <StatCard
           title="Total Scans"
           value={stats.totalScans}
-          change="+28"
           icon={ScanSearch}
           gradient="bg-gradient-to-r from-cyan-400 to-cyan-600"
           delay={0}
@@ -834,7 +787,6 @@ export default function Dashboard() {
         <StatCard
           title="Threats Detected"
           value={stats.threatsDetected}
-          change="+22"
           icon={ShieldAlert}
           gradient="bg-gradient-to-r from-pink-500 to-rose-500"
           delay={100}
@@ -850,7 +802,6 @@ export default function Dashboard() {
           title="Detection Rate"
           value={stats.detectionRate}
           suffix="%"
-          change="+2%"
           icon={TrendingUp}
           gradient="bg-gradient-to-r from-violet-500 to-purple-600"
           delay={300}

@@ -783,121 +783,6 @@ function VulnerabilityRadarChart() {
   );
 }
 
-const storyboardSteps = [
-  { 
-    phase: "Reconnaissance", 
-    time: "T+0:00", 
-    title: "External Surface Enumeration",
-    description: "Athena AI identified exposed services via port scanning and DNS enumeration. Discovered web application on port 443 and SSH on port 22.",
-    evidence: ["Nmap scan results", "DNS zone transfer output"],
-    tactic: "TA0043",
-    status: "completed"
-  },
-  { 
-    phase: "Initial Access", 
-    time: "T+0:12",
-    title: "SQL Injection on Login Form",
-    description: "Exploited blind SQL injection vulnerability in the authentication endpoint. Extracted database credentials and session tokens.",
-    evidence: ["HTTP request/response capture", "SQLMap output log"],
-    tactic: "TA0001",
-    status: "completed"
-  },
-  { 
-    phase: "Lateral Movement", 
-    time: "T+0:34",
-    title: "Credential Reuse on Internal Systems",
-    description: "Reused extracted credentials to authenticate to internal file server via SMB. Gained access to shared drives containing sensitive configurations.",
-    evidence: ["SMB session log", "File listing dump"],
-    tactic: "TA0008",
-    status: "completed"
-  },
-  { 
-    phase: "Privilege Escalation", 
-    time: "T+1:02",
-    title: "Domain Admin via Kerberoasting",
-    description: "Extracted service account TGS tickets and cracked weak service account password. Escalated to Domain Administrator privileges.",
-    evidence: ["Kerberos ticket extraction", "Hashcat results"],
-    tactic: "TA0004",
-    status: "completed"
-  },
-  { 
-    phase: "Objective", 
-    time: "T+1:28",
-    title: "Crown Jewel Access Achieved",
-    description: "Accessed production database containing customer PII and financial records. Demonstrated full compromise path from external to crown jewels.",
-    evidence: ["Database access proof", "Data sample (redacted)"],
-    tactic: "TA0009",
-    status: "active"
-  },
-];
-
-function AttackStoryboard() {
-  return (
-    <Card data-testid="card-attack-storyboard">
-      <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
-        <CardTitle className="text-sm font-semibold flex items-center gap-2">
-          <Crosshair className="h-4 w-4 text-primary" />
-          Attack Kill Chain Storyboard
-        </CardTitle>
-        <Button size="sm" className="text-xs gap-1" data-testid="button-export-storyboard">
-          <FileText className="h-3 w-3" />
-          Export Narrative
-        </Button>
-      </CardHeader>
-      <CardContent>
-        <div className="overflow-x-auto pb-2">
-          <div className="flex items-start gap-0 min-w-max">
-            {storyboardSteps.map((step, i) => {
-              const isActive = step.status === "active";
-              const isCompleted = step.status === "completed";
-              return (
-                <div key={i} className="flex items-start" data-testid={`storyboard-step-${i}`}>
-                  <div className="flex flex-col items-center w-56">
-                    <div className={`h-10 w-10 rounded-full flex items-center justify-center border-2 mb-2 ${
-                      isActive ? "border-primary bg-primary/10 animate-pulse" :
-                      isCompleted ? "border-primary bg-primary/20" : "border-border"
-                    }`}>
-                      <span className="text-xs font-bold">{i + 1}</span>
-                    </div>
-                    
-                    <div className={`p-3 rounded-md border w-full ${isActive ? "border-primary/40 bg-primary/5" : "border-border"}`}>
-                      <div className="flex items-center justify-between gap-1 mb-1">
-                        <Badge variant="secondary" className="text-[8px] px-1 py-0 no-default-hover-elevate no-default-active-elevate">{step.phase}</Badge>
-                        <span className="text-[9px] font-mono text-muted-foreground">{step.time}</span>
-                      </div>
-                      <h4 className="text-[11px] font-semibold mb-1">{step.title}</h4>
-                      <p className="text-[9px] text-muted-foreground leading-relaxed mb-2">{step.description}</p>
-                      <div className="space-y-1">
-                        <span className="text-[8px] text-muted-foreground font-medium">Evidence:</span>
-                        {step.evidence.map((e, ei) => (
-                          <div key={ei} className="flex items-center gap-1 text-[9px]">
-                            <FileText className="h-2.5 w-2.5 text-muted-foreground shrink-0" />
-                            <span>{e}</span>
-                          </div>
-                        ))}
-                      </div>
-                      <div className="mt-2 pt-1 border-t border-border">
-                        <span className="text-[8px] font-mono text-muted-foreground">MITRE: {step.tactic}</span>
-                      </div>
-                    </div>
-                  </div>
-                  
-                  {i < storyboardSteps.length - 1 && (
-                    <div className="flex items-center h-10 px-0">
-                      <div className={`w-8 h-[2px] mt-0 ${isCompleted ? "bg-primary" : "bg-border"}`} />
-                      <ChevronRight className={`h-3 w-3 -ml-1 ${isCompleted ? "text-primary" : "text-muted-foreground"}`} />
-                    </div>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </CardContent>
-    </Card>
-  );
-}
-
 const whatIfControls = [
   { id: "waf", label: "Web Application Firewall", active: true, pathsBlocked: 3 },
   { id: "mfa", label: "Multi-Factor Authentication", active: true, pathsBlocked: 5 },
@@ -1075,7 +960,6 @@ export default function AttackPaths() {
             <TabsTrigger value="topology" data-testid="tab-topology">Topology</TabsTrigger>
             <TabsTrigger value="analytics" data-testid="tab-analytics">Analytics</TabsTrigger>
             <TabsTrigger value="sequence" data-testid="tab-sequence">Sequence</TabsTrigger>
-            <TabsTrigger value="storyboard" data-testid="tab-storyboard">Storyboard</TabsTrigger>
             <TabsTrigger value="whatif" data-testid="tab-whatif">What-If</TabsTrigger>
           </TabsList>
           <TabsContent value="topology">
@@ -1093,9 +977,6 @@ export default function AttackPaths() {
           </TabsContent>
           <TabsContent value="sequence">
             <ExploitationSequenceChart sequence={exploitationSequence} />
-          </TabsContent>
-          <TabsContent value="storyboard">
-            <AttackStoryboard />
           </TabsContent>
           <TabsContent value="whatif">
             <WhatIfSimulator />
