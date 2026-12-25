@@ -4,24 +4,34 @@ Six formats (:data:`FORMATS`), each as the tool that writes it prints it:
 
 =============  ==================================================================
 ``pip``        ``pip list --format=json``
-``npm``        ``npm ls --all --json``
-``dpkg``       ``dpkg-query -W -f='${Package}\\t${Version}\\t${db:Status-Abbrev}\\n'``
-``rpm``        ``rpm -qa --qf '%{NAME}\\t%{EPOCHNUM}\\t%{VERSION}\\t%{RELEASE}\\n'``
+``npm``        ``npm ls --all --json``, which also prints its list when it exits with 1
+``dpkg``       the ``dpkg-query`` command in :data:`DPKG_COMMAND`
+``rpm``        the ``rpm`` command in :data:`RPM_COMMAND`
 ``cyclonedx``  a CycloneDX bill of materials, JSON
 ``spdx``       an SPDX 2 bill of materials, JSON
 =============  ==================================================================
 
+Each reader was held to a real list its tool printed, but ``rpm``: there was none to read.
+
 :func:`read_list` gives a :class:`ListRead`: each component's product id
-(:mod:`.product_ids`), its name and version as written, and how well each is known, in the
-words of Mythos-Core's advisory rule:
+(:mod:`.product_ids`), its name and version, and how well each is known, in the words of
+Mythos-Core's advisory rule:
 
 - ``id_basis`` is ``exact`` when the list names the package in its own index, and ``guessed``
-  when it does not: a bill of materials that gives no package address, a package installed
-  from a folder or from somewhere other than the public index. A guessed one is never read
+  when it does not: a bill of materials that gives no package address, or one that says the
+  package came from elsewhere, and a package installed from a folder or from somewhere other
+  than the public index. A guessed one is never read
   against an advisory. It is a question to the customer.
+  npm writes a package it already listed without its address, so such a row is read by the
+  row that has one; where no row of a list has one, a package is what its folder is called.
+  An address in the public index names the package, whatever name it was installed under.
 - ``version_basis`` is ``installed`` for what a package manager says is there, ``locked`` for
   a bill of materials, which speaks of the build and not of what runs today, and ``none``
   where no version is given.
+
+A distribution publishes advisories for the package it builds from, and one of those makes
+several that are installed. So a dpkg row is a component by its SOURCE package and that one's
+version, and the installed ones stand beside it in ``packages``.
 
 **What is not kept.** A path on the customer's machine, and an address, which can hold a
 login: a version that is one is dropped and reads as not given, and where a package was
@@ -42,9 +52,10 @@ No Django, no database, no network, no clock, no file.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Iterator, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, BinaryIO, NoReturn
+from urllib.parse import unquote
 
 from mythos_core import strict
 
@@ -52,6 +63,14 @@ from .product_ids import instant, of_address, product_id, version
 
 EXACT, GUESSED = "exact", "guessed"
 INSTALLED, LOCKED, NONE = "installed", "locked", "none"
+
+#: What a customer runs for a ``dpkg`` list: each installed package, and the source package it
+#: was built from, whose version can be another one.
+DPKG_COMMAND = (
+    "dpkg-query -W -f='${Package}\\t${Version}\\t${source:Package}\\t${source:Version}\\t${db:Status-Abbrev}\\n'"
+)
+#: What a customer runs for an ``rpm`` list.
+RPM_COMMAND = "rpm -qa --qf '%{NAME}\\t%{EPOCHNUM}\\t%{VERSION}\\t%{RELEASE}\\n'"
 
 #: The most bytes of a list, of components in it, and of branches walked in a tree.
 MAX_BYTES = 5 * 1024 * 1024
@@ -90,13 +109,15 @@ def _refuse(code: str) -> NoReturn:
 
 @dataclass(frozen=True)
 class Component:
-    """One component of a list. ``name`` is as the list writes it."""
+    """One component of a list. ``packages`` are the installed ones built from it, each with
+    its own version, where the list tells them apart."""
 
     product_id: str
     id_basis: str
     name: str
     version: str | None
     version_basis: str
+    packages: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -137,6 +158,7 @@ def read_list(source: bytes | BinaryIO, form: str, *, distribution: str | None =
         _refuse("too_large")
     made_at, rows = reader(raw, distribution)
     held: dict[tuple[str, str | None], Component] = {}
+    built: dict[tuple[str, str | None], dict[str, None]] = {}
     places: list[int] = []
     unread = passed = 0
     for place, row in enumerate(rows, 1):
@@ -150,15 +172,19 @@ def read_list(source: bytes | BinaryIO, form: str, *, distribution: str | None =
         if component is _PASSED:
             passed += 1
             continue
-        kept = held.get((component.product_id, component.version))
+        one = (component.product_id, component.version)
+        kept = held.get(one)
         # One product at one version is one component, and is known as well as its best row.
         if kept is None or (kept.id_basis == GUESSED and component.id_basis == EXACT):
-            held[component.product_id, component.version] = component
+            held[one] = component
+        if component.packages:
+            built.setdefault(one, {}).update(dict.fromkeys(component.packages))
         if len(held) > MAX_COMPONENTS:
             _refuse("too_many")
     if not held:
         _refuse("holds_nothing")
-    return ListRead(form, made_at, tuple(held.values()), unread, tuple(places), passed)
+    components = (replace(held[one], packages=tuple(built[one])) if one in built else held[one] for one in held)
+    return ListRead(form, made_at, tuple(components), unread, tuple(places), passed)
 
 
 #: What a reader gives: when the list was made, and each row as something to be asked.
@@ -217,7 +243,8 @@ def _pip(raw: bytes, _: str | None) -> _Rows:
     return None, _each(_list_of(_json(raw)), row)
 
 
-#: Where npm says a package of its public index was fetched from.
+#: Where npm says a package of its public index was fetched from: this, the package's own
+#: name, ``/-/`` and a file.
 _NPM_INDEX = "https://registry.npmjs.org/"
 
 
@@ -225,38 +252,43 @@ def _npm(raw: bytes, _: str | None) -> _Rows:
     root = _json(raw)
     if type(root) is not dict or type(root.get("dependencies", {})) is not dict:
         _refuse("not_readable")
+    rows: list[tuple[str, Any]] = []
+    # Every dependency in the tree. The project at its root is the customer's own.
+    stack = [iter(root.get("dependencies", {}).items())]
+    while stack:
+        pair = next(stack[-1], None)
+        if pair is None:
+            stack.pop()
+            continue
+        rows.append(pair)
+        if len(rows) > MAX_NODES:
+            _refuse("too_many")
+        below = pair[1].get("dependencies") if type(pair[1]) is dict else None
+        if type(below) is dict and below:
+            stack.append(iter(below.items()))
+    told: dict[tuple[str, str], str] = {}
+    for key, entry in rows:
+        if type(entry) is dict and type(entry.get("resolved")) is str and type(entry.get("version")) is str:
+            told.setdefault((key, entry["version"]), entry["resolved"])
+    return None, _each(rows, lambda pair: _npm_row(*pair, told))
 
-    def nodes() -> Iterator[Callable[[], _Row]]:
-        """Every dependency in the tree. The project at its root is the customer's own."""
-        walked = 0
-        stack = [iter(root.get("dependencies", {}).items())]
-        while stack:
-            pair = next(stack[-1], None)
-            if pair is None:
-                stack.pop()
-                continue
-            walked += 1
-            if walked > MAX_NODES:
-                _refuse("too_many")
-            key, entry = pair
-            yield lambda key=key, entry=entry: _npm_row(key, entry)
-            below = entry.get("dependencies") if type(entry) is dict else None
-            if type(below) is dict and below:
-                stack.append(iter(below.items()))
 
-    return None, nodes()
-
-
-def _npm_row(key: str, entry: Any) -> _Row:
+def _npm_row(key: str, entry: Any, told: Mapping[tuple[str, str], str]) -> _Row:
     if type(entry) is not dict:
         raise _Unread
-    if entry.get("missing") is True or (not entry.get("version") and "required" in entry):
-        return _PASSED
-    # An entry under another name than its package's own gives that name beside it.
-    name = _name(entry.get("name", key))
-    fetched = entry.get("resolved")
-    known = fetched is None or (type(fetched) is str and fetched.startswith(f"{_NPM_INDEX}{name}/-/"))
-    return _component(product_id("npm", name), EXACT if known else GUESSED, name, entry.get("version"), INSTALLED)
+    if entry.get("missing") is True or "version" not in entry:
+        return _PASSED  # asked for by something, and not installed
+    stated = entry["version"]
+    fetched = entry.get("resolved", told.get((key, stated)) if type(stated) is str else None)
+    if fetched is None:
+        name = _name(key)
+        return _component(product_id("npm", name), EXACT, name, stated, INSTALLED)
+    package, mark, _ = str(fetched).removeprefix(_NPM_INDEX).partition("/-/")
+    if not str(fetched).startswith(_NPM_INDEX) or not mark:
+        name = _name(key)
+        return _component(product_id("npm", name), GUESSED, name, stated, INSTALLED)
+    name = _name(unquote(package))
+    return _component(product_id("npm", name), EXACT, name, stated, INSTALLED)
 
 
 def _lines(raw: bytes, fields: int) -> list[list[str]]:
@@ -272,17 +304,21 @@ def _lines(raw: bytes, fields: int) -> list[list[str]]:
 
 def _dpkg(raw: bytes, distribution: str | None) -> _Rows:
     def row(parts: list[str]) -> _Row:
-        if len(parts) != 3:
+        if len(parts) != 5:
             raise _Unread
-        state = parts[2][1:2]
+        package, installed, source, stated, status = parts
+        state = status[1:2]
         if state in ("n", "c"):
             return _PASSED  # not there, or removed with its settings left behind
         if state not in tuple("iHUFWt"):
             raise _Unread
-        name = _name(parts[0])
-        return _component(product_id("deb", name, distribution), EXACT, name, parts[1], INSTALLED)
+        name, read = _name(source), version(installed)
+        if read is None or version(stated) is None:
+            raise _Unread
+        component = _component(product_id("deb", name, distribution), EXACT, name, stated, INSTALLED)
+        return replace(component, packages=(f"{_name(package)} {read}",))
 
-    return None, _each(_lines(raw, 3), row)
+    return None, _each(_lines(raw, 5), row)
 
 
 def _rpm(raw: bytes, distribution: str | None) -> _Rows:
@@ -345,9 +381,14 @@ def _spdx(raw: bytes, _: str | None) -> _Rows:
     if not str(document.get("spdxVersion")).startswith("SPDX-2."):
         _refuse("version_not_read")
 
+    entries = _list_of(document.get("packages", []))
+    subject = _described(document, len(entries))
+
     def row(entry: Any) -> _Row:
         if type(entry) is not dict:
             raise _Unread
+        if type(entry.get("SPDXID")) is str and entry["SPDXID"] in subject:
+            return _PASSED
         references = entry.get("externalRefs", [])
         found = None
         for one in references if type(references) is list else []:
@@ -359,7 +400,19 @@ def _spdx(raw: bytes, _: str | None) -> _Rows:
 
     made = document.get("creationInfo")
     made_at = instant(made.get("created")) if type(made) is dict else None
-    return made_at, _each(_list_of(document.get("packages", [])), row)
+    return made_at, _each(entries, row)
+
+
+def _described(document: dict[str, Any], packages: int) -> set[str]:
+    """The packages the bill is a bill OF: the customer's own project, which is no component
+    of itself. A bill that describes every package it holds sets none apart."""
+    named = document.get("documentDescribes")
+    found = {one for one in named if type(one) is str} if type(named) is list else set()
+    said = document.get("relationships")
+    for one in said if type(said) is list else []:
+        if type(one) is dict and one.get("relationshipType") == "DESCRIBES" and type(one.get("relatedSpdxElement")) is str:
+            found.add(one["relatedSpdxElement"])
+    return found if len(found) < packages else set()
 
 
 def _addressed(address: object, name: str, stated: object) -> Component:
@@ -370,10 +423,11 @@ def _addressed(address: object, name: str, stated: object) -> Component:
     read = of_address(address)
     if read is None:
         raise _Unread
-    product, inside = read
+    product, inside, from_index = read
     if name[0] in "/.~" or "\\" in name or ":/" in name:
         name = product.rpartition("/")[2]  # a place on somebody's machine, where a name should be
-    return _component(product, EXACT, name, stated if version(stated) is not None else inside, LOCKED)
+    basis = EXACT if from_index else GUESSED
+    return _component(product, basis, name, stated if version(stated) is not None else inside, LOCKED)
 
 
 def _each(entries: list[Any], row: Callable[[Any], _Row]) -> Iterator[Callable[[], _Row]]:
