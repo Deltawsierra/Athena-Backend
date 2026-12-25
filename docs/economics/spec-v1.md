@@ -457,6 +457,7 @@ operator runs; any other writer is a defect.
 | `ScenarioReview` | one review of one scenario version: reviewer, verdict (`approved` or `returned`), note | an admin or analyst who authored no version of the scenario |
 | `SensitiveOverride` | a request to override a parameter or value: subject, reason, requester | an admin or analyst |
 | `OverrideApproval` | one approval of one override: approver | an admin, other than the requester; one approval per person |
+| `OverrideRevocation` (section 35) | one revocation of one override: who, when and the reason kept | the override revoke route (`revoke_api`), for any admin or analyst: a stop, recorded in every state of the override and refused in none (section 35.5) |
 | `FXObservation` (E1) | one exchange rate read from a source version's snapshot: base, quote, rate (`Decimal`), rate type, provider, `observed_at`, effective date, the source snapshot hash; linked to its `FinancialSource` | `assurance/economics/snapshots.py` `register_snapshot`, run by an operator on a committed snapshot; and `snapshots.register`, through which the feed fetch registers a fetched answer (step 10, section 29) |
 | `CostIndexObservation` (E1) | one published value of one cost-index series: series id, geography, category, base (`2020-03=100`), period, value (`Decimal`), vintage date; linked to its `FinancialSource` | the same |
 | `FinancialSourceFetch` (step 10) | one fetch of one platform-wide feed source: its key, as-of date, when, and its outcome -- `recorded`, `unchanged` (the version that holds the payload named) or `refused` with its code only; the payload hash; no account, no deployment | `assurance/economics/feeds.py` `fetch`, run by `manage.py fetch_financial_source` (section 29) |
@@ -468,17 +469,25 @@ operator runs; any other writer is a defect.
 | `ScenarioBuild` (builder) | how one scenario version was built: its parameter-set version, currency, as-of date, versions, canonical inputs and their digest, unique per deployment | the scenario builder only |
 | `CausalEffect` (builder) | one effect of a built scenario version, in exactly one of its loss events (section 24.1) | the same |
 | `EffectFinding` (builder) | one finding enabling one effect, and its role | the same |
+| `FigureNormalization` (section 36) | one figure a build normalized: the native figure, the scenario parameter read in its place, and the record of how with its digest (section 36.2) | the scenario builder only, in the build's transaction |
+| `FinancialNormalizationPolicy` (section 36) | one version of a stored normalization policy, platform-wide or one deployment's own: its key, version, document and digest, and the admin who recorded it (section 36.1) | an admin, through `FinancialNormalizationPolicy.record`; no route or command records one (section 36.11) |
 | `SimulationResult` (simulation) | one Monte Carlo run of one scenario version: seed, draws, canonical inputs and their digest, every version, the record and its digest, or the refusal's code; the timing (section 25.6) | the simulation service only (section 25.7) |
 | `FinancialValidityCard` (step 8) | one simulation result's Validity Card: its grade and the grade's version digest, the card and its digest, the sensitivity analysis and its digest, when it was issued; one per result (section 26.4) | the validity service only (`validity_service.issue_card`, section 26) |
 | `FinancialExposureReceipt` (step 8) | one simulation result's signed receipt: the `mythos.financial-exposure-receipt/v1` document, its DSSE envelope, the key id, its card; one per result and per card (section 26.5) | the receipt service only (`receipt_service.issue_receipt`, section 26) |
 | `SimulationCharts` (step 6) | one completed simulation result's chart-ready series: the exceedance curve and histogram of each line, made on the run's own draws, and their digest; one per result (section 27.4) | the chart service only (`charts_service.issue_charts`, section 27), which the simulate route calls |
+| `RemediationOption` (step 13) | the ONE remediation option of a scenario version: its document and digest, its costs, its control effect and what it cites, and its author (section 28) | an admin or analyst, through the option route (`remediation_service.record_option`) |
+| `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
+| `PortfolioResult` (E5) | one portfolio of a deployment's scenarios: its seed, draws, canonical inputs and record with their digests, or the refusal's code (section 33) | the portfolio service only (`portfolio.simulate_portfolio`), which the portfolio simulate route calls |
+| `ExposureDependencies` (E6) | what one completed exposure run depends on, read before the run, and its digest; one per run (section 34.1) | the simulation service only, with the run (`continuous_service.record_dependencies`) |
+| `ExposureStaleness` (E6) | one exposure run found stale: the reasons, their digest, and the refresh it owes (sections 34.2 and 34.3) | the continuous-assurance service only (`continuous_service.record_staleness`), called by the check, on its route or by `manage.py check_financial_assurance`, and by the refresh |
+| `ExposureRefresh` (E6) | the refresh that closed one obligation: the new run, its card, its receipt where one was signed, SPINE's outcome, and who asked for it (section 34.4) | the continuous-assurance service only (`continuous_service.close_obligations`), which the refresh route calls |
 
 The two observation models are checked on save by the engine's own contracts
 (`fx.FXRate`, `cost_index.IndexPoint`), so a row is refused with the engine's code
 (section 11.5) for everything the engine refuses: a float, NaN or Infinity, a zero
 or negative rate or value, an unknown code or one with no minor unit, a pair of
 one code, an unknown rate type, a naive instant, a malformed period, a vintage
-before its period. An FX row is refused unless its snapshot hash is its source
+dated before its period's last day. An FX row is refused unless its snapshot hash is its source
 version's own (`snapshot_hash_mismatch`), and either row unless its column holds
 its value exactly (`value_precision`, section 13). A series stays one geography,
 one category and one base within a source (`index_series_mismatch`). The database holds a
@@ -711,6 +720,11 @@ that code (`EconomicsRefused.code`).
 | `trust_raise_not_pending` | a raise is approved or withdrawn once, while pending and not expired; below `authoritative` it is done in one step, never pending |
 | `reason_too_long` | a raise's reason is at most 2000 characters |
 | `source_not_authoritative` | an FX or cost-index source behind a production run's receipt is `authoritative` (the owner's decision of 13 Oct 2026; enforced when the receipt is issued, section 29.6) |
+| `approver_role_not_independent` | an approver held their role independently before the request: it was not granted by the person who asked, by the approver themselves, or at or after the request (section 35.6) |
+| `override_expired` | an override is in force for 30 days from its request (`OVERRIDE_EXPIRES_AFTER`) and no longer (section 35.5) |
+| `override_revoked` | a revoked override is not in force, and a revocation is never undone (section 35.5) |
+| `author_approves_own_change` | an override of a scenario version's input is approved by people who recorded none of the customer parameter-set versions the run rests on (section 35.5) |
+| `snapshot_rows_mismatch` | a source version whose stored observation rows no longer give the digests recorded when it was registered is demoted, and no run uses it (section 35.3) |
 
 The rules read what is stored, never what a caller's in-memory object says: the
 authors of a scenario's versions, an override's requester and its approvals are
@@ -1410,6 +1424,8 @@ is raised as that engine's, with its meaning, and is never published twice.
 | `parameter_set_sealed` | a parameter added to a recorded parameter-set version |
 | `parameter_not_found` | a component citing a parameter that is not recorded |
 | `observed_source_not_observable` | a parameter-set money entry (a variable in a money unit, or an insurance sublimit) stated as `MYTHOS_OBSERVED`: an assessment observes a rate, a count or a duration, never a money amount (also the builder's code for an effect's attribute, section 24.2) |
+
+The industry packs' six codes, `parameters.REFUSALS` too, are in section 37.11's table.
 
 ## 15. The formula catalogue
 
@@ -2752,7 +2768,7 @@ The body:
               "effect_type": "funds_transfer_altered", "asset": "<asset uuid>", "business_process": "payments",
               "attributes": {"success_rate": {"unit": "ratio", "low": "0.35", "base": "0.35", "high": "0.35",
                                               "source_type": "MYTHOS_OBSERVED",
-                                              "evidence_ref": "7 of 20 attempts, observed as sha256:<the SPINE effect>",
+                                              "evidence_ref": "sha256:<the SPINE effect digest> 7 of 20 attempts",
                                               "effective_date": "2026-10-01"}}}],
  "findings": [{"finding": "<finding uuid>", "effect": "redirect", "role": "prerequisite"}],
  "supersedes": "<an earlier scenario's uuid, optional>",
@@ -2835,6 +2851,11 @@ and the rest) is raised as that engine's:
 | `asset_not_found` | the asset is not one of this deployment's assets |
 | `parameter_set_not_found` | the customer parameter-set version is not one of this deployment's |
 | `scenario_not_found` | the scenario superseded is not one of this deployment's |
+| `rate_missing` | a figure the build normalizes has no exchange rate for its date that the policy allows (sections 12.5 and 36.1) |
+| `index_missing` | a figure the build normalizes has no cost-index value for its period that the policy allows (sections 12.5 and 36.1) |
+| `index_primary_unset` | more than one source publishes the cost-index series, the policy names none of them, and they disagree by more than the tolerance (section 12.8) |
+| `normalization_policy_not_found` | the normalization policy a build names is not a stored policy of its deployment or of the platform (section 36.1) |
+| `distribution_not_normalizable` | a figure the build normalizes states a distribution in its own currency: a distribution is not rescaled by a conversion (section 36.1) |
 
 ### 24.9 Limitations, and decisions for the owner
 
@@ -4040,6 +4061,14 @@ returned as theirs, with their meaning, and none is published twice with another
 | `card_not_reproduced` | under the release the card records, the stored rows no longer rebuild the stored card |
 | `sensitivity_digest_mismatch` | the stored sensitivity analysis is not the one the card signs (`reproduction.sensitivity_digest`), under any release |
 | `verification_failed` | an unexpected fault while verifying: nothing vouched for |
+| `source_stale` | a feed source the run's figures rest on was past twice its SLA at the run's as-of date (section 29.5) |
+| `source_missing` | a feed source the run's figures rest on had no version a run may use, or no observation by the as-of date, or is not in the registry (section 29.5) |
+| `source_not_authoritative` | an FX or cost-index source behind a production run's receipt is below `authoritative` (section 29.6) |
+| `source_reference_malformed` | a figure's evidence reads as a citation of a feed source but is not one exactly (section 29.5) |
+| `stored_row_unverified` | the result's stored rows no longer give their digests or their MACs: never signed (sections 35.1 and 35.9) |
+| `row_key_unavailable` | no row key to check the MACs of the result and card rows with: nothing is signed (section 35.9) |
+| `scenario_not_reviewed` | the scenario version's latest review is not an approval by a person who authored no version of it (section 35.4) |
+| `material_change_unapproved` | a sensitive change of the run's parameter-set version has no override in force naming it (section 35.5) |
 
 `engine_unavailable`, `time_over_budget`, `memory_exhausted` and `invariant_broken`
 are step 7b's (section 25.7), with its meanings.
@@ -5204,7 +5233,7 @@ index value's month's last day) to that date. Its state:
 | State | When | What it does |
 |---|---|---|
 | `fresh` | age at most the SLA | nothing |
-| `stale` | age past the SLA | each figure it feeds lowers the grade one step (`stale_source`) |
+| `stale` | age past the SLA | the grade of each line that reads a figure it feeds is one step lower, once however many such figures the line reads (`stale_source`) |
 | `blocked` | age past twice the SLA | the same, and the Validity Card's claim is stale and a receipt is refused (`source_stale`) |
 | `missing` | no version a run may use, no observation by the date, or a key the registry does not hold | the same, and a receipt is refused (`source_missing`) |
 
@@ -5326,7 +5355,8 @@ its view (`test_a_feed_fault_never_takes_down_a_stop`).
 | `source_missing` | a receipt whose card records a source missing, or with no version a run may use now |
 | `source_not_authoritative` | a production receipt behind an FX or cost-index source below `authoritative` |
 
-The grade's downgrade is `stale_source` (section 26.2's list gains it).
+The grade's downgrade is `stale_source` (section 26.2's list gains it). Step 11 adds two
+feed codes, `feed_over_limit` and `filing_unknown` (section 31.9).
 
 ### 29.9 The fixtures
 
@@ -9144,7 +9174,8 @@ report's limitations.
 **Integrity in honest words.** The run's `integrity` status is stated as "integrity
 checks verified", with the checks. A receipt is "on record", and its binding to the
 stored rows is among those checks; its signature is never re-verified by the report,
-which names the receipt route a reader verifies it from.
+which says so and tells the reader to verify it against the engine's published
+economics-receipt keys. It names no route.
 
 **Unmeasured is never green.** Every gap is named under "What is not measured": a
 newer version passed over and why, the banner and its reason, each unknown, each line

@@ -14,9 +14,10 @@ A formula with no twin is refused by name (:class:`TwinMissing`): nothing falls
 back to an approximation, and a new formula version needs a new twin and its proof
 before a simulation reads it.
 
-Every twin is a sum and product of non-negative inputs, a ``1 - ratio`` and a
-``min``: no ``exp``, ``log`` or ``pow``, so a twin's result is the same on every
-IEEE-754 platform (section 23.8). A twin never writes to its inputs (they are the
+Every twin is a sum and product of non-negative inputs, a ``1 - ratio``, a ``min``
+and, in the two that read a daily count over hours, a division by 24: no ``exp``,
+``log`` or ``pow``, so a twin's result is the same on every IEEE-754 platform (section
+23.8). A twin never writes to its inputs (they are the
 read-only draw vectors) and returns a new float64 array.
 
 Pure: no Django, no database, no I/O.

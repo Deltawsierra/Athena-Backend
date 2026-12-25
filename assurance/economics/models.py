@@ -1996,8 +1996,8 @@ class CostIndexObservation(_AppendOnly):
 
     The pure contract is :class:`assurance.economics.engine.cost_index.IndexPoint`,
     and a row is refused on save unless it makes one -- a value that is not a
-    ``Decimal``, NaN, zero or negative; a malformed period; a vintage published
-    before its period began (``date_inversion``) -- with the engine's code; unless
+    ``Decimal``, NaN, zero or negative; a malformed period; a vintage dated before
+    the last day of its period (``date_inversion``) -- with the engine's code; unless
     the column holds its value exactly (``value_precision``); and unless its series
     is the one geography, category and base it already is in this source
     (``index_series_mismatch``), so a ratio never divides one base by another. It

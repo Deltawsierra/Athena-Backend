@@ -27,6 +27,7 @@ import dataclasses
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import textwrap
@@ -1124,3 +1125,54 @@ def test_the_spec_names_every_code():
     ]
     missing = [str(code) for code in codes if f"`{code}`" not in text]
     assert not missing, missing
+
+
+def _spec_table(heading: str, header: str) -> list[str]:
+    """The first column of the one table headed ``header`` in the spec's section
+    ``heading``, each row's code or model, in order."""
+    section = SPEC.read_text(encoding="utf-8").split(f"\n{heading}", 1)[1]
+    section = re.split(r"\n#{2,3} ", section, maxsplit=1)[0]
+    rows = section.split(f"\n{header}\n", 1)[1].split("\n\n", 1)[0].splitlines()[1:]
+    return [re.match(r"\| `(\w+)`", row).group(1) for row in rows]
+
+
+def test_the_specs_code_tables_are_the_codes_the_code_gives():
+    """Each table that says it lists a module's codes lists all of them, each once, and
+    no other. The parameters' are in two tables: section 14's, and the industry packs' in
+    section 37.11, which section 14 names."""
+    from assurance.economics import models, receipt_service
+    from assurance.economics.engine import distributions, sensitivity, templates
+
+    refused = "| Code | Refused |"
+    packs = _spec_table("### 37.11 Codes", refused)
+    tables = {
+        "governance": (_spec_table("## 7. Governance rules", "| Code | Rule |"), governance.REFUSALS),
+        "money": (_spec_table("### 11.5 Refusal codes", refused), money.REFUSALS),
+        "parameters": (_spec_table("## 14. Parameters", refused) + packs, parameters.REFUSALS),
+        "distributions": (_spec_table("### 23.2 Refusal codes", refused), distributions.REFUSALS),
+        "templates": (_spec_table("### 24.8 The routes", refused), templates.REFUSALS),
+        # card_failed is the card service's own: a fault while making a card.
+        "receipts": (_spec_table("### 26.7 Codes", "| Code | Meaning |"),
+                     {*receipt_service.REFUSALS, *sensitivity.REFUSALS, *models.CARD_RECORD_REFUSALS, "card_failed"}),
+    }
+    for name, (listed, codes) in tables.items():
+        assert len(listed) == len(set(listed)), name
+        assert set(listed) == set(codes), (name, set(listed) ^ set(codes))
+
+
+def test_the_specs_writer_table_names_every_economics_model():
+    from django.apps import apps
+
+    held = {m.__name__ for m in apps.get_app_config("assurance").get_models()
+            if m.__module__ == "assurance.economics.models"}
+    listed = _spec_table("## 6. Records and their permitted writers", "| Model | Holds | Permitted writers |")
+    assert len(listed) == len(set(listed))
+    assert set(listed) == held, set(listed) ^ held
+
+
+def test_the_engine_package_names_every_module_it_holds():
+    from assurance.economics import engine
+
+    held = {path.stem for path in ENGINE.glob("*.py")} - {"__init__"}
+    named = set(re.findall(r":mod:`\.(\w+)`", engine.__doc__))
+    assert named == held, named ^ held

@@ -141,7 +141,8 @@ FRESHNESS_SLA_DAYS: Mapping[tuple[str, str], int] = MappingProxyType(
 
 FRESH, STALE, BLOCKED, MISSING = "fresh", "stale", "blocked", "missing"
 STATES = (FRESH, STALE, BLOCKED, MISSING)
-#: The states that lower the grade of every figure a source feeds one step.
+#: The states that lower the grade of each line that reads a figure the source feeds:
+#: one step, once per line however many such figures it reads.
 DOWNGRADING = frozenset({STALE, BLOCKED, MISSING})
 #: The states that block a "current" claim: the card says stale, and a receipt is refused.
 BLOCKING = frozenset({BLOCKED, MISSING})
