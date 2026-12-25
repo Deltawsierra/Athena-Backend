@@ -121,3 +121,25 @@ def test_the_report_can_be_sent_again_as_the_failure_says(launch, which, monkeyp
     answer = client.post(f"/api/pentest/scans/{scan.uuid}/email/")
     assert answer.status_code == 200, answer.content
     assert sent == [[RECIPIENT]]
+
+
+@pytest.mark.parametrize("name", FAILURES)
+def test_a_report_sent_again_that_fails_is_logged_by_its_kind(launch, name, monkeypatch, caplog):
+    """The route answered the type alone, and wrote the mail server's text into the log."""
+    failure, said = FAILURES[name]
+    scan, _answer, _read = launch(_scan, ConnectionRefusedError(111, "first"))
+    caplog.clear()
+
+    def fail(self, fail_silently=False):
+        raise failure
+
+    monkeypatch.setattr(EmailMessage, "send", fail)
+    client = APIClient()
+    client.force_authenticate(scan.user)
+    answer = client.post(f"/api/pentest/scans/{scan.uuid}/email/")
+    assert answer.status_code == 502, answer.content
+    assert type(failure).__name__ in answer.json()["error"]
+    assert str(scan.uuid) in caplog.text and said in caplog.text and type(failure).__name__ in caplog.text
+    # The record's traceback is text too.
+    shown = answer.content.decode() + caplog.text
+    assert [leaked for leaked in LEAKED if leaked in shown] == []
