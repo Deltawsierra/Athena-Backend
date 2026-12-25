@@ -116,6 +116,9 @@ def test_an_open_insert_of_an_assurance_record_holds_back_no_stop(table, monkeyp
         assert _locks(dep), f"an open insert of a {table.__name__} holds its deployment's row"
     assert table.objects.count() == before + 1
     client = _client_for(dep.owner)
+    # The first request of a process loads the URL configuration, half a second of processor
+    # and seconds on a busy machine. Made here, so that what is timed is the stop.
+    assert client.get(f"/api/assurance/deployments/{dep.uuid}/").status_code == 200
     pressed = {
         "a pause": lambda: client.post(f"/api/assurance/deployments/{dep.uuid}/recompute/", {"paused": True}, format="json"),
         "a take-down": lambda: client.post(
