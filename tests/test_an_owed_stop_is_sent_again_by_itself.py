@@ -260,6 +260,72 @@ def test_a_late_answer_that_it_is_owed_is_not_written_over_a_stop_that_landed(en
     assert (reading["state"], reading["detail"]) == ("delivered", "In force.")
 
 
+# ------------------------------------------------------------------ a clock that is set
+
+
+class _Clock:
+    """The keeper's clock, ``moved`` from the real one."""
+
+    def __init__(self):
+        self.moved = timedelta()
+
+    def now(self):
+        return timezone.now() + self.moved
+
+
+@pytest.fixture()
+def clock(monkeypatch):
+    set_clock = _Clock()
+    monkeypatch.setattr(owed_stops, "timezone", set_clock)
+    return set_clock
+
+
+@pytest.mark.parametrize("hours", [-1, 1], ids=["back an hour", "forward an hour"])
+def test_a_clock_that_is_set_neither_holds_a_stop_nor_rushes_it(engine, clock, keeper, hours):  # noqa: F811
+    """The next try is a time of day. Set back after a try, it lay an hour ahead and the
+    Stop waited for it; and a Stop asked "in the future" was tried again every second."""
+    times = []
+
+    def abort(h, body):
+        times.append(time.monotonic())
+        status, said, headers = answers[0]
+        return h.answer(status, {"run_id": "run-1", **said}, headers=headers)
+
+    answers = [DOWN]
+    engine.abort = abort
+    scan = _owed_scan()
+    _until("two tries", lambda: len(times) >= 2)
+
+    clock.moved = timedelta(hours=hours)
+    before, set_at = len(times), time.monotonic()
+    _until("a try after the clock was set", lambda: len(times) > before, within=5)
+    _until("four more", lambda: len(times) >= before + 5)
+    after = [when for when in times if when > set_at]
+    waits = [later - earlier for earlier, later in zip(after[1:], after[2:], strict=False)]
+    assert all(wait > 0.6 for wait in waits), waits
+
+    answers[0] = LANDED
+    _until("the Stop landed", lambda: _delivered(scan), within=5)
+
+
+def test_a_next_try_this_rule_never_wrote_is_due_now(clock):
+    """Further ahead than the longest wait: the clock was set back since it was written."""
+    now = clock.now()
+    longest = timedelta(seconds=owed_stops.LONGEST_WAIT_SECONDS)
+    waits, far = _owed_scan("waits"), _owed_scan("far")
+    PentestScan.objects.filter(pk=waits.pk).update(stop_next_try_at=now + longest)
+    PentestScan.objects.filter(pk=far.pk).update(stop_next_try_at=now + longest + timedelta(seconds=1))
+    assert [row[0] for row in owed_stops._due(now)] == [far.pk]
+
+
+@pytest.mark.parametrize(
+    ("owed_for", "waits"), [(0, 1), (1.5, 1.5), (20, 20), (3600, 30), (-0.2, 1), (-20, 20), (-3600, 30)]
+)
+def test_the_next_wait_is_within_its_bounds_whichever_way_the_clock_was_set(owed_for, waits):
+    now = timezone.now()
+    assert owed_stops._next_try(now - timedelta(seconds=owed_for), now) == now + timedelta(seconds=waits)
+
+
 # ------------------------------------------------------------- a database not readable
 
 
