@@ -33,7 +33,7 @@ The honesty discipline the assurance layer holds everywhere is enforced here:
 - **An answer that is only part of the whole is never a pass.** Pages are followed to
   the end where the answer says how (:mod:`.pages`), within the one bound a look for an
   issue has (:class:`~assurance.connectors.base.PageBound`), shared by the domain's
-  reads. An answer that says there is more and was not read to the end, for whatever
+  reads, and each fetch ends at one deadline over all its pages. An answer that says there is more and was not read to the end, for whatever
   reason, turns a pass into ``unknown``, saying how much was read and why no more; a
   gap seen on the part that was read stays a gap, and says that there may be more.
 - **What could not be judged is counted, and never a pass.** A list that is null or
@@ -62,13 +62,15 @@ from __future__ import annotations
 
 from abc import ABC
 from dataclasses import dataclass, field
+import copy
+import time
 from collections import Counter
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 # Reuse — never redefine — the risk-band vocabulary and the evidence taxonomy.
 from ..capability import RISK_BASELINE, RISK_ELEVATED, RISK_HIGH, _RISK_ORDER, _max_risk
-from ..connectors.base import DEFAULT_DEADLINE_SECONDS, PageBound
+from ..connectors.base import DEFAULT_DEADLINE_SECONDS, DeadlineExceeded, PageBound, RequestsTransport
 from ..models import EvidenceClass, evidence_strength
 from . import pages
 
@@ -126,8 +128,11 @@ class RequestsFetcher:
     builds it and passes it to a *configured* domain** — an unconfigured domain
     short-circuits in :meth:`PostureAssessment.assess` before any fetcher is
     touched. It carries a (connect, read) timeout so a hung upstream cannot pin a
-    worker, mirroring the connector transport. No base URL lives here: the URL is
-    always the one a domain formats from its injected config.
+    worker, mirroring the connector transport, and the transport's own total limit
+    (``ASSURANCE_CONNECTOR_DEADLINE_SECONDS``): one fetch, over all its pages
+    (:meth:`until`), ends there, name resolution included, however slowly the source
+    answers. No base URL lives here: the URL is always the one a domain formats from
+    its injected config.
 
     A per-tenant :class:`~assurance.models.PostureBinding` supplies the base URL and
     the read-credential (as an ``Authorization`` header) for a configured domain;
@@ -136,10 +141,23 @@ class RequestsFetcher:
     """
 
     def __init__(self, base_url: str | None = None, headers: dict | None = None,
-                 timeout: tuple[float, float] = (3.05, 10.0)) -> None:
+                 timeout: tuple[float, float] = (3.05, 10.0), deadline: float | None = None) -> None:
         self.base_url = base_url
         self.headers = headers or {}
         self.timeout = timeout
+        if deadline is None:
+            from ..dispatch import connector_deadline
+
+            deadline = connector_deadline()
+        self.deadline = deadline
+        self.ends: float | None = None
+
+    def until(self, ends: float) -> RequestsFetcher:
+        """This fetcher for one fetch: every page of it is answered by ``ends``, on the
+        monotonic clock, or not at all."""
+        one = copy.copy(self)
+        one.ends = ends
+        return one
 
     def fetch(self, resource: str, *, params: dict | None = None) -> Response:
         # Imported lazily so merely importing this package pulls in no HTTP client
@@ -151,7 +169,13 @@ class RequestsFetcher:
 
         base = (self.base_url or "").rstrip("/")
         url = f"{base}/{resource.lstrip('/')}" if base else resource
-        return outbound.get(url, headers=self.headers, params=params, timeout=self.timeout)
+        left = self.deadline if self.ends is None else self.ends - time.monotonic()
+        if left <= 0:
+            raise DeadlineExceeded("no time was left for this page")
+        # The connectors' transport stops waiting at the limit wherever the call is, a name
+        # that does not resolve included; ``total=`` shuts the call's sockets down at it.
+        return RequestsTransport(self.timeout, left).within_deadline(
+            outbound.get, url, headers=self.headers, params=params, timeout=self.timeout, total=left)
 
 
 # ---------------------------------------------------------------------------
@@ -547,7 +571,9 @@ class PostureAssessment(ABC):
         that resource, so its checks read ``unknown`` rather than crashing.
 
         The first page of every resource is read whatever the others took; the pages
-        after it share one :class:`~assurance.connectors.base.PageBound`."""
+        after it share one :class:`~assurance.connectors.base.PageBound`. Each resource's
+        fetch ends at its own deadline of the bound's seconds, so the whole read takes at
+        most that for each resource."""
         bound = PageBound(float(getattr(fetcher, "deadline", DEFAULT_DEADLINE_SECONDS) or DEFAULT_DEADLINE_SECONDS))
         data: dict[str, Any] = {}
         partial: dict[str, str] = {}
@@ -577,10 +603,16 @@ class PostureAssessment(ABC):
 
     def _fetch_one(self, fetcher: Fetcher, resource: str, bound: PageBound) -> tuple[Any, str]:
         """``(body, why)``: every page of ``resource`` that was read, as one answer, and why
-        that is not the whole, or blank when nothing says there is more."""
+        that is not the whole, or blank when nothing says there is more. All its pages
+        are one fetch with one deadline, the bound's seconds from here."""
+        ends = time.monotonic() + bound.seconds
+        until = getattr(fetcher, "until", None)
+        fetcher = until(ends) if callable(until) else fetcher
         first = self._resource_params(resource)
         read = self._fetch_page(fetcher, resource, first)
         bound.pages += 1
+        if read is None and time.monotonic() >= ends:
+            return None, f"the read stopped at its limit of time ({bound.seconds:g} seconds) before the first page was answered"
         if read is None or not isinstance(read[0], dict):
             return (None if read is None else read[0]), ""
         body, last = pages.opened(read[0]), read[1]
@@ -590,18 +622,21 @@ class PostureAssessment(ABC):
             much = "only the first page was read" if count == 1 else f"only the first {count} pages were read"
             return body, f"{much}: {why}"
 
+        stopped = (f"the read stopped at its limit of pages or of time ({bound.seconds:g} seconds), "
+                   "and the answer says there is more")
         while last.more:
             if last.follow is None:
                 return part("the answer says there is more, and not in a way this read can follow")
             params = {**(first or {}), **last.follow}
             if params in asked:
                 return part("the answer names a page that was already read as the next one")
-            if bound.reached():
-                return part(f"the read stopped at its limit of pages or of time ({bound.seconds:g} seconds), "
-                            "and the answer says there is more")
+            if bound.reached() or time.monotonic() >= ends:
+                return part(stopped)
             asked.append(params)
             read = self._fetch_page(fetcher, resource, params)
             bound.pages += 1
+            if read is None and time.monotonic() >= ends:
+                return part(stopped)
             if read is None or not isinstance(read[0], dict):
                 return part("the answer says there is more, and the next page could not be read")
             if not pages.join(body, read[0], count):

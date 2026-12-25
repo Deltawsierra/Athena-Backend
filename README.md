@@ -2637,7 +2637,8 @@ past that nothing recorded is started now, and the next sweep starts it. A dispa
 the stop could not record is started past that bound, but never past twice it.
 `ASSURANCE_DISPATCH_SWEEP_SECONDS` (default 300; `0` off).
 `ASSURANCE_CONNECTOR_DEADLINE_SECONDS` (default 30) bounds each connector request in
-total, including name resolution. A value that is not a number fails
+total, including name resolution, and each fetch of a posture read over all its pages:
+one that runs out reads unknown. A value that is not a number fails
 `manage.py check` (`assurance.E303`), is logged once at start, and the default is
 used. `ASSURANCE_AUTO_DISPATCH_ENABLED=False` stops all of it without dropping
 anything owed.
