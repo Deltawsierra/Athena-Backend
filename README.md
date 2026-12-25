@@ -309,7 +309,14 @@ account at once -- identical in the parameters the view reads, whatever else the
 query string carries -- share one computation; reads of different engines do
 not. The state view waits for the engine's live state
 `FAILSAFE_STATE_ENGINE_SECONDS` (default 2) at most, and reads at most 64 KiB of
-the engine's answer; a longer answer reads as not reported. Two operators signing
+the engine's answer; a longer answer reads as not reported. Beside that state it shows
+`engine_hold`, because an engine can hold itself and take no work while its state reads
+`running`: at start-up, until the stops in force are back and the control plane has
+answered, and for a terminate its operators signed that it can no longer apply.
+`engine_hold.said` is `held` (`waiting` names each condition, with the engine's own
+reason), `not_held` only where the engine says so in full, or `not_said` for an engine
+that could not be asked, one from before the field, or an answer that cannot be read.
+Nothing here decides anything from the state or the hold. Two operators signing
 one command at once both count: each signature is added to the command as it is at
 that moment, under the write lock.
 
@@ -494,7 +501,7 @@ over 1 MiB is refused 413 by its size, and the read is bounded at one byte past 
 cap whatever size the file says; a file of a type that is not a log's (image, PDF,
 archive) or whose first 8 KiB holds a NUL byte (a UTF-16 file, a binary) is refused
 415. A browser sends a `.log` file as `application/octet-stream` and `text/*` is
-accepted, so the Investigations page's file input is unchanged. A refused file is not
+accepted, so the Log Analysis page's file input is unchanged. A refused file is not
 sent to the engine, not recorded, and not quoted in the answer or the log. Django
 still receives and parses a multipart body before the view runs (above its in-memory
 upload limit that goes to a temporary file, not to memory); a web server in front that
@@ -2295,7 +2302,9 @@ its own and names each one, with the reason:
   sends a byte inside every read timeout, reads `unknown` inside the bound. The ask
   runs on a thread of its own, one at a time: a dripped body is cut off at 1.5 s, and
   while a dripped status line or headers hold that thread, the check answers at once
-  without asking again;
+  without asking again. An engine that holds itself and takes no work answers
+  `/health` all the same, so it reads `ok` here: the failsafe state view's
+  `engine_hold` shows the hold;
 - **Mythos-Core**: the modules this backend loads import, and its word for unknown
   is still `unknown`.
 
@@ -2396,8 +2405,13 @@ overrides only the database, mail and throttling. The engine contract tests in
 `CYBERENGINE_OPERATOR_KEY` are set, because they need a live engine.
 
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
-`refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts` and
-`page-data.test.ts`, all in `frontend/src/lib/`.
+`refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts`,
+`measured.test.ts`, `views.test.ts`, `scan-history.test.ts`, `cve-result.test.ts`,
+`example-figures.test.ts`, `controls.test.ts`, `scan-actions.test.ts` and
+`fixed-words.test.ts`, all in `frontend/src/lib/`.
+`tests/fixtures/console/` holds what the routes the console reads really answer:
+`tests/test_the_console_reads_what_the_routes_answer.py` compares it with the routes, and
+the console's tests read it, so a changed serializer fails until the console reads it.
 
 ### SPINE's query paths: the golden output and the database-size guard
 
@@ -2806,11 +2820,22 @@ What the launch's answer records on the scan:
 
 `unknown` is never `failed`: the engine may have started a run, and a failure would
 license launching it again. The launch answers it 202 with `status: "unknown"` and
-the reason. (The Penetration Testing page shows any 202 as still running; it does not
-read `status` yet.) An unknown scan is not ingested and has no report.
+the reason. The Penetration Testing page tells any 202 by its `status` and `detail`, and
+shows the state the scans list gives, never a stage or a percentage. An unknown scan is
+not ingested and has no report.
 
-It is reconciled by `POST /api/pentest/scans/<uuid>/reconcile/`: the same launch,
-sent again with the same key.
+A failure is told by its KIND, in this service's words, wherever it is told: a failed
+launch's 502 (`error`, `kind`, `engine_status`) and its scan's `error_message`, the
+`detail` of a launch still running and of a collect that could not read the run, and the
+gate's report in the 409 of a launch it held (`assurance.kind`,
+`assurance.engine_status`). An engine that refused because it is paused, stood down,
+terminated or holding itself is said to be. The engine's own text, which can carry its
+address, a traceback or a proxy's page, is not answered, stored or logged. Of a run's own
+record, why it was stopped is still said, and why it failed is said by the error's type.
+
+It is reconciled by `POST /api/pentest/scans/<uuid>/reconcile/` (on the Penetration
+Testing page, "Ask the engine what became of it"): the same launch, sent again with the
+same key.
 
 - The engine replays the first launch's answer: its run is adopted and read as it
   stands now -- `pending` while it runs, `completed` with its findings and report,
@@ -2930,6 +2955,11 @@ The launch waited for the run in full: the engine held it inline for 20 s
 got the run's id back. Nothing collected a scan whose run outlasted that wait: it stayed
 `pending` with no verdict, no ingest, no report and no mail.
 
+`POST /api/pentest/scan/` reads `url`, `consent`, `engagement_id`, `recipient_email` and
+`wait_seconds`. The engine takes no scan type, page limit or list of further targets for a
+scan, so the route has no field for one: a body that names one is launched as if it did not,
+and the Penetration Testing page no longer offers them.
+
 **`wait_seconds`** on `POST /api/pentest/scan/` is optional: a number of seconds from 0
 to `SCAN_COLLECT_SECONDS`, how long the launch waits for the run in all. The engine is
 asked to hold the launch inline for the smaller of it and 20 s, and the run is collected
@@ -2953,7 +2983,7 @@ reconcile is the only route that does, for an `unknown` launch on an operator's 
 | not done, or done in a state this backend does not read | `pending`, untouched | 202 `{scan_id, status, engine_run_id, detail: "still running"}` |
 | `completed` | the launch's own completion: the refusal check, the engagement re-authorised under its lock, `completed` with its verdict (the assurance ingest fires on commit), the report rendered, and mailed if the launch named a recipient | 200, the scan as detail serves it |
 | `aborted` (stopped on the engine) | **`stopped`**: `error_message` "Stopped on the engine: <reason>", what the run had when it stopped kept in `engine_response`, no verdict, nothing ingested, no report, no mail | 200 |
-| `failed` | `failed`: "Failed on the engine: <error>", the partial result kept | 200 |
+| `failed` | `failed`: "Failed on the engine (<the error's type>). The engine's own log says why.", the partial result kept | 200 |
 | the engine's own 404 (`No such scan run`) | `failed`: "the engine has no run <id>" | 200 |
 | unreachable, any other status, an unreadable body, a 404 anything else wrote | `pending`, untouched | 503 `{detail}` |
 | the scan is not `pending`, or names no run | unchanged | 409 `{detail, status}` |

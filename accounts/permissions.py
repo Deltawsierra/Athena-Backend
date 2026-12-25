@@ -16,16 +16,6 @@ class IsAdmin(IsAuthenticatedWithRole):
         return super().has_permission(request, view) and request.user.is_admin
 
 
-class IsAnalyst(IsAuthenticatedWithRole):
-    def has_permission(self, request, view):
-        return super().has_permission(request, view) and request.user.is_analyst
-
-
-class IsViewer(IsAuthenticatedWithRole):
-    def has_permission(self, request, view):
-        return super().has_permission(request, view) and request.user.is_viewer
-
-
 class IsAdminOrAnalyst(IsAuthenticatedWithRole):
     def has_permission(self, request, view):
         return (

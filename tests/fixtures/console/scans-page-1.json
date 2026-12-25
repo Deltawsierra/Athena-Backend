@@ -1,0 +1,75 @@
+{
+  "count": 5,
+  "next": "http://testserver/api/pentest/scans/?page=2",
+  "previous": null,
+  "results": [
+    {
+      "uuid": "00000000-0000-0000-0000-000000000005",
+      "target_url": "https://[withheld]@app.customer.example/login",
+      "consent": true,
+      "status": "pending",
+      "verdict": null,
+      "verdict_label": null,
+      "created_at": "2026-01-05T14:00:00Z",
+      "collected_at": null,
+      "engine_run_id": "run-5",
+      "stop": {
+        "state": "owed",
+        "requested_at": "2026-01-05T15:00:00Z",
+        "delivered_at": null,
+        "detail": "The engine could not be reached."
+      },
+      "pdf_url": null,
+      "email_sent": false,
+      "error_message": null,
+      "engagement": null
+    },
+    {
+      "uuid": "00000000-0000-0000-0000-000000000004",
+      "target_url": "https://app.customer.example/login",
+      "consent": true,
+      "status": "unknown",
+      "verdict": null,
+      "verdict_label": null,
+      "created_at": "2026-01-05T13:00:00Z",
+      "collected_at": null,
+      "engine_run_id": null,
+      "stop": null,
+      "pdf_url": null,
+      "email_sent": false,
+      "error_message": "No answer the engine wrote came back, so whether this started anything is unknown.",
+      "engagement": {
+        "id": 42,
+        "name": "Spring test",
+        "client_name": "Customer plc",
+        "status": "running"
+      }
+    },
+    {
+      "uuid": "00000000-0000-0000-0000-000000000003",
+      "target_url": "https://app.customer.example/login",
+      "consent": true,
+      "status": "stopped",
+      "verdict": null,
+      "verdict_label": null,
+      "created_at": "2026-01-05T12:00:00Z",
+      "collected_at": "2026-01-05T13:00:00Z",
+      "engine_run_id": "run-3",
+      "stop": {
+        "state": "delivered",
+        "requested_at": "2026-01-05T12:00:00Z",
+        "delivered_at": "2026-01-05T12:00:00Z",
+        "detail": "The engine is stopping run run-3."
+      },
+      "pdf_url": null,
+      "email_sent": false,
+      "error_message": "Stopped on the engine: stopped by an operator",
+      "engagement": {
+        "id": 42,
+        "name": "Spring test",
+        "client_name": "Customer plc",
+        "status": "running"
+      }
+    }
+  ]
+}

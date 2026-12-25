@@ -255,7 +255,7 @@ def test_mark_stopped_keeps_no_verdict_and_says_the_reason_with_the_target_s_log
 # ===========================================================================
 
 
-def test_a_collect_of_a_run_that_failed_on_the_engine_records_failed_with_its_error(
+def test_a_collect_of_a_run_that_failed_on_the_engine_records_failed_with_the_type_of_its_error(
         engine, django_capture_on_commit_callbacks):
     client, scan, run_id, _launched = _pending_scan(engine, recipient=RECIPIENT)
     _end(engine, run_id, "failed", error="OperationalError: database is locked", result=copy.deepcopy(PARTIAL))
@@ -266,7 +266,7 @@ def test_a_collect_of_a_run_that_failed_on_the_engine_records_failed_with_its_er
     assert response.status_code == 200, response.content
     scan.refresh_from_db()
     assert response.json()["status"] == scan.status == PentestScan.STATUS_FAILED
-    assert scan.error_message == "Failed on the engine: OperationalError: database is locked"
+    assert scan.error_message == "Failed on the engine (OperationalError). The engine's own log says why."
     assert scan.verdict is None and scan.engine_response == PARTIAL
     assert Deployment.objects.count() == 0 and Finding.objects.count() == 0
     assert mail.outbox == [] and engine.rendered == []

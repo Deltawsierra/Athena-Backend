@@ -190,9 +190,12 @@ def check(client: CyberEngineClient | None = None,
         # An engine that cannot answer is not an engine that answered yes.
         # In every mode this holds the launch (`_raise_if_enforcing`): a scan is
         # an effect, and an effect whose gate could not be asked fails closed.
-        report["error"] = str(exc)
+        # By its kind and status, in our words: this report is answered in the 409 and
+        # kept on the scan, and the exception's message is the engine's address and body.
+        report["error"] = exc.told
+        report["kind"], report["engine_status"] = exc.kind, exc.status
         report["verdict"] = "unknown"
-        report["detail"] = f"the engine could not be asked: {exc}"
+        report["detail"] = f"the engine could not be asked: {exc.told}"
         _store(key, report, now)
         _raise_if_enforcing(report)
         return report
@@ -336,7 +339,9 @@ def _attest_routes(client, deployment, tenant_id=None) -> dict[str, Any]:
                     "name": name,
                     "url": url,
                     "verdict": ATTEST_UNOBSERVABLE,
-                    "detail": f"the engine could not measure this route: {exc}",
+                    "detail": f"the engine could not measure this route: {exc.told}",
+                    "kind": exc.kind,
+                    "engine_status": exc.status,
                     "blocking": [],
                     "advisory": [],
                 }

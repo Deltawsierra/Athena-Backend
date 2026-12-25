@@ -1083,8 +1083,18 @@ class Unknown(models.Model):
     why_it_matters = models.TextField(blank=True)
     evidence_needed = models.TextField(blank=True)
 
+    # The grade shown: the machine's, until a person sets one, and then theirs.
     deployment_impact = models.CharField(
         max_length=16, choices=Impact.choices, default=Impact.MEDIUM
+    )
+    # Whether a person set the grade above. A re-derive writes it only where this is
+    # not True. Null is "not recorded": the row is from before this was kept, or nothing
+    # said when it was made.
+    impact_set_by_person = models.BooleanField(null=True, blank=True, default=None)
+    # The machine's own grade, refreshed by every derive whoever set the one shown. Null
+    # where no machine has graded the gap since this was kept, as with one raised by hand.
+    machine_impact = models.CharField(
+        max_length=16, choices=Impact.choices, null=True, blank=True, default=None
     )
     status = models.CharField(
         max_length=24, choices=Status.choices, default=Status.OPEN, db_index=True

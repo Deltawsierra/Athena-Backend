@@ -13,8 +13,6 @@ import { engagementsFrom, scanRequest } from "./scan-request.ts";
 const FORM = {
   url: "https://app.customer.example/",
   consent: true,
-  scanType: "quick",
-  maxPages: "3",
   recipientEmail: "",
   engagementId: "42",
 };
@@ -25,8 +23,6 @@ test("the request names the engagement the operator chose", () => {
   assert.deepEqual(built.request, {
     url: "https://app.customer.example/",
     consent: true,
-    scan_type: "quick",
-    max_pages: 3,
     recipient_email: undefined,
     engagement_id: 42,
   });
@@ -69,4 +65,17 @@ test("the page reads the engagements and sends what scanRequest built", () => {
   const page = readFileSync(new URL("../pages/pentest.tsx", import.meta.url), "utf8");
   assert.ok(page.includes('"/api/pentest/engagements/"'), "the page never reads the engagements");
   assert.ok(/scanRequest\(\{/.test(page), "the page builds its launch without scanRequest");
+});
+
+test("the page shows no control for a setting the engine does not take", () => {
+  // A scan type, a page limit and a list of further targets were shown. The backend read
+  // none of them and the engine takes none, so a scan ran the same whatever they said.
+  const page = readFileSync(new URL("../pages/pentest.tsx", import.meta.url), "utf8");
+  for (const gone of ["scan-type-", "input-max-pages", "textarea-ai-targets", "scanType", "maxPages", "aiTargets"]) {
+    assert.ok(!page.includes(gone), `the page still has ${gone}`);
+  }
+  // What the form asks for is what is sent.
+  for (const shown of ["input-target-url", "select-engagement", "input-recipient-email", "checkbox-consent"]) {
+    assert.ok(page.includes(shown), `the page lost ${shown}`);
+  }
 });

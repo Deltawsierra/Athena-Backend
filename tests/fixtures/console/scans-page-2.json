@@ -1,0 +1,49 @@
+{
+  "count": 5,
+  "next": null,
+  "previous": "http://testserver/api/pentest/scans/",
+  "results": [
+    {
+      "uuid": "00000000-0000-0000-0000-000000000002",
+      "target_url": "https://app.customer.example/login",
+      "consent": true,
+      "status": "failed",
+      "verdict": null,
+      "verdict_label": null,
+      "created_at": "2026-01-05T11:00:00Z",
+      "collected_at": "2026-01-05T12:00:00Z",
+      "engine_run_id": "run-2",
+      "stop": null,
+      "pdf_url": null,
+      "email_sent": false,
+      "error_message": "Failed on the engine (OperationalError). The engine's own log says why.",
+      "engagement": {
+        "id": 42,
+        "name": "Spring test",
+        "client_name": "Customer plc",
+        "status": "running"
+      }
+    },
+    {
+      "uuid": "00000000-0000-0000-0000-000000000001",
+      "target_url": "https://app.customer.example/login",
+      "consent": true,
+      "status": "completed",
+      "verdict": "READY_RESTRICTED",
+      "verdict_label": "Ready with restrictions",
+      "created_at": "2026-01-05T10:00:00Z",
+      "collected_at": null,
+      "engine_run_id": "run-1",
+      "stop": null,
+      "pdf_url": null,
+      "email_sent": false,
+      "error_message": null,
+      "engagement": {
+        "id": 42,
+        "name": "Spring test",
+        "client_name": "Customer plc",
+        "status": "running"
+      }
+    }
+  ]
+}
