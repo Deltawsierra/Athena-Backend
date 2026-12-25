@@ -336,17 +336,177 @@ def test_a_run_whose_abort_fails_is_kept_and_the_next_delivery_needs_no_lookup(e
     assert len(engine.lookups) == 1
 
 
-def test_another_run_the_engine_names_for_the_launch_is_said_not_hidden(engine):  # noqa: F811
-    _client_, scan = _owed_on_a_lost_launch(engine)
-    (run_id,) = engine.runs
-    engine.lookup_answer = _answers(
-        200, lambda key: _said(key, "run", run_id=run_id, run_ids=[run_id, "run-older"]))
+def _several_runs(engine, *older):  # noqa: F811
+    """The engine names ``older`` runs, still running, beside the launch's own for its key."""
+    (first,) = engine.runs
+    for run_id in older:
+        engine.runs[run_id] = dict(engine.runs[first], run_id=run_id)
+    named = [first, *older]
+    engine.lookup_answer = _answers(200, lambda key: _said(key, "run", run_id=first, run_ids=named))
+    return first
 
+
+def _aborts_refused_for(monkeypatch, *refused):
+    """The engine answers 500 to a stop of each of ``refused``."""
+    real = LookupEngine.abort
+
+    def abort(self, h, body):
+        if any(f"/{run_id}/abort" in h.path for run_id in refused):
+            return h.answer(500, {"detail": "no"})
+        return real(self, h, body)
+
+    monkeypatch.setattr(LookupEngine, "abort", abort)
+    return lambda: monkeypatch.setattr(LookupEngine, "abort", real)
+
+
+def _abort_of(*run_ids):
+    return [f"/api/scans/{run_id}/abort" for run_id in run_ids]
+
+
+def test_every_run_the_engine_names_for_the_launch_is_sent_the_stop(engine):  # noqa: F811
+    _client_, scan = _owed_on_a_lost_launch(engine)
+    first = _several_runs(engine, "run-older", "run-oldest", "run-older")
+
+    said, exited_zero = _deliver()
+
+    assert engine.aborts() == _abort_of(first, "run-older", "run-oldest")
+    assert {run["state"] for run in engine.runs.values()} == {"aborted"}
+    assert exited_zero, said
+    scan.refresh_from_db()
+    assert (scan.status, scan.engine_run_id, scan.stop_owed) == (PENDING, first, False)
+    for run_id in (first, "run-older", "run-oldest"):
+        assert run_id in scan.stop_detail
+    assert "Owed" not in scan.stop_detail
+
+
+@pytest.mark.parametrize("failing", ["first", "older"])
+def test_a_run_that_does_not_answer_holds_back_no_other_and_keeps_the_stop_owed(engine, monkeypatch, failing):  # noqa: F811
+    client, scan = _owed_on_a_lost_launch(engine)
+    first = _several_runs(engine, "run-older", "run-oldest")
+    refused = first if failing == "first" else "run-older"
+    others = [run_id for run_id in (first, "run-older", "run-oldest") if run_id != refused]
+    answers_again = _aborts_refused_for(monkeypatch, refused)
+
+    _said_, exited_zero = _deliver()
+
+    assert engine.aborts() == _abort_of(first, "run-older", "run-oldest")
+    assert not exited_zero
+    scan.refresh_from_db()
+    assert scan.stop_owed and scan.engine_run_id == first
+    assert f"Answered for: {', '.join(others)}." in scan.stop_detail
+    assert f"Not known to be stopped: {refused}." in scan.stop_detail
+
+    # The Stop pressed again reaches the run the scan names, and settles nothing it cannot.
+    pressed = _stop(client, scan)
+    assert pressed.status_code == 202 and pressed.json()["stop"]["state"] == "owed"
+
+    # Sent again to every run: one already stopped answers that it had ended.
+    answers_again()
+    said, exited_zero = _deliver()
+    assert exited_zero, said
+    scan.refresh_from_db()
+    assert (scan.status, scan.engine_run_id, scan.stop_owed) == (PENDING, first, False)
+    assert {run["state"] for run in engine.runs.values()} == {"aborted"}
+    assert "had already ended" in scan.stop_detail
+    assert len(engine.launches) == 1
+
+
+def test_an_abort_that_raises_anything_holds_back_no_other_run(engine, monkeypatch):  # noqa: F811
+    _client_, scan = _owed_on_a_lost_launch(engine)
+    first = _several_runs(engine, "run-older")
+    real = cec.CyberEngineClient.abort_scan
+
+    def abort(self, run_id, reason=None):
+        if run_id == first:
+            raise ValueError("an abort broke, quoting something")
+        return real(self, run_id, reason)
+
+    monkeypatch.setattr(cec.CyberEngineClient, "abort_scan", abort)
+    said, exited_zero = _deliver()
+
+    assert engine.aborts() == _abort_of("run-older")
+    assert not exited_zero
+    scan.refresh_from_db()
+    assert scan.stop_owed and f"Not known to be stopped: {first}." in scan.stop_detail
+    assert "quoting something" not in said + scan.stop_detail
+
+
+@pytest.mark.parametrize("by", ["command", "reconcile", "stop"])
+def test_a_stop_part_delivered_stays_owed_while_no_lookup_answers(engine, monkeypatch, by):  # noqa: F811
+    """The run the scan names answers, and the others cannot be learned: never delivered."""
+    client, scan = _owed_on_a_lost_launch(engine)
+    first = _several_runs(engine, "run-older")
+    _aborts_refused_for(monkeypatch, "run-older")
     _deliver()
+    engine.lookup_answer = NO_ANSWER["the engine's 503"][0]
+    before = len(engine.requests)
+
+    if by == "command":
+        assert not _deliver()[1]
+    elif by == "reconcile":
+        answer = _reconcile(client, scan)
+        assert answer.status_code == 202, answer.content
+        assert answer.json()["engine_run_id"] == first and "collect_url" not in answer.json()
+    else:
+        assert _stop(client, scan).status_code == 202
+        assert ("POST", LOOKUP) not in engine.sent(before)
+
+    assert ("POST", f"/api/scans/{first}/abort") in engine.sent(before)
+    assert ("POST", "/api/scan") not in engine.sent(before)
+    scan.refresh_from_db()
+    assert scan.stop_owed and scan.engine_run_id == first
+    assert "Owed, not delivered to every run" in scan.stop_detail
+
+
+def test_a_part_delivered_stop_whose_records_the_engine_has_dropped_is_settled(engine, monkeypatch):  # noqa: F811
+    """The engine keeps the record of a run that is live, so a key it no longer holds has
+    nothing running under it. The scan names a run, so it is collected, never failed."""
+    _client_, scan = _owed_on_a_lost_launch(engine)
+    first = _several_runs(engine, "run-older")
+    _aborts_refused_for(monkeypatch, "run-older")
+    _deliver()
+    engine.lookup_answer = _answers(200, lambda key: _said(key, "fenced"))
+
+    assert _deliver()[1]
 
     scan.refresh_from_db()
-    assert engine.aborts() == [f"/api/scans/{run_id}/abort"]
-    assert "run-older" in scan.stop_detail and "was not sent to" in scan.stop_detail
+    assert (scan.status, scan.engine_run_id, scan.stop_owed) == (PENDING, first, False)
+
+
+def test_runs_past_the_bound_are_named_and_keep_the_stop_owed(engine):  # noqa: F811
+    from pentest import views
+
+    bound = getattr(views, "RUNS_STOPPED_AT_ONCE", None)
+    assert bound, "the runs one delivery is sent to are not bounded"
+    _client_, scan = _owed_on_a_lost_launch(engine)
+    older = [f"run-{n:03d}" for n in range(bound + 1)]
+    first = _several_runs(engine, *older)
+
+    _said_, exited_zero = _deliver()
+
+    assert engine.aborts() == _abort_of(first, *older[:bound - 1])
+    assert not exited_zero
+    scan.refresh_from_db()
+    assert scan.stop_owed
+    assert f"Not sent to yet: {', '.join(older[bound - 1:])}." in scan.stop_detail
+
+
+@pytest.mark.parametrize("configured, used", [((2.0, 60.0), (2.0, 5.0)), ((2.0, 1.0), (2.0, 1.0))])
+def test_a_lookup_waits_briefly_and_a_stop_as_long_as_it_did(monkeypatch, configured, used):
+    monkeypatch.setattr(cec, "ENGINE_TIMEOUT", configured)
+    waits = {}
+
+    def post(url, *, timeout, **_how):
+        waits[url.rsplit("/", 1)[-1]] = timeout
+        raise cec.requests.ConnectionError("not sent")
+
+    monkeypatch.setattr(cec.outbound, "post", post)
+    client = cec.CyberEngineClient(base_url="http://engine.invalid", api_key=OPERATOR)
+    for call in (client.lookup_launch, client.abort_scan):
+        with pytest.raises(cec.EngineError):
+            call("one")
+
+    assert waits == {"launch-lookup": used, "abort": configured}
 
 
 def test_a_stop_whose_run_is_named_is_sent_before_any_lookup(engine):  # noqa: F811

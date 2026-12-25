@@ -2837,16 +2837,23 @@ the lookup answers:
 
 | The engine says | The Stop | The scan reads |
 |---|---|---|
-| `run`, naming it | sent to that run | `pending`, with the run id |
+| `run`, naming it | sent to that run, and to any other the engine names for the key | `pending`, with the run id |
 | `no_run`: the launch was answered and registered no run | closed: nothing to stop | `failed`, with the engine's reason |
 | `fenced`: the engine holds no launch with the key, and refuses one that arrives later | closed: nothing to stop | `failed`, with the engine's reason |
 | `unknown`: the engine cannot say yet | owed, saying so | `unknown` |
 | anything else: a 503, a 404 from an engine without the route, a gateway's page, a body not marked as a lookup of this key, a timeout, no connection | owed, saying which | `unknown` |
 
 A lookup holds no lock and no transaction, and its answer is written only to a scan that
-still names no run, so a run named while it was out is sent the Stop whatever it says. A
-lookup that names more than one run for the launch sends the Stop to the first, the run
-the scan names, and `stop.detail` names the others, which it was not sent to.
+still names no run, so a run named while it was out is sent the Stop whatever it says. Its
+answer is waited for at most 5 s (or the engine client's read timeout, where shorter).
+
+When a lookup names more than one run for the launch, the first is kept on the scan and
+every one is sent the Stop, one request each, at most 10 in a delivery. A run that does
+not answer holds back no other. The Stop is delivered once all have answered; until then
+it is owed, the scan stays `unknown` with its run id, and `stop.detail` names the runs
+that answered, those not known to be stopped, and those not sent to yet.
+`deliver_owed_stops` and a reconcile look up and send to every one again; a run that had
+already ended says so, and nothing is done to it.
 
 **Migration `pentest.0019`** adds the Stop's three columns as nullable (a plain
 `ADD COLUMN` each) and the `unknown` status. Rolling it back drops the Stop record of

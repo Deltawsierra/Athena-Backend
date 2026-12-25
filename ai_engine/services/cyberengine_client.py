@@ -246,6 +246,11 @@ LAUNCH_UNKNOWN = "unknown"
 LAUNCH_FENCED = "fenced"
 LAUNCH_STATES = (LAUNCH_RUN, LAUNCH_NO_RUN, LAUNCH_UNKNOWN, LAUNCH_FENCED)
 
+#: The longest a launch lookup waits to read its answer, in seconds, or ENGINE_TIMEOUT's
+#: read limit where that is shorter: the engine answers one, or says it cannot, in under
+#: half a second, so a longer wait only holds up the next owed Stop.
+LOOKUP_READ_SECONDS = 5.0
+
 #: What ``requests`` raises before it opens any connection: nothing was sent.
 _RAISED_BEFORE_CONNECTING = (
     requests.exceptions.ConnectTimeout,
@@ -635,10 +640,11 @@ class CyberEngineClient:
             raise EngineError(f"Engine unreachable: {e}", kind=ENGINE_UNREACHABLE) from e
 
     def _send_post(self, path: str, payload: dict, headers: dict | None = None, *,
-                   logins=()) -> requests.Response:
+                   logins=(), timeout=None) -> requests.Response:
         """The engine's answer to a POST, whatever its status; raises only when there was
         none. ``headers`` are sent beside the client's own; ``logins`` (a target's, which
-        the payload carries) are quoted by no error."""
+        the payload carries) are quoted by no error. ``timeout`` is ENGINE_TIMEOUT unless
+        the caller names its own."""
         try:
             return outbound.post(
                 f"{self.base_url}{path}",
@@ -647,7 +653,7 @@ class CyberEngineClient:
                 # A connect and read pair. This was a single value of 1000 seconds,
                 # commented as preventing worker starvation, which is what it
                 # caused: one hung engine call pinned a worker for 17 minutes.
-                timeout=ENGINE_TIMEOUT,
+                timeout=ENGINE_TIMEOUT if timeout is None else timeout,
                 engine=True,
                 also_withhold=logins,
             )
@@ -1361,8 +1367,9 @@ class CyberEngineClient:
         It starts nothing: the engine reads its launch records, and where no launch
         used the key it refuses one that arrives with it later. The key goes in the
         body, never in an Idempotency-Key header. Sent as a stop is
-        (:meth:`abort_scan`): the operator key, the same time limits, one request, and
-        at most ``MAX_STOP_LANE_BODY`` of the answer read.
+        (:meth:`abort_scan`): the operator key, one request, and at most
+        ``MAX_STOP_LANE_BODY`` of the answer read; but its answer is waited for at most
+        :data:`LOOKUP_READ_SECONDS`.
 
         Returns ``{"state", "run_id", "other_run_ids", "launch_status", "detail"}``.
         ``state`` is one of :data:`LAUNCH_STATES`; ``run_id`` is the run to stop when it
@@ -1376,7 +1383,9 @@ class CyberEngineClient:
         answer can settle a Stop."""
         path = "/api/scans/launch-lookup"
         try:
-            resp = self._send_post(path, {"idempotency_key": key})
+            connect, read = ENGINE_TIMEOUT
+            resp = self._send_post(path, {"idempotency_key": key},
+                                   timeout=(connect, min(read, LOOKUP_READ_SECONDS)))
             if resp.status_code != 200:
                 raise self._refused(resp)
             body = self._read_json(resp, path, max_body=MAX_STOP_LANE_BODY)
@@ -1397,7 +1406,7 @@ class CyberEngineClient:
                 status=resp.status_code,
             )
         named = body.get("run_ids") if isinstance(body.get("run_ids"), list) else []
-        others = [other for other in map(_run_id_of, named) if other not in (None, run_id)]
+        others = [other for other in dict.fromkeys(map(_run_id_of, named)) if other not in (None, run_id)]
         status, detail = body.get("launch_status"), body.get("detail")
         return {
             "state": state,
