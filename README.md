@@ -32,8 +32,11 @@ pip install -r requirements-dev.txt      # enough to run and test the backend
 cp .env.example .env                     # then fill in DJANGO_SECRET_KEY
 export $(grep -v '^#' .env | xargs)
 python manage.py migrate
-python manage.py runserver
+python manage.py runserver               # for development only
 ```
+
+`runserver` is for development only. To serve it to anybody else, start it with
+`./serve.sh` ("Serving it", under "Before deploying").
 
 In a second terminal:
 
@@ -2896,10 +2899,41 @@ refuses `DEBUG=True`.
 Point the load balancer's readiness check at `/api/health/ready/`, and its liveness
 check at `/api/health/` ("Liveness and readiness", above).
 
-Run at least three workers, and set `WEB_CONCURRENCY` to the worker count (gunicorn
-reads it as its `--workers` default), or `ATHENA_ECONOMICS_RUN_CAP` explicitly: the
-economics run cap is derived from it, so long simulations always leave two workers
-free for a stop ("Economics runs at once: the cap", above). Unset, the cap is 1.
+### Serving it
+
+```bash
+./serve.sh
+```
+
+That is how this backend is served: gunicorn, three processes of eight threads, on
+`127.0.0.1:8000`. `ATHENA_BIND` moves it, `WEB_CONCURRENCY` sets the number of
+processes, and a proxy that ends TLS stands in front, since it speaks plain HTTP/1.1.
+It runs on Linux.
+
+Serve it no other way: what is said of a stop in this document holds for a stop that has
+reached a thread, and `serve.sh` is what sees that it does, however many callers there are
+and however slowly they send. What it does for that:
+
+- a thread is given a whole request. A request's head has 10 s and 16 KiB, and a body of
+  up to 64 KiB is collected first, within 30 s. A larger one is read only from a caller
+  with a known key;
+- two threads of each process are kept for stops, and a stop goes first. Which request is
+  one is told by `safety/serving.py`, by the judgement the gateway makes
+  (`safety/stops.py`). It is an order and no permission;
+- past 1,000 connections in a process, the one open longest that has shown no known key is
+  closed. The log says how many were closed, why, and where most came from;
+- a request that finds no thread for 30 s is answered 503. A stop never is;
+- nothing a process writes is waited for by its requests, and there is no access log.
+
+A browser session of the admin site is not a known key here, so its requests wait behind
+the others when threads are short, and it cannot send a body of more than 64 KiB.
+
+The worker (`mythos_core.served_connections`) is written for the gunicorn version
+`requirements.txt` pins, and a test fails when the two part.
+
+Run at least three processes, as `serve.sh` does: the economics run cap is derived from
+`WEB_CONCURRENCY`, or set `ATHENA_ECONOMICS_RUN_CAP` explicitly ("Economics runs at once:
+the cap", above).
 
 ## Connector dispatch that a stop owes
 

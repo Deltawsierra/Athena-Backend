@@ -5994,8 +5994,9 @@ stop included, wherever the host runs three workers or more. Below three it is 1
 least that still lets economics run: one run can then take the only spare worker. A
 server that also runs threads per worker (`gunicorn --threads`) serves
 `workers x threads` requests at once; set `ATHENA_ECONOMICS_RUN_CAP` to that less two.
-This repository holds no Procfile, gunicorn configuration, Dockerfile or Fly
-configuration, so the worker count is taken from the environment, never assumed.
+`serve.sh` starts gunicorn with three processes of eight threads unless
+`WEB_CONCURRENCY` says otherwise, and keeps two threads of each for stops whatever this
+cap is. The worker count is taken from the environment, never assumed.
 
 ### 32.4 Safety
 
