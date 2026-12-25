@@ -1,0 +1,110 @@
+"""
+The answers the console is tested against are the ones these routes give.
+
+The Penetration Testing page read the scans list as a bare array of ``{id, target, date}``.
+The route answers a page, ``{count, next, previous, results}``, of ``{uuid, target_url,
+created_at, ...}`` rows, so the page could list none of them, and its tests agreed with it
+because they were written against the same made-up shape.
+
+``tests/fixtures/console/`` holds what the routes really answer. This test asks each route
+and compares; the console's own tests (``npm test``) read the same files. A serializer that
+changes fails here, and the file it then needs fails the console until it reads it.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+
+import pytest
+from django.contrib.auth import get_user_model
+from rest_framework.test import APIClient
+
+from pentest.models import Engagement, PentestScan
+
+pytestmark = pytest.mark.django_db
+
+SAMPLES = Path(__file__).resolve().parent / "fixtures" / "console"
+START = datetime(2026, 1, 5, 9, 0, tzinfo=UTC)
+
+
+@pytest.fixture
+def analyst():
+    User = get_user_model()
+    return User.objects.create_user("analyst", password=None, role=User.Roles.ANALYST)
+
+
+@pytest.fixture
+def client(analyst):
+    client = APIClient()
+    client.force_authenticate(analyst)
+    return client
+
+
+def _the_samples_are(tmp_path, **served):
+    """Each body in ``served`` is the one held under its name (``_`` for ``-``)."""
+    drifted = []
+    for name, body in served.items():
+        sample = SAMPLES / f"{name.replace('_', '-')}.json"
+        now = tmp_path / sample.name
+        now.write_text(json.dumps(body, indent=2) + "\n", encoding="utf-8")
+        if not sample.exists() or json.loads(sample.read_text(encoding="utf-8")) != body:
+            drifted.append(f"{now} -> {sample}")
+    assert drifted == [], (
+        "These routes no longer answer what the console is tested against. Copy each answer over its "
+        "sample, then run npm test and make the console read it."
+    )
+
+
+def _read(client, path):
+    answer = client.get(path)
+    assert answer.status_code == 200, answer.content
+    return answer.json()
+
+
+def _scan(analyst, engagement, number, **values):
+    """Scan ``number``, created that many hours after ``START``."""
+    created = START + timedelta(hours=number)
+    scan = PentestScan.objects.create(
+        uuid=uuid.UUID(int=number), user=analyst, engagement=engagement, consent=True,
+        **{"target_url": "https://app.customer.example/login", **values})
+    # Past auto_now_add, and past what each mark_* would stamp.
+    PentestScan.objects.filter(pk=scan.pk).update(created_at=created)
+    return scan
+
+
+def test_the_scans_list(analyst, client, settings, tmp_path):
+    """Every state a scan is listed in, over two pages: the newest first."""
+    settings.REST_FRAMEWORK = {**settings.REST_FRAMEWORK, "PAGE_SIZE": 3}
+    engagement = Engagement.objects.create(
+        pk=42, created_by=analyst, name="Spring test", client_name="Customer plc", status="running",
+        scope_hosts=["customer.example"])
+    S = PentestScan
+    _scan(analyst, engagement, 1, status=S.STATUS_COMPLETED, verdict=S.VERDICT_READY_RESTRICTED,
+          engine_response={"results": [{"type": "xss", "severity": "medium"}]}, engine_run_id="run-1")
+    _scan(analyst, engagement, 2, status=S.STATUS_FAILED, engine_run_id="run-2", collected_at=START + timedelta(hours=3),
+          error_message="Failed on the engine (OperationalError). The engine's own log says why.")
+    _scan(analyst, engagement, 3, status=S.STATUS_STOPPED, engine_run_id="run-3", collected_at=START + timedelta(hours=4),
+          stop_requested_at=START + timedelta(hours=3), stop_delivered_at=START + timedelta(hours=3),
+          stop_detail="The engine is stopping run run-3.", error_message="Stopped on the engine: stopped by an operator")
+    _scan(analyst, engagement, 4, status=S.STATUS_UNKNOWN,
+          error_message="No answer the engine wrote came back, so whether this started anything is unknown.")
+    _scan(analyst, None, 5, status=S.STATUS_PENDING, engine_run_id="run-5", stop_requested_at=START + timedelta(hours=6),
+          stop_detail="The engine could not be reached.", target_url="https://scanner:pw@app.customer.example/login")
+
+    first, second = _read(client, "/api/pentest/scans/"), _read(client, "/api/pentest/scans/?page=2")
+    assert first["next"] and second["previous"], "one page: the samples would not show how another is named"
+    _the_samples_are(tmp_path, scans_page_1=first, scans_page_2=second)
+
+
+def test_the_engagements_list(analyst, client, tmp_path):
+    for number, status in ((42, "running"), (43, "planned")):
+        Engagement.objects.create(
+            pk=number, created_by=analyst, name=f"Test {number}", client_name="Customer plc", status=status,
+            scope_hosts=["customer.example"], testing_window_start=START, testing_window_end=START + timedelta(days=30))
+    Engagement.objects.update(created_at=START, updated_at=START)
+    rows = _read(client, "/api/pentest/engagements/")
+    assert {row.pop("created_by") for row in rows} == {analyst.pk}  # this database's own number
+    _the_samples_are(tmp_path, engagements=rows)
