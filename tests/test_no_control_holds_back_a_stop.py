@@ -835,6 +835,7 @@ DIRECTION = [
 ]
 
 
+@pytest.mark.django_db  # a smaller scope is told by the engagement's own
 @pytest.mark.parametrize(("method", "path", "body", "expected"), DIRECTION,
                          ids=[f"{m}-{p.split('/')[3]}-{i}" for i, (m, p, *_) in enumerate(DIRECTION)])
 def test_each_predicate_is_exactly_stop_direction(method, path, body, expected):
@@ -1336,6 +1337,7 @@ def _engine_answers(payload=None, raw=None):
     return mock.Mock(side_effect=answer)
 
 
+@pytest.mark.django_db  # a smaller scope is told by the engagement's own
 @pytest.mark.parametrize("sample", NOT_STOP_REQUESTS, ids=[s[0] for s in NOT_STOP_REQUESTS])
 def test_the_same_routes_are_still_enforced_when_the_request_is_not_a_stop(configure, sample):
     """The exemption is the stop set and no wider. Round 1 let every one of the
