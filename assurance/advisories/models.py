@@ -149,8 +149,8 @@ class AdvisoryReading(AdvisoryRecord):
     next reading, and this one still says what was known that day.
 
     ``rule`` is the digest of the rule's own source. ``copies`` are the copies it was read
-    against, each with how old it was. What was said is packed, as a list is. Nothing writes
-    a row of it yet."""
+    against, each with how old it was. What was said is
+    :func:`assurance.advisories.readings.content_of`, packed."""
 
     owned_list = models.ForeignKey(OwnedList, on_delete=models.CASCADE, related_name="+")
     as_of = models.DateTimeField()

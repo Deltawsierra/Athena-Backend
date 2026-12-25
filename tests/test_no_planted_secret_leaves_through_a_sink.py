@@ -2432,6 +2432,8 @@ COMMANDS: dict[str, str] = {
     # and a public advisory file. A refusal repeats nothing of the file.
     "import_owned_list": "commands: records a component list; prints its uuid and counts, or why not",
     "load_advisory_copy": "commands: takes in a public advisory file; prints its uuid, count, day and digest, or why not",
+    "read_owned_lists": "commands: reads the recorded lists against the advisory copies; prints uuids and counts, and "
+    "names no component",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
     # Review round 1 of #169 (spec, section 35.9): binds rows recorded before the row
     # key; prints counts only.
