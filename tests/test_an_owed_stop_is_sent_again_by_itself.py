@@ -9,8 +9,8 @@ command.
 
 Each process of the backend now keeps a thread that sends what is owed
 (``pentest.owed_stops``): a second after the Stop was asked, then after a wait that grows to
-thirty seconds and no further, for as long as the process lives. Here with a stand-in
-engine that is down and comes back, is down for good, answers that the stop is not in force
+five seconds for the first ten minutes and to thirty after them, for as long as the process
+lives. Here with a stand-in engine that is down and comes back, is down for good, answers that the stop is not in force
 yet, or hangs; with two processes on one database; with a process started while a Stop is
 owed, and one that forked; and with a database that cannot be read.
 """
@@ -319,7 +319,8 @@ def test_a_next_try_this_rule_never_wrote_is_due_now(clock):
 
 
 @pytest.mark.parametrize(
-    ("owed_for", "waits"), [(0, 1), (1.5, 1.5), (20, 20), (3600, 30), (-0.2, 1), (-20, 20), (-3600, 30)]
+    ("owed_for", "waits"),
+    [(0, 1), (1.5, 1.5), (4, 4), (20, 5), (599, 5), (600, 30), (3600, 30), (-0.2, 1), (-20, 5), (-3600, 30)],
 )
 def test_the_next_wait_is_within_its_bounds_whichever_way_the_clock_was_set(owed_for, waits):
     now = timezone.now()
