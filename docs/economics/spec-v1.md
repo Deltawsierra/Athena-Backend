@@ -3215,7 +3215,8 @@ parameter IS is separated from variation between events; this step separates the
 - **Per occurrence**, drawn afresh for each occurrence: only a parameter the run's
   input names (`ScenarioInput.per_occurrence`; each parameter's `variation` in the
   canonical inputs, so it enters the input digest), for a figure known to vary from
-  one occurrence to the next. A derived parameter's contributors are drawn as it is.
+  one occurrence to the next. A name that no component and no policy term reads is
+  refused (`variation_unrecognised`). A derived parameter's contributors are drawn as it is.
   Nothing names one yet (section 25.9).
 
 The trade-off (section 25.10): drawn per occurrence, N occurrences of one range average
@@ -3405,7 +3406,7 @@ will not import) is returned and never recorded.
 
 `simulation_service.simulate_scenario(scenario, *, seed, draws=100_000,
 severe_percentile=95)` loads the scenario version as the scenario engine reads it: its
-events in key order, each component recomputed from the rows it cites; the policy of
+events in key order (a version with none is refused, `events_missing`), each component recomputed from the rows it cites; the policy of
 the parameter-set version its build names; each cited row's stated distribution; each
 derived row's contributors (`derived_from`) and theirs; and its frequency, the
 parameter-set version's or its own (section 25.5). Every
@@ -4773,7 +4774,9 @@ role), never a parameter's, so drawing the control effect moves no parameter's d
 The residual run is a stored `SimulationResult` whose canonical inputs are EXACTLY the
 current run's with one key added, `remediation` (`mythos.economics.remediation-run/v1`:
 the option and its digest, each reduction with its figures, source, evidence and stated
-distribution, what it acts on, its streams and the rule), so it never collides with the
+distribution, what it acts on, its streams and the rule; one that names no option or
+digest, states no reduction, or acts on both families and components is refused,
+`remediation_malformed`), so it never collides with the
 current run's result, and the current run's input digest is the digest of the residual
 run's inputs without that key. Its row names the option (`SimulationResult.remediation`,
 checked against the inputs on save). A run with no option has no such key: every input
@@ -4945,7 +4948,9 @@ three routes unserved and nothing else (`test_a_remediation_fault_never_takes_do
 Access is the report routes': a signed-in account; a deployment the caller cannot see,
 or a scenario, option or run of another, is 404; only an admin or an analyst records or
 simulates (403 for a viewer, even the owner), and every role reads. Strict JSON of at
-most 64 KiB; 503 while economics cannot read its currency table, recording nothing.
+most 64 KiB; 503 while economics cannot read its currency table, recording nothing. An
+option whose reductions cannot be checked, because the probabilistic engine will not
+import, is 503 `remediation_engine_unavailable`, and is not recorded.
 
 **A residual run is never the scenario's exposure.** Step 6's `results/` route serves
 only the version's own runs (its latest is the latest of those, and a residual run's
@@ -6647,7 +6652,8 @@ Every completed exposure run records what it depends on (`ExposureDependencies`,
 `mythos.economics.exposure-dependencies/v1`, one per run, append-only, no account
 column, going with its deployment). `simulation_service.simulate_scenario` reads it
 (`continuous_service.capture`) BEFORE the run, so a change during the run reads as a
-change, and records it once the run is inserted; a map that cannot be read or recorded
+change, and records it once the run is inserted (a row that is not the map of its own
+completed run is `dependencies_record_malformed`); a map that cannot be read or recorded
 never fails the run, which then reads stale (`dependencies_unrecorded`). A residual run
 under a remediation option is never exposure and has none; nor has a refused run.
 
@@ -6757,7 +6763,9 @@ records it with the refresh it owes) -- reads each current exposure run
 records each stale one as an `ExposureStaleness`: the run, its reasons and their digest,
 and the refresh it owes (`refresh`): the scenario, the action, the parameters, sources,
 claims, assets, findings and observed effects that moved, whether the release did, and
-whether it waits on SPINE (`awaits_spine`: a technical reason). Once per set of reasons
+whether it waits on SPINE (`awaits_spine`: a technical reason). A row with no reason, a
+reason no code names, or a digest that is not its reasons' is
+`staleness_record_malformed`. Once per set of reasons
 (`uq_econ_staleness_reasons`); a re-run records nothing new. A fault reading what holds
 now (`dependencies_unverifiable`) reads stale and is never recorded: a recorded
 staleness never lifts, and a transient fault is not a change. Recorded, a run stays stale

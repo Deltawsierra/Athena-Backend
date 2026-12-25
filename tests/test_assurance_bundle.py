@@ -1,4 +1,4 @@
-"""`POST /api/assurance/deployments/check/` — every stream, one consistent read.
+"""`POST /api/assurance/deployments/check/` — every stream, in one request.
 
 Athena's assurance API is a set of per-deployment resources, which is right for
 a dashboard asking one question at a time and wrong for anything assessing the
@@ -6,8 +6,10 @@ engine as a whole. A benchmark scoring recall across a portfolio, an export, an
 auditor's snapshot — each needs the verdicts Athena currently stands behind,
 across every deployment, consistently.
 
-The bundle exists to make that answerable, and these tests pin the three things
-that decide whether its answer means anything:
+The bundle reads them in one request, one query after another and in no transaction
+of its own, so an ingest that commits between two of its queries can still show in
+one stream and not in another (:mod:`assurance.bundle`). These tests pin the three
+things that decide whether its answer means anything:
 
   * every row carries a subject, and subjects are scoped by deployment, so two
     deployments reaching the same provider are two verdicts and not one;
