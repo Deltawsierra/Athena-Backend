@@ -1,30 +1,18 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Shield } from "lucide-react";
-import { toArray, toText } from "@/lib/safe";
-
-const fallbackNews = [
-  "Athena AI monitoring active",
-  "Connecting to threat intelligence feed...",
-];
+import { headlines, readPageData, type PageData } from "@/lib/page-data";
 
 export function NewsTicker() {
-  const { data: newsData } = useQuery<string[]>({
+  const { data: newsData } = useQuery<PageData>({
     queryKey: ["/api/dashboard/news"],
-    queryFn: async () => {
-      try {
-        const res = await fetch("/api/dashboard/news", { credentials: "include" });
-        if (!res.ok) return null;
-        return await res.json();
-      } catch { return null; }
-    },
+    queryFn: () => readPageData("/api/dashboard/news"),
     refetchInterval: 60000,
     retry: false,
   });
 
   const doubled = useMemo(() => {
-    const items = toArray<unknown>(newsData).map(toText).filter(Boolean);
-    const base = items.length > 0 ? items : fallbackNews;
+    const base = headlines(newsData);
     return [...base, ...base];
   }, [newsData]);
 

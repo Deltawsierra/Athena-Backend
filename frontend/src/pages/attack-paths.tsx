@@ -14,6 +14,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { NotServed } from "@/components/not-served";
+import { readPageData, type PageData } from "@/lib/page-data";
 import { toText, toArray } from "@/lib/safe";
 
 const severityColor: Record<string, string> = {
@@ -1034,17 +1036,12 @@ function WhatIfSimulator() {
 export default function AttackPaths() {
   useEffect(() => { document.title = "Attack Path Analysis | Athena AI"; }, []);
   
-  const { data: attackData, isLoading } = useQuery<any>({
+  const { data: answer, isLoading } = useQuery<PageData>({
     queryKey: ["/api/attack-paths/data"],
-    queryFn: async () => {
-      try {
-        const res = await fetch("/api/attack-paths/data", { credentials: "include" });
-        if (!res.ok) return null;
-        return await res.json();
-      } catch { return null; }
-    },
+    queryFn: () => readPageData("/api/attack-paths/data"),
     retry: false,
   });
+  const attackData: any = answer?.served ? answer.data : null;
 
   const attackPathNodes = toArray<any>(attackData?.nodes);
   const attackPathEdges = toArray<any>(attackData?.edges);
@@ -1072,6 +1069,7 @@ export default function AttackPaths() {
         </p>
       </div>
       <div className="px-4">
+        <NotServed answer={answer} />
         <Tabs defaultValue="topology" className="w-full">
           <TabsList className="mb-4" data-testid="tabs-attack-paths">
             <TabsTrigger value="topology" data-testid="tab-topology">Topology</TabsTrigger>
