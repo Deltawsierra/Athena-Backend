@@ -547,8 +547,9 @@ def _lineages(deployment_id, fingerprints) -> dict:
 def _carry_candidates(deployment_id, current) -> set:
     """The identities among ``current`` whose legal axis the carry may have left
     somewhere other than where the row stands: a current version still "not assessed"
-    or "pending", with a closed version of the same claim that is neither. One query,
-    none when there is no such current version."""
+    or "pending", with a closed version of the same claim that is anything but "not
+    assessed" (a pending one counts). One query, none when there is no such current
+    version."""
     open_axis = {_legal("NOT_ASSESSED"), _legal("REVIEW_PENDING")}
     wanted = {c.fingerprint for c in current if c.legal_status in open_axis}
     if not wanted:

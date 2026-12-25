@@ -744,6 +744,7 @@ def test_a_refresh_reruns_only_the_obligations_scenario_and_its_receipt_supersed
     payment_runs = SimulationResult.objects.filter(scenario=world.payment).count()
     response = _refresh(analyst, world.deployment, world.outage, receipt=True)
     assert response.status_code == 201, response.content
+    assert response.headers.get("Cache-Control") == "no-store"
     first = response.json()
     rebuilt = FinancialScenario.objects.get(uuid=first["rebuilt"]["scenario"])
     assert first["rebuilt"]["created"] is True and rebuilt.supersedes_id == world.outage.pk
@@ -905,6 +906,25 @@ def test_a_refresh_with_nothing_stale_runs_nothing(world, people, monkeypatch):
     called = _no_run_anywhere(monkeypatch)
     response = _refresh(_client(people["analyst"]), world.deployment, world.outage)
     assert response.status_code == 409 and response.json()["code"] == "exposure_current"
+    assert called == [] and FinancialScenario.objects.count() == 2
+
+
+def test_the_refresh_reads_its_query_strictly_and_every_answer_is_no_store(world, people, monkeypatch):
+    """The refresh takes everything it takes in its body (spec, section 34.5): a query
+    key is refused before anything runs, never ignored, and no answer of the route, a
+    refusal included, is kept by a cache on the way."""
+    world.run(world.outage)
+    called = _no_run_anywhere(monkeypatch)
+    analyst = _client(people["analyst"])
+    url = _base(world.deployment) + f"scenarios/{world.outage.uuid}/refresh/"
+    body = {"seed": 11, "policy": QUICK, "as_of": AS_OF}
+    asked = _post(analyst, url + "?as_of=2020-01-01", body)
+    assert (asked.status_code, asked.json().get("code")) == (400, "field_unrecognised"), asked.content
+    current_answer = _post(analyst, url, body)
+    assert current_answer.status_code == 409 and current_answer.json()["code"] == "exposure_current"
+    refused = _post(_client(people["viewer"]), url, body)
+    assert refused.status_code == 403
+    assert [a.headers.get("Cache-Control") for a in (asked, current_answer, refused)] == ["no-store"] * 3
     assert called == [] and FinancialScenario.objects.count() == 2
 
 

@@ -13,8 +13,9 @@ exist:
 - **Data-sensitivity signals** are read from each component's recorded
   ``metadata`` (a discovery-declared ``data_classification`` / ``data_categories``
   / ``pii`` signal). A component whose metadata attests personal categories bears
-  **personal** data at ``configuration_verified`` strength; a provider assertion
-  can raise or evidence it at its own class. A component with **no** such signal
+  **personal** data at ``configuration_verified`` strength. Only the component's own
+  metadata is read: a provider assertion neither raises it nor evidences it. A
+  component with **no** such signal
   reads **unknown** — never "no PII". An unclassified data store is a gap
   (personal-data exposure cannot be ruled out), not a clean bill.
 - **Who can reach it** reuses :func:`assurance.access.assess_effective_access`

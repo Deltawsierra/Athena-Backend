@@ -819,7 +819,8 @@ RETRY_DELAYS: tuple[float, ...] = (2.0, 8.0)
 #: since it last did. Between two checks it does, at worst: bring the decision
 #: current and look for an existing issue (a database wait and a request), record
 #: the push SENDING, check, send, and record the end -- see :func:`worst_step_seconds`,
-#: about 140 s at the defaults. Kept well inside the claim, so only a runner that
+#: 170 s at the defaults (three connector deadlines of 30 s and four database waits
+#: of 20 s). Kept well inside the claim, so only a runner that
 #: has died lets its claim lapse; and even then the SENDING record keeps the next
 #: runner from repeating the push blind.
 CLAIM_SECONDS = 300.0

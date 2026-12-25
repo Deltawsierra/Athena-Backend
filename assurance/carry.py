@@ -68,8 +68,9 @@ def deployments_to_converge() -> list:
     """Every deployment where a release that did not carry left something to carry
     or a hold to put back, by pk: a live condition on a closed version of a claim
     with a current version; a current version "not assessed" or "pending" on the
-    legal axis beside a closed version of the same claim that is neither; a fired
-    condition whose hold is lifted. A few queries across every deployment."""
+    legal axis beside a closed version of the same claim that is anything but "not
+    assessed" (a pending one counts: the carry moves it too); a fired condition whose
+    hold is lifted. A few queries across every deployment."""
     from .latent import deployments_with_a_lifted_hold
 
     left = set(

@@ -18,6 +18,8 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { useQuery } from "@tanstack/react-query";
+import { NotServed } from "@/components/not-served";
+import { readPageData, type PageData } from "@/lib/page-data";
 import { toText, toArray } from "@/lib/safe";
 
 const severityColor: Record<string, string> = {
@@ -788,17 +790,12 @@ function TopKeywordsChart({ keywords }: { keywords: any[] }) {
 export default function Dashboard() {
   useEffect(() => { document.title = "Dashboard | Athena AI"; }, []);
 
-  const { data: dashData, isLoading } = useQuery<any>({
+  const { data: answer, isLoading } = useQuery<PageData>({
     queryKey: ["/api/dashboard/summary"],
-    queryFn: async () => {
-      try {
-        const res = await fetch("/api/dashboard/summary", { credentials: "include" });
-        if (!res.ok) return null;
-        return await res.json();
-      } catch { return null; }
-    },
+    queryFn: () => readPageData("/api/dashboard/summary"),
     retry: false,
   });
+  const dashData: any = answer?.served ? answer.data : null;
 
   const stats = dashData?.stats || { totalScans: 0, threatsDetected: 0, activeMonitors: 0, detectionRate: 0 };
   const pentests = toArray<any>(dashData?.recent_pentests);
@@ -820,6 +817,10 @@ export default function Dashboard() {
   return (
     <div className="pb-8" data-testid="page-dashboard">
       <HeroSection />
+
+      <div className="px-4">
+        <NotServed answer={answer} />
+      </div>
 
       <div className="px-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6">
         <StatCard

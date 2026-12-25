@@ -14,6 +14,8 @@ import { Textarea } from "@/components/ui/textarea";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { useAuth } from "@/lib/auth";
+import { NotServed } from "@/components/not-served";
+import { readPageData, type PageData } from "@/lib/page-data";
 import { toText, toArray } from "@/lib/safe";
 
 const severityColor: Record<string, string> = {
@@ -511,17 +513,12 @@ export default function Investigations() {
 
   const { getAccessToken } = useAuth();
 
-  const { data: investigationData, isLoading } = useQuery<any>({
+  const { data: answer, isLoading } = useQuery<PageData>({
     queryKey: ["/api/investigations/data"],
-    queryFn: async () => {
-      try {
-        const res = await fetch("/api/investigations/data", { credentials: "include" });
-        if (!res.ok) return null;
-        return await res.json();
-      } catch { return null; }
-    },
+    queryFn: () => readPageData("/api/investigations/data"),
     retry: false,
   });
+  const investigationData: any = answer?.served ? answer.data : null;
 
   const triageHeatmapData = toArray<number[]>(investigationData?.triage_heatmap);
   const threatCases = toArray<any>(investigationData?.threat_cases);
@@ -603,6 +600,7 @@ export default function Investigations() {
       </div>
 
       <div className="px-4">
+        <NotServed answer={answer} />
         <Tabs defaultValue="overview" className="w-full">
           <TabsList className="mb-4" data-testid="tabs-investigations">
             <TabsTrigger value="overview" data-testid="tab-overview">Overview</TabsTrigger>

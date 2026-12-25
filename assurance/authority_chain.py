@@ -429,6 +429,8 @@ REASONS: Mapping[str, str] = {
     ),
     "route_at_dispatch": "the served route at the dispatch instant is on record, and is the one the gate signed",
     # unproven
+    # Said only of a relation in NO_RECORD_RELATIONS, which is empty: no verdict gives it
+    # now. It stays published for the receipts that carry it (docs/receipt-spec/v6.0.md).
     "no_record": "this platform holds no record of this kind of hop",
     "not_in_grammar": "the hop does not follow the relation grammar in force",
     "dangling_node": "the node names no component in the inventory",
@@ -597,7 +599,8 @@ REASONS: Mapping[str, str] = {
 #: ``identity_unresolved``, ``dangling_edge``) are still emitted, read at the dispatch
 #: instant; the ones below named a live reading and are replaced. Published still, for
 #: receipts that carry them (the v6.0 spec lists them as retired); never in
-#: :data:`REASONS`, which is exactly what the rule emits.
+#: :data:`REASONS`, which is exactly what the rule's code emits (``no_record`` for a
+#: relation in :data:`NO_RECORD_RELATIONS` alone, and there is none now).
 RETIRED_REASONS: Mapping[str, str] = {
     "approval_in_force": "the policy node names the approval in force, at its current version",
     "approved_contract_in_force": "the approval names this tool, under the contract in force",

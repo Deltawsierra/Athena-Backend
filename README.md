@@ -270,11 +270,12 @@ account while its identical draft (same engine, same action, same reason) is
 unsigned and has at least half its window (`FAILSAFE_COMMAND_TTL_SECONDS`, 600 s)
 left, it returns that draft (200: the same uuid, the same bytes to sign, and the
 window it has left, at least 300 s) instead of adding one; with another reason
-it is a new draft. Identical drafts sent at once are one row. A reason is at
-most 1,000 characters: a longer one is answered 400 naming the limit. One
-account has at most `FAILSAFE_UNSIGNED_STOP_DRAFTS_PER_ACCOUNT` (default 100)
-unsigned stop drafts awaiting a signature: a draft past that is made, and the
-account's OLDEST unsigned stop drafts are superseded (status `superseded`, with
+it is a new draft. Identical drafts sent at once are one row. A stop keeps the
+first 2,000 characters of its reason: a longer one is shortened, and the stop is
+drafted, never refused for it. Only the reason of a resume or a release past 2,000
+characters is answered 400, naming the limit. One account has at most
+`FAILSAFE_UNSIGNED_STOP_DRAFTS_PER_ACCOUNT` (default 100) unsigned stop drafts
+awaiting a signature: a draft past that is made, and the account's OLDEST unsigned stop drafts are superseded (status `superseded`, with
 an audit event naming the draft that superseded each; no longer signable; drafted
 again, a new draft). Never another account's, and never one already carrying a
 signature -- but the dashboard's service account is one account, so every
@@ -513,6 +514,12 @@ not recorded, and not quoted in the answer or the log, and the declared-length c
 only a length the client declares: a web server in front that caps request bodies is what
 stops a body being received at all.
 
+Where the engine gives no analysis, both routes and `POST /api/detection/cve/classify/`
+answer 502 with the KIND of failure in this service's words: `error`, `kind`
+(`unreachable`, `refused` or `unreadable`) and `engine_status`. The engine's own message,
+which carries its address and what it answered with, is neither answered nor logged, and
+nothing is recorded.
+
 ## Signed chain outcomes
 
 `POST /api/assurance/deployments/<uuid>/chain-outcomes/observed/` records chain
@@ -529,7 +536,7 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
 - `observed_effect`: signed by Achilles' observed-effect key (observer
   `achilles-effect`, a key that signs nothing else): the dispatch that carried a
   permitted action out saw its provider complete it. Recorded only with its
-  `mythos.observed-effect` evidence document (v1 to v5), through
+  `mythos.observed-effect` evidence document (v1 to v6), through
   `POST /api/assurance/deployments/<uuid>/observed-effects/` and the observed-effect
   service's credential (`assurance/observed_effects.py`); it proves an authority
   chain's `produces` hop when the document names that chain's tool and gate decision.
@@ -544,9 +551,9 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
   `contract_digest_contradicts_gate`), and the effect's read
   (`GET .../chain-outcomes/`) serves `approval_recipients` as signed: each says
   whether the approval was recipient-bound (`"bound"`) or legacy (`"unbound"`), and
-  it is `null` on every row that is not a v4 or v5 observed effect.
+  it is `null` on every row that is not a v4, v5 or v6 observed effect.
 
-  **The format is Mythos-Core's.** The document, versions 1 to 5, and the reconciliation
+  **The format is Mythos-Core's.** The document, versions 1 to 6, and the reconciliation
   receipt below, versions 1 and 2, are defined once, in `mythos_core.observed_effect`:
   the fields of every version, the validator, the verifier, the refusal codes and the
   largest size. This backend kept a copy of those rules by hand and now keeps none:
@@ -571,6 +578,8 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
     `max_targets`, the population as a keyed `targets_ref`, and each approval it rests on
     with its own population, limit per window and what was `counted`.
   - `permit_digest` is unchanged and plain: it covers the issuer's MAC.
+
+  What version 6 adds to it is in `assurance/observed_effects.py`.
 
   **What this backend checks of a v5 record, and what it cannot.** It does not hold the
   chain key. It checks the signature, the exact fields, the links to the gate decision,
@@ -742,6 +751,18 @@ with the same sign-in and scope as the reads above, writes and locks nothing, an
   history rows it rests on (`records`, and `record` when it is exactly one; `null` and
   empty for a reading that rests on none). A chain of another deployment, or none, is
   answered 404 alike.
+
+`GET .../chain-outcomes/<outcome_id>/citing-chains/` answers which recorded chains cite
+one observed effect, by the effect's `outcome_id`, with the same sign-in and scope and
+writing and locking nothing. `chains` holds each as the authority-chains read serves it,
+newest first, at most 100 (`returned`, `truncated`, `page_size`), beside `matching_count`
+and `standing_count` (those in force). With two or more in force the observation proves
+none of them. `effect_recorded` is false where this deployment holds no observed effect
+under that id: another deployment's id and one nobody recorded are answered alike, and a
+chain that cites such an id is still listed. An id that is not 32 lowercase hex digits
+(`bad_outcome_id`) and any parameter (`unknown_parameter`) is a 400, never "none". A read
+that fails is answered as unknown, never with an empty list. A chain that cites only the
+gate decision the effect came from is not listed.
 
 These history reads leave the gate's approval-in-force route as it was, and it stays
 the gate's alone.
@@ -1823,14 +1844,15 @@ figures it may, with `banner: "Unknown: not for capital decisions"` and
 fails closed (the report's own digest, and a grade of A to D). The builder's events
 route (above) applies the same rule to the version's latest result. One 120 s deadline
 bounds a simulate request, shared by the run, the analysis and the series.
-Access, tenancy (404), strict JSON, 64 KiB and the 503 while the currency table
-cannot be read are the parameter set's; a run the engine cannot make now is 503 and
-records nothing. None of its routes (the review and override routes above
+Access, tenancy (404), strict JSON, 64 KiB and, on a route that needs the currency
+table, the 503 while it cannot be read are the parameter set's; a run the engine
+cannot make now is 503 and records nothing. None of its routes (the review and override routes above
 included) is a stop -- the override revoke, which is, is served from a module of its
 own -- and a fault in this module leaves only these routes unserved. A residual run under a remediation option (below) is never the
 scenario's exposure: `results/`, the scenario list and the scenario document serve only
 its own runs. The list and the receipt read their query strictly (an unknown key is
-400), answer `Cache-Control: no-store` (as `results/` and the ROI route now do too),
+400), answer `Cache-Control: no-store` (as `results/`, the ROI route, the scenario
+document, `simulate/` and `refresh/` do too),
 and hold no lock or transaction, so a Stop is
 answered while one is held open.
 
@@ -1998,8 +2020,9 @@ is kept. It sends nothing until the owner sets the keys (`ECONOMICS_FRED_API_KEY
 `ECONOMICS_BLS_API_KEY`; `source_key_missing` otherwise) and turns on
 `ECONOMICS_LIVE_FEEDS_ENABLED`, and every source's licence stays `unreviewed` until the
 owner's review. Each source has a freshness SLA (ECB 3 days, H.10 10, FRED and BLS
-monthly 45): a stale source lowers the grade of every figure it feeds one step, and one
-past twice its SLA makes the Validity Card's claim stale and refuses the receipt
+monthly 45): where a run reads a figure a stale source feeds, the grade of each of its
+lines is one step lower, once however many such figures it reads, and a source past
+twice its SLA makes the Validity Card's claim stale and refuses the receipt
 (`source_stale`). An FX or cost-index source behind a production receipt must be
 `authoritative` (`source_not_authoritative`). `GET
 /api/assurance/deployments/<uuid>/economics/data-health/` lists each feed's latest
@@ -2181,8 +2204,11 @@ bound. Its `MATRIX` is the full table. What each fault reads as:
   (200) and begins none after `--seconds` (60), each read with no write transaction open
   and written in one short transaction only if the row is unchanged since; a row it
   cannot recompute, or one with a live watch (left for its first publishing read), stays
-  held. It runs from that command alone: never at import, in a request or inside a
-  transaction, so no stop waits on it (`tests/test_a_held_decision_nobody_reads_is_swept.py`).
+  held. The command does all it can, then exits non-zero while any row is still held,
+  naming each it tried; so does `python manage.py recompute_chain_decisions` while any
+  decision it was run for is not brought current. The sweep runs from its command alone:
+  never at import, in a request or inside a transaction, so no stop waits on it
+  (`tests/test_a_held_decision_nobody_reads_is_swept.py`).
 - The pause, the dispatch kill switch and a claim take-down load their row with
   nothing a stop does not need. A failed read of the findings, chain outcomes, assets
   or transition log no longer drops them.
@@ -2370,7 +2396,8 @@ overrides only the database, mail and throttling. The engine contract tests in
 `CYBERENGINE_OPERATOR_KEY` are set, because they need a live engine.
 
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
-`frontend/src/lib/refresh-token.test.ts` and `frontend/src/lib/idempotency.test.ts`.
+`refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts` and
+`page-data.test.ts`, all in `frontend/src/lib/`.
 
 ### SPINE's query paths: the golden output and the database-size guard
 
@@ -2728,8 +2755,12 @@ not do its work twice. What each operation that reaches outside this backend doe
   an answer is kept whole up to 1 MiB (`IDEMPOTENCY_MAX_RESPONSE_BYTES`; a larger one is
   replayed as its status and top-level fields). A forgotten key is a new request.
   **Without a key nothing changes: a request sent again scans again, mails the report
-  again or files a second ticket.** The athena-dashboard server does not send one yet.
-  This backend's own frontend does, on the one keyed route it calls (the Penetration
+  again or files a second ticket.** The athena-dashboard server sends one on a scan
+  launch (`POST /api/pentest/scan/`) and on a tracker push, where the request from its
+  page carried one: a hash of the page's key and the account that sent it, so two
+  accounts never share one. It makes none of its own, so a request that came without a
+  key goes on without one.
+  This backend's own frontend sends one on the one keyed route it calls (the Penetration
   Testing page's Start Scan, `frontend/src/pages/pentest.tsx` through
   `frontend/src/lib/idempotency.ts`). Each press gets its own key. The key is sent
   again only with the same request, and only while that request's outcome is unknown:
@@ -2802,14 +2833,19 @@ the scan stays `unknown`. A reconcile mails no report. Only `unknown` scans are
 reconciled. Not covered: the LLM scan's launch (`/api/llm-scan`, a route athena-engine
 does not serve) carries no engine key and is not reconciled.
 
-**While a Stop is owed on the scan, a reconcile sends nothing to the engine** -- not
-the launch, not the preflight gate's check -- and answers 409 saying why. When the
-engine never saw the first send, the resend is that launch: it would start the scan
-the Stop stops, and athena-engine offers no lookup by launch key that cannot launch.
-The scan stays `unknown` and the Stop owed. A reconcile claims the resend in one
-statement, only while no Stop is owed (the scan reads `pending` while the resend is
-out), so a Stop asked before the claim holds it back, and one asked after it is a Stop
-asked while a launch is under way (below).
+**While a Stop is owed on the scan, a reconcile never sends the launch.** When the
+engine never saw the first send, the resend is that launch: it would start the scan the
+Stop stops. The reconcile asks the engine what came of the launch instead
+(`POST /api/scans/launch-lookup`, with the launch's key), which can start nothing, and
+neither the engagement nor the preflight gate is asked first: it delivers a stop. A run
+the lookup names is adopted and sent the Stop (202, the scan `pending` under its run); a
+launch that started no run ends the scan `failed` with nothing to stop (200); any other
+answer is a 409 saying why, the scan still `unknown` and the Stop owed. With no Stop owed
+a reconcile looks nothing up: a lookup of a launch the engine never saw makes the engine
+refuse that launch, which is the resend the reconcile is for. A reconcile claims the
+resend in one statement, only while no Stop is owed (the scan reads `pending` while the
+resend is out), so a Stop asked before the claim holds it back, and one asked after it is
+a Stop asked while a launch is under way (below).
 
 ### A scan's Stop
 
@@ -2818,8 +2854,16 @@ stops the scan's run on the engine: `POST /api/scans/{run_id}/abort` for exactly
 run, never `abort-all`. It is a stop (`safety/stops.py`): no gateway or throttle holds
 it back, the failsafe service token is accepted on it, and it is processed every time
 it is sent. It is recorded on the scan before anything is sent to the engine, and
-answered 200 once the engine has answered it for the run (it stopped the run, the run
-had already ended, or it has no such run), or 202 while it is owed.
+answered 200 once the engine says the stop is in force for the run, that the run had
+already ended, or that it has no such run, or 202 while it is owed. In force is not
+ended: the run's work ends at its next check, and `stop.detail` says which the engine
+said.
+
+The engine can have a Stop and not have it in force yet: the process that answered does
+not hold the run, and the registry write that stops it has not completed. The run goes
+on, so that Stop stays owed, saying so with the engine's reason, and is sent again by
+the next Stop and by `deliver_owed_stops`. The engine tries that write again from the
+one process's memory and does not say how it ended, and a stop sent twice is one stop.
 
 A Stop is owed while the scan names no run -- its launch's answer was lost, or the
 launch is still waiting for the engine's answer -- and while the engine cannot be
@@ -2831,15 +2875,35 @@ is kept on the scan. It is sent to exactly the run the moment the run is named: 
 the launch -- a first one, or a reconcile already sending -- as the engine names it,
 before anything is collected; by the next Stop; and by
 `python manage.py deliver_owed_stops`, which sends every owed Stop whose scan names a
-run and exits non-zero while any is owed. Run that on a schedule too, like
-`retry_blocking_dispatches`. A Stop never sends a launch again to learn the run: a
-stop starts nothing.
+run, then looks up each launch whose answer was lost (below), and exits non-zero while
+any is owed. Run that on a schedule too, like `retry_blocking_dispatches`. A Stop never
+sends a launch again to learn the run: a stop starts nothing.
 
-A Stop owed on an `unknown` launch names no run and holds every reconcile back, so it
-stays owed: if the launch reached the engine, that run is not stopped by it. Nothing
-here can deliver it until athena-engine offers a lookup by launch key that can never
-launch; with one, a reconcile would look up first, and an owed Stop would be sent
-whenever the lookup names a run.
+A Stop owed on an `unknown` launch names no run. It is delivered by asking the engine what
+came of the launch, by the launch's own key: `deliver_owed_stops` asks, a reconcile asks,
+and so does the launch that lost its answer when a Stop was asked while it waited. The
+Stop's own answer does not: it is saved, answered 202 and never waits on a lookup. What
+the lookup answers:
+
+| The engine says | The Stop | The scan reads |
+|---|---|---|
+| `run`, naming it | sent to that run, and to any other the engine names for the key | `pending`, with the run id |
+| `no_run`: the launch was answered and registered no run | closed: nothing to stop | `failed`, with the engine's reason |
+| `fenced`: the engine holds no launch with the key, and refuses one that arrives later | closed: nothing to stop | `failed`, with the engine's reason |
+| `unknown`: the engine cannot say yet | owed, saying so | `unknown` |
+| anything else: a 503, a 404 from an engine without the route, a gateway's page, a body not marked as a lookup of this key, a timeout, no connection | owed, saying which | `unknown` |
+
+A lookup holds no lock and no transaction, and its answer is written only to a scan that
+still names no run, so a run named while it was out is sent the Stop whatever it says. Its
+answer is waited for at most 5 s (or the engine client's read timeout, where shorter).
+
+When a lookup names more than one run for the launch, the first is kept on the scan and
+every one is sent the Stop, one request each, at most 10 in a delivery. A run that does
+not answer holds back no other. The Stop is delivered once all have answered; until then
+it is owed, the scan stays `unknown` with its run id, and `stop.detail` names the runs
+that answered, those not known to be stopped, and those not sent to yet.
+`deliver_owed_stops` and a reconcile look up and send to every one again; a run that had
+already ended says so, and nothing is done to it.
 
 **Migration `pentest.0019`** adds the Stop's three columns as nullable (a plain
 `ADD COLUMN` each) and the `unknown` status. Rolling it back drops the Stop record of

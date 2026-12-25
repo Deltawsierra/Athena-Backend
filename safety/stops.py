@@ -735,6 +735,9 @@ NOT_STOPS = {
     "deployment-edge-history": _get(),
     "deployment-edge-history-changes": _get(),
     "deployment-authority-chain": _get(),
+    # The recorded chains that cite one observed effect (assurance.authority_chain_records):
+    # GET only; it writes, locks, recomputes and repairs nothing.
+    "deployment-citing-chains": _get(),
     # A deployment's recovery records (assurance.recovery_record, SPINE SP-1): each
     # incident's steps as recorded. GET only; it records, derives and repairs nothing.
     "deployment-recovery-records": _get(),
@@ -851,7 +854,8 @@ NOT_STOPS = {
     "pentest:reconcile_pentest_scan": {
         "POST": (
             "sends a launch whose answer was lost again, with the scan's own key: when the engine "
-            "never saw the first send it starts the scan, so it is launch-direction"
+            "never saw the first send it starts the scan, so it is launch-direction. While a Stop is "
+            "owed it only looks the launch up and delivers that Stop, as deliver_owed_stops does"
         )
     },
     "pentest:collect_pentest_scan": {
