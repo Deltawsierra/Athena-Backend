@@ -132,9 +132,10 @@ MATRIX = {
         ),
     ),
     "engine-scan-stop": Boundary(
-        "A scan's Stop: the engine's POST /api/scans/{run_id}/abort for exactly the scan's run -- "
+        "A scan's Stop: the engine's POST /api/scans/{run_id}/abort for exactly the scan's run, and any other the engine names for its launch -- "
         "from POST /api/pentest/scans/<uuid>/stop/, from a launch or reconcile that names the run a "
-        "Stop is owed on, and from manage.py deliver_owed_stops",
+        "Stop is owed on, and from manage.py deliver_owed_stops; and, to learn the run of a launch whose "
+        "answer was lost, the engine's POST /api/scans/launch-lookup, which starts nothing",
         "none: no scan Stop existed",
         "none: a stop is never deduplicated (safety.stops); the engine's abort of one run by its id "
         "is safe to send again, and carries no Idempotency-Key",
@@ -405,7 +406,8 @@ SITES = {
     "pentest/views.py::run_llm_pentest_scan::run_llm_scan": "engine-llm-scan-start",
     "pentest/views.py::run_pentest_scan::PentestScan.objects.create": "engine-scan-start",
     "pentest/views.py::_send_launch::run_scan": "engine-scan-start",
-    "pentest/views.py::_send_stop::abort_scan": "engine-scan-stop",
+    "pentest/views.py::_ask_to_stop::abort_scan": "engine-scan-stop",
+    "pentest/views.py::_look_up_the_launch::lookup_launch": "engine-scan-stop",
     "assurance/economics/feeds.py::OutboundTransport.send::outbound.post": "economics-feed-fetch",
 }
 
