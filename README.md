@@ -2363,7 +2363,8 @@ overrides only the database, mail and throttling. The engine contract tests in
 `CYBERENGINE_OPERATOR_KEY` are set, because they need a live engine.
 
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
-`frontend/src/lib/refresh-token.test.ts` and `frontend/src/lib/idempotency.test.ts`.
+`refresh-token.test.ts`, `idempotency.test.ts` and `scan-request.test.ts`, all in
+`frontend/src/lib/`.
 
 ### SPINE's query paths: the golden output and the database-size guard
 
