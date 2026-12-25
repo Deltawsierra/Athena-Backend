@@ -133,6 +133,41 @@ NOT_TOTALLED = {
     "inputs_changed": "its stored rows no longer give the inputs its latest result was run on",
     "currency_unnormalisable": "its amounts cannot be normalised into the reporting currency at the valuation date",
 }
+
+
+def _cited(block: int, cites: str, level: str, text: str) -> dict:
+    return {"text": text, "cites": cites, "level": level, "block": block, "fallback": text}
+
+
+#: What the report says of itself, whatever the rows hold. Each sentence cites a line of the
+#: product's claims file and is checked against it when the report is built
+#: (``claimsfile.said``); one the file does not hold up is replaced by its fallback. Every
+#: fallback is the sentence itself today, so the report reads the same either way: a weaker
+#: wording is a change to the report, and is agreed before it is written here. Those of one
+#: block are printed together.
+CITED = {
+    "selection": _cited(1, "exposure.shows-approved-verified-only", "tested", SELECTION_RULE),
+    "total": _cited(2, "exposure.total-is-the-portfolios", "tested", TOTAL_RULE),
+    "residual": _cited(3, "exposure.residual-is-modelled", "tested",
+                       "modelled: the scenario as the option would leave it, not a measurement of a control "
+                       "in place, and never added to a total"),
+    "receipt_binding": _cited(4, "exposure.checks-receipt-binding", "tested",
+                              "its binding to the stored rows is among the integrity checks."),
+    "receipt_signature": _cited(4, "exposure.receipt-signature-not-reverified", "built",
+                                "Its signature is not re-verified by this report: verify it against the engine's "
+                                "published economics-receipt keys"),
+}
+
+
+def _said() -> dict[str, str]:
+    """What the report says for each sentence of :data:`CITED`, read once for the whole
+    report and before any of it is laid out."""
+    # Named here and not at load: nothing a stop loads reads a claims file.
+    import claimsfile
+
+    return claimsfile.said(CITED)
+
+
 #: How a reason another part of economics wrote is reworded before the report prints
 #: it: the one forbidden verb those reasons use, said in the report's own words.
 _REWORDS = (
@@ -224,7 +259,9 @@ def _lines(summary: dict, label: str, gaps: list[str], run: em.ModelRun, section
     return rows
 
 
-def _residual(version: FinancialScenario, gaps: list[str], held: list[em.Figure]) -> list[tuple[str, str]]:
+def _residual(
+    version: FinancialScenario, gaps: list[str], held: list[em.Figure], said: dict[str, str]
+) -> list[tuple[str, str]]:
     option = RemediationOption.objects.filter(scenario=version).first()
     run = None if option is None else SimulationResult.objects.residual_runs().filter(
         scenario=version, remediation=option).order_by("-id").first()
@@ -240,8 +277,7 @@ def _residual(version: FinancialScenario, gaps: list[str], held: list[em.Figure]
                     f"{', '.join(built['integrity']['failed']) or 'none; the run was refused'})")
         return []
     rows = [("Remediation option", option.title),
-            ("What this is", "modelled: the scenario as the option would leave it, not a measurement of a control "
-                             "in place, and never added to a total"),
+            ("What this is", said["residual"]),
             ("Residual run", f"{run.uuid}, recorded {built['simulation']['recorded_at']}")]
     if built["banner"]:
         gaps.append(f"Residual exposure: {built['banner']}: {_quoted(built['banner_reason'])}")
@@ -297,11 +333,11 @@ def _own_sum(name: str, line: str, members: list[dict], run: em.ModelRun) -> lis
              if code else f"never made: {em.NOT_SUMMED}; the total is the portfolio's joint run, as served")]
 
 
-def _total(deployment, gaps: list[str], typed: list[em.Figure]) -> list[tuple[str, str]]:
+def _total(deployment, gaps: list[str], typed: list[em.Figure], said: dict[str, str]) -> list[tuple[str, str]]:
     """The deployment total: the latest portfolio's own figures, as its route serves
     them, each held as a measure and never recomputed, or why none is shown. Every
     gap of the total is named, prefixed, in ``gaps``."""
-    rows: list[tuple[str, str]] = [("Rule", TOTAL_RULE)]
+    rows: list[tuple[str, str]] = [("Rule", said["total"])]
     own: list[str] = []
     module, why = _portfolio_module()
     row = None if module is None else module.latest(deployment)
@@ -428,6 +464,7 @@ def _measures(held: list[em.Figure]) -> list[tuple[str, str]]:
 
 def document(deployment) -> dict:
     """The report of ``deployment``, as plain text in sections; nothing escaped yet."""
+    said = _said()
     selected, passed_over = select(deployment)
     gaps: list[str] = list(passed_over)
     held: list[em.Figure] = []
@@ -440,7 +477,7 @@ def document(deployment) -> dict:
         versions.append((version.title, f"{version.uuid}; recorded {version.recorded_at.date().isoformat()}; latest "
                          f"review: {review.verdict if review else 'none (draft)'}"
                          + ("; shown in this report" if shown else "; not shown")))
-    summary_rows = [("Deployment", f"{deployment.name} ({deployment.uuid})"), ("Selection rule", SELECTION_RULE)]
+    summary_rows = [("Deployment", f"{deployment.name} ({deployment.uuid})"), ("Selection rule", said["selection"])]
     if selected is None:
         gaps.insert(0, NONE_SELECTED)
         summary_rows.append(("Scenario shown", "none"))
@@ -464,7 +501,7 @@ def document(deployment) -> dict:
         exposure = [("Basis", summary["basis"]), ("Currency", f"{built['currency']['code']} ({built['currency']['rounding']})")]
         sections.append((EXPOSURE_HEADING, exposure + _lines(summary, "", gaps, em.scenario_run(built),
                                                              EXPOSURE_HEADING, held)))
-        sections.append((RESIDUAL_HEADING, _residual(version, gaps, held)
+        sections.append((RESIDUAL_HEADING, _residual(version, gaps, held, said)
                          or [("", "not measured: named under \u201cWhat is not measured\u201d")]))
         integrity, receipt = built["integrity"], built["receipt"]
         checks = f"{len(integrity['checks'])} checks of the stored rows ({', '.join(integrity['checks'])})"
@@ -476,9 +513,7 @@ def document(deployment) -> dict:
         ]
         if receipt.get("receipt_id"):
             proof.append(("Receipt", f"receipt on record ({receipt['receipt_id']}, generated {receipt['generated_at']})"
-                          "; its binding to the stored rows is among the integrity checks. Its signature is not "
-                          "re-verified by this report: verify it against the engine's published economics-receipt "
-                          "keys"))
+                          f"; {said['receipt_binding']} {said['receipt_signature']}"))
         else:
             gaps.append(f"Receipt: not measured: {_quoted(receipt.get('not_reported'))}")
         sections.append(("Receipt and integrity", proof))
@@ -496,7 +531,7 @@ def document(deployment) -> dict:
             assumptions.insert(0, ("What these are", em.ASSUMPTIONS_ARE))
         sections.append((ASSUMPTIONS_HEADING, assumptions))
         sections.append(("Limitations", [("", _quoted(text)) for text in built["limitations"]]))
-    sections.append((TOTAL_HEADING, _total(deployment, gaps, held)))
+    sections.append((TOTAL_HEADING, _total(deployment, gaps, held, said)))
     sections.append((MEASURES_HEADING, _measures(held)))
     sections.insert(0,("Scenarios of this deployment", versions or [("", "no scenario version is recorded")]))
     status = core_status.AUDIT_INCOMPLETE if gaps else COMPLETE

@@ -9,6 +9,9 @@ Its tests are `tests/test_no_stop_waits_on_a_claims_file.py`,
 `tests/test_a_claims_file_version_is_recorded_whole_or_refused.py`,
 `tests/test_a_claims_file_reads_in_one_named_state.py`,
 `tests/test_the_claims_file_format_loads_when_it_is_used.py`,
+`tests/test_a_deployment_line_stands_only_while_its_assurance_claim_does.py`,
+`tests/test_a_report_says_only_what_its_claim_line_holds.py`,
+`tests/test_a_reverse_that_would_drop_a_recorded_claims_file_is_refused.py`,
 `tests/test_a_claims_keyring_is_read_by_the_claims_app_alone.py` and
 `tests/test_the_claims_files_table_comes_back_after_a_restore.py`.
 
@@ -25,6 +28,11 @@ deployment with recorded versions cannot be deleted, so its history outlives its
 A row is bounded by the format: at most 1 MiB of canonical bytes, and the envelope that
 carries them, which is at most about 1.4 MiB because it spells the same bytes in base64.
 
+A reverse of the app's first migration drops the table. While one version is recorded,
+`migrate` refuses any plan that holds that step, before anything is unapplied, whether the
+app is named or goes back with the `assurance` migration it depends on. With no version
+recorded the reverse is allowed.
+
 ## 2. What the record cannot check yet
 
 - **That a change merged, or that a test passed.** This service has no checkout of the
@@ -32,14 +40,21 @@ carries them, which is at most about 1.4 MiB because it spells the same bytes in
   that it cannot tell, so a version that brings a new one is refused
   (`evidence_unverifiable`), whoever signed it. A line can be recorded at `planned`, and
   no line can be recorded at `built`, `tested` or `audited`.
-- **That a deployment's own assurance claim stands.** An `assurance-claim` id is refused
-  in the same way.
 - **That a signed record supports a line.** A `record` id is read through the core's
   verifiers, and no record format states everything the core asks of one yet. The route
   and the command take the file alone, so an `audit` or a `record` id in it is refused
   unless code in this service hands in the signed document beside it.
 
 A `plan` id is held to its shape only. Nobody checks that the plan exists.
+
+What it can check is a deployment's own assurance claim. An `assurance-claim` id names one
+version of a claim of that deployment. It is found when that version is the claim's current
+one, reads `verified`, is not past its evidence's age and has a `current` footing, as the
+assurance app reads them. Otherwise it is not found, and a version that brings it is
+refused (`evidence_unresolved`). A claim version that a later one replaced is not found,
+even when the later one is verified: the next version of the file names the later one. When
+the claims cannot be read, nobody can tell, and the version is refused
+(`evidence_unverifiable`).
 
 ## 3. Who writes, and how
 
@@ -138,6 +153,11 @@ Each answer names one state, and its reasons:
 | `behind` | A newer version is recorded, or the version is older than the one the caller asked for at least. |
 | `product_file_moved` | A deployment's file names a product file that is no longer the newest on record. |
 
+In a file that is `current`, a line that rests on an assurance claim is asked about again at
+every read. When the claim it names no longer stands, or cannot be read, the core's check
+refuses a citation of that line as `evidence_no_longer_stands`. The other lines of the file
+are not touched. The routes list those lines under `evidence_no_longer_stands`.
+
 Only `current` hands the file over to code in this service. No other state means that
 nothing stands in the way: the core's check refuses every sentence that cites a line of a
 file in any of them. The routes serve the envelope in every state, as recorded, so the
@@ -148,7 +168,30 @@ touched. When the core's word list comes to forbid a word that one of its lines 
 reads `unreadable` with the reason `line_text_forbidden`. The next version, which takes
 the word out, can still be recorded.
 
-## 6. Nothing here holds back a stop
+## 6. How a report cites a line
+
+The scan report (`pentest/report_mythos.py`) and the economic-exposure report
+(`assurance/economics/exposure_report.py`) hold their fixed sentences about the product in
+a table, `CITED`. Each has its text, the line it cites, the level it states the line at, the
+block it is printed in and a fallback. When a report is built, `claimsfile.said` reads the
+product's file once and gives them all to the core's check. A sentence is printed when the
+check refuses nothing about it. In every other case its fallback is printed: when the file
+is in any state but `current`, when the line is at `planned`, when the wording is not the
+line's own, when a companion of the line is not printed beside it, and when the file lists
+wording that only a person can judge (`review_only`), since nobody has acknowledged that for
+a report made on request.
+
+The exposure report asks `claimsfile.said` itself. The scan report imports nothing outside
+the standard library and its renderer, so its caller (`pentest/utils.py`) hands it the check.
+
+Every fallback is the sentence itself today, so a report reads the same whatever the file
+says. A weaker fallback is a change to what a customer reads, and is agreed first.
+
+A report never fails with the claims file. A read or a check that raises is logged, and the
+report prints its fallbacks. What a scan found, what the stored rows hold and what follows
+from them are not sentences about the product, and cite nothing.
+
+## 7. Nothing here holds back a stop
 
 A stop needs the database's one write lock, and so does recording a version. The lock is
 held for the one insert, after every check is done. No module a stop runs through imports

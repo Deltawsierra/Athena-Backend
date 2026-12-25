@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from collections.abc import Sequence
 from contextlib import nullcontext
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 
 from django.db import connection, transaction
@@ -21,6 +21,7 @@ from django.db import connection, transaction
 from .keyring import KeyringUnreadable, configured_keyring
 from .models import ClaimsFileVersion
 from .recording import PRODUCT, head_of, stored_as_recorded
+from .resolvers import fallen_lines
 
 logger = logging.getLogger(__name__)
 
@@ -58,7 +59,8 @@ def _unreadable(reason: str, digest: str | None = None):
 
 
 def _reading(row: ClaimsFileVersion | None, at_least: int | None):
-    """``row``'s reading, a ``ClaimsFileReading``."""
+    """``row``'s reading, a ``ClaimsFileReading``. Its ``fallen`` names the lines that rest
+    on an assurance claim that does not stand now: the core refuses a citation of each."""
     from mythos_core import claims_file as cf
 
     if row is None:
@@ -76,7 +78,9 @@ def _reading(row: ClaimsFileVersion | None, at_least: int | None):
     # could differ from.
     if reading.digest is not None and not stored_as_recorded(row, reading.digest):
         return _unreadable(NOT_AS_RECORDED, reading.digest)
-    return reading
+    if reading.file is None:
+        return reading
+    return replace(reading, fallen=fallen_lines(reading.file))
 
 
 def _guarded(find):
