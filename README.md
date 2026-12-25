@@ -506,6 +506,12 @@ not recorded, and not quoted in the answer or the log, and the declared-length c
 only a length the client declares: a web server in front that caps request bodies is what
 stops a body being received at all.
 
+Where the engine gives no analysis, both routes and `POST /api/detection/cve/classify/`
+answer 502 with the KIND of failure in this service's words: `error`, `kind`
+(`unreachable`, `refused` or `unreadable`) and `engine_status`. The engine's own message,
+which carries its address and what it answered with, is neither answered nor logged, and
+nothing is recorded.
+
 ## Signed chain outcomes
 
 `POST /api/assurance/deployments/<uuid>/chain-outcomes/observed/` records chain

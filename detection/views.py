@@ -1,3 +1,5 @@
+import logging
+
 from django.shortcuts import get_object_or_404
 from rest_framework.views import APIView
 from rest_framework.generics import ListAPIView, RetrieveAPIView
@@ -6,7 +8,13 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework import status, generics
 from django.http import HttpResponse 
 
-from ai_engine.services.cyberengine_client import CyberEngineClient, EngineError
+from ai_engine.services.cyberengine_client import (
+    ENGINE_REFUSED,
+    ENGINE_UNREACHABLE,
+    ENGINE_UNREADABLE,
+    CyberEngineClient,
+    EngineError,
+)
 from safety.degraded import AUDIT_INCOMPLETE
 
 from . import log_upload
@@ -20,6 +28,49 @@ from .serializers import (
 )
 
 from .utils import generate_cve_pdf 
+
+logger = logging.getLogger(__name__)
+
+#: What a caller is told when the engine gave no answer to analyse with, by the kind of
+#: failure (``cyberengine_client.ENGINE_FAILURE_KINDS``). Ours, never the engine's.
+_ENGINE_FAILED = {
+    ENGINE_UNREACHABLE: (
+        "The engine did not answer, so nothing was established and nothing is recorded. "
+        "Check that the engine is running, then send this again."
+    ),
+    ENGINE_REFUSED: (
+        "The engine refused this request, so nothing was established and nothing is recorded. "
+        "The engine's own log says why."
+    ),
+    ENGINE_UNREADABLE: (
+        "The engine answered with something this service could not read, so nothing was "
+        "established and nothing is recorded. The engine's own log says what it sent."
+    ),
+}
+_ENGINE_FAILED_OTHERWISE = (
+    "The engine did not complete this analysis, so nothing was established and nothing is recorded."
+)
+
+
+def _engine_failed(exc):
+    """The 502 for an analysis the engine could not answer: the KIND of failure and the
+    engine's HTTP status, in this service's words.
+
+    ``str(exc)`` is not in it. That message carries the engine's host and port, and up to
+    500 characters of the body it answered with, for any signed-in caller to read. Nor is it
+    logged: a validation refusal quotes the submitted text back."""
+    logger.warning(
+        "the engine gave no analysis: %s (engine status %s, %s)",
+        exc.kind, exc.status, type(exc.__cause__ or exc).__name__,
+    )
+    return Response(
+        {
+            "error": _ENGINE_FAILED.get(exc.kind, _ENGINE_FAILED_OTHERWISE),
+            "kind": exc.kind,
+            "engine_status": exc.status,
+        },
+        status=status.HTTP_502_BAD_GATEWAY,
+    )
 
 
 def _unread_verdict(engine_response):
@@ -68,10 +119,7 @@ class DefenderTextScanAPIView(APIView):
         try:
             engine_response = client.defend_log_text(content)
         except EngineError as e:
-            return Response(
-                {"error": str(e)},
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
+            return _engine_failed(e)
         unread = _unread_verdict(engine_response)
         if unread is not None:
             return unread
@@ -111,10 +159,7 @@ class DefenderFileScanAPIView(APIView):
         try:
             engine_response = client.defend_log_text(content)
         except EngineError as e:
-            return Response(
-                {"error": str(e)},
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
+            return _engine_failed(e)
         unread = _unread_verdict(engine_response)
         if unread is not None:
             return unread
@@ -194,10 +239,7 @@ class CVEClassifyAPIView(APIView):
         try:
             engine_response = client.classify_cve(text)
         except EngineError as e:
-            return Response(
-                {"error": str(e)},
-                status=status.HTTP_502_BAD_GATEWAY,
-            )
+            return _engine_failed(e)
 
         result = CVEClassifyResult.objects.create(
             input_text=text,
