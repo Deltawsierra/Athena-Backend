@@ -212,7 +212,7 @@ def test_a_draft_refused_the_write_lock_is_not_made_to_wait_for_it_again(monkeyp
 
 
 def test_a_draft_waits_its_time_for_the_lock_once(on_disk, keys):  # noqa: F811
-    """With the lock really held, and the wait for it a second."""
+    """With the lock really held: two seconds (safety.limit), and not four."""
     operator = _client_for(_admin())
     operator.raise_request_exception = False
     held, let_go, out = threading.Event(), threading.Event(), {}
@@ -227,8 +227,6 @@ def test_a_draft_waits_its_time_for_the_lock_once(on_disk, keys):  # noqa: F811
 
     def drafts():
         try:
-            with connection.cursor() as cursor:
-                cursor.execute("PRAGMA busy_timeout = 1000")
             began = time.monotonic()
             answer = operator.post("/api/failsafe/commands/", {"action": "pause", "engine_id": "e"}, format="json")
             out.update(took=time.monotonic() - began, status=answer.status_code)
@@ -244,4 +242,4 @@ def test_a_draft_waits_its_time_for_the_lock_once(on_disk, keys):  # noqa: F811
     finally:
         let_go.set()
         holder.join(ANSWERED_WITHIN)
-    assert out["status"] == 500 and 0.9 < out["took"] < 1.9, out
+    assert out["status"] == 503 and 1.9 < out["took"] < 3.9, out

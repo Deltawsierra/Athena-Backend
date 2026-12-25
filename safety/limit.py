@@ -71,8 +71,10 @@ def _set(own, milliseconds):
     raw = own.connection
     if own.vendor == "sqlite":
         before = int(raw.execute("PRAGMA busy_timeout").fetchone()[0])
-        raw.execute(f"PRAGMA busy_timeout = {milliseconds:d}")
-        return lambda: raw.execute(f"PRAGMA busy_timeout = {before:d}")
+        # Each names no table and writes no row: a pragma takes no parameter, so its digits
+        # are formatted in, from an int.
+        raw.execute(f"PRAGMA busy_timeout = {milliseconds:d}")  # not-a-decision-writer: an int, the wait
+        return lambda: raw.execute(f"PRAGMA busy_timeout = {before:d}")  # not-a-decision-writer: an int, put back
     if own.vendor == "postgresql":
         def ask(value):
             with raw.cursor() as cursor:
