@@ -99,6 +99,14 @@ def test_the_scans_list(analyst, client, settings, tmp_path):
     _the_samples_are(tmp_path, scans_page_1=first, scans_page_2=second)
 
 
+def test_a_report_there_is_none_of(analyst, client, tmp_path):
+    scan = _scan(analyst, None, 2, status=PentestScan.STATUS_FAILED,
+                 error_message="Failed on the engine (OperationalError). The engine's own log says why.")
+    refused = client.get(f"/api/pentest/scans/{scan.uuid}/pdf/")
+    assert refused.status_code == 409, refused.content
+    _the_samples_are(tmp_path, scan_pdf_409=refused.json())
+
+
 def test_the_engagements_list(analyst, client, tmp_path):
     for number, status in ((42, "running"), (43, "planned")):
         Engagement.objects.create(

@@ -2,10 +2,9 @@ import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { EXAMPLE_LABEL, ExampleLabel, ExamplePageNotice } from "@/components/example-figure";
-import { Button } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  FileText, Download, CheckCircle2, XCircle, Clock, Shield,
+  FileText, CheckCircle2, XCircle, Clock, Shield,
   AlertTriangle, Building, Clipboard, Archive
 } from "lucide-react";
 
@@ -169,19 +168,15 @@ function ControlCoverageMatrix() {
   );
 }
 
-function EvidencePackBuilder() {
+function EvidencePacks() {
   return (
     <div className="space-y-4">
-      <Card data-testid="card-evidence-builder">
+      <Card data-testid="card-evidence-packs">
         <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2">
             <Archive className="h-4 w-4 text-primary" />
-            Evidence Pack Builder
+            Evidence Packs
           </CardTitle>
-          <Button size="sm" className="text-xs gap-1" data-testid="button-build-evidence">
-            <Download className="h-3.5 w-3.5" />
-            Build New Pack
-          </Button>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -205,13 +200,7 @@ function EvidencePackBuilder() {
                   <div key={pack.id} className="p-2 rounded-md border border-border" data-testid={`evidence-pack-${pack.id}`}>
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-[10px] font-semibold">{pack.name}</span>
-                      {pack.status === "ready" ? (
-                        <Button variant="ghost" size="icon" data-testid={`download-${pack.id}`}>
-                          <Download className="h-3 w-3" />
-                        </Button>
-                      ) : (
-                        <Badge variant="secondary" className="text-[8px] px-1 py-0 no-default-hover-elevate no-default-active-elevate animate-pulse">Generating...</Badge>
-                      )}
+                      <Badge variant="secondary" className="text-[8px] px-1 py-0 no-default-hover-elevate no-default-active-elevate">{pack.status}</Badge>
                     </div>
                     <div className="flex items-center gap-2 text-[9px] text-muted-foreground flex-wrap">
                       {pack.frameworks.map((f, i) => (
@@ -323,7 +312,7 @@ export default function Compliance() {
             <TabsTrigger value="regulatory" data-testid="tab-regulatory">Regulatory Forms</TabsTrigger>
           </TabsList>
           <TabsContent value="coverage"><ControlCoverageMatrix /></TabsContent>
-          <TabsContent value="evidence"><EvidencePackBuilder /></TabsContent>
+          <TabsContent value="evidence"><EvidencePacks /></TabsContent>
           <TabsContent value="regulatory"><RegulatoryForms /></TabsContent>
         </Tabs>
       </div>

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 import re
+import uuid
 from pathlib import Path
 
 from django.urls import Resolver404, resolve
@@ -32,7 +33,10 @@ def _named():
 
 
 def _routed(path: str) -> bool:
-    for asked in {path, path if path.endswith("/") else f"{path}/"}:
+    asked_for = {path, path if path.endswith("/") else f"{path}/"}
+    # A value put into a path may be a number or a scan's id.
+    asked_for |= {asked.replace("/1/", f"/{uuid.UUID(int=1)}/") for asked in asked_for}
+    for asked in asked_for:
         try:
             resolve(asked)
         except Resolver404:
