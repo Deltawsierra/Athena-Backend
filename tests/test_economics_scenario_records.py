@@ -550,6 +550,39 @@ def test_an_admin_or_analyst_records_versions_and_anyone_who_sees_the_deployment
     assert reader.get(_url(deployment, "no_such_set")).status_code == 404
 
 
+@pytest.mark.django_db(transaction=True)
+def test_a_version_recorded_by_an_account_removed_meanwhile_says_so(deployment, people):
+    """The write is refused because the author it names is gone. The answer said another
+    version had been recorded, and to send this one again."""
+    client = _client(people["analyst"])
+    client.raise_request_exception = False
+    User.objects.filter(pk=people["analyst"].pk).delete()
+    refused = _post(client, deployment, full_document())
+    assert refused.status_code == 409, refused.content
+    assert "account has been removed" in refused.json()["detail"], refused.json()
+    assert "nothing was recorded" in refused.json()["detail"]
+    assert "nother version" not in refused.json()["detail"]
+    assert not CustomerParameterSet.objects.exists()
+
+
+@pytest.mark.parametrize("raced", [True, False])
+def test_a_version_the_database_refuses_names_another_only_where_there_is_one(deployment, people, monkeypatch, raced):
+    assert _post(_client(people["admin"]), deployment, full_document()).status_code == 201
+    record = CustomerParameterSet.record
+
+    def refused_by_the_database(*args, **kwargs):
+        if raced:
+            record(*args, **{**kwargs, "author": people["admin"]})
+        raise IntegrityError("a constraint")
+
+    monkeypatch.setattr(CustomerParameterSet, "record", refused_by_the_database)
+    refused = _post(_client(people["analyst"]), deployment, full_document())
+    assert refused.status_code == 409, refused.content
+    detail = refused.json()["detail"]
+    assert "nothing was recorded" in detail and "constraint" not in detail and "removed" not in detail
+    assert ("Another version of this set was recorded" in detail) is raced, detail
+
+
 def test_a_viewer_never_writes(deployment, people):
     response = _post(_client(people["viewer"]), deployment, full_document())
     assert response.status_code == 403, response.content

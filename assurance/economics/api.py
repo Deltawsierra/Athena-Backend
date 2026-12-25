@@ -298,15 +298,19 @@ class ParameterSetVersionsView(APIView):
             # A form whose stream the gateway already read reaches here as an empty
             # QueryDict, never through the JSON parser: refused as the form it is.
             raise UnsupportedMediaType(request.content_type)
+        before = CustomerParameterSet.current(deployment, set_key)
         try:
             version = CustomerParameterSet.record(deployment, set_key, document, author=request.user)
             served = version.as_dict(current_version=version.version)
         except EconomicsRefused as refused:
             raise _refused(refused) from None
         except IntegrityError:
-            return Response(
-                {"detail": "Another version of this set was recorded at the same moment; send it again."},
-                status=status.HTTP_409_CONFLICT,
+            return _not_recorded(
+                request,
+                lambda: CustomerParameterSet.current(deployment, set_key) != before,
+                removed="a version names who recorded it",
+                raced="this set",
+                neither="Read the set again, then send this again.",
             )
         except _currency.CurrencyTableInvalid:
             return _table_unavailable()
@@ -433,27 +437,30 @@ def _busy() -> Response:
     )
 
 
-def _not_recorded(request, source_pk) -> Response:
-    """Why the database refused a raise or its approval, read after the refusal rather
-    than guessed from it: the account the record would name was removed since it signed
-    in, or another version of the source was recorded meanwhile. Where neither reads
-    true, it says neither."""
+def _not_recorded(request, newer, *, removed: str, raced: str, neither: str) -> Response:
+    """Why the database refused a record, read after the refusal rather than guessed from
+    it: the account the record would name was removed since it signed in, or another
+    version was recorded meanwhile (``newer()``). Where neither reads true, or neither can
+    be read, it says neither."""
+    detail = f"The database refused the record, and nothing was recorded. {neither}"
     try:
         if not get_user_model().objects.filter(pk=request.user.pk).exists():
-            detail = (
-                "This account has been removed, and a raise names who asked for it and who approved it; "
-                "nothing was recorded."
-            )
-        elif _superseded_since(source_pk):
-            detail = "Another version of this source was recorded at the same moment; nothing was recorded."
-        else:
-            detail = (
-                "The database refused the record, and nothing was recorded. Read the source again, "
-                "then send this again."
-            )
+            detail = f"This account has been removed, and {removed}; nothing was recorded."
+        elif newer():
+            detail = f"Another version of {raced} was recorded at the same moment; nothing was recorded."
     except OperationalError:
-        return _busy()
+        pass  # the cause is not known, and that is what is said
     return Response({"detail": detail}, status=status.HTTP_409_CONFLICT)
+
+
+def _raise_not_recorded(request, source_pk) -> Response:
+    return _not_recorded(
+        request,
+        lambda: _superseded_since(source_pk),
+        removed="a raise names who asked for it and who approved it",
+        raced="this source",
+        neither="Read the source again, then send this again.",
+    )
 
 
 def _superseded_since(source_pk) -> bool:
@@ -510,7 +517,7 @@ class SourceTrustRaisesView(APIView):
         except EconomicsRefused as refused:
             return _trust_refused(refused)
         except IntegrityError:
-            return _not_recorded(request, source.pk)
+            return _raise_not_recorded(request, source.pk)
         except OperationalError:
             return _busy()
         return Response(FinancialSourceTrustRaise.objects.get(pk=raised.pk).as_dict(), status=status.HTTP_201_CREATED)
@@ -533,7 +540,7 @@ class TrustRaiseApproveView(APIView):
         except EconomicsRefused as refused:
             return _trust_refused(refused)
         except IntegrityError:
-            return _not_recorded(request, found.from_version_id)
+            return _raise_not_recorded(request, found.from_version_id)
         except OperationalError:
             return _busy()
         return Response(done.as_dict())
