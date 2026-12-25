@@ -163,8 +163,10 @@ class RequestsTransport:
     (``ASSURANCE_CONNECTOR_DEADLINE_SECONDS``, default 30): the request runs on a
     helper thread and the caller stops waiting when the deadline passes, raising
     :class:`DeadlineExceeded`. The helper thread is abandoned to finish or time out
-    on its own; it holds no lock and no database connection. No base URL lives
-    here: the URL is always the one the adapter formatted from its injected config."""
+    on its own; it holds no lock and no database connection. An answer larger than
+    ``safety.outbound.ANSWER_LIMIT`` is not read: the call raises, so a look says
+    ``unknown`` and a push may have been carried out. No base URL lives here: the URL
+    is always the one the adapter formatted from its injected config."""
 
     def __init__(self, timeout: tuple[float, float] = (3.05, 10.0), deadline: float | None = None) -> None:
         self.timeout = timeout
@@ -183,12 +185,14 @@ class RequestsTransport:
         # URL path -- a webhook's secret -- or token in an error.
         from safety import outbound
 
-        return self.within_deadline(outbound.post, url, headers=headers, json=json, timeout=self.timeout)
+        return self.within_deadline(
+            outbound.post, url, headers=headers, json=json, timeout=self.timeout, limit=outbound.ANSWER_LIMIT)
 
     def get(self, url: str, *, headers: dict, params: dict | None = None) -> Response:
         from safety import outbound
 
-        return self.within_deadline(outbound.get, url, headers=headers, params=params, timeout=self.timeout)
+        return self.within_deadline(
+            outbound.get, url, headers=headers, params=params, timeout=self.timeout, limit=outbound.ANSWER_LIMIT)
 
     def within_deadline(self, call, *args, **kwargs):
         """``call(*args, **kwargs)``, or :class:`DeadlineExceeded` once the deadline passes."""

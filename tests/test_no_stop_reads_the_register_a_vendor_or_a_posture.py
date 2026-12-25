@@ -2,8 +2,9 @@
 
 A pause by the failsafe service token and by an operator, a scan's Stop, a demotion and
 the removal of an operator, each with every function of the Unknowns register, the vendor
-and training assessments, the executive summary, the posture reads and the recovery gates
-made to fail: each is answered as before, and none reaches any of them.
+and training assessments, the executive summary, the posture reads, the connectors' calls
+and the recovery gates made to fail: each is answered as before, and none reaches any of
+them.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 
 from assurance import recovery_gates, roi, training_reuse, unknowns, vendor
+from assurance.connectors.base import RequestsTransport
 from assurance.models import Deployment, Evidence, Finding, Provider, ProviderAssertion
 from assurance.posture import base as posture_base
 from assurance.posture import pages
@@ -63,6 +65,8 @@ def test_every_stop_is_served_with_all_of_them_failing(django_capture_on_commit_
             monkeypatch.setattr(module, name, tripwire)
     monkeypatch.setattr(posture_base.PostureAssessment, "assess", tripwire)
     monkeypatch.setattr(posture_base.RequestsFetcher, "fetch", tripwire)
+    for read in ("get", "post"):
+        monkeypatch.setattr(RequestsTransport, read, tripwire)
     monkeypatch.setattr(Finding, "standing_evidence_class", property(tripwire))
 
     pause = f"/api/assurance/deployments/{dep.uuid}/recompute/"

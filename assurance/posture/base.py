@@ -175,7 +175,8 @@ class RequestsFetcher:
         # The connectors' transport stops waiting at the limit wherever the call is, a name
         # that does not resolve included; ``total=`` shuts the call's sockets down at it.
         return RequestsTransport(self.timeout, left).within_deadline(
-            outbound.get, url, headers=self.headers, params=params, timeout=self.timeout, total=left)
+            outbound.get, url, headers=self.headers, params=params, timeout=self.timeout, total=left,
+            limit=outbound.ANSWER_LIMIT)
 
 
 # ---------------------------------------------------------------------------
@@ -584,11 +585,15 @@ class PostureAssessment(ABC):
                 partial[resource] = why
         return data, partial
 
-    def _fetch_page(self, fetcher: Fetcher, resource: str, params: dict | None) -> tuple[Any, pages.Said] | None:
+    def _fetch_page(self, fetcher: Fetcher, resource: str, params: dict | None) -> tuple[Any, pages.Said] | str | None:
         """One page of ``resource`` and what it says of the rest; ``None`` when it could
-        not be read."""
+        not be read, or the words for why when it was too large to be."""
+        from safety.outbound import AnswerTooLarge
+
         try:
             response = fetcher.fetch(resource, params=params)
+        except AnswerTooLarge as exc:
+            return str(exc)
         except Exception:  # noqa: BLE001 — a read failure is missing data, not a crash
             return None
         try:
@@ -612,6 +617,8 @@ class PostureAssessment(ABC):
         first = self._resource_params(resource)
         read = self._fetch_page(fetcher, resource, first)
         bound.pages += 1
+        if isinstance(read, str):
+            return None, read
         if read is None and time.monotonic() >= ends:
             return None, f"the read stopped at its limit of time ({bound.seconds:g} seconds) before the first page was answered"
         if read is None or not isinstance(read[0], dict):
@@ -636,6 +643,8 @@ class PostureAssessment(ABC):
             asked.append(params)
             read = self._fetch_page(fetcher, resource, params)
             bound.pages += 1
+            if isinstance(read, str):
+                return part(f"the answer says there is more, and {read}")
             if read is None and time.monotonic() >= ends:
                 return part(stopped)
             if read is None or not isinstance(read[0], dict):

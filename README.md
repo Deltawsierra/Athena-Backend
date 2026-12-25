@@ -2673,7 +2673,9 @@ the stop could not record is started past that bound, but never past twice it.
 `ASSURANCE_DISPATCH_SWEEP_SECONDS` (default 300; `0` off).
 `ASSURANCE_CONNECTOR_DEADLINE_SECONDS` (default 30) bounds each connector request in
 total, including name resolution, and each fetch of a posture read over all its pages:
-one that runs out reads unknown. A value that is not a number fails
+one that runs out reads unknown. An answer of more than 4 MiB (`safety.outbound.ANSWER_LIMIT`,
+as decoded) from a connector or a posture service is not read: a look for an issue and a
+posture check read unknown, and a push may have been carried out. A value that is not a number fails
 `manage.py check` (`assurance.E303`), is logged once at start, and the default is
 used. `ASSURANCE_AUTO_DISPATCH_ENABLED=False` stops all of it without dropping
 anything owed.
