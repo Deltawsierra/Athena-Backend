@@ -32,7 +32,8 @@ User = get_user_model()
 
 
 def _person(name=None, role="admin"):
-    return User.objects.create_user(username=name or f"trail-{uuid.uuid4().hex[:8]}", password="pw", role=role)
+    named = name or f"trail-{uuid.uuid4().hex[:8]}"
+    return User.objects.create_user(username=named, password="pw", role=role)  # pragma: allowlist secret
 
 
 def _client(user):

@@ -50,7 +50,7 @@ HELD = "198.51.100.66"
 FREE = "203.0.113.9"
 ADDRESSES = [pytest.param(HELD, id="a held address"), pytest.param("", id="no address")]
 MODES = [pytest.param(True, id="blocking on"), pytest.param(False, id="blocking off")]
-PASSWORD = "a-long-passphrase-of-words"  # noqa: S105 - this test's own account
+PASSWORD = "a-long-passphrase-of-words"  # noqa: S105  # pragma: allowlist secret
 
 
 @pytest.fixture()
