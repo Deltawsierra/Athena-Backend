@@ -71,3 +71,8 @@ ruff==0.16.8
 # Django loads imports either module (tests/test_economics_simulation.py
 # pins that), so a numpy fault cannot reach a stop route.
 numpy==2.3.3
+
+# What serve.sh starts, at the version requirements.txt names and the core's worker is written
+# for (mythos_core.served_connections.WRITTEN_FOR). The tests start the same server. It does not
+# run on Windows.
+gunicorn==26.2.0 ; sys_platform != "win32"
