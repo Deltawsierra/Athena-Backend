@@ -160,6 +160,8 @@ def _unknown_rows(deployment) -> list[dict]:
             "subject": _subject(deployment.name, unknown.subject),
             "question": unknown.question,
             "impact": unknown.deployment_impact,
+            "machine_impact": unknown.machine_impact,
+            "impact_set_by_person": unknown.impact_set_by_person,
             "source": unknown.source,
         }
         for unknown in deployment.unknowns.filter(

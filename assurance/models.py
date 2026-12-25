@@ -270,6 +270,20 @@ class ProviderAssertion(models.Model):
         "": EvidenceClass.VENDOR_ASSERTED,
     }
 
+    #: Whether each source is independent of the vendor the assertion is about. Only a
+    #: measurement is: the vendor's documentation is what it publishes about itself, a
+    #: contract is what it undertakes to do, and a self-declared fact is what it says.
+    #: Each is evidence of its own class (:attr:`SOURCE_CEILING`), and none is anybody
+    #: else having seen that it is so. A source not in the table, or none on record, is
+    #: not independent.
+    SOURCE_INDEPENDENT = {
+        Source.MEASURED: True,
+        Source.CONTRACT: False,
+        Source.VENDOR_DOC: False,
+        Source.SELF_DECLARED: False,
+        "": False,
+    }
+
     def __str__(self) -> str:
         return f"{self.provider.name}: {self.get_field_display()} = {self.value[:40]}"
 
@@ -893,6 +907,27 @@ class Finding(models.Model):
             return EvidenceClass.UNKNOWN.value
         return max(classes, key=evidence_strength)
 
+    @property
+    def standing_evidence_class(self) -> str:
+        """The class the finding stands on when the question is whether anybody has
+        observed it: its weakest row, as :attr:`evidence_class`, but leaving out what was
+        only STATED of it (document-supported, contractually stated, vendor-asserted)
+        where another row is an observation (configuration-verified or stronger).
+
+        The two kinds of weak row differ in what they say. A statement says that the
+        finding is so: beside an observation it adds to what is known and takes nothing
+        from it, so a contract filed on a finding somebody saw does not make it less
+        known. A row that is partially verified, unknown or not documented says that
+        something was looked at and not settled, and an observation beside it does not
+        say that it was: it stays the weakest link. Told apart by the evidence order, so
+        a class added to it, or a label nobody defined, falls on one side or the other."""
+        classes = [e.classification for e in self.evidence.all()] or [EvidenceClass.UNKNOWN.value]
+        observed = evidence_strength(EvidenceClass.CONFIGURATION_VERIFIED)
+        unsettled = evidence_strength(EvidenceClass.PARTIALLY_VERIFIED)
+        if any(evidence_strength(c) <= observed for c in classes):
+            classes = [c for c in classes if not observed < evidence_strength(c) < unsettled]
+        return max(classes, key=evidence_strength)
+
 
 # ---------------------------------------------------------------------------
 # Evidence — graded proof behind a finding
@@ -1017,7 +1052,7 @@ class Unknown(models.Model):
     a review date so a gap is worked, not forgotten.
 
     Unknowns are derived idempotently from two sources (see
-    ``assurance.unknowns``) — findings whose honest evidence class is unverified,
+    ``assurance.unknowns``) — findings whose honest evidence class is no observation,
     and provider postures the data-boundary assessment could not assess because
     nobody declared them — and can also be raised by hand. The second source
     matters because a gap with no finding behind it is exactly the one a
@@ -1083,8 +1118,18 @@ class Unknown(models.Model):
     why_it_matters = models.TextField(blank=True)
     evidence_needed = models.TextField(blank=True)
 
+    # The grade shown: the machine's, until a person sets one, and then theirs.
     deployment_impact = models.CharField(
         max_length=16, choices=Impact.choices, default=Impact.MEDIUM
+    )
+    # Whether a person set the grade above. A re-derive writes it only where this is
+    # not True. Null is "not recorded": the row is from before this was kept, or nothing
+    # said when it was made.
+    impact_set_by_person = models.BooleanField(null=True, blank=True, default=None)
+    # The machine's own grade, refreshed by every derive whoever set the one shown. Null
+    # where no machine has graded the gap since this was kept, as with one raised by hand.
+    machine_impact = models.CharField(
+        max_length=16, choices=Impact.choices, null=True, blank=True, default=None
     )
     status = models.CharField(
         max_length=24, choices=Status.choices, default=Status.OPEN, db_index=True

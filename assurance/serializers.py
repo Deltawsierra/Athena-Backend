@@ -504,6 +504,8 @@ class UnknownSerializer(serializers.ModelSerializer):
             "evidence_needed",
             "deployment_impact",
             "impact_label",
+            "impact_set_by_person",
+            "machine_impact",
             "status",
             "status_label",
             "source",
@@ -520,6 +522,17 @@ class UnknownSerializer(serializers.ModelSerializer):
             for f in fields
             if f not in ("status", "owner", "notes", "review_by", "deployment_impact")
         ]
+
+    def update(self, instance, validated_data):
+        """Write what the caller named and nothing else, so an edit of the notes does not
+        put back a grade it read before another person or the deriver changed it. A grade
+        named here is a person's from now on (``unknowns._upsert``)."""
+        if "deployment_impact" in validated_data:
+            validated_data = {**validated_data, "impact_set_by_person": True}
+        for name, value in validated_data.items():
+            setattr(instance, name, value)
+        instance.save(update_fields=[*validated_data, "updated_at"])
+        return instance
 
 
 class DataBoundarySerializer(serializers.ModelSerializer):
@@ -735,7 +748,7 @@ class WorkflowChainOutcomeSerializer(serializers.ModelSerializer):
     # the stored binding itself: that is a fingerprint, and what a reader needs is
     # whether it is the one serving.
     route = serializers.SerializerMethodField()
-    #: The approval-recipient entries a ``mythos.observed-effect/v4`` or ``v5`` row's permit
+    #: The approval-recipient entries a ``mythos.observed-effect/v4`` or later row's permit
     #: bound (G6), exactly as signed: whether each approval the effect rests on was
     #: recipient-bound (``recipient: "bound"``, with the destination and tenant its MAC
     #: binds) or legacy (``"unbound"``, both null); ``[]`` when it rests on none. Read
@@ -749,8 +762,9 @@ class WorkflowChainOutcomeSerializer(serializers.ModelSerializer):
     #: references, ``keyed: not checkable here``, with the id of the key); which stage of
     #: execution it shows (``accepted``, as signed by v5 or read from an older record's
     #: 2xx, never ``committed``); the tool binding a v5 record's permit was decided for,
-    #: as signed (an older record: ``no tool binding recorded``); and what this backend
-    #: finds in that binding. Read from the evidence document the signed digest names, only
+    #: as signed (an older record: ``no tool binding recorded``); what this backend
+    #: finds in that binding; and, of a v7 record, what the gate established of its
+    #: principals, as signed. Read from the evidence document the signed digest names, only
     #: while the row is an observed effect signed by a key trusted now; ``null`` on every
     #: other row. No plain digest of an action, an answer or a population is served.
     effect_reading = serializers.SerializerMethodField()

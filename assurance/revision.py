@@ -22,16 +22,38 @@ the torn state the bar names.
 
 What the lock does and does not do
 ----------------------------------
-``select_for_update`` serialises concurrent recomputes on PostgreSQL, which is
-what deployments run. On SQLite -- which the test suite uses -- Django issues it
-and the engine ignores it, because SQLite serialises writers at the database
-level anyway. So the concurrency test in this repository proves the INVARIANTS
-hold under threading (no duplicate revision, no gap, every transition matching
-the decision it recorded); it does not prove the row lock works, because on
-SQLite there is nothing for it to do. Saying which of the two is being
-demonstrated matters more than the green tick: a test that quietly proved the
-weaker thing while reading as the stronger one is the failure this module is
-about.
+``select_for_update(no_key=True)`` serialises concurrent recomputes on PostgreSQL:
+of two writers of one deployment's decision, the second waits and reads the row the
+first committed. That is all it does. It does not keep another transaction from
+inserting a row that refers to the deployment, and nothing here needs it to: the
+deployment's key never changes under it, only a writer holding it issues a revision,
+and a write of a decision input refreshes the decision itself, which does wait for
+it.
+
+The plain lock (``FOR UPDATE``) did both, and a pause paid for it. A row that refers to
+the deployment takes ``FOR KEY SHARE`` on it when its foreign key is checked, and holds
+it until its transaction ends. Django defers the check to the commit, so a transaction
+merely open holds nothing; but a large import's commit holds it while it checks its
+rows, and one that checks early (``loaddata``) from then on. ``FOR UPDATE`` waits for
+that, and a pause is a stop (``safety.stops``). ``FOR NO KEY UPDATE`` does not.
+
+What a pause still waits for is a transaction that has written the deployment's OWN
+row, or holds this lock, and has not ended: no lock mode changes that. So a transaction
+writes that row last, and reads what its decision is computed from before it takes the
+lock (:func:`assurance.decision._recompute_read_before_the_lock`): the decision is written
+only on the version of the row that was read, and is read again if another writer came
+between. A stale read cannot be the last word, because every writer of an input recomputes
+after its write: one that did so before the lock was taken has changed the row's version,
+and one that has yet to waits for the lock and reads what was written under it.
+
+On SQLite, which the test suite uses, Django leaves the lock out of the statement, and
+SQLite serialises writers at the database level anyway. So the concurrency tests that
+run there prove the INVARIANTS hold under threading (no duplicate revision, no gap,
+every transition matching the decision it recorded); they do not prove the row lock
+works, because on SQLite there is none. ``tests/postgres_lock_cases.py`` does, on a
+PostgreSQL server, where one is given. Saying which of the two is being demonstrated
+matters more than the green tick: a test that quietly proved the weaker thing while
+reading as the stronger one is the failure this module is about.
 """
 
 from __future__ import annotations
@@ -167,9 +189,10 @@ def accept_transition(
     read here.
     """
     with transaction.atomic():
-        # Serialises concurrent recomputes on PostgreSQL; a no-op on SQLite, which
-        # serialises writers itself. See the module docstring.
-        locked = Deployment.objects.select_for_update().get(pk=deployment.pk)
+        # Serialises concurrent recomputes on PostgreSQL, and waits for no insert under
+        # the deployment (no_key); left out on SQLite, which serialises writers itself.
+        # See the module docstring.
+        locked = Deployment.objects.select_for_update(no_key=True).get(pk=deployment.pk)
         stored = (locked.decision, locked.decision_revision)
         if in_force is None:
             in_force = decision_in_force(locked)
@@ -286,16 +309,17 @@ def in_force_of(decision, revision, logged_revision, logged_decision) -> tuple[s
     return decision, revision
 
 
-def logged_head() -> dict:
+def logged_head(deployment: str = "pk") -> dict:
     """The head of each deployment's transition log, as annotations to read WITH
-    the row: ``logged_revision`` and ``logged_decision``.
+    the row: ``logged_revision`` and ``logged_decision``. ``deployment``: the column of
+    the rows read that names the deployment, where they are another table's.
 
     In the statement that reads the row, so the two are one moment: read apart, a
     transition committed between them makes a current row look behind its log. And
     in a list's one query, so reconciling every row the list publishes does not
     cost a query per row to ask whether it is behind.
     """
-    latest = DecisionTransition.objects.filter(deployment_id=OuterRef("pk")).order_by("-revision")
+    latest = DecisionTransition.objects.filter(deployment_id=OuterRef(deployment)).order_by("-revision")
     return {
         "logged_revision": Subquery(latest.values("revision")[:1]),
         "logged_decision": Subquery(latest.values("to_decision")[:1]),
@@ -313,6 +337,19 @@ def published_decision(pk) -> tuple[str | None, int] | None:
         .first()
     )
     return None if row is None else in_force_of(*row)
+
+
+def deployment_in_force(pk) -> Deployment | None:
+    """Deployment ``pk`` as an instance that holds the decision IN FORCE and its revision,
+    and not the bare columns of a row that may stand behind its log: the row and the head
+    of its log in ONE statement, no lock, no write. ``None`` for no such deployment. For a
+    reader that hands the instance on; ``Deployment.save`` writes neither column back."""
+    deployment = Deployment.objects.annotate(**logged_head()).filter(pk=pk).first()
+    if deployment is not None:
+        deployment.decision, deployment.decision_revision = in_force_of(
+            deployment.decision, deployment.decision_revision, deployment.logged_revision, deployment.logged_decision
+        )
+    return deployment
 
 
 #: ``logged_revision`` was not read with this instance.
@@ -393,7 +430,7 @@ def bring_up_to_its_log(pk) -> tuple[str | None, int]:
     upgrade repair (``signals.repair_decisions_behind_their_log``) both take it.
     """
     with transaction.atomic():
-        locked = Deployment.objects.select_for_update().get(pk=pk)
+        locked = Deployment.objects.select_for_update(no_key=True).get(pk=pk)
         in_force = decision_in_force(locked)
         accept_transition(locked, to_decision=in_force.decision, in_force=in_force)
     return locked.decision, locked.decision_revision

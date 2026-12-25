@@ -13,12 +13,12 @@ that seam visible.
 
 What the concurrency tests here prove, and what they do not
 ----------------------------------------------------------
-``select_for_update`` serialises concurrent recomputes on PostgreSQL, which is
-what deployments run. This suite runs on SQLite, where Django issues the lock and
-the engine ignores it because SQLite serialises writers itself. So these tests
-prove the INVARIANTS hold under threading — no duplicate revision, no gap, every
-observable revision backed by a transition that agrees with it. They do not prove
-the row lock works, because on SQLite there is nothing for it to do.
+``select_for_update`` serialises concurrent recomputes on PostgreSQL. This suite runs
+on SQLite, where Django leaves the lock out of the statement and SQLite serialises
+writers itself. So these tests prove the INVARIANTS hold under threading — no
+duplicate revision, no gap, every observable revision backed by a transition that
+agrees with it. They do not prove the row lock works, because on SQLite there is
+none; ``tests/postgres_lock_cases.py`` does, where a PostgreSQL server is given.
 
 Saying which of the two is demonstrated matters more than the green tick. A
 concurrency test that quietly proved the weaker thing while reading as the

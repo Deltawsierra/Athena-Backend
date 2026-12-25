@@ -21,8 +21,8 @@ exist and refuses to launder a vendor's word into a fact:
   declared).
 - **Verified vs asserted** reuses :func:`assurance.vendor._is_independently_evidenced`
   — a fact is *verified* only when its evidence is stronger than a bare vendor
-  claim **and** its source is not the vendor's own say-so. Nothing upgrades a
-  vendor claim.
+  claim **and** its source is independent of the vendor: its contract and its
+  documentation are not. Nothing upgrades a vendor claim.
 
 It is honest in the same way its siblings are:
 

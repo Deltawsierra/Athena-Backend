@@ -503,12 +503,16 @@ def ss_gross() -> str:
 
 
 def deployment_decision(scenario: FinancialScenario) -> dict:
-    """The deployment's standing decision as last recorded (``Deployment.decision``),
-    shown beside the economics as a statement and NOT as a veto: an owner's interim
-    (decision 9). Read, never recomputed, so the document stays a read of stored rows."""
+    """The deployment's standing decision as last recorded, in force: the row's, or its
+    log's where the row stands behind it (``assurance.revision.published_decision``), so a
+    logged pause is shown as the pause. Shown beside the economics as a statement and NOT
+    as a veto: an owner's interim (decision 9). Read, never recomputed, so the document
+    stays a read of stored rows."""
     from assurance.dispatch import _BLOCKING_DECISIONS
+    from assurance.revision import published_decision
 
-    stored = Deployment.objects.filter(pk=scenario.deployment_id).values_list("decision", flat=True).first()
+    in_force = published_decision(scenario.deployment_id)
+    stored = None if in_force is None else in_force[0]
     if not stored:
         statement = "the deployment has no standing decision; this ROI does not stand in for one"
     else:

@@ -323,10 +323,9 @@ def test_an_engine_timeout_still_leaves_a_record_of_the_attempt(factory, analyst
     from ai_engine.services.cyberengine_client import LaunchOutcomeUnknown
 
     engine = mock.Mock()
-    engine.run_scan.side_effect = LaunchOutcomeUnknown(
-        "The launch was sent and no answer came back (ReadTimeout): it may have reached the "
-        "engine, which may have started a run."
-    )
+    said = ("The launch was sent and no answer came back (ReadTimeout): it may have reached the "
+            "engine, which may have started a run.")
+    engine.run_scan.side_effect = LaunchOutcomeUnknown(said, told=said)
 
     response = scan_through(factory, analyst, engagement, engine)
 

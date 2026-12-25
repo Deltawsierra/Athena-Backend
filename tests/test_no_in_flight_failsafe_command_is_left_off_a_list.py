@@ -327,8 +327,8 @@ def test_a_reader_that_sends_no_cursor_reads_the_first_page_as_before():
     assert isinstance(listed.data, list) and len(listed.data) == 3
     assert listed[MORE] == "false" and listed.headers.get(NEXT) is None
     state = reader.get("/api/failsafe/state/")
-    assert set(state.data) == {"engine_id", "engine_state", "engine_state_available", "awaiting_signatures",
-                               "ready", "recent", "more", "next"}
+    assert set(state.data) == {"engine_id", "engine_state", "engine_state_available", "engine_hold",
+                               "awaiting_signatures", "ready", "recent", "more", "next"}
     assert state.data["more"] is False and state.data["next"] is None and state.headers.get(NEXT) is None
     # An empty cursor is no cursor.
     assert _uuids(reader.get("/api/failsafe/commands/?cursor=").data) == _uuids(listed.data)

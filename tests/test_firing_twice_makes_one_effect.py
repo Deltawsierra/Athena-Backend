@@ -134,7 +134,8 @@ MATRIX = {
     "engine-scan-stop": Boundary(
         "A scan's Stop: the engine's POST /api/scans/{run_id}/abort for exactly the scan's run, and any other the engine names for its launch -- "
         "from POST /api/pentest/scans/<uuid>/stop/, from a launch or reconcile that names the run a "
-        "Stop is owed on, and from manage.py deliver_owed_stops; and, to learn the run of a launch whose "
+        "Stop is owed on, from manage.py deliver_owed_stops, and from the thread each process keeps for the "
+        "Stops still owed (pentest.owed_stops), which one process at a time takes a try of; and, to learn the run of a launch whose "
         "answer was lost, the engine's POST /api/scans/launch-lookup, which starts nothing",
         "none: no scan Stop existed",
         "none: a stop is never deduplicated (safety.stops); the engine's abort of one run by its id "
@@ -399,8 +400,7 @@ SITES = {
     "failsafe/views.py::_new_draft::FailsafeCommand.objects.create": "failsafe-drafts",
     "pentest/utils.py::send_pentest_scan_email::EmailMessage": "report-email",
     "pentest/views.py::resend_scan_email::send_pentest_scan_email": "report-email",
-    "pentest/views.py::run_llm_pentest_scan::send_pentest_scan_email": "report-email",
-    # The launch and the collect mail through one helper, so this is their one site.
+    # Both launches and the collect mail through one helper, so this is their one site.
     "pentest/views.py::_mail_report::send_pentest_scan_email": "report-email",
     "pentest/views.py::run_llm_pentest_scan::PentestScan.objects.create": "engine-llm-scan-start",
     "pentest/views.py::run_llm_pentest_scan::run_llm_scan": "engine-llm-scan-start",
@@ -408,6 +408,9 @@ SITES = {
     "pentest/views.py::_send_launch::run_scan": "engine-scan-start",
     "pentest/views.py::_ask_to_stop::abort_scan": "engine-scan-stop",
     "pentest/views.py::_look_up_the_launch::lookup_launch": "engine-scan-stop",
+    # The keeper's client, which lets go of its database connection before each request.
+    "pentest/owed_stops.py::_HoldsNoConnection.abort_scan::abort_scan": "engine-scan-stop",
+    "pentest/owed_stops.py::_HoldsNoConnection.lookup_launch::lookup_launch": "engine-scan-stop",
     "assurance/economics/feeds.py::OutboundTransport.send::outbound.post": "economics-feed-fetch",
 }
 

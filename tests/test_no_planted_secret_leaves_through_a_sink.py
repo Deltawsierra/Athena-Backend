@@ -965,10 +965,13 @@ class World:
         signals["engine_got_key"] = bool(echoed)
         # The scan the engine refused was launched with the login, and keeps it.
         signals["failed_scan_has_a_login"] = PentestScan.objects.get(uuid=launched.json().get("scan_id")).target_url == target
-        # The page quoting the request came back, and what this service kept of it
-        # says the key was withheld: the leak was driven, not missed.
+        # The page quoting the request came back (only that mode answers 500), so the leak
+        # was driven, not missed; and this service told its kind and kept nothing of it.
         failed = launched.json()
-        signals["echo_answered"] = "upstream error" in json.dumps(failed) and "[withheld]" in json.dumps(failed)
+        signals["echo_answered"] = (
+            (failed.get("kind"), failed.get("engine_status")) == ("refused", 500)
+            and "upstream error" not in json.dumps(failed)
+        )
 
     def scan_timeout_and_retry(self, docs, signals):
         admin = self.client(self.admin)

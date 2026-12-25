@@ -26,7 +26,7 @@ from assurance.coverage import (
     coverage_manifest,
     record_assessment,
 )
-from assurance.ingest import _record_reported_checks, _reported_checks
+from assurance.ingest import _reported_check_columns, _reported_checks
 from assurance.models import Asset, DeclaredComponent, Deployment
 from django.contrib.auth import get_user_model
 
@@ -60,6 +60,14 @@ def _manifest(*rows, limitations=None, notes=None):
         "limitations": limitations or {},
         "notes": notes or [],
     }
+
+
+def _record_reported_checks(scan, dep) -> bool:
+    """What a scan said of its checks, written to ``dep`` as its ingest writes it."""
+    columns = _reported_check_columns(scan)
+    if columns:
+        Deployment.objects.filter(pk=dep.pk).update(**columns)
+    return bool(columns)
 
 
 class _Scan:

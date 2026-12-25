@@ -70,6 +70,13 @@ install several gigabytes (torch alone brings the CUDA wheels) that would not
 install behind a proxy or in an air-gapped build. `requirements-dev.txt` is
 what the tests and CI actually need.
 
+The tests run on SQLite, which has no row locks. The cases that need them
+(`tests/postgres_lock_cases.py`: no stop waits for a row another transaction is
+inserting) run where `ATHENA_TEST_POSTGRES_URL` names a PostgreSQL server
+(`postgresql://role@host:port/database`, a role that may create a database) and a
+driver is installed (`pip install "psycopg[binary]"`). Elsewhere they are skipped, and
+the run says so.
+
 ## The engine
 
 The backend calls the engine with an operator key and enforces its decisions in
@@ -103,7 +110,7 @@ The gateway sends the engine the first `DEFENDER_MAX_BODY_BYTES` (64 KiB) of a b
 A longer body is "truncated for inspection", and that is a failure: it counts toward
 the gateway's one alert, the ERROR an engine outage raises ("Defender engine
 unavailable for N of the last 60s"). Six routes take signed records larger than that
-as their normal traffic: the observed effect (456,634 bytes, read from Mythos-Core),
+as their normal traffic: the observed effect (560,355 bytes, read from Mythos-Core),
 the signed-outcome batch, the reconciliation receipt, the Achilles scan result, and the
 sign-in and delegation records. The gateway holds each one's bound in a table built
 when it is loaded (`audit.middleware.DECLARED_BODY_BOUNDS`), from the route's URL name
@@ -119,6 +126,15 @@ refuses 413 before parsing), one on a route or method that declares no bound, an
 whose route's bound cannot be read count toward the alert exactly as before, as does
 every other reason a body could not be fully inspected. Stops are judged before any
 of this and never reach it (`tests/test_a_body_within_its_routes_bound_is_not_hidden.py`).
+
+### What a scan's PDF report draws
+
+A report draws a part of a fixed size of what the engine answered
+(`pentest/report_bounds.py`): the 100 most severe findings, 2,000 characters and 40 lines
+of each text of one, and 1,200 lines of text in all, given to the most severe first.
+Whatever is left out is counted in words where it would have stood, and the reader is told
+where the whole is: `GET /api/pentest/scans/<uuid>/`. Every count of findings is of all of
+them, and the scan's record is not changed.
 
 ### Testing against a loopback target (`ATHENA_PENTEST_TEST_TARGETS`)
 
@@ -144,6 +160,11 @@ needs set to the same host for the scan to reach it.
   permitted; a different port, a different host, or another spelling of loopback
   is refused as before. It never widens the engagement scope, and the engine's
   own egress policy still applies.
+- **Never a cloud's metadata service or a link-local address.** Neither is permitted
+  though it is listed: by any spelling of the address, by the clouds' own names for the
+  service, or by any address a listed name resolves to when it is looked at. The rule is
+  Mythos-Core's, asked and not copied. A listed name that does not resolve here goes on
+  to the engine, whose own policy decides.
 - **Audited.** Every target permitted this way is logged at WARNING
   (`pentest.views`) naming the variable, so the deviation is visible.
 - **Never a production setting.** A deployment that scans anything real leaves it
@@ -302,7 +323,14 @@ account at once -- identical in the parameters the view reads, whatever else the
 query string carries -- share one computation; reads of different engines do
 not. The state view waits for the engine's live state
 `FAILSAFE_STATE_ENGINE_SECONDS` (default 2) at most, and reads at most 64 KiB of
-the engine's answer; a longer answer reads as not reported. Two operators signing
+the engine's answer; a longer answer reads as not reported. Beside that state it shows
+`engine_hold`, because an engine can hold itself and take no work while its state reads
+`running`: at start-up, until the stops in force are back and the control plane has
+answered, and for a terminate its operators signed that it can no longer apply.
+`engine_hold.said` is `held` (`waiting` names each condition, with the engine's own
+reason), `not_held` only where the engine says so in full, or `not_said` for an engine
+that could not be asked, one from before the field, or an answer that cannot be read.
+Nothing here decides anything from the state or the hold. Two operators signing
 one command at once both count: each signature is added to the command as it is at
 that moment, under the write lock.
 
@@ -487,7 +515,7 @@ over 1 MiB is refused 413 by its size, and the read is bounded at one byte past 
 cap whatever size the file says; a file of a type that is not a log's (image, PDF,
 archive) or whose first 8 KiB holds a NUL byte (a UTF-16 file, a binary) is refused
 415. A browser sends a `.log` file as `application/octet-stream` and `text/*` is
-accepted, so the Investigations page's file input is unchanged. A refused file is not
+accepted, so the Log Analysis page's file input is unchanged. A refused file is not
 sent to the engine, not recorded, and not quoted in the answer or the log. Django
 still receives and parses a multipart body before the view runs (above its in-memory
 upload limit that goes to a temporary file, not to memory); a web server in front that
@@ -529,7 +557,7 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
 - `observed_effect`: signed by Achilles' observed-effect key (observer
   `achilles-effect`, a key that signs nothing else): the dispatch that carried a
   permitted action out saw its provider complete it. Recorded only with its
-  `mythos.observed-effect` evidence document (v1 to v6), through
+  `mythos.observed-effect` evidence document (v1 to v7), through
   `POST /api/assurance/deployments/<uuid>/observed-effects/` and the observed-effect
   service's credential (`assurance/observed_effects.py`); it proves an authority
   chain's `produces` hop when the document names that chain's tool and gate decision.
@@ -544,9 +572,9 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
   `contract_digest_contradicts_gate`), and the effect's read
   (`GET .../chain-outcomes/`) serves `approval_recipients` as signed: each says
   whether the approval was recipient-bound (`"bound"`) or legacy (`"unbound"`), and
-  it is `null` on every row that is not a v4, v5 or v6 observed effect.
+  it is `null` on every row that is not a v4 to v7 observed effect.
 
-  **The format is Mythos-Core's.** The document, versions 1 to 6, and the reconciliation
+  **The format is Mythos-Core's.** The document, versions 1 to 7, and the reconciliation
   receipt below, versions 1 and 2, are defined once, in `mythos_core.observed_effect`:
   the fields of every version, the validator, the verifier, the refusal codes and the
   largest size. This backend kept a copy of those rules by hand and now keeps none:
@@ -574,6 +602,16 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
 
   What version 6 adds to it is in `assurance/observed_effects.py`.
 
+  **Version 7 adds**, to v6, `dispatch.verified.principals`: what the gate established of
+  who asked, who carried the action out, who approved and whose resource it was, or `null`
+  for a permit that says nothing of them. Each is one word of the core's (`bound`,
+  `asserted`, `not_declared`, `not_asked`), beside a keyed reference to the name and never
+  the name. `effect_reading` serves it as signed (`principals`) with the core's words for
+  it (`principals_reading`: `principals, as signed`, or `no principals recorded`); an older
+  record's reading has neither. It is shown, and nothing else is read from it: a principal
+  that is `asserted` is the caller's own word, and one that is `bound` proves no hop of a
+  chain (`tests/test_observed_effect_v7_is_read_beside_v6.py`).
+
   **What this backend checks of a v5 record, and what it cannot.** It does not hold the
   chain key. It checks the signature, the exact fields, the links to the gate decision,
   the dispatch and the permit, that two records of one dispatch under one key id carry
@@ -592,9 +630,9 @@ these routes publish says what kind of evidence it is (`evidence_kind`,
   `binding_bound_over_approval`.
 
   **The intake's bound.** One body is at most one envelope and one document of the
-  largest size the core's rules allow a v5 document: `MAX_PAYLOAD_B64` +
-  `MAX_EVIDENCE_BYTES` = 456,634 bytes (it was 81,920), both read from the core, for this
-  route only. A byte more is `413` before the body is parsed. The bound is on the bytes
+  largest size the core's rules allow any version, which is v7's (494,819 bytes):
+  `MAX_PAYLOAD_B64` + `MAX_EVIDENCE_BYTES_V7` = 560,355 bytes, both read from the core, for
+  this route only. A byte more is `413` before the body is parsed. The bound is on the bytes
   as posted: the core's number is the canonical size (UTF-8, no spaces), so the engine
   posts a record that way.
 - `effect_reconciliation` (F1): a dispatch whose provider answer was lost has no
@@ -672,7 +710,8 @@ Deploy order for observed effect v5: this backend is merged AND deployed before 
 signs a version 5 record. An engine that signs v5 at a backend that does not read it is
 refused every record, and an intake refusal is terminal: the engine keeps the record
 marked refused and never sends it again. Mythos-Core#83, the core this backend pins for
-it, is merged (16 Nov 2026).
+it, is merged (16 Nov 2026). The same order holds for version 7: this backend first, then
+an engine that signs it.
 
 Deploy order for G6, the gate verifying the tool contract it dispatches under:
 1. Athena-Backend first: it serves `?include=tools` and accepts
@@ -1336,6 +1375,15 @@ signed-in person's acceptance, refused (403) unless they are the deployment's ow
 names no one. A refused link or field is a 400; a step that changes links and no state,
 or may not follow the last, is a 409 with the reason.
 
+**The eight gates.** Both reads also serve `gates`: the eight gates of recovery practice,
+in order, each `met`, `not_met` or `not_recorded`, with its `condition`, `why`, its
+`witnesses` and what is `open`, named (`assurance/recovery_gates.py`). They are worked out
+at the read from the last step and the incident's current scope; nobody posts one, none is
+stored, and none moves a state or holds one back. Scope, repair plan, validation,
+execution and restoration are read from the record's own witnesses. Authority,
+preservation and explanation have no record here and read `not_recorded`, which is never a
+pass (`tests/test_the_eight_recovery_gates_are_read_off_the_record.py`).
+
 ## The recovery record says what a recovery receipt could say (SPINE SP-4, part 2a)
 
 Mythos-Core#82 defines the recovery receipt (`mythos_core.recovery_receipt`,
@@ -1791,7 +1839,7 @@ dashboard needs (section 30):
   section 38.2): each is held as a measure of `mythos_core.measures` -- its kind, its money
   in one currency at the minor unit, the period it is for and the snapshot it rests
   on -- and listed under "What kind of figure each amount is". The kinds are the
-  core's eight, in the core's words:
+  core's nine, in the core's words:
   - `confirmed_loss`: value lost, as the one who lost it confirms it;
   - `remediation_expense`: money spent responding and restoring: incident and exceptional costs, as booked;
   - `revenue_deferral`: revenue the incident delayed or held back: deferred, which is not lost;
@@ -1799,7 +1847,8 @@ dashboard needs (section 30):
   - `insurance_promised`: cover stated, committed or claimed, and not yet paid;
   - `insurance_received`: insurance money actually received;
   - `funds_frozen`: assets held where they are, and not yet returned;
-  - `funds_returned`: assets actually returned to those they were taken from.
+  - `funds_returned`: assets actually returned to those they were taken from;
+  - `planned_expense`: money a plan or an option says will be spent: not booked, and never added to an expense.
   Every figure of a run, of a residual run and of the deployment total is a
   `modeled_exposure`; none is ever labelled a booked kind. Its period is the
   valuation day alone (first and last day the same: a simulated year is not a
@@ -2288,7 +2337,9 @@ its own and names each one, with the reason:
   sends a byte inside every read timeout, reads `unknown` inside the bound. The ask
   runs on a thread of its own, one at a time: a dripped body is cut off at 1.5 s, and
   while a dripped status line or headers hold that thread, the check answers at once
-  without asking again;
+  without asking again. An engine that holds itself and takes no work answers
+  `/health` all the same, so it reads `ok` here: the failsafe state view's
+  `engine_hold` shows the hold;
 - **Mythos-Core**: the modules this backend loads import, and its word for unknown
   is still `unknown`.
 
@@ -2378,7 +2429,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned 4b069d7, imported 4b069d7 from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned f52fe29, imported f52fe29 from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.
@@ -2389,8 +2440,13 @@ overrides only the database, mail and throttling. The engine contract tests in
 `CYBERENGINE_OPERATOR_KEY` are set, because they need a live engine.
 
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
-`refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts` and
-`page-data.test.ts`, all in `frontend/src/lib/`.
+`refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts`,
+`measured.test.ts`, `views.test.ts`, `scan-history.test.ts`, `cve-result.test.ts`,
+`example-figures.test.ts`, `controls.test.ts`, `scan-actions.test.ts` and
+`fixed-words.test.ts`, all in `frontend/src/lib/`.
+`tests/fixtures/console/` holds what the routes the console reads really answer:
+`tests/test_the_console_reads_what_the_routes_answer.py` compares it with the routes, and
+the console's tests read it, so a changed serializer fails until the console reads it.
 
 ### SPINE's query paths: the golden output and the database-size guard
 
@@ -2651,7 +2707,10 @@ past that nothing recorded is started now, and the next sweep starts it. A dispa
 the stop could not record is started past that bound, but never past twice it.
 `ASSURANCE_DISPATCH_SWEEP_SECONDS` (default 300; `0` off).
 `ASSURANCE_CONNECTOR_DEADLINE_SECONDS` (default 30) bounds each connector request in
-total, including name resolution. A value that is not a number fails
+total, including name resolution, and each fetch of a posture read over all its pages:
+one that runs out reads unknown. An answer of more than 4 MiB (`safety.outbound.ANSWER_LIMIT`,
+as decoded) from a connector or a posture service is not read: a look for an issue and a
+posture check read unknown, and a push may have been carried out. A value that is not a number fails
 `manage.py check` (`assurance.E303`), is logged once at start, and the default is
 used. `ASSURANCE_AUTO_DISPATCH_ENABLED=False` stops all of it without dropping
 anything owed.
@@ -2799,11 +2858,22 @@ What the launch's answer records on the scan:
 
 `unknown` is never `failed`: the engine may have started a run, and a failure would
 license launching it again. The launch answers it 202 with `status: "unknown"` and
-the reason. (The Penetration Testing page shows any 202 as still running; it does not
-read `status` yet.) An unknown scan is not ingested and has no report.
+the reason. The Penetration Testing page tells any 202 by its `status` and `detail`, and
+shows the state the scans list gives, never a stage or a percentage. An unknown scan is
+not ingested and has no report.
 
-It is reconciled by `POST /api/pentest/scans/<uuid>/reconcile/`: the same launch,
-sent again with the same key.
+A failure is told by its KIND, in this service's words, wherever it is told: a failed
+launch's 502 (`error`, `kind`, `engine_status`) and its scan's `error_message`, the
+`detail` of a launch still running and of a collect that could not read the run, and the
+gate's report in the 409 of a launch it held (`assurance.kind`,
+`assurance.engine_status`). An engine that refused because it is paused, stood down,
+terminated or holding itself is said to be. The engine's own text, which can carry its
+address, a traceback or a proxy's page, is not answered, stored or logged. Of a run's own
+record, why it was stopped is still said, and why it failed is said by the error's type.
+
+It is reconciled by `POST /api/pentest/scans/<uuid>/reconcile/` (on the Penetration
+Testing page, "Ask the engine what became of it"): the same launch, sent again with the
+same key.
 
 - The engine replays the first launch's answer: its run is adopted and read as it
   stands now -- `pending` while it runs, `completed` with its findings and report,
@@ -2855,7 +2925,7 @@ said.
 The engine can have a Stop and not have it in force yet: the process that answered does
 not hold the run, and the registry write that stops it has not completed. The run goes
 on, so that Stop stays owed, saying so with the engine's reason, and is sent again by
-the next Stop and by `deliver_owed_stops`. The engine tries that write again from the
+this backend itself, by the next Stop and by `deliver_owed_stops`. The engine tries that write again from the
 one process's memory and does not say how it ended, and a stop sent twice is one stop.
 
 A Stop is owed while the scan names no run -- its launch's answer was lost, or the
@@ -2866,15 +2936,26 @@ and has not stopped the run (or, where the engine did not answer the abort, that
 run is not known to be stopped). `stop_saved` in the answer says only that the Stop
 is kept on the scan. It is sent to exactly the run the moment the run is named: by
 the launch -- a first one, or a reconcile already sending -- as the engine names it,
-before anything is collected; by the next Stop; and by
+before anything is collected; by this backend itself (below); by the next Stop; and by
 `python manage.py deliver_owed_stops`, which sends every owed Stop whose scan names a
 run, then looks up each launch whose answer was lost (below), and exits non-zero while
-any is owed. Run that on a schedule too, like `retry_blocking_dispatches`. A Stop never
-sends a launch again to learn the run: a stop starts nothing.
+any is owed. A Stop never sends a launch again to learn the run: a stop starts nothing.
+
+**An owed Stop is sent again by itself** (`pentest/owed_stops.py`). Each process that
+serves this backend keeps one thread for it, from its start and whether or not it gets a
+request; a worker forked from it keeps its own. It sends an owed Stop a second after it
+was asked, then after a wait that doubles to 5 seconds for the first ten minutes and to 30 after them, until the engine
+says the stop is in force or that nothing is left to stop. An answer that it is not in
+force yet never settles it. The scan's read says when it was asked (`stop.requested_at`),
+last tried (`stop.last_tried_at`) and is tried next (`stop.next_try_at`). Where several
+processes run, one of them takes each try. No schedule is needed: the command is for a
+person who wants everything owed sent now, or for a backend that is not running.
+`ATHENA_OWED_STOP_KEEPER=off` in the environment starts none, and is logged; the tests
+set it.
 
 A Stop owed on an `unknown` launch names no run. It is delivered by asking the engine what
-came of the launch, by the launch's own key: `deliver_owed_stops` asks, a reconcile asks,
-and so does the launch that lost its answer when a Stop was asked while it waited. The
+came of the launch, by the launch's own key: this backend asks by itself,
+`deliver_owed_stops` asks, a reconcile asks, and so does the launch that lost its answer when a Stop was asked while it waited. The
 Stop's own answer does not: it is saved, answered 202 and never waits on a lookup. What
 the lookup answers:
 
@@ -2912,6 +2993,11 @@ The launch waited for the run in full: the engine held it inline for 20 s
 got the run's id back. Nothing collected a scan whose run outlasted that wait: it stayed
 `pending` with no verdict, no ingest, no report and no mail.
 
+`POST /api/pentest/scan/` reads `url`, `consent`, `engagement_id`, `recipient_email` and
+`wait_seconds`. The engine takes no scan type, page limit or list of further targets for a
+scan, so the route has no field for one: a body that names one is launched as if it did not,
+and the Penetration Testing page no longer offers them.
+
 **`wait_seconds`** on `POST /api/pentest/scan/` is optional: a number of seconds from 0
 to `SCAN_COLLECT_SECONDS`, how long the launch waits for the run in all. The engine is
 asked to hold the launch inline for the smaller of it and 20 s, and the run is collected
@@ -2935,7 +3021,7 @@ reconcile is the only route that does, for an `unknown` launch on an operator's 
 | not done, or done in a state this backend does not read | `pending`, untouched | 202 `{scan_id, status, engine_run_id, detail: "still running"}` |
 | `completed` | the launch's own completion: the refusal check, the engagement re-authorised under its lock, `completed` with its verdict (the assurance ingest fires on commit), the report rendered, and mailed if the launch named a recipient | 200, the scan as detail serves it |
 | `aborted` (stopped on the engine) | **`stopped`**: `error_message` "Stopped on the engine: <reason>", what the run had when it stopped kept in `engine_response`, no verdict, nothing ingested, no report, no mail | 200 |
-| `failed` | `failed`: "Failed on the engine: <error>", the partial result kept | 200 |
+| `failed` | `failed`: "Failed on the engine (<the error's type>). The engine's own log says why.", the partial result kept | 200 |
 | the engine's own 404 (`No such scan run`) | `failed`: "the engine has no run <id>" | 200 |
 | unreachable, any other status, an unreadable body, a 404 anything else wrote | `pending`, untouched | 503 `{detail}` |
 | the scan is not `pending`, or names no run | unchanged | 409 `{detail, status}` |

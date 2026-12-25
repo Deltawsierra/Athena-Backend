@@ -1,0 +1,4 @@
+{
+  "error": "This scan is failed, so there is no report to render.",
+  "detail": "Failed on the engine (OperationalError). The engine's own log says why."
+}

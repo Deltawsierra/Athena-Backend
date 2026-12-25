@@ -64,6 +64,7 @@ from .models import (
 from . import oplog as _oplog
 from . import worker_reports as _worker_reports
 from .oplog import emit_now, log_later
+from .revision import deployment_in_force, in_force_of, logged_head
 
 __all__ = ["emit_now", "log_later"]
 
@@ -1174,11 +1175,17 @@ class _Claim:
                 self.halted = DISABLED
                 return False
             # One read: the claim is still this run's, and the decision and the
-            # policy as they stand now.
+            # policy as they stand now. The decision in force, and not the row's alone:
+            # a pause can stand in the log of a row written back beneath it, and so can
+            # its lift (assurance.revision).
             state = (
                 self.mine()
+                .annotate(**logged_head("deployment_id"))
                 .values_list(
                     "deployment__decision",
+                    "deployment__decision_revision",
+                    "logged_revision",
+                    "logged_decision",
                     "deployment__dispatch_policy__enabled",
                     "deployment__dispatch_policy__on_blocking_decision",
                 )
@@ -1187,15 +1194,17 @@ class _Claim:
             if state is None:
                 self.halted = self.LOST
                 return False
-            decision, enabled, opted_in = state
+            *read, enabled, opted_in = state
+            decision, revision = in_force_of(*read)
             if decision not in _BLOCKING_DECISIONS or not (enabled and opted_in):
                 self.halted = self.WITHDRAWN
                 return False
             if decision != self.deployment.decision:
                 # Moved between blocking decisions: the instance every finding in
                 # this run shares is refreshed whole, so each push records the
-                # authority in force.
+                # authority in force: the one just read, where the row is behind it.
                 self.deployment.refresh_from_db()
+                self.deployment.decision, self.deployment.decision_revision = decision, revision
         except Exception as exc:  # noqa: BLE001 - halts the run; recorded on the row
             logger.exception(
                 "the check before a blocking-decision push for deployment %s failed", self.deployment.pk
@@ -1291,10 +1300,13 @@ def run_blocking_decision_dispatch(deployment_id, *, transport_factory=None, tok
     left and why.
     """
     token = token or uuid.uuid4().hex
-    deployment = Deployment.objects.filter(pk=deployment_id).first()
-    if deployment is None:
-        return MISSING  # a row it had went with it
     while True:
+        # As it stands now, each time round, and what is in force of it: read off the bare
+        # row, a pause that stood in the log alone was no decision to dispatch for, and
+        # what it owed was settled below as withdrawn.
+        deployment = deployment_in_force(deployment_id)
+        if deployment is None:
+            return MISSING  # a row it had went with it
         asked = _owed_row(deployment_id).values_list("requests", flat=True).first()
         if not _auto_dispatch_enabled():
             return SETTLED if asked is None else DISABLED
@@ -1303,7 +1315,6 @@ def run_blocking_decision_dispatch(deployment_id, *, transport_factory=None, tok
             # stop has asked again since this read, which a changed count shows.
             if asked is None or _owed_row(deployment_id).filter(requests=asked).delete()[0]:
                 return SETTLED
-            deployment.refresh_from_db()
             continue
         if asked is None:
             # Its stop could not record it, or `--deployment` asked for one nobody did.
@@ -1317,7 +1328,6 @@ def run_blocking_decision_dispatch(deployment_id, *, transport_factory=None, tok
         outcome = _run_claimed(claim, asked, transport_factory)
         if outcome != _RERUN:
             return outcome
-        deployment.refresh_from_db()
 
 
 def _log_still_owed(deployment_id, runs: int) -> None:
