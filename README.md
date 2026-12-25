@@ -70,6 +70,13 @@ install several gigabytes (torch alone brings the CUDA wheels) that would not
 install behind a proxy or in an air-gapped build. `requirements-dev.txt` is
 what the tests and CI actually need.
 
+The tests run on SQLite, which has no row locks. The cases that need them
+(`tests/postgres_lock_cases.py`: no stop waits for a row another transaction is
+inserting) run where `ATHENA_TEST_POSTGRES_URL` names a PostgreSQL server
+(`postgresql://role@host:port/database`, a role that may create a database) and a
+driver is installed (`pip install "psycopg[binary]"`). Elsewhere they are skipped, and
+the run says so.
+
 ## The engine
 
 The backend calls the engine with an operator key and enforces its decisions in

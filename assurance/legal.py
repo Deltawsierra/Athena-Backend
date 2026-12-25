@@ -293,8 +293,11 @@ def settle_reviews_owed(refresh, *, obligation=None) -> dict:
         if index:
             time.sleep(SETTLE_YIELD_SECONDS)  # holding nothing: a waiting stop goes first
         with transaction.atomic():
+            # The owed row alone: with no ``of``, the lock took the deployment and the
+            # obligation it is read with too, and a pause of the deployment waited for the
+            # whole flagging. The refresh below takes the deployment's own lock.
             row = (
-                LegalReviewOwed.objects.select_for_update()
+                LegalReviewOwed.objects.select_for_update(of=("self",))
                 .select_related("obligation", "deployment")
                 .filter(pk=pk)
                 .first()

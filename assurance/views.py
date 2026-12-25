@@ -1863,9 +1863,12 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
             # withdrawn, a tool released, a tool bound) by `declaring`, and the one
             # its final note writes by `declared_by` (assurance.approval_history).
             with transaction.atomic(), declaring(request.user):
+                # no_key: withdrawing one approval waits for no row being inserted under
+                # another. What a kept row is known by does not change here, and a
+                # withdrawn one is deleted under the lock its own DELETE takes.
                 kept = {
                     w.slug: w
-                    for w in deployment.approved_workflows.select_for_update()
+                    for w in deployment.approved_workflows.select_for_update(no_key=True)
                 }
                 deployment.approved_workflows.exclude(slug__in=slugs).delete()
                 tools_for = {row["slug"]: row.pop("tools", None) for row in rows}

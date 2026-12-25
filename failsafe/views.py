@@ -1348,8 +1348,10 @@ def submit_signature(request, cmd_uuid):
     # the second save overwrote the first's -- both answered 200, and the
     # stand-down stayed awaiting with one (round 4, M3: 6/20 on main). The
     # transaction takes SQLite's write lock at its start (IMMEDIATE,
-    # config.settings) and the row's lock elsewhere (select_for_update); the
-    # row is read again inside it and everything is judged on that.
+    # config.settings) and the row's lock elsewhere (select_for_update; no_key,
+    # so a second signature waits for it and an audit row being inserted for
+    # the command never holds a signature back); the row is read again inside
+    # it and everything is judged on that.
     #
     # A stop gains nothing here. Its readiness is the one UPDATE it was, now
     # also saying when (ready_at) and that it is in force (mark_ready); its
@@ -1365,7 +1367,7 @@ def submit_signature(request, cmd_uuid):
     owed = []
     try:
         with transaction.atomic():
-            command = FailsafeCommand.objects.select_for_update().filter(pk=command.pk).first()
+            command = FailsafeCommand.objects.select_for_update(no_key=True).filter(pk=command.pk).first()
             if command is None:
                 raise Http404
             _expire_if_due(command)

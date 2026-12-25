@@ -1403,7 +1403,9 @@ def recompute_decision(
     from .revision import accept_transition, decision_in_force
 
     with transaction.atomic():
-        locked = Deployment.objects.select_for_update().get(pk=deployment.pk)
+        # no_key: a pause waits for no row being inserted under the deployment, and two
+        # recomputes still wait for each other (assurance.revision, "What the lock does").
+        locked = Deployment.objects.select_for_update(no_key=True).get(pk=deployment.pk)
         if read_first is not None and _as_read(locked) != read_first.row:
             raise DecisionMovedWhileRead(deployment.pk)
         if mark is not None:
