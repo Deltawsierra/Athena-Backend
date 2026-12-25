@@ -34,7 +34,7 @@ from rest_framework.test import APIClient
 
 from ai_engine.services.cyberengine_client import CyberEngineClient
 from pentest import owed_on_the_poll, owed_stops
-from pentest.models import PentestScan, PollingEngine
+from pentest.models import Engagement, PentestScan, PollingEngine
 from tests.test_no_control_holds_back_a_stop import POLL_TOKEN, _admin
 from tests.test_no_control_holds_back_a_stop import configure, rates  # noqa: F401 - fixtures, used by name
 
@@ -144,6 +144,23 @@ def test_a_poll_names_the_runs_owed_a_stop_and_no_other(owner):
     assert unnamed.engine_run_id is None
     # Which engine holds a run is not known here, so each that polls is told, under its own name.
     assert sorted(_read(_poll("engine-b")[LIST], "engine-b")) == sorted([owed.engine_run_id, other.engine_run_id])
+
+
+def test_a_withdrawn_engagements_scan_is_named_on_the_next_poll(owner):
+    """Nobody pressed its Stop, and the engine cannot be reached (pentest.withdrawn)."""
+    now = timezone.now()
+    engagement = Engagement.objects.create(
+        created_by=owner, name="Client", status="running", scope_hosts=["client.example"],
+        testing_window_start=now - timedelta(hours=1), testing_window_end=now + timedelta(hours=1))
+    scan = PentestScan.objects.create(
+        user=owner, engagement=engagement, target_url="https://client.example/", consent=True,
+        engine_run_id=str(uuid.uuid4()))
+    assert LIST not in _poll()
+    client = APIClient()
+    client.force_authenticate(user=owner)
+    said = client.patch(f"/api/pentest/engagements/{engagement.pk}/", {"status": "paused"}, format="json").json()
+    assert [row["state"] for row in said["scans"]] == ["owed"]
+    assert _read(_poll()[LIST], "engine-a") == [scan.engine_run_id]
 
 
 def test_the_list_is_read_at_each_poll_and_never_kept(owner):
