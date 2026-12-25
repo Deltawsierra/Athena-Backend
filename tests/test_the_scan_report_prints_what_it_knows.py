@@ -33,6 +33,8 @@ import types
 
 import pytest
 
+import pentest
+
 #: The attestation's first two sentences, exactly as the served edition prints them.
 ATTESTATION = ("This assessment was performed automatically by the Athena Autonomous\n"
                "          Security Platform. Assessment run-1, generated 2026-11-27.")
@@ -54,7 +56,11 @@ def report(monkeypatch):
     stub = types.ModuleType("weasyprint")
     stub.HTML = _HTML
     monkeypatch.setitem(sys.modules, "weasyprint", stub)
-    monkeypatch.delitem(sys.modules, "pentest.report_mythos", raising=False)
+    # Set before it is taken out, so that what is put back afterwards is what was there: the
+    # real module, or none. A stubbed one left loaded drew every later test's report.
+    monkeypatch.setattr(pentest, "report_mythos", None, raising=False)
+    monkeypatch.setitem(sys.modules, "pentest.report_mythos", None)
+    monkeypatch.delitem(sys.modules, "pentest.report_mythos")
     mod = importlib.import_module("pentest.report_mythos")
     mod._captured = captured
     return mod

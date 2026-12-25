@@ -301,7 +301,7 @@ def _load_inputs(
 
 
 def dispatch_state(document: dict, row) -> rule.DispatchState | None:
-    """The state an observed effect's dispatch ran under, from its v2 to v5 document
+    """The state an observed effect's dispatch ran under, from its v2 to v7 document
     (read against its signed digest by the caller) and the route this backend bound for
     the dispatch instant when it recorded the row; ``None`` for a v1 document. A v3
     document's ``verified.workflow_approval`` -- the approval the gate read from this

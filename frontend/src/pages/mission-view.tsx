@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
+import { EXAMPLE_LABEL, ExampleLabel, ExamplePageNotice } from "@/components/example-figure";
 import {
   AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer,
   BarChart, Bar, CartesianGrid,
@@ -66,7 +66,6 @@ function MissionRiskHeatmap() {
           <Target className="h-4 w-4 text-primary" />
           Mission Risk Heatmap
         </CardTitle>
-        <Badge variant="secondary" className="text-[10px] no-default-hover-elevate no-default-active-elevate">LIVE</Badge>
       </CardHeader>
       <CardContent>
         <div className="overflow-x-auto">
@@ -82,12 +81,13 @@ function MissionRiskHeatmap() {
             <tbody>
               {riskCategories.map((cat, ri) => (
                 <tr key={ri}>
-                  <td className="p-2 font-medium whitespace-nowrap">{cat}</td>
+                  <td className="p-2 font-medium whitespace-nowrap">{cat}<ExampleLabel /></td>
                   {riskMatrix[ri].map((score, ci) => (
                     <td key={ci} className="p-1 text-center">
                       <div
                         className="mx-auto h-8 w-10 rounded-md flex items-center justify-center text-xs font-bold transition-all"
                         style={{ backgroundColor: getColor(score), color: getTextColor(score) }}
+                        title={EXAMPLE_LABEL}
                         data-testid={`risk-cell-${ri}-${ci}`}
                       >
                         {score}
@@ -131,12 +131,13 @@ function AttackDebtPanel() {
                 <span className="text-sm font-bold">{m.value}</span>
                 <span className="text-[9px] font-medium" style={{ color: "#2ed573" }}>{m.trend}</span>
               </div>
+              <ExampleLabel />
             </div>
           ))}
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <div>
-            <span className="text-[10px] text-muted-foreground mb-2 block">Findings: Opened vs Closed</span>
+            <span className="text-[10px] text-muted-foreground mb-2 block">Findings: Opened vs Closed<ExampleLabel /></span>
             <div className="h-[180px]">
               <ResponsiveContainer width="100%" height="100%">
                 <BarChart data={attackDebtTrend}>
@@ -151,7 +152,7 @@ function AttackDebtPanel() {
             </div>
           </div>
           <div>
-            <span className="text-[10px] text-muted-foreground mb-2 block">Attack Debt Trend</span>
+            <span className="text-[10px] text-muted-foreground mb-2 block">Attack Debt Trend<ExampleLabel /></span>
             <div className="h-[180px]">
               <ResponsiveContainer width="100%" height="100%">
                 <AreaChart data={attackDebtTrend}>
@@ -190,6 +191,7 @@ function FinancialImpactCard() {
           <div key={i} className="p-3 rounded-md border border-border" data-testid={`financial-metric-${i}`}>
             <span className="text-[10px] text-muted-foreground block">{item.label}</span>
             <span className="text-lg font-bold mt-1 block" style={{ color: item.color }}>{item.value}</span>
+            <ExampleLabel />
           </div>
         ))}
       </CardContent>
@@ -202,12 +204,13 @@ export default function MissionView() {
 
   return (
     <div className="pb-8" data-testid="page-mission-view">
+      <ExamplePageNotice />
       <div className="px-4 pt-4 mb-4">
         <h1 className="text-xl font-bold tracking-tight dark:neon-text" data-testid="text-page-title">
           Mission Command View
         </h1>
         <p className="text-xs text-muted-foreground mt-1">
-          Executive risk overview across business missions, attack debt tracking, and ROI analysis.
+          What an overview of risk, attack debt and return could look like here.
         </p>
       </div>
 
@@ -223,6 +226,7 @@ export default function MissionView() {
                     <span className="text-[10px] text-muted-foreground">{stat.label}</span>
                   </div>
                   <span className="text-xl font-bold">{stat.value}</span>
+                  <ExampleLabel />
                 </CardContent>
               </Card>
             );

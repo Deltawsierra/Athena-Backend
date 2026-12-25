@@ -76,6 +76,17 @@ def test_a_basis_that_is_not_exactly_the_word_observed_establishes_nothing():
         assert not em.basis_establishes_a_booking(basis), basis
 
 
+def test_a_planned_expense_is_never_measured_and_never_added_to_what_was_spent():
+    """The core books no plan (Mythos-Core#99): what somebody intends to spend is an estimate,
+    observed basis or not, and it does not add to an expense."""
+    assert measures.PLANNED_EXPENSE not in measures.BOOKED_KINDS
+    for basis in (core_status.OBSERVED, "reported", measures.SourceReference("plan:2026-q1", "sha256:" + "cd" * 32)):
+        planned = _booked_on(basis, measures.PLANNED_EXPENSE)
+        (entry,) = em.served([planned])
+        assert entry["standing"] == em.ESTIMATED, entry
+        assert em.why_not_added([planned, _booked_on(basis, measures.REMEDIATION_EXPENSE)]) == "kind_mismatch"
+
+
 def test_a_modelled_exposure_stays_estimated_whatever_it_rests_on():
     for basis in core_status.BASES:
         figure = _booked_on(basis, measures.MODELED_EXPOSURE)

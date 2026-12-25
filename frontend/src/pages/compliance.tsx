@@ -1,10 +1,10 @@
 import { useEffect, useState } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
+import { EXAMPLE_LABEL, ExampleLabel, ExamplePageNotice } from "@/components/example-figure";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
-  FileText, Download, CheckCircle2, XCircle, Clock, Shield,
+  FileText, CheckCircle2, XCircle, Clock, Shield,
   AlertTriangle, Building, Clipboard, Archive
 } from "lucide-react";
 
@@ -63,44 +63,29 @@ const evidenceItems = [
   { type: "Compliance Mapping", format: "JSON", included: false },
 ];
 
+// What each form asks for, and nothing else: there is no field to hold an answer in, so no
+// form can be shown filled in with facts nobody gave.
 const regulatoryForms = [
   {
     id: "RF-001", name: "DOE CIAC Incident Report", agency: "Department of Energy",
-    status: "pre-populated", completeness: 85,
     fields: [
-      { label: "Incident Date", value: "2024-12-15", filled: true },
-      { label: "Incident Type", value: "GNSS Spoofing Suspected", filled: true },
-      { label: "Affected Systems", value: "Flight Operations GNSS Receivers", filled: true },
-      { label: "PII Exfiltration", value: "No evidence of PII exfiltration", filled: true },
-      { label: "Impact Assessment", value: "Moderate - Navigation backup systems activated", filled: true },
-      { label: "Remediation Status", value: "In Progress", filled: true },
-      { label: "Reporting Official", value: "", filled: false },
-      { label: "Contact Phone", value: "", filled: false },
-    ]
+      "Incident Date", "Incident Type", "Affected Systems", "PII Exfiltration", "Impact Assessment",
+      "Remediation Status", "Reporting Official", "Contact Phone",
+    ],
   },
   {
     id: "RF-002", name: "TSA/FAA Security Incident", agency: "Transportation Security Admin",
-    status: "draft", completeness: 40,
     fields: [
-      { label: "Incident Category", value: "Cyber Security Event", filled: true },
-      { label: "Airport/Facility", value: "Multiple Facilities", filled: true },
-      { label: "Timeline", value: "2024-12-15 14:32 UTC - Ongoing", filled: true },
-      { label: "Systems Affected", value: "", filled: false },
-      { label: "Passenger Impact", value: "", filled: false },
-      { label: "Law Enforcement Notified", value: "", filled: false },
-    ]
+      "Incident Category", "Airport/Facility", "Timeline", "Systems Affected", "Passenger Impact",
+      "Law Enforcement Notified",
+    ],
   },
   {
     id: "RF-003", name: "Internal Bank Incident Form", agency: "Internal Compliance",
-    status: "pre-populated", completeness: 92,
     fields: [
-      { label: "Business Unit", value: "Payment Clearing", filled: true },
-      { label: "Incident Classification", value: "Unauthorized Access Attempt", filled: true },
-      { label: "Customer Data Exposure", value: "None confirmed", filled: true },
-      { label: "Regulatory Notification Required", value: "Under review", filled: true },
-      { label: "Estimated Financial Impact", value: "$0 (contained)", filled: true },
-      { label: "Sign-off", value: "", filled: false },
-    ]
+      "Business Unit", "Incident Classification", "Customer Data Exposure", "Regulatory Notification Required",
+      "Estimated Financial Impact", "Sign-off",
+    ],
   },
 ];
 
@@ -108,7 +93,6 @@ const complianceStats = [
   { label: "Frameworks Tracked", value: "5", icon: Building, color: "#8b5cf6" },
   { label: "Controls Automated", value: "62%", icon: CheckCircle2, color: "#2ed573" },
   { label: "Evidence Packs", value: "4", icon: Archive, color: "#22d3ee" },
-  { label: "Forms Ready", value: "3", icon: FileText, color: "#ffa502" },
 ];
 
 function ControlCoverageMatrix() {
@@ -128,6 +112,7 @@ function ControlCoverageMatrix() {
       </CardHeader>
       <CardContent>
         <div className="flex items-center gap-4 mb-4 p-3 rounded-md border border-border flex-wrap">
+          <ExampleLabel />
           <div className="flex items-center gap-1.5">
             <CheckCircle2 className="h-3.5 w-3.5 text-green-500" />
             <span className="text-xs font-medium">{autoCount} Automated</span>
@@ -160,11 +145,11 @@ function ControlCoverageMatrix() {
               {controls.map((control, ri) => (
                 <tr key={ri} className="border-t border-border">
                   <td className="p-2 font-mono font-medium">{control.id}</td>
-                  <td className="p-2 font-medium">{control.name}</td>
+                  <td className="p-2 font-medium">{control.name}<ExampleLabel /></td>
                   {frameworks.map((f, ci) => {
                     const status = control.coverage[f as keyof typeof control.coverage];
                     return (
-                      <td key={ci} className="p-2 text-center" data-testid={`coverage-${ri}-${ci}`}>
+                      <td key={ci} className="p-2 text-center" title={EXAMPLE_LABEL} data-testid={`coverage-${ri}-${ci}`}>
                         <div className="flex items-center justify-center gap-1">
                           {status === "automated" && <><CheckCircle2 className="h-3 w-3 text-green-500" /><span className="text-green-500">Auto</span></>}
                           {status === "manual" && <><Clock className="h-3 w-3 text-orange-500" /><span className="text-orange-500">Manual</span></>}
@@ -183,19 +168,15 @@ function ControlCoverageMatrix() {
   );
 }
 
-function EvidencePackBuilder() {
+function EvidencePacks() {
   return (
     <div className="space-y-4">
-      <Card data-testid="card-evidence-builder">
+      <Card data-testid="card-evidence-packs">
         <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-3">
           <CardTitle className="text-sm font-semibold flex items-center gap-2">
             <Archive className="h-4 w-4 text-primary" />
-            Evidence Pack Builder
+            Evidence Packs
           </CardTitle>
-          <Button size="sm" className="text-xs gap-1" data-testid="button-build-evidence">
-            <Download className="h-3.5 w-3.5" />
-            Build New Pack
-          </Button>
         </CardHeader>
         <CardContent>
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -205,7 +186,7 @@ function EvidencePackBuilder() {
                 {evidenceItems.map((item, i) => (
                   <div key={i} className="flex items-center gap-2 text-[10px] p-1.5 rounded-md border border-border" data-testid={`evidence-item-${i}`}>
                     {item.included ? <CheckCircle2 className="h-3 w-3 text-green-500 shrink-0" /> : <XCircle className="h-3 w-3 text-muted-foreground shrink-0" />}
-                    <span className="flex-1">{item.type}</span>
+                    <span className="flex-1">{item.type}<ExampleLabel /></span>
                     <Badge variant="secondary" className="text-[8px] px-1 py-0 no-default-hover-elevate no-default-active-elevate">{item.format}</Badge>
                   </div>
                 ))}
@@ -219,13 +200,7 @@ function EvidencePackBuilder() {
                   <div key={pack.id} className="p-2 rounded-md border border-border" data-testid={`evidence-pack-${pack.id}`}>
                     <div className="flex items-center justify-between gap-2 mb-1">
                       <span className="text-[10px] font-semibold">{pack.name}</span>
-                      {pack.status === "ready" ? (
-                        <Button variant="ghost" size="icon" data-testid={`download-${pack.id}`}>
-                          <Download className="h-3 w-3" />
-                        </Button>
-                      ) : (
-                        <Badge variant="secondary" className="text-[8px] px-1 py-0 no-default-hover-elevate no-default-active-elevate animate-pulse">Generating...</Badge>
-                      )}
+                      <Badge variant="secondary" className="text-[8px] px-1 py-0 no-default-hover-elevate no-default-active-elevate">{pack.status}</Badge>
                     </div>
                     <div className="flex items-center gap-2 text-[9px] text-muted-foreground flex-wrap">
                       {pack.frameworks.map((f, i) => (
@@ -235,6 +210,7 @@ function EvidencePackBuilder() {
                       <span>{pack.size}</span>
                       <span>{pack.date}</span>
                     </div>
+                    <ExampleLabel />
                   </div>
                 ))}
               </div>
@@ -256,7 +232,6 @@ function RegulatoryForms() {
           <Clipboard className="h-4 w-4 text-primary" />
           Regulatory Form Helper
         </CardTitle>
-        <Badge variant="secondary" className="text-[10px] no-default-hover-elevate no-default-active-elevate">AI Pre-populated</Badge>
       </CardHeader>
       <CardContent>
         <div className="space-y-2">
@@ -274,47 +249,19 @@ function RegulatoryForms() {
                     <span className="text-[9px] text-muted-foreground">{form.agency}</span>
                   </div>
                 </div>
-                <div className="flex items-center gap-2">
-                  <div className="w-20 h-1.5 bg-muted rounded-full">
-                    <div className="h-full rounded-full" style={{
-                      width: `${form.completeness}%`,
-                      backgroundColor: form.completeness >= 80 ? "#2ed573" : form.completeness >= 50 ? "#ffa502" : "#ff6b6b"
-                    }} />
-                  </div>
-                  <span className="text-[9px] text-muted-foreground">{form.completeness}%</span>
-                  <Badge
-                    className="text-[9px] px-1 py-0 no-default-hover-elevate no-default-active-elevate"
-                    style={{
-                      backgroundColor: form.status === "pre-populated" ? "#2ed57320" : "#ffa50220",
-                      color: form.status === "pre-populated" ? "#2ed573" : "#ffa502",
-                    }}
-                  >
-                    {form.status}
-                  </Badge>
-                </div>
+                <span className="text-[10px] text-muted-foreground">Empty</span>
               </div>
               {expandedForm === form.id && (
                 <div className="border-t border-border p-3 space-y-1.5 animate-fade-in-up">
-                  {form.fields.map((field, fi) => (
-                    <div key={fi} className="flex items-center gap-2 text-[10px]" data-testid={`form-field-${form.id}-${fi}`}>
-                      <span className="w-40 text-muted-foreground font-medium shrink-0">{field.label}:</span>
-                      {field.filled ? (
-                        <span className="font-medium">{field.value}</span>
-                      ) : (
-                        <span className="text-muted-foreground/50 italic">Not yet filled</span>
-                      )}
-                      {field.filled && <CheckCircle2 className="h-3 w-3 text-green-500 shrink-0 ml-auto" />}
+                  {form.fields.map((field) => (
+                    <div key={field} className="flex items-center gap-2 text-[10px]" data-testid={`form-field-${form.id}`}>
+                      <span className="w-40 text-muted-foreground font-medium shrink-0">{field}:</span>
+                      <span className="text-muted-foreground italic">Empty</span>
                     </div>
                   ))}
-                  <div className="flex gap-2 mt-3 pt-2 border-t border-border">
-                    <Button size="sm" className="text-xs gap-1" data-testid={`export-form-${form.id}`}>
-                      <Download className="h-3 w-3" />
-                      Export PDF
-                    </Button>
-                    <Button variant="outline" size="sm" className="text-xs" data-testid={`edit-form-${form.id}`}>
-                      Edit Fields
-                    </Button>
-                  </div>
+                  <p className="text-[10px] text-muted-foreground pt-2 border-t border-border">
+                    This lists what the form asks for. This page fills in, saves and sends nothing.
+                  </p>
                 </div>
               )}
             </div>
@@ -330,16 +277,17 @@ export default function Compliance() {
 
   return (
     <div className="pb-8" data-testid="page-compliance">
+      <ExamplePageNotice />
       <div className="px-4 pt-4 mb-4">
         <h1 className="text-xl font-bold tracking-tight dark:neon-text" data-testid="text-page-title">
           Compliance & Audit Center
         </h1>
         <p className="text-xs text-muted-foreground mt-1">
-          Framework coverage tracking, one-click evidence generation, and regulatory reporting automation.
+          What framework coverage, evidence packs and regulatory forms could look like here.
         </p>
       </div>
       <div className="px-4 space-y-4">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           {complianceStats.map((stat, i) => {
             const Icon = stat.icon;
             return (
@@ -350,6 +298,7 @@ export default function Compliance() {
                     <Icon className="h-4 w-4" style={{ color: stat.color }} />
                   </div>
                   <span className="text-xl font-bold">{stat.value}</span>
+                  <ExampleLabel />
                 </CardContent>
               </Card>
             );
@@ -363,7 +312,7 @@ export default function Compliance() {
             <TabsTrigger value="regulatory" data-testid="tab-regulatory">Regulatory Forms</TabsTrigger>
           </TabsList>
           <TabsContent value="coverage"><ControlCoverageMatrix /></TabsContent>
-          <TabsContent value="evidence"><EvidencePackBuilder /></TabsContent>
+          <TabsContent value="evidence"><EvidencePacks /></TabsContent>
           <TabsContent value="regulatory"><RegulatoryForms /></TabsContent>
         </Tabs>
       </div>

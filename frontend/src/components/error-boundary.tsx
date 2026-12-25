@@ -49,8 +49,7 @@ export class ErrorBoundary extends Component<Props, State> {
           </div>
           <h2 className="text-lg font-bold tracking-tight mb-1">Something went wrong</h2>
           <p className="text-sm text-muted-foreground max-w-md mb-4">
-            This section hit an unexpected error, but the rest of the dashboard is still running.
-            You can retry or navigate to another page.
+            This section hit an unexpected error. Retry it, or go to another page.
           </p>
           {this.state.error?.message && (
             <p className="text-[11px] font-mono text-muted-foreground/80 bg-muted/40 rounded px-3 py-1.5 mb-4 max-w-md break-all">

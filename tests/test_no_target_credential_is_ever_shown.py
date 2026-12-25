@@ -444,7 +444,7 @@ def test_a_standard_scan_the_engine_refuses_quoting_its_target_shows_no_key(worl
     assert launched.status_code == 502, launched.content
     assert [payload["target"] for payload in _engine_payloads(engine, "/api/scan")] == [target]
     scan = PentestScan.objects.get(uuid=launched.json()["scan_id"])
-    assert scan.status == PentestScan.STATUS_FAILED and "upstream error" in scan.error_message
+    assert scan.status == PentestScan.STATUS_FAILED and "refused this (HTTP 500)" in scan.error_message
     _assert_shown_nowhere({"api.launch": launched.content, **_shown_sites(world, scan), **_everything_else(world)}, keys)
 
 
@@ -492,7 +492,7 @@ def test_a_failed_mailing_quoting_the_target_shows_no_key(world, monkeypatch):
     ))
     assert [payload["target"] for payload in _engine_payloads(engine, "/api/scan")] == [target]
     scan = PentestScan.objects.get(uuid=launched.json()["scan_id"])
-    assert scan.error_message.startswith("Email failed: the relay refused"), scan.error_message
+    assert scan.error_message.startswith("Email failed: the report could not be mailed (RuntimeError)"), scan.error_message
     _assert_shown_nowhere({"api.launch": launched.content, **_shown_sites(world, scan), **_everything_else(world)}, keys)
 
 

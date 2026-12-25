@@ -286,11 +286,6 @@
     inset: -1px;
   }
 
-  @keyframes ticker-scroll {
-    0% { transform: translateX(0); }
-    100% { transform: translateX(-50%); }
-  }
-
   @keyframes pulse-glow {
     0%, 100% { opacity: 0.4; }
     50% { opacity: 1; }
@@ -321,7 +316,6 @@
     100% { opacity: 1; transform: scale(1); }
   }
 
-  .animate-ticker { animation: ticker-scroll 30s linear infinite; will-change: transform; }
   .animate-pulse-glow { animation: pulse-glow 2s ease-in-out infinite; }
   .animate-scan-line { animation: scan-line 3s ease-in-out infinite; will-change: transform; }
   .animate-float { animation: float 3s ease-in-out infinite; will-change: transform; }

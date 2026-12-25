@@ -1712,26 +1712,67 @@ def _ask_engine_for_state(deadline):
     return outcome.get("payload")
 
 
+#: The most conditions of an engine's hold one read shows, and the most of each reason.
+HOLD_CONDITIONS_SHOWN = 20
+HOLD_REASON_CHARS = 500
+
+
+def _engine_hold(payload):
+    """Whether the engine says it holds itself, and what it says it waits for:
+    ``{"said": "held" | "not_held" | "not_said", "waiting": {condition: why}}``.
+
+    A held engine takes no work whatever its governor reads: at start-up, until the stops
+    in force are back and the control plane has answered; and for a terminate its operators
+    signed that it can no longer apply. Its state can read ``running`` all the while, so the
+    hold is shown beside the state, in the engine's own words (``start_up`` in its answer).
+
+    ``not_held`` only where the engine says so in full: ``held`` false, and nothing waiting.
+    An engine that could not be asked, one from before the field, and a field that cannot be
+    read are ``not_said``. A condition still waiting is a hold whatever ``held`` reads. Pure,
+    bounded, and never raises: the second operator of a stop reads this view."""
+    said = payload.get("start_up") if isinstance(payload, dict) else None
+    if not isinstance(said, dict):
+        return {"said": "not_said", "waiting": {}}
+    waiting = said.get("waiting")
+    named = list(waiting.items()) if isinstance(waiting, dict) else []
+    if said.get("held") is not True and not named:
+        in_full = said.get("held") is False and isinstance(waiting, dict)
+        return {"said": "not_held" if in_full else "not_said", "waiting": {}}
+    shown = {
+        str(name)[:100]: (
+            (why if len(why) <= HOLD_REASON_CHARS else f"{why[:HOLD_REASON_CHARS]}... ({len(why)} characters)")
+            if isinstance(why, str) and why.strip() else "no reason given"
+        )
+        for name, why in named[:HOLD_CONDITIONS_SHOWN]
+    }
+    if len(named) > HOLD_CONDITIONS_SHOWN:
+        shown["more"] = f"{len(named) - HOLD_CONDITIONS_SHOWN} more conditions, not shown"
+    return {"said": "held", "waiting": shown}
+
+
 def _engine_live_state():
-    """The engine's own governor state, proxied from the engine itself.
+    """The engine's own governor state, proxied from the engine itself, and whether it
+    holds itself (:func:`_engine_hold`).
 
     Any failure -- no engine configured, unreachable, an error, no answer
     within FAILSAFE_STATE_ENGINE_SECONDS, or a failsafe that is disabled there
     -- is reported as "not available" rather than guessed. The console must
     show the truth (a state, or "not reported"), never a green light nobody
     checked, and the engine being down must not turn the control plane's own
-    state view into a 500. Returns (state, available)."""
+    state view into a 500. Returns (state, available, hold). Nothing decides
+    anything from any of them: they are shown."""
     try:
         deadline = max(0.0, float(getattr(settings, "FAILSAFE_STATE_ENGINE_SECONDS", 2.0)))
     except (TypeError, ValueError):
         deadline = 2.0
     payload = _ask_engine_for_state(deadline)
+    hold = _engine_hold(payload)
     if not isinstance(payload, dict) or not payload.get("enabled"):
         # enabled=false means the engine has no failsafe -- "not reported",
-        # which a caller must not read as "running".
-        return None, False
+        # which a caller must not read as "running". It can hold itself all the same.
+        return None, False, hold
     value = payload.get("state")
-    return (value, True) if isinstance(value, str) else (None, False)
+    return (value, True, hold) if isinstance(value, str) else (None, False, hold)
 
 
 # A stop route (safety.stops.STOP_ROUTES): never wrapped in a request transaction
@@ -1743,7 +1784,9 @@ def state(request):
     """A control-plane view of failsafe activity for an engine: commands in
     flight, the last ready/consumed one, and the engine's live governor state
     proxied from the engine itself (running/paused/stood-down/terminated), or
-    "not reported" when the engine cannot be reached.
+    "not reported" when the engine cannot be reached. ``engine_hold`` beside it
+    says whether the engine holds itself and what it waits for (_engine_hold): a
+    held engine takes no work, and its state can read ``running``.
 
     A stop-lane read (safety.stops): no gateway or throttle holds it back, so
     its work is bounded by its row and byte limits and not by the number of
@@ -1769,7 +1812,7 @@ def state(request):
     commands_, too_large, unreadable = _SHARED_READS.read(
         _read_kind(request, "state"), lambda: _in_flight(request, read)
     )
-    engine_state, engine_state_available = _engine_live_state()
+    engine_state, engine_state_available, engine_hold = _engine_live_state()
     # This process's count of stop audit rows it could not write, always, and
     # since when it counts: the count is in memory, so after a restart "0"
     # means none since the restart, and the header says when that was (D6).
@@ -1779,6 +1822,7 @@ def state(request):
             "engine_id": request.query_params.get("engine_id"),
             "engine_state": engine_state,
             "engine_state_available": engine_state_available,
+            "engine_hold": engine_hold,
             **commands_,
         },
         headers={

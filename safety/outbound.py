@@ -110,6 +110,14 @@ These hold at every one of them.
   stop's among them -- is sent exactly as before: no timer, no thread, no lock
   and no wait is added to it.
 
+* **A call may ask for a limit on its answer, and only a call that asks gets one.**
+  ``limit=`` (bytes, as decoded) is the most of a body the call reads. One that is
+  larger is not handed on in part: the call raises :class:`AnswerTooLarge`, quieted as
+  above, since part of an answer read as the whole says things nobody answered. Every
+  read of a customer's connector or posture service passes :data:`ANSWER_LIMIT`. A call
+  that does not pass ``limit=`` -- every stop's among them -- is sent and read exactly as
+  before.
+
 * **No log record of the HTTP client quotes a request's query or a credential.**
   urllib3 records every request line at DEBUG, query and all (``"GET
   /path?api_key=<the key> HTTP/1.1" 200``), and its retry and redirect records name the
@@ -779,7 +787,7 @@ def _past_deadline(said, cause: BaseException | None) -> TotalDeadlineExceeded:
     return exc
 
 
-def _send_within(total: float, method, url, engine, kwargs, carried, said, proxies) -> requests.Response:
+def _send_within(total: float, method, url, engine, kwargs, carried, said, proxies, limit=None) -> requests.Response:
     """:func:`_send_withheld` within ``total`` seconds in all (``total=``)."""
     deadline = _Deadline(total)
     try:
@@ -792,7 +800,7 @@ def _send_within(total: float, method, url, engine, kwargs, carried, said, proxi
         raise failed from exc
     try:
         try:
-            response = _send_withheld(method, url, engine, kwargs, carried, said, proxies, deadline)
+            response = _send_withheld(method, url, engine, kwargs, carried, said, proxies, deadline, limit)
         except Exception as exc:
             if deadline.over():
                 raise _past_deadline(said, exc) from exc
@@ -810,7 +818,55 @@ def _send_within(total: float, method, url, engine, kwargs, carried, said, proxi
         deadline.release()
 
 
-def _send(method: str, url: str, *, engine: bool = False, also_withhold=(), total=None, **kwargs) -> requests.Response:
+# ---------------------------------------------------------------------------
+# A limit on the answer, for a call that asks for one (``limit=``)
+# ---------------------------------------------------------------------------
+
+#: The most of an answer read from a customer's connector or posture service, in bytes:
+#: a page of 100 issues of 40 KB each.
+ANSWER_LIMIT = 4 * 1024 * 1024
+
+
+class AnswerTooLarge(requests.exceptions.RequestException):
+    """The answer to a call given ``limit=`` is larger than that, and was not read. The
+    request was sent, so a caller reads it as an answer not known."""
+
+
+def _bytes(limit) -> int:
+    """``limit`` as a number of bytes, or ValueError (a caller's mistake, raised before
+    anything is sent)."""
+    if isinstance(limit, bool) or not isinstance(limit, int) or limit <= 0:
+        raise ValueError("limit= is a positive whole number of bytes")
+    return limit
+
+
+def _read_within(response: requests.Response, limit: int, said) -> None:
+    """Read ``response``'s body, sent for as a stream, whole: or raise
+    :class:`AnswerTooLarge` once it is past ``limit``, with nothing of it kept."""
+    held = bytearray()
+    try:
+        declared = response.headers.get("Content-Length") or ""
+        if not (declared.isdecimal() and int(declared) > limit):
+            for piece in response.iter_content(64 * 1024):
+                held += piece
+                if len(held) > limit:
+                    break
+            else:
+                response._content, response._content_consumed = bytes(held), True
+                return
+    except requests.RequestException as exc:
+        quiet(exc, said)
+        raise
+    finally:
+        response.close()
+    raise AnswerTooLarge(f"the answer is larger than {limit:,} bytes, so it was not read")
+
+
+def _send(
+    method: str, url: str, *, engine: bool = False, also_withhold=(), total=None, limit=None, **kwargs
+) -> requests.Response:
+    if limit is not None:
+        limit = _bytes(limit)
     if total is not None:
         total = _seconds(total)
     kwargs["allow_redirects"] = False
@@ -835,13 +891,16 @@ def _send(method: str, url: str, *, engine: bool = False, also_withhold=(), tota
         if total is None:
             # Every call that did not ask for a total deadline -- every stop's among
             # them -- is sent as it always was: no timer, no thread, no lock, no wait.
-            return _send_withheld(method, url, engine, kwargs, carried, said, proxies)
-        return _send_within(total, method, url, engine, kwargs, carried, said, proxies)
+            return _send_withheld(method, url, engine, kwargs, carried, said, proxies, limit=limit)
+        return _send_within(total, method, url, engine, kwargs, carried, said, proxies, limit)
     finally:
         _IN_FLIGHT.reset(in_flight)
 
 
-def _send_withheld(method, url, engine, kwargs, carried, said, proxies, deadline=None) -> requests.Response:
+def _send_withheld(method, url, engine, kwargs, carried, said, proxies, deadline=None, limit=None) -> requests.Response:
+    streamed = kwargs.get("stream")
+    if limit is not None:
+        kwargs["stream"] = True
     # As requests.get and requests.post do: one Session for the call, closed after
     # it (a streamed answer is still read to its end).
     with session() as sending:
@@ -884,21 +943,28 @@ def _send_withheld(method, url, engine, kwargs, carried, said, proxies, deadline
             with contextlib.suppress(Exception):
                 response.close()
             url, hops = following, hops + 1
-    if not kwargs.get("stream"):
+        if limit is not None:
+            _read_within(response, limit, said)
+    if not streamed or limit is not None:
         _withhold_body(response, carried)
     return response
 
 
-def get(url: str, *, engine: bool = False, also_withhold=(), total=None, **kwargs) -> requests.Response:
+def get(
+    url: str, *, engine: bool = False, also_withhold=(), total=None, limit=None, **kwargs
+) -> requests.Response:
     """``requests.get``, following no redirect and reading nothing from the environment;
     on the engine's lane (``engine=True``) following a redirect that stays on the
     engine's host and taking the environment's proxy. ``also_withhold``: further
     values no error may quote (a scan target's login). ``total``: seconds the whole
-    call may take, its sockets shut down when they pass (:class:`TotalDeadlineExceeded`);
-    opt-in, and a call without it is sent exactly as before."""
-    return _send("GET", url, engine=engine, also_withhold=also_withhold, total=total, **kwargs)
+    call may take, its sockets shut down when they pass (:class:`TotalDeadlineExceeded`).
+    ``limit``: the most bytes of an answer it reads (:class:`AnswerTooLarge`). Both are
+    opt-in, and a call without them is sent exactly as before."""
+    return _send("GET", url, engine=engine, also_withhold=also_withhold, total=total, limit=limit, **kwargs)
 
 
-def post(url: str, *, engine: bool = False, also_withhold=(), total=None, **kwargs) -> requests.Response:
+def post(
+    url: str, *, engine: bool = False, also_withhold=(), total=None, limit=None, **kwargs
+) -> requests.Response:
     """``requests.post``, as :func:`get` sends a GET."""
-    return _send("POST", url, engine=engine, also_withhold=also_withhold, total=total, **kwargs)
+    return _send("POST", url, engine=engine, also_withhold=also_withhold, total=total, limit=limit, **kwargs)

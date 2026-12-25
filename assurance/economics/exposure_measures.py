@@ -2,7 +2,7 @@
 (roadmap AT-6; ``docs/economics/spec-v1.md``, section 38.2).
 
 The report (:mod:`.exposure_report`) shows figures of loss and exposure. Each is held here as a
-:class:`mythos_core.measures.Measure`: its kind (one of the core's eight, never one
+:class:`mythos_core.measures.Measure`: its kind (one of the core's nine, never one
 of this service's own), its amount as the core's ``Money`` (a ``Decimal`` at the
 currency's minor unit, in one reportable currency), the period it is for, and what
 it rests on (a ``SourceReference``: a snapshot id and its content hash). Nothing is
@@ -48,7 +48,7 @@ from decimal import Decimal, InvalidOperation
 
 from mythos_core import measures
 
-#: What each of the core's eight kinds means, in the core's words (the table of
+#: What each of the core's nine kinds means, in the core's words (the table of
 #: ``mythos_core.measures``' own docstring;
 #: ``tests/test_every_exposure_figure_says_its_kind.py`` holds each line to it).
 KIND_MEANS: dict[str, str] = {
@@ -60,6 +60,7 @@ KIND_MEANS: dict[str, str] = {
     measures.INSURANCE_RECEIVED: "insurance money actually received",
     measures.FUNDS_FROZEN: "assets held where they are, and not yet returned",
     measures.FUNDS_RETURNED: "assets actually returned to those they were taken from",
+    measures.PLANNED_EXPENSE: "money a plan or an option says will be spent: not booked, and never added to an expense",
 }
 #: What a figure's kind reads where it cannot be established. Not a kind of the core.
 UNKNOWN = "unknown"
@@ -164,7 +165,7 @@ def modeled(run: ModelRun, section: str, label: str, value: str) -> Figure:
 
 
 def held(kind: str, run: ModelRun, section: str, label: str, value: str) -> Figure:
-    """A figure of ``kind`` (one of the core's eight), as a measure built through the
+    """A figure of ``kind`` (one of the core's nine), as a measure built through the
     core from ``value``, the amount exactly as it is served; or, where the core refuses
     any part of it or ``run`` has no valuation date, not a measure, with the reason, its
     kind kept."""
@@ -256,7 +257,8 @@ def standing_of(figure: Figure, *, estimated: frozenset[str] = frozenset()) -> s
     - A figure whose kind is not established is unknown, never an estimate.
     - A modelled exposure is an estimate, and so is a figure of a kind the record it
       rests on states as one (``estimated``: the ROI's first-year cost, which the option
-      states and nobody has spent).
+      states and nobody has spent). A planned expense always is: it says what somebody
+      intends to spend, whatever it rests on.
     - A measure of one of the core's booked kinds is measured only on a basis that
       establishes it (:func:`basis_establishes_a_booking`): a snapshot reference, or a
       basis the core's status vocabulary calls ``observed``. On any other basis --
@@ -267,7 +269,7 @@ def standing_of(figure: Figure, *, estimated: frozenset[str] = frozenset()) -> s
       core refused) -- is unknown: nothing establishes that it was booked."""
     if figure.kind == UNKNOWN:
         return UNKNOWN
-    if figure.kind == measures.MODELED_EXPOSURE or figure.kind in estimated:
+    if figure.kind in (measures.MODELED_EXPOSURE, measures.PLANNED_EXPENSE) or figure.kind in estimated:
         return ESTIMATED
     if (
         figure.measure is not None

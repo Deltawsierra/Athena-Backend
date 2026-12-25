@@ -192,7 +192,8 @@ def test_what_a_person_decides_between_two_parts_stays(between):
     def decides(n):
         if n == 1:
             Finding.objects.filter(pk=finding.pk).update(status=Finding.Status.ACCEPTED, owner=dep.owner)
-            Unknown.objects.filter(pk=unknown.pk).update(status=Unknown.Status.ACCEPTED)
+            Unknown.objects.filter(pk=unknown.pk).update(
+                status=Unknown.Status.ACCEPTED, deployment_impact=Unknown.Impact.HIGH, impact_set_by_person=True)
             Asset.objects.filter(deployment=dep, identifier="client.example/p2").update(
                 classification=Asset.Classification.UNMANAGED, classification_source=Asset.ClassificationSource.HUMAN)
 
@@ -201,6 +202,7 @@ def test_what_a_person_decides_between_two_parts_stays(between):
     finding.refresh_from_db(), unknown.refresh_from_db()
     assert (finding.status, finding.owner_id) == (Finding.Status.ACCEPTED, dep.owner_id)
     assert unknown.status == Unknown.Status.ACCEPTED
+    assert (unknown.deployment_impact, unknown.machine_impact) == (Unknown.Impact.HIGH, Unknown.Impact.MEDIUM)
 
 
 class _CutOff(BaseException):

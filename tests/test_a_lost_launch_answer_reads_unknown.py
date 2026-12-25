@@ -472,7 +472,7 @@ def test_a_reconcile_refused_before_the_key_was_read_stays_unknown_and_names_the
     assert reconciled.status_code == 202, reconciled.content
     scan.refresh_from_db()
     assert scan.status == UNKNOWN
-    assert "409: the engine is paused; not accepting new work" in scan.error_message
+    assert "409: the engine is paused" in scan.error_message
     assert len(engine.runs) == 1
 
 

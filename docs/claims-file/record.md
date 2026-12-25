@@ -103,7 +103,7 @@ This service's own:
 | `version_not_next` | 409 | The version is not one more than the newest on record (1 for the first). |
 | `supersedes_not_head` | 409 | `supersedes` is not the digest of the newest version on record. |
 | `head_moved` | 409 | Another version was recorded while this one was being checked. |
-| `previous_not_readable` | 409 | The newest version on record does not verify now, or is not as it was signed. |
+| `previous_not_readable` | 409 | The newest version on record does not verify now, or is not as it was signed. One that holds a pattern the format no longer takes (`bad_pattern`, `too_much_matching`) is among them: no version can follow it, one that takes the pattern out included, because Mythos-Core holds the version before to the same rules. |
 | `removed_id_reused` | 409 | A line enters under an id that an earlier version held and a later one took out. |
 | `product_file_required` | 400 | A deployment's file names no product file. |
 | `product_file_not_recorded` | 409 | No version of the product's file is recorded. |
@@ -124,7 +124,7 @@ Mythos-Core's, each answered with 400. Its page gives a sentence for each:
   `travels_with_itself`, `unknown_companion`, `line_text_forbidden`, `pattern_required`,
   `pattern_not_allowed`, `examples_without_pattern`, `too_few_examples`,
   `pattern_too_long`, `bad_pattern`, `pattern_misses_own_example`,
-  `pattern_catches_own_pass`, `text_too_long`;
+  `pattern_catches_own_pass`, `too_much_matching`, `text_too_long`;
 - what moved since the version before: `previous_not_valid`, `other_subject`,
   `not_next_version`, `supersedes_other`, `move_misstated`, `moved_before_previous`,
   `text_changed_above_planned`, `audited_at_first_version`, `audited_not_from_tested`,

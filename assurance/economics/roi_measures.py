@@ -4,7 +4,7 @@
 The ROI document (:func:`.remediation_service.roi_document`, ``mythos.economics.roi/v2``)
 sets the scenario as it is against the scenario as a remediation option would leave it.
 Every amount of money it serves is held here through ``mythos_core.measures`` (the
-figures of :mod:`.exposure_measures`), as one of the core's eight kinds, or says why it
+figures of :mod:`.exposure_measures`), as one of the core's nine kinds, or says why it
 is not one:
 
 - **Each run's own figures** -- the current and the residual run's expected annual
