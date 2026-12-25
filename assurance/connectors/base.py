@@ -41,6 +41,7 @@ human-readable line, and ``connector`` names which adapter produced it.
 
 from __future__ import annotations
 
+import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
@@ -282,6 +283,21 @@ LOOK_PAGE_SIZE = 100
 #: Pages one look reads at most, over all its requests (and its time budget, one
 #: transport deadline, bounds it too).
 LOOK_MAX_PAGES = 50
+
+
+class PageBound:
+    """How far a read may follow a provider's pages: :data:`LOOK_MAX_PAGES` over all its
+    requests, and ``seconds`` from when it began. The one bound of a look for an issue and
+    of a posture read (:mod:`assurance.posture.base`). A read that reaches it has not read
+    to the end, and says so: what it did not find is unknown, never absent."""
+
+    def __init__(self, seconds: float) -> None:
+        self.pages = 0
+        self.seconds = seconds
+        self.began = time.monotonic()
+
+    def reached(self) -> bool:
+        return self.pages >= LOOK_MAX_PAGES or time.monotonic() - self.began > self.seconds
 
 
 def parse_provider_time(value: Any):
@@ -581,8 +597,6 @@ class Connector(ABC):
         out of pages or of time -- is ``unknown``, never ``absent``, which would
         license a second create. Pages are read oldest issue first, so the first
         issue whose tag verifies is the original, and the look stops there."""
-        import time as _time
-
         if not self.configured:
             return Lookup.unknown(f"{self.name} not configured")
         get = getattr(transport, "get", None)
@@ -595,12 +609,10 @@ class Connector(ABC):
 
         ident = identity()
         accepted = [*([expected] if expected is not None else []), *markers_for(finding, ident, scope=self.marker_scope())]
-        budget = float(getattr(transport, "deadline", DEFAULT_DEADLINE_SECONDS) or DEFAULT_DEADLINE_SECONDS)
-        began = _time.monotonic()
+        bound = PageBound(float(getattr(transport, "deadline", DEFAULT_DEADLINE_SECONDS) or DEFAULT_DEADLINE_SECONDS))
         seen: set = set()
         ignored: list = []
         older: list = []
-        pages = 0
 
         def answer(state, ref=None, detail="", closed=False, how=""):
             return Lookup(state, ref, detail, closed=closed, how=how, ignored=tuple(ignored), possible=tuple(older))
@@ -610,7 +622,7 @@ class Connector(ABC):
             if fetch is not None:
                 try:
                     response = get(fetch.url, headers=fetch.headers, params=fetch.params)
-                    pages += 1
+                    bound.pages += 1
                     if is_success(response.status_code):
                         hits = self._parse_lookup(response.json(), "one")
                         if hits:
@@ -634,15 +646,15 @@ class Connector(ABC):
             stand_in = False
             params = dict(request.params)
             while True:
-                if pages >= LOOK_MAX_PAGES or _time.monotonic() - began > budget:
+                if bound.reached():
                     return Lookup.unknown(
-                        f"{self.name} look-up stopped after {pages} page(s) without finding this "
+                        f"{self.name} look-up stopped after {bound.pages} page(s) without finding this "
                         f"installation's issue (it matched {len(seen)} other issue(s))",
                         tuple(ignored),
                     )
                 try:
                     response = get(request.url, headers=request.headers, params=params)
-                    pages += 1
+                    bound.pages += 1
                     status = response.status_code
                     if status in (404, 410) and request.missing_means_next and not last:
                         stand_in = True

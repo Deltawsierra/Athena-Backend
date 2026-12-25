@@ -30,6 +30,12 @@ The honesty discipline the assurance layer holds everywhere is enforced here:
 - **A check with no data reads ``unknown`` — never ``pass``.** A ``pass`` is only
   ever the *observed* absence of a gap; missing data is a gap to close, surfaced as
   ``unknown``, and nothing is ever reported "secure" or "compliant".
+- **An answer that is only part of the whole is never a pass.** Pages are followed to
+  the end where the answer says how (:mod:`.pages`), within the one bound a look for an
+  issue has (:class:`~assurance.connectors.base.PageBound`), shared by the domain's
+  reads. An answer that says there is more and was not read to the end, for whatever
+  reason, turns a pass into ``unknown``, saying how much was read and why no more; a
+  gap seen on the part that was read stays a gap, and says that there may be more.
 - **Evidence honesty.** Every finding carries the
   :class:`~assurance.models.EvidenceClass` that reflects *how it was actually
   determined*. Observed configuration is ``configuration_verified``; a measured
@@ -56,7 +62,9 @@ from typing import Any, Protocol, runtime_checkable
 
 # Reuse — never redefine — the risk-band vocabulary and the evidence taxonomy.
 from ..capability import RISK_BASELINE, RISK_ELEVATED, RISK_HIGH, _RISK_ORDER, _max_risk
+from ..connectors.base import DEFAULT_DEADLINE_SECONDS, PageBound
 from ..models import EvidenceClass, evidence_strength
+from . import pages
 
 # ---------------------------------------------------------------------------
 # Status vocabulary — the honest verdict of a single check
@@ -85,7 +93,8 @@ class Response(Protocol):
     """The minimal response shape a domain reads back from a fetch: a status code
     and a JSON body. ``requests.Response`` satisfies it, and so does the tiny fake
     the tests inject — the domains depend on this protocol, never on a concrete
-    HTTP library."""
+    HTTP library. ``headers``, where the response has them, are read for a mark that
+    there are more pages (:mod:`.pages`)."""
 
     status_code: int
 
@@ -372,9 +381,11 @@ class PostureAssessment(ABC):
         :meth:`_not_connected_report` immediately and **never touches** the
         fetcher — no read is made. When configured, the injected fetcher (a real
         one supplied by the caller, or, if the caller passed none, a
-        :class:`RequestsFetcher` built lazily) performs one read per resource, and
-        the checks are evaluated against what came back. A fetch that fails is
-        treated as *no data* — the checks over it read ``unknown``, never a crash.
+        :class:`RequestsFetcher` built lazily) reads each resource, to its last page
+        where the answer has more than one, and the checks are evaluated against what
+        came back. A fetch that fails is treated as *no data* — the checks over it read
+        ``unknown``, never a crash — and one that was not read to the end is never a
+        pass (:meth:`_fetch_all`).
         """
         if not self.configured:
             return self._not_connected_report()
@@ -383,8 +394,8 @@ class PostureAssessment(ABC):
             # fetcher. The view always injects one (built from the per-tenant
             # binding), so this default is the fallback path, not the norm.
             fetcher = RequestsFetcher()
-        data = self._fetch_all(fetcher)
-        return self._connected_report(data)
+        data, partial = self._fetch_all(fetcher)
+        return self._connected_report(data, partial)
 
     # -- reports -----------------------------------------------------------
 
@@ -414,32 +425,89 @@ class PostureAssessment(ABC):
             },
         }
 
-    def _fetch_all(self, fetcher: Fetcher) -> dict[str, Any]:
-        """Read every resource once. A failed or non-2xx read yields ``None`` for
-        that resource, so its checks read ``unknown`` rather than crashing."""
-        out: dict[str, Any] = {}
-        for resource in self.resources():
-            out[resource] = self._fetch_one(fetcher, resource)
-        return out
+    def _fetch_all(self, fetcher: Fetcher) -> tuple[dict[str, Any], dict[str, str]]:
+        """``(data, partial)``: what was read of every resource, and, for each that is not
+        shown to be the whole of it, why. A failed or non-2xx read yields ``None`` for
+        that resource, so its checks read ``unknown`` rather than crashing.
 
-    def _fetch_one(self, fetcher: Fetcher, resource: str) -> Any:
+        The first page of every resource is read whatever the others took; the pages
+        after it share one :class:`~assurance.connectors.base.PageBound`."""
+        bound = PageBound(float(getattr(fetcher, "deadline", DEFAULT_DEADLINE_SECONDS) or DEFAULT_DEADLINE_SECONDS))
+        data: dict[str, Any] = {}
+        partial: dict[str, str] = {}
+        for resource in self.resources():
+            data[resource], why = self._fetch_one(fetcher, resource, bound)
+            if why:
+                partial[resource] = why
+        return data, partial
+
+    def _fetch_page(self, fetcher: Fetcher, resource: str, params: dict | None) -> tuple[Any, pages.Said] | None:
+        """One page of ``resource`` and what it says of the rest; ``None`` when it could
+        not be read."""
         try:
-            response = fetcher.fetch(resource, params=self._resource_params(resource))
+            response = fetcher.fetch(resource, params=params)
         except Exception:  # noqa: BLE001 — a read failure is missing data, not a crash
             return None
         try:
-            if not (200 <= int(response.status_code) < 300):
+            status = int(response.status_code)
+            if not (200 <= status < 300):
                 return None
-            return response.json()
+            body = response.json()
+            if not isinstance(body, dict):
+                return body, pages.Said()
+            return body, pages.said(body, getattr(response, "headers", None), status)
         except Exception:  # noqa: BLE001 — an unreadable body is missing data
             return None
 
-    def _connected_report(self, data: dict[str, Any]) -> dict:
-        """Evaluate every check against the fetched data into an honest report."""
+    def _fetch_one(self, fetcher: Fetcher, resource: str, bound: PageBound) -> tuple[Any, str]:
+        """``(body, why)``: every page of ``resource`` that was read, as one answer, and why
+        that is not the whole, or blank when nothing says there is more."""
+        first = self._resource_params(resource)
+        read = self._fetch_page(fetcher, resource, first)
+        bound.pages += 1
+        if read is None or not isinstance(read[0], dict):
+            return (None if read is None else read[0]), ""
+        body, last = {key: list(value) if isinstance(value, list) else value for key, value in read[0].items()}, read[1]
+        asked, total, count = [first or {}], last.total, 1
+
+        def part(why: str) -> tuple[dict, str]:
+            much = "only the first page was read" if count == 1 else f"only the first {count} pages were read"
+            return body, f"{much}: {why}"
+
+        while last.more:
+            if last.follow is None:
+                return part("the answer says there is more, and not in a way this read can follow")
+            params = {**(first or {}), **last.follow}
+            if params in asked:
+                return part("the answer names a page that was already read as the next one")
+            if bound.reached():
+                return part(f"the read stopped at its limit of pages or of time ({bound.seconds:g} seconds), "
+                            "and the answer says there is more")
+            asked.append(params)
+            read = self._fetch_page(fetcher, resource, params)
+            bound.pages += 1
+            if read is None or not isinstance(read[0], dict):
+                return part("the answer says there is more, and the next page could not be read")
+            if not pages.join(body, read[0]):
+                return part("the next page does not fit the ones before it")
+            count, last = count + 1, read[1]
+            total = max((n for n in (total, last.total) if n is not None), default=None)
+        why = pages.short_of(body, last, total, followed=count > 1)
+        return part(why) if why else (body, "")
+
+    def _connected_report(self, data: dict[str, Any], partial: dict[str, str]) -> dict:
+        """Evaluate every check against the fetched data into an honest report. A check over
+        a resource that is ``partial`` never passes: what it saw is only what was read."""
         findings: list[PostureFinding] = []
         for check in self.CHECKS:
             payload = data.get(check.resource)
             status, evidence_class, detail = check.evaluate(payload)
+            why = partial.get(check.resource)
+            if why and status == STATUS_GAP:
+                detail = f"{detail}; {why}, so there may be more"
+            elif why:
+                seen = "no gap was seen on what was read" if status == STATUS_PASS else detail
+                status, evidence_class, detail = unknown(f"{why}; {seen}")
             findings.append(
                 PostureFinding(
                     check=check.key,
