@@ -2826,8 +2826,9 @@ terminated or holding itself is said to be. The engine's own text, which can car
 address, a traceback or a proxy's page, is not answered, stored or logged. Of a run's own
 record, why it was stopped is still said, and why it failed is said by the error's type.
 
-It is reconciled by `POST /api/pentest/scans/<uuid>/reconcile/`: the same launch,
-sent again with the same key.
+It is reconciled by `POST /api/pentest/scans/<uuid>/reconcile/` (on the Penetration
+Testing page, "Ask the engine what became of it"): the same launch, sent again with the
+same key.
 
 - The engine replays the first launch's answer: its run is adopted and read as it
   stands now -- `pending` while it runs, `completed` with its findings and report,

@@ -14,6 +14,7 @@ changes fails here, and the file it then needs fails the console until it reads 
 from __future__ import annotations
 
 import json
+import re
 import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -118,15 +119,22 @@ def test_the_engagements_list(analyst, client, tmp_path):
     _the_samples_are(tmp_path, engagements=rows)
 
 
-def _launched(client, engagement, monkeypatch, outcome):
-    """What the scan launch answers when the engine client says ``outcome``."""
+def _engine_says(monkeypatch, outcome):
+    """A launch, or one sent again, meets ``outcome``: raised, or answered."""
     def run_scan(self, *args, **kwargs):
-        raise outcome
+        if isinstance(outcome, Exception):
+            raise outcome
+        return outcome
 
     monkeypatch.setattr("pentest.views.target_is_out_of_bounds", lambda url: None)
     monkeypatch.setattr("pentest.views.preflight.check", lambda *args, **kwargs: {"verdict": "ok"})
     monkeypatch.setattr("pentest.views.deliver_owed_stop", lambda *args, **kwargs: None)
     monkeypatch.setattr("ai_engine.services.cyberengine_client.CyberEngineClient.run_scan", run_scan)
+
+
+def _launched(client, engagement, monkeypatch, outcome):
+    """What the scan launch answers when the engine client says ``outcome``."""
+    _engine_says(monkeypatch, outcome)
     answer = client.post("/api/pentest/scan/", {
         "url": "https://app.customer.example/login", "consent": True, "engagement_id": engagement.pk,
     }, format="json")
@@ -194,3 +202,40 @@ def test_a_stop_of_a_scan_whose_outcome_is_unknown(analyst, client, tmp_path):
     assert said["stop"]["requested_at"]
     said["stop"]["requested_at"] = "2026-01-05T14:00:00Z"  # when this ran
     _the_samples_are(tmp_path, scan_stop_202=said)
+
+
+def test_what_the_engine_said_of_a_scan_whose_outcome_is_unknown(analyst, client, monkeypatch, tmp_path):
+    from ai_engine.services.cyberengine_client import LaunchOutcomeUnknown
+
+    scan = _unknown_scan(analyst)
+    route = f"/api/pentest/scans/{scan.uuid}/reconcile/"
+    monkeypatch.setattr("pentest.views.render_scan_pdf_bytes", lambda scan: b"%PDF-")
+    monkeypatch.setattr("pentest.views.save_pdf_to_scan", lambda scan, pdf: None)
+
+    lost = "No answer the engine wrote came back, so whether this started anything is unknown."
+    _engine_says(monkeypatch, LaunchOutcomeUnknown(lost, told=lost))
+    still_unknown = client.post(route)
+    Engagement.objects.update(status="paused")
+    refused = client.post(route)
+    Engagement.objects.update(status="running")
+    _engine_says(monkeypatch, {"results": []})
+    ended = client.post(route)
+    assert [answer.status_code for answer in (still_unknown, refused, ended)] == [202, 409, 200], ended.content
+    _the_samples_are(tmp_path, reconcile_202=still_unknown.json(), reconcile_409=refused.json(), reconcile_200=ended.json())
+
+
+def test_the_roles_the_console_offers_the_question_to_are_the_ones_the_route_allows(analyst):
+    """The scan is not there, so an account the route allows is told so, and another is refused."""
+    offered = re.search(
+        r"ASKING_ROLES[^=]*= \[([^\]]*)\]",
+        (SAMPLES.parents[2] / "frontend/src/lib/scan-actions.ts").read_text(encoding="utf-8"))
+    User = get_user_model()
+    allowed = set()
+    for role in User.Roles.values:
+        asker = APIClient()
+        asker.force_authenticate(User.objects.create_user(f"a-{role}", password=None, role=role))
+        answer = asker.post(f"/api/pentest/scans/{uuid.UUID(int=9)}/reconcile/")
+        assert answer.status_code in (403, 404), answer.content
+        if answer.status_code == 404:
+            allowed.add(role)
+    assert allowed and set(re.findall(r'"(\w+)"', offered.group(1))) == allowed

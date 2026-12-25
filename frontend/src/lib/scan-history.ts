@@ -162,10 +162,9 @@ export function launchTold(answer: unknown): { id: string | null; notice: string
   const id = text(row.scan_id);
   const status = text(row.status) ?? "in a state it does not name";
   const detail = text(row.detail);
-  const reconcile = text(row.reconcile);
   const next =
     status === "unknown"
-      ? ` Do not start it again: reconcile it first${reconcile ? ` (POST ${reconcile})` : ""}.`
+      ? " Do not start it again: ask the engine what became of it first."
       : " Look for it in the scans list (History) before you start it again.";
   return {
     id,

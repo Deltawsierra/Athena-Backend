@@ -124,7 +124,7 @@ test("a launch that answers before the scan has ended is told as the backend tel
   assert.match(pending.notice, /is pending: The run had not ended when this answer was written\./);
   const unknown = launchTold(sample("launch-202-unknown"));
   assert.match(unknown.notice, /is unknown: No answer the engine wrote came back/);
-  assert.match(unknown.notice, /Do not start it again: reconcile it first \(POST \/api\/pentest\/scans\/.*\/reconcile\/\)/);
+  assert.match(unknown.notice, /Do not start it again: ask the engine what became of it first/);
   assert.doesNotMatch(unknown.notice, /running/, "a launch whose outcome is unknown reads as running");
   for (const told of [pending, unknown]) assert.match(told.notice, /no report is shown/);
   // An answer that names neither is told as one, not given a made-up id or state.
