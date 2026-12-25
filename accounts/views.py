@@ -87,6 +87,29 @@ def _revoke_deactivated(pk) -> None:
     announce_withdrawal(pk)
 
 
+#: The rows a stop writes that name an account: a pause its deployment, a take-down its
+#: claim, a signature its command, a scan's Stop its scan, a withdrawal its engagement.
+_A_STOP_WRITES = frozenset({
+    "assurance.Deployment", "assurance.AssuranceClaim", "failsafe.FailsafeCommand", "pentest.PentestScan",
+    "pentest.Engagement",
+})
+
+
+def _let_go_of_what_a_stop_writes(user) -> None:
+    """Take ``user`` off the rows a stop writes (:data:`_A_STOP_WRITES`), each table in one
+    short statement of its own, before the removal.
+
+    The removal takes it off every row that names it, in one transaction, and holds each
+    until the last is written: a deployment it owned was held for 2.3 s with fifty thousand
+    claim events, and a pause of it waited (``tests/postgres_lock_cases.py``). It finds none
+    of these left. Where the removal then fails, the account stays, deactivated and off
+    these rows, as asking again would leave it."""
+    for relation in User._meta.related_objects:
+        if relation.on_delete is models.SET_NULL and relation.related_model._meta.label in _A_STOP_WRITES:
+            rows = relation.related_model._base_manager.filter(**{relation.field.name: user.pk})
+            rows.update(**{relation.field.name: None})  # not-a-decision-writer: the column that names an account
+
+
 def _remove_after_the_answer(pk, destroy=None) -> None:
     """Remove deactivated account ``pk`` and let go of every record that names it, once
     the removal has been answered.
@@ -103,6 +126,7 @@ def _remove_after_the_answer(pk, destroy=None) -> None:
         logger.info("account %s was already removed", pk)
         return
     try:
+        _let_go_of_what_a_stop_writes(user)
         if destroy is None:
             user.delete()
         else:

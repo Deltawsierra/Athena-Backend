@@ -1376,8 +1376,10 @@ def _moved_steps(plan: _Plan) -> list[dict]:
         if step["action"] == "keep":
             continue
         identity_fp = step["identity_fp"]
+        # no_key: every claim locked before this one stays locked while this one is waited
+        # for, and a stop of any of those would wait too for a row being inserted here.
         row = (
-            AssuranceClaim.objects.select_for_update(of=("self",))
+            AssuranceClaim.objects.select_for_update(of=("self",), no_key=True)
             .filter(deployment=plan.dep, fingerprint=identity_fp)
             .current()
             .first()
@@ -1504,8 +1506,13 @@ def _locked_row(claim: AssuranceClaim) -> AssuranceClaim:
     """``claim``'s row as committed now, under the write lock: ``select_for_update``
     where the database has row locks, and on SQLite the database write lock the
     transaction took at BEGIN (IMMEDIATE, config.settings) -- so no other write
-    lands between this read and the transition's own."""
-    return AssuranceClaim.objects.select_for_update(of=("self",)).get(pk=claim.pk)
+    lands between this read and the transition's own.
+
+    ``no_key``: every write of the claim's row waits for this lock, evidence recorded
+    against it included, which takes it too. A row that only refers to the claim, being
+    inserted by another transaction, does not, and does not hold it back: a stop takes
+    this lock, and a claim's key never changes under it."""
+    return AssuranceClaim.objects.select_for_update(of=("self",), no_key=True).get(pk=claim.pk)
 
 
 def _adopt(claim: AssuranceClaim, row: AssuranceClaim) -> None:
@@ -1712,7 +1719,7 @@ def _current_row_of(claim: AssuranceClaim) -> AssuranceClaim | None:
     transaction already holds the write lock)."""
     for _attempt in range(3):
         current = (
-            AssuranceClaim.objects.select_for_update(of=("self",))
+            AssuranceClaim.objects.select_for_update(of=("self",), no_key=True)
             .filter(deployment_id=claim.deployment_id, fingerprint=claim.fingerprint)
             .current()
             .first()

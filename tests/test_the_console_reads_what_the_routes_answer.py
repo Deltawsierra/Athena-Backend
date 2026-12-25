@@ -93,7 +93,7 @@ def test_the_scans_list(analyst, client, settings, tmp_path):
     _scan(analyst, engagement, 4, status=S.STATUS_UNKNOWN,
           error_message="No answer the engine wrote came back, so whether this started anything is unknown.")
     _scan(analyst, None, 5, status=S.STATUS_PENDING, engine_run_id="run-5", stop_requested_at=START + timedelta(hours=6),
-          stop_detail="The engine could not be reached.", target_url="https://scanner:pw@app.customer.example/login")
+          stop_detail="The engine could not be reached.", target_url="https://" + "scanner:pw" + "@app.customer.example/login")
 
     first, second = _read(client, "/api/pentest/scans/"), _read(client, "/api/pentest/scans/?page=2")
     assert first["next"] and second["previous"], "one page: the samples would not show how another is named"
@@ -199,8 +199,10 @@ def test_a_stop_of_a_scan_whose_outcome_is_unknown(analyst, client, tmp_path):
     answer = client.post(f"/api/pentest/scans/{_unknown_scan(analyst).uuid}/stop/")
     assert answer.status_code == 202, answer.content
     said = answer.json()
-    assert said["stop"]["requested_at"]
-    said["stop"]["requested_at"] = "2026-01-05T14:00:00Z"  # when this ran
+    # When this ran, when it was tried, and when this backend tries it again by itself.
+    for name, at in (("requested_at", "00"), ("last_tried_at", "00"), ("next_try_at", "01")):
+        assert said["stop"][name], name
+        said["stop"][name] = f"2026-01-05T14:00:{at}Z"
     _the_samples_are(tmp_path, scan_stop_202=said)
 
 

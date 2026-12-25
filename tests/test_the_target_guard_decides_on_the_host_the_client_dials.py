@@ -332,6 +332,14 @@ def test_every_name_the_backend_listed_is_still_refused_in_every_spelling(resolv
 # --- the engagement scope ------------------------------------------------------------
 
 
+def test_a_cloud_agents_address_that_is_public_by_registry_is_refused(resolver):
+    """Azure's VM agent answers at 168.63.129.16 from inside every VM. It is a public address by
+    registry, so no list of internal networks holds it: the core's metadata list does, since
+    Mythos-Core#99."""
+    assert not views._address_is_internal(ipaddress.ip_address("168.63.129.16"))
+    assert "metadata" in (views.target_is_out_of_bounds("http://168.63.129.16/") or "admitted")
+
+
 def test_the_scope_is_compared_in_the_form_the_client_dials():
     """Case and the root dot, as before, on both sides."""
     engagement = Engagement(scope_hosts=["Client.Example."])

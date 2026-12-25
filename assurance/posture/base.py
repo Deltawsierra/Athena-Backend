@@ -30,6 +30,17 @@ The honesty discipline the assurance layer holds everywhere is enforced here:
 - **A check with no data reads ``unknown`` — never ``pass``.** A ``pass`` is only
   ever the *observed* absence of a gap; missing data is a gap to close, surfaced as
   ``unknown``, and nothing is ever reported "secure" or "compliant".
+- **An answer that is only part of the whole is never a pass.** Pages are followed to
+  the end where the answer says how (:mod:`.pages`), within the one bound a look for an
+  issue has (:class:`~assurance.connectors.base.PageBound`), shared by the domain's
+  reads, and each fetch ends at one deadline over all its pages. An answer that says there is more and was not read to the end, for whatever
+  reason, turns a pass into ``unknown``, saying how much was read and why no more; a
+  gap seen on the part that was read stays a gap, and says that there may be more.
+- **What could not be judged is counted, and never a pass.** A list that is null or
+  absent, a row that is not an object, and a row without a readable value where the
+  check looks for one each turn a pass into ``unknown`` ("2 of 9 rows could not be
+  read"); a gap seen on another row stays a gap, with the same count beside it
+  (:func:`judge_rows`, :func:`judge_presence`, :func:`judge_after`).
 - **Evidence honesty.** Every finding carries the
   :class:`~assurance.models.EvidenceClass` that reflects *how it was actually
   determined*. Observed configuration is ``configuration_verified``; a measured
@@ -51,12 +62,17 @@ from __future__ import annotations
 
 from abc import ABC
 from dataclasses import dataclass, field
+import copy
+import time
+from collections import Counter
 from collections.abc import Callable
 from typing import Any, Protocol, runtime_checkable
 
 # Reuse — never redefine — the risk-band vocabulary and the evidence taxonomy.
 from ..capability import RISK_BASELINE, RISK_ELEVATED, RISK_HIGH, _RISK_ORDER, _max_risk
+from ..connectors.base import DEFAULT_DEADLINE_SECONDS, DeadlineExceeded, PageBound, RequestsTransport
 from ..models import EvidenceClass, evidence_strength
+from . import pages
 
 # ---------------------------------------------------------------------------
 # Status vocabulary — the honest verdict of a single check
@@ -85,7 +101,8 @@ class Response(Protocol):
     """The minimal response shape a domain reads back from a fetch: a status code
     and a JSON body. ``requests.Response`` satisfies it, and so does the tiny fake
     the tests inject — the domains depend on this protocol, never on a concrete
-    HTTP library."""
+    HTTP library. ``headers``, where the response has them, are read for a mark that
+    there are more pages (:mod:`.pages`)."""
 
     status_code: int
 
@@ -111,8 +128,11 @@ class RequestsFetcher:
     builds it and passes it to a *configured* domain** — an unconfigured domain
     short-circuits in :meth:`PostureAssessment.assess` before any fetcher is
     touched. It carries a (connect, read) timeout so a hung upstream cannot pin a
-    worker, mirroring the connector transport. No base URL lives here: the URL is
-    always the one a domain formats from its injected config.
+    worker, mirroring the connector transport, and the transport's own total limit
+    (``ASSURANCE_CONNECTOR_DEADLINE_SECONDS``): one fetch, over all its pages
+    (:meth:`until`), ends there, name resolution included, however slowly the source
+    answers. No base URL lives here: the URL is always the one a domain formats from
+    its injected config.
 
     A per-tenant :class:`~assurance.models.PostureBinding` supplies the base URL and
     the read-credential (as an ``Authorization`` header) for a configured domain;
@@ -121,10 +141,23 @@ class RequestsFetcher:
     """
 
     def __init__(self, base_url: str | None = None, headers: dict | None = None,
-                 timeout: tuple[float, float] = (3.05, 10.0)) -> None:
+                 timeout: tuple[float, float] = (3.05, 10.0), deadline: float | None = None) -> None:
         self.base_url = base_url
         self.headers = headers or {}
         self.timeout = timeout
+        if deadline is None:
+            from ..dispatch import connector_deadline
+
+            deadline = connector_deadline()
+        self.deadline = deadline
+        self.ends: float | None = None
+
+    def until(self, ends: float) -> RequestsFetcher:
+        """This fetcher for one fetch: every page of it is answered by ``ends``, on the
+        monotonic clock, or not at all."""
+        one = copy.copy(self)
+        one.ends = ends
+        return one
 
     def fetch(self, resource: str, *, params: dict | None = None) -> Response:
         # Imported lazily so merely importing this package pulls in no HTTP client
@@ -136,7 +169,14 @@ class RequestsFetcher:
 
         base = (self.base_url or "").rstrip("/")
         url = f"{base}/{resource.lstrip('/')}" if base else resource
-        return outbound.get(url, headers=self.headers, params=params, timeout=self.timeout)
+        left = self.deadline if self.ends is None else self.ends - time.monotonic()
+        if left <= 0:
+            raise DeadlineExceeded("no time was left for this page")
+        # The connectors' transport stops waiting at the limit wherever the call is, a name
+        # that does not resolve included; ``total=`` shuts the call's sockets down at it.
+        return RequestsTransport(self.timeout, left).within_deadline(
+            outbound.get, url, headers=self.headers, params=params, timeout=self.timeout, total=left,
+            limit=outbound.ANSWER_LIMIT)
 
 
 # ---------------------------------------------------------------------------
@@ -277,8 +317,119 @@ def measured_gap(detail: str) -> "tuple[str, str, str]":
     return STATUS_GAP, EvidenceClass.TECHNICALLY_VERIFIED.value, detail
 
 
-def _as_dict(data: Any) -> dict | None:
-    return data if isinstance(data, dict) else None
+# -- the rows of a list -------------------------------------------------------------
+#
+# A check over a list passes only when every row of it was judged. A list that is null,
+# absent or no list, a row that is not an object, and a row without the field the check
+# judges, or with a value it cannot read there, were each taken as "nothing wrong here".
+# Each is missing data now: counted, said, and never a pass. A gap seen on another row
+# stays a gap, and says beside it how many rows were not judged.
+
+#: Why a row was not judged, as the report says it.
+UNREAD = "could not be read"
+UNMEASURED = "carried no measured result"
+
+#: What a check says of one row: True, a gap; False, no gap; None, a row the check is not
+#: about; or why it could not be judged (:data:`UNREAD`, :data:`UNMEASURED`).
+RowJudge = Callable[[dict], "bool | str | None"]
+
+
+def gap_when_set(row: dict, field_name: str) -> "bool | str":
+    """A row whose ``field_name`` is a gap when it is set. Only a stated ``false`` is none."""
+    value = row.get(field_name)
+    return True if value else False if value is False else UNREAD
+
+
+def gap_when_off(row: dict, field_name: str) -> "bool | str":
+    """A row whose ``field_name`` is a gap when it is off. Only a stated ``true`` is none."""
+    value = row.get(field_name)
+    return True if value is False else False if value is True else UNREAD
+
+
+def _listed(data: Any, key: str, absent: str) -> "tuple[list, None] | tuple[None, tuple[str, str, str]]":
+    """``(the list under key, None)``, or ``(None, unknown)`` when the answer has none."""
+    if not isinstance(data, dict) or key not in data:
+        return None, unknown(absent)
+    rows = data[key]
+    if isinstance(rows, list):
+        return rows, None
+    return None, unknown(f"{absent}: its list is {'null' if rows is None else 'not a list'}")
+
+
+def _not_judged(rows: list, skipped: Counter) -> str:
+    """How many of ``rows``, and of the pages they came on, were not judged; blank for none."""
+    said = [f"{n} of {len(rows)} rows {why}" for why, n in sorted(skipped.items())]
+    without = getattr(rows, "without", 0)
+    if without:
+        said.append(f"{without} of the pages read held no such list")
+    return " and ".join(said)
+
+
+def _verdict(gap: "tuple[str, str, str] | None", clear: "tuple[str, str, str]", aside: str) -> "tuple[str, str, str]":
+    """A gap with what was not judged beside it; a pass only when nothing is."""
+    if gap is not None:
+        return (gap[0], gap[1], f"{gap[2]}; {aside}") if aside else gap
+    return unknown(f"{aside}; no gap was seen on the rest") if aside else clear
+
+
+def judge_rows(
+    data: Any, key: str, absent: str, judge: RowJudge,
+    gap: "Callable[[list[dict]], tuple[str, str, str]]", clear: "tuple[str, str, str]", *, none: str = "",
+) -> "tuple[str, str, str]":
+    """A check of each row of the list under ``key``. ``gap`` is given the rows that are
+    one; ``clear`` is the answer when every row was judged and none is. ``none``: what is
+    said, as ``unknown``, where the check needs a row to judge and had not one."""
+    rows, missing = _listed(data, key, absent)
+    if rows is None:
+        return missing
+    gaps, judged, skipped = [], 0, Counter()
+    for row in rows:
+        said = judge(row) if isinstance(row, dict) else UNREAD
+        if isinstance(said, str):
+            skipped[said] += 1
+        elif said is not None:
+            judged += 1
+            if said:
+                gaps.append(row)
+    aside = _not_judged(rows, skipped)
+    if none and not judged:
+        return unknown(f"{none}; {aside}" if aside else none)
+    return _verdict(gap(gaps) if gaps else None, clear, aside)
+
+
+def judge_presence(
+    data: Any, key: str, absent: str, gap: "Callable[[list], tuple[str, str, str]]", clear: "tuple[str, str, str]",
+) -> "tuple[str, str, str]":
+    """A check of a list whose every row IS the gap, whatever is in it: one that is not an
+    object is still counted as one, and said to be unreadable."""
+    rows, missing = _listed(data, key, absent)
+    if rows is None:
+        return missing
+    aside = _not_judged(rows, Counter(UNREAD for row in rows if not isinstance(row, dict)))
+    return _verdict(gap(rows) if rows else None, clear, aside)
+
+
+def judge_after(
+    data: Any, flag_name: str, absent: str, not_done: str, unsaid: str, judge: "Callable[[], tuple[str, str, str]]",
+) -> "tuple[str, str, str]":
+    """A check that passes only once ``flag_name`` says so (a scan was run, a baseline
+    exists). The list is the evidence: what it holds is a gap whatever the flag says, and
+    a flag that contradicts it, or says neither yes nor no, is said beside it."""
+    if not isinstance(data, dict):
+        return unknown(absent)
+    status, evidence_class, detail = judge()
+    said = pages.flag(data.get(flag_name))
+    if said is True:
+        return status, evidence_class, detail
+    if status == STATUS_GAP:
+        beside = f"the same answer says that {not_done}" if said is False else unsaid
+        return status, evidence_class, f"{detail}; {beside}"
+    return unknown(absent if flag_name not in data else not_done if said is False else unsaid)
+
+
+def kinds_of(rows: list) -> str:
+    """The kinds a list of indicators names, never a value."""
+    return ", ".join(sorted({str(row.get("type", "unknown")) for row in rows if isinstance(row, dict)})) or "unknown"
 
 
 # ---------------------------------------------------------------------------
@@ -372,9 +523,11 @@ class PostureAssessment(ABC):
         :meth:`_not_connected_report` immediately and **never touches** the
         fetcher — no read is made. When configured, the injected fetcher (a real
         one supplied by the caller, or, if the caller passed none, a
-        :class:`RequestsFetcher` built lazily) performs one read per resource, and
-        the checks are evaluated against what came back. A fetch that fails is
-        treated as *no data* — the checks over it read ``unknown``, never a crash.
+        :class:`RequestsFetcher` built lazily) reads each resource, to its last page
+        where the answer has more than one, and the checks are evaluated against what
+        came back. A fetch that fails is treated as *no data* — the checks over it read
+        ``unknown``, never a crash — and one that was not read to the end is never a
+        pass (:meth:`_fetch_all`).
         """
         if not self.configured:
             return self._not_connected_report()
@@ -383,8 +536,8 @@ class PostureAssessment(ABC):
             # fetcher. The view always injects one (built from the per-tenant
             # binding), so this default is the fallback path, not the norm.
             fetcher = RequestsFetcher()
-        data = self._fetch_all(fetcher)
-        return self._connected_report(data)
+        data, partial = self._fetch_all(fetcher)
+        return self._connected_report(data, partial)
 
     # -- reports -----------------------------------------------------------
 
@@ -414,32 +567,108 @@ class PostureAssessment(ABC):
             },
         }
 
-    def _fetch_all(self, fetcher: Fetcher) -> dict[str, Any]:
-        """Read every resource once. A failed or non-2xx read yields ``None`` for
-        that resource, so its checks read ``unknown`` rather than crashing."""
-        out: dict[str, Any] = {}
-        for resource in self.resources():
-            out[resource] = self._fetch_one(fetcher, resource)
-        return out
+    def _fetch_all(self, fetcher: Fetcher) -> tuple[dict[str, Any], dict[str, str]]:
+        """``(data, partial)``: what was read of every resource, and, for each that is not
+        shown to be the whole of it, why. A failed or non-2xx read yields ``None`` for
+        that resource, so its checks read ``unknown`` rather than crashing.
 
-    def _fetch_one(self, fetcher: Fetcher, resource: str) -> Any:
+        The first page of every resource is read whatever the others took; the pages
+        after it share one :class:`~assurance.connectors.base.PageBound`. Each resource's
+        fetch ends at its own deadline of the bound's seconds, so the whole read takes at
+        most that for each resource."""
+        bound = PageBound(float(getattr(fetcher, "deadline", DEFAULT_DEADLINE_SECONDS) or DEFAULT_DEADLINE_SECONDS))
+        data: dict[str, Any] = {}
+        partial: dict[str, str] = {}
+        for resource in self.resources():
+            data[resource], why = self._fetch_one(fetcher, resource, bound)
+            if why:
+                partial[resource] = why
+        return data, partial
+
+    def _fetch_page(self, fetcher: Fetcher, resource: str, params: dict | None) -> tuple[Any, pages.Said] | str | None:
+        """One page of ``resource`` and what it says of the rest; ``None`` when it could
+        not be read, or the words for why when it was too large to be."""
+        from safety.outbound import AnswerTooLarge
+
         try:
-            response = fetcher.fetch(resource, params=self._resource_params(resource))
+            response = fetcher.fetch(resource, params=params)
+        except AnswerTooLarge as exc:
+            return str(exc)
         except Exception:  # noqa: BLE001 — a read failure is missing data, not a crash
             return None
         try:
-            if not (200 <= int(response.status_code) < 300):
+            status = int(response.status_code)
+            if not (200 <= status < 300):
                 return None
-            return response.json()
+            body = response.json()
+            if not isinstance(body, dict):
+                return body, pages.Said()
+            return body, pages.said(body, getattr(response, "headers", None), status)
         except Exception:  # noqa: BLE001 — an unreadable body is missing data
             return None
 
-    def _connected_report(self, data: dict[str, Any]) -> dict:
-        """Evaluate every check against the fetched data into an honest report."""
+    def _fetch_one(self, fetcher: Fetcher, resource: str, bound: PageBound) -> tuple[Any, str]:
+        """``(body, why)``: every page of ``resource`` that was read, as one answer, and why
+        that is not the whole, or blank when nothing says there is more. All its pages
+        are one fetch with one deadline, the bound's seconds from here."""
+        ends = time.monotonic() + bound.seconds
+        until = getattr(fetcher, "until", None)
+        fetcher = until(ends) if callable(until) else fetcher
+        first = self._resource_params(resource)
+        read = self._fetch_page(fetcher, resource, first)
+        bound.pages += 1
+        if isinstance(read, str):
+            return None, read
+        if read is None and time.monotonic() >= ends:
+            return None, f"the read stopped at its limit of time ({bound.seconds:g} seconds) before the first page was answered"
+        if read is None or not isinstance(read[0], dict):
+            return (None if read is None else read[0]), ""
+        body, last = pages.opened(read[0]), read[1]
+        asked, total, count = [first or {}], last.total, 1
+
+        def part(why: str) -> tuple[dict, str]:
+            much = "only the first page was read" if count == 1 else f"only the first {count} pages were read"
+            return body, f"{much}: {why}"
+
+        stopped = (f"the read stopped at its limit of pages or of time ({bound.seconds:g} seconds), "
+                   "and the answer says there is more")
+        while last.more:
+            if last.follow is None:
+                return part("the answer says there is more, and not in a way this read can follow")
+            params = {**(first or {}), **last.follow}
+            if params in asked:
+                return part("the answer names a page that was already read as the next one")
+            if bound.reached() or time.monotonic() >= ends:
+                return part(stopped)
+            asked.append(params)
+            read = self._fetch_page(fetcher, resource, params)
+            bound.pages += 1
+            if isinstance(read, str):
+                return part(f"the answer says there is more, and {read}")
+            if read is None and time.monotonic() >= ends:
+                return part(stopped)
+            if read is None or not isinstance(read[0], dict):
+                return part("the answer says there is more, and the next page could not be read")
+            if not pages.join(body, read[0], count):
+                return part("the next page does not fit the ones before it")
+            count, last = count + 1, read[1]
+            total = max((n for n in (total, last.total) if n is not None), default=None)
+        why = pages.short_of(body, last, total, followed=count > 1)
+        return part(why) if why else (body, "")
+
+    def _connected_report(self, data: dict[str, Any], partial: dict[str, str]) -> dict:
+        """Evaluate every check against the fetched data into an honest report. A check over
+        a resource that is ``partial`` never passes: what it saw is only what was read."""
         findings: list[PostureFinding] = []
         for check in self.CHECKS:
             payload = data.get(check.resource)
             status, evidence_class, detail = check.evaluate(payload)
+            why = partial.get(check.resource)
+            if why and status == STATUS_GAP:
+                detail = f"{detail}; {why}, so there may be more"
+            elif why:
+                seen = "no gap was seen on what was read" if status == STATUS_PASS else detail
+                status, evidence_class, detail = unknown(f"{why}; {seen}")
             findings.append(
                 PostureFinding(
                     check=check.key,

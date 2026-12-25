@@ -23,6 +23,8 @@ from assurance.models import (
     Evidence,
     EvidenceClass,
     Finding,
+    Provider,
+    ProviderAssertion,
     RemediationEvent,
 )
 from assurance.roi import (
@@ -33,8 +35,10 @@ from assurance.roi import (
 )
 from assurance.views import DeploymentViewSet
 from assurance.revision import accept_transition
+from assurance.vendor import assess_vendors
 from assurance.remediation import WORKING_STATES
 from tests.repair_contracts import agree
+from tests.test_assurance_unknowns import PAIRS
 
 pytestmark = pytest.mark.django_db
 
@@ -132,6 +136,62 @@ def test_evidence_distribution_and_independence():
     # vendor_asserted is NOT independently evidenced; only technically_verified is.
     assert ev["independently_evidenced"] == 1
     assert ev["unverified"] == 1  # the UNKNOWN one
+
+
+@pytest.mark.parametrize("evidence_class", EvidenceClass.values)
+def test_a_finding_resting_on_what_somebody_stated_is_not_independently_evidenced(evidence_class):
+    """One resting on a contract or a document was counted as independently evidenced."""
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _finding(dep, evidence_class=evidence_class)
+    ev = build_executive_summary(dep)["evidence"]
+    observed = evidence_class in (EvidenceClass.TECHNICALLY_VERIFIED, EvidenceClass.CONFIGURATION_VERIFIED)
+    assert ev["independently_evidenced"] == int(observed)
+    assert ev["by_class"] == {evidence_class: 1}
+
+
+@pytest.mark.parametrize("first", PAIRS)
+def test_a_finding_is_independently_evidenced_exactly_when_it_asks_no_question(first):
+    """For every pair of classes: a statement beside an observation takes nothing from it
+    here either, and a row that settled nothing does."""
+    dep = Deployment.objects.create(name="d", owner=_user())
+    for second in PAIRS:
+        finding = _finding(dep, evidence_class=first, n=second)
+        Evidence.objects.create(finding=finding, classification=second, source="another")
+    ev = build_executive_summary(dep)["evidence"]
+    assert ev["finding_count"] == len(PAIRS)
+    assert ev["independently_evidenced"] == PAIRS[first].split().count(".")
+
+
+def test_a_deployment_whose_findings_rest_on_contracts_is_not_well_evidenced():
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _asset(dep, name="a", classification=Asset.Classification.APPROVED)
+    _finding(dep, evidence_class=EvidenceClass.CONTRACTUALLY_STATED, n="a")
+    _finding(dep, evidence_class=EvidenceClass.DOCUMENT_SUPPORTED, n="b")
+    assert build_executive_summary(dep)["assurance_maturity"] == MATURITY_SPARSELY_EVIDENCED
+    _finding(dep, evidence_class=EvidenceClass.CONFIGURATION_VERIFIED, n="c")
+    _finding(dep, evidence_class=EvidenceClass.CONFIGURATION_VERIFIED, n="d")
+    assert build_executive_summary(dep)["assurance_maturity"] == MATURITY_PARTIALLY_EVIDENCED
+
+
+def test_a_finding_and_a_vendors_fact_are_judged_by_one_rule(monkeypatch):
+    """The table that says which source is independent of a vendor decides both."""
+    dep = Deployment.objects.create(name="d", owner=_user())
+    provider = Provider.objects.create(name="Vend", kind=Provider.Kind.MODEL_PROVIDER)
+    ProviderAssertion.objects.create(
+        provider=provider, field="dpa", value="signed", source=ProviderAssertion.Source.CONTRACT,
+        evidence_class=EvidenceClass.CONTRACTUALLY_STATED)
+    Asset.objects.create(deployment=dep, kind=Asset.Kind.MODEL, name="m", identifier="m", provider=provider,
+                         classification=Asset.Classification.KNOWN)
+    _finding(dep, evidence_class=EvidenceClass.CONTRACTUALLY_STATED)
+
+    def both():
+        return (assess_vendors(dep)["summary"]["independently_evidenced"],
+                build_executive_summary(dep)["evidence"]["independently_evidenced"])
+
+    assert both() == (0, 0)
+    held = ProviderAssertion.SOURCE_INDEPENDENT
+    monkeypatch.setattr(ProviderAssertion, "SOURCE_INDEPENDENT", {**held, ProviderAssertion.Source.CONTRACT: True})
+    assert both() == (1, 1)
 
 
 def test_finding_posture_by_severity_reads_only_active():

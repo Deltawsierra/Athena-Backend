@@ -18,7 +18,7 @@ what kind of figure it is, and unlike kinds are never added (roadmap AT-6;
 - a total is the core's to make: two kinds, two currencies and two modelled exposures are
   refused, and the report itself adds nothing; the deployment total is the portfolio's own
   figure, typed, never a sum of the scenarios' own;
-- the kinds are the core's eight, each in the core's words, in the code and the README.
+- the kinds are the core's nine, each in the core's words, in the code and the README.
 
 Every figure is SYNTHETIC / ILLUSTRATIVE.
 """
@@ -435,8 +435,8 @@ def _core_table() -> dict[str, str]:
     return held
 
 
-def test_the_kinds_are_the_cores_eight_each_in_the_cores_words():
-    assert tuple(em.KIND_MEANS) == measures.MEASURE_KINDS and len(em.KIND_MEANS) == 8
+def test_the_kinds_are_the_cores_nine_each_in_the_cores_words():
+    assert tuple(em.KIND_MEANS) == measures.MEASURE_KINDS and len(em.KIND_MEANS) == 9
     table = _core_table()
     if measures.__doc__:  # absent only under python -OO
         assert table == em.KIND_MEANS
@@ -446,6 +446,7 @@ def test_the_kinds_are_the_cores_eight_each_in_the_cores_words():
     spec = " ".join((REPO / "docs/economics/spec-v1.md").read_text(encoding="utf-8").split())
     for kind, means in em.KIND_MEANS.items():
         assert f"`{kind}`: {means}" in readme, kind
+        assert f"| `{kind}` | {means} |" in spec, kind
         assert lint.lint(f"{kind}: {means}").ok
     assert "kinds are never added" in readme and "### 38.2 Every figure says what kind it is" in spec
     for words in (em.RULE, em.PERIOD_RULE, em.BASIS_RULE, em.ASSUMPTIONS_ARE, em.NO_PERIOD, em.NOT_SUMMED):

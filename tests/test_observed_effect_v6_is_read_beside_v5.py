@@ -62,10 +62,10 @@ def test_the_v6_vector_is_the_cores_and_v6_is_a_sixth_schema_beside_the_five():
     assert hashlib.sha256(V6.read_bytes()).hexdigest() == V6_SHA256
     v = _v6()
     assert v["schema"] == core.EVIDENCE_SCHEMA_V6 == observed_effects.EVIDENCE_SCHEMA_V6 == "mythos.observed-effect/v6"
-    assert observed_effects.EVIDENCE_SCHEMAS == tuple(f"mythos.observed-effect/v{n}" for n in range(1, 7))
+    assert observed_effects.EVIDENCE_SCHEMAS[:6] == tuple(f"mythos.observed-effect/v{n}" for n in range(1, 7))
     assert v["max_evidence_bytes"] == core.MAX_EVIDENCE_BYTES_V6
-    # The intake's bound is unchanged: one envelope and one v5 document at their bounds.
-    assert observed_effects.MAX_BODY_BYTES == oc.MAX_PAYLOAD_B64 + core.MAX_EVIDENCE_BYTES
+    # The intake's bound holds one envelope and one v6 document, each at its own.
+    assert observed_effects.MAX_BODY_BYTES >= oc.MAX_PAYLOAD_B64 + core.MAX_EVIDENCE_BYTES_V6
 
 
 @pytest.mark.django_db

@@ -63,13 +63,14 @@ VECTOR_FILES = {
     "observed-effect-v4.json": "e2c36d58cd7522e71d33ad3b449fd3c7ce8d9d7faa7342a60a5a39c2b2204f87",
     "observed-effect-v5.json": "bc1154bc51c3e7159233b19808ab5d1ce7b85481af412775d004d0a99af1fbb4",
     "observed-effect-v6.json": "f6547c0ab6276f46c8ef9086fe7d64e99388d526ff1dd5a1f872b7ddfc7c96dd",
+    "observed-effect-v7.json": "89e38c30df7133d16e74726796defa028b1593480ee3db02d5b83a1df6b18951",
     "effect-reconciliation-v1.json": "caccb2b8b434aad4c4be7760a1581b8318e8c9a12bb35fc406179a9014b26e42",
     "effect-reconciliation-v2.json": "a690ba0f40380a4f92912a5e56191ab4cd28bd93dcd82c10c72d2f74083af9fb",
 }
-#: The version 1 to 5 files, each one document, its envelope and its cases. The version 6 file
-#: is laid out otherwise (several valid documents, each with its own envelope) and is held by
-#: ``tests/test_observed_effect_v6_is_read_beside_v5.py``.
-EFFECT_FILES = [name for name in VECTOR_FILES if name.startswith("observed-effect") and name != "observed-effect-v6.json"]
+#: The version 1 to 5 files, each one document, its envelope and its cases. The version 6 and 7
+#: files are laid out otherwise (several valid documents, each with its own envelope) and are held
+#: by ``tests/test_observed_effect_v6_is_read_beside_v5.py`` and ``..._v7_is_read_beside_v6.py``.
+EFFECT_FILES = [f"observed-effect-v{version}.json" for version in range(1, 6)]
 RECEIPT_FILES = [name for name in VECTOR_FILES if name.startswith("effect-reconciliation")]
 
 
@@ -205,7 +206,7 @@ def _sign_receipt(document, key: Ed25519PrivateKey) -> dict:
 
 
 def test_every_vector_file_is_the_cores_byte_for_byte():
-    """Eight files, each the sha256 of the core's own. Athena-Backend had no version 4 file:
+    """Nine files, each the sha256 of the core's own. Athena-Backend had no version 4 file:
     it gains every version through the core."""
     found = {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in sorted(VECTORS.glob("*effect*.json"))}
     assert found == VECTOR_FILES
@@ -468,15 +469,16 @@ def test_a_body_at_the_bound_is_taken_in_and_one_byte_over_is_refused_unparsed(s
 
 
 def test_the_bound_is_read_from_the_core_and_no_other_routes_bound_moved(monkeypatch):
-    """One envelope and one version 5 document, both the core's numbers: 456,634 bytes where
-    master took 81,920. Nothing is typed in here: when the core's number moves, this one does."""
-    assert core.MAX_EVIDENCE_BYTES == 391_098 and oc.MAX_PAYLOAD_B64 == 65_536
-    assert observed_effects.MAX_BODY_BYTES == oc.MAX_PAYLOAD_B64 + core.MAX_EVIDENCE_BYTES == 456_634
-    monkeypatch.setattr(core, "MAX_EVIDENCE_BYTES", 1_000)
+    """One envelope and one document of the version whose bound is the largest, version 7's, both
+    the core's numbers: 560,355 bytes. Nothing is typed in here: when the core's number moves,
+    this one does."""
+    assert core.MAX_EVIDENCE_BYTES_V7 == 494_819 and oc.MAX_PAYLOAD_B64 == 65_536
+    assert observed_effects.MAX_BODY_BYTES == oc.MAX_PAYLOAD_B64 + core.MAX_EVIDENCE_BYTES_V7 == 560_355
+    monkeypatch.setattr(core, "MAX_EVIDENCE_BYTES_V7", 1_000)
     assert observed_effects.MAX_BODY_BYTES == oc.MAX_PAYLOAD_B64 + 1_000
     monkeypatch.undo()
     source = (REPO / "assurance" / "observed_effects.py").read_text(encoding="utf-8")
-    for typed in ("391", "456", "81920", "81_920", "16 * 1024"):
+    for typed in ("391", "456", "494", "560", "81920", "81_920", "16 * 1024"):
         assert typed not in source, f"{typed} is typed into assurance/observed_effects.py"
     # The other routes that take a signed record: each bound is what it is on master.
     assert effect_reconciliation.MAX_BODY_BYTES == 64 * 1024 + 4 * 1024 == 69_632

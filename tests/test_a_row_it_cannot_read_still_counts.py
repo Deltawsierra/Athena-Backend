@@ -25,7 +25,7 @@ from __future__ import annotations
 
 import pytest
 from assurance import coverage as cov
-from assurance.ingest import _record_reported_checks
+from assurance.ingest import _reported_check_columns
 from assurance.models import Deployment
 from assurance.receipt import (
     RECEIPT_VERSION,
@@ -48,8 +48,16 @@ def _dep(name="d"):
     return Deployment.objects.create(name=name, owner=user)
 
 
+def _record_reported_checks(scan, dep) -> bool:
+    """What a scan said of its checks, written to ``dep`` as its ingest writes it."""
+    columns = _reported_check_columns(scan)
+    if columns:
+        Deployment.objects.filter(pk=dep.pk).update(**columns)
+    return bool(columns)
+
+
 class _Scan:
-    """The minimum `_record_reported_checks` reads."""
+    """The minimum `_reported_check_columns` reads."""
 
     def __init__(self, engine_response):
         self.engine_response = engine_response

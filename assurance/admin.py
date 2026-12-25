@@ -2,7 +2,7 @@ from django.contrib import admin
 from django.db import transaction
 from django.utils import timezone
 
-from .decision import refresh_stored_decisions
+from .decision import recompute_decision
 from .revision import in_force_of, logged_head
 from .models import (
     Asset,
@@ -21,6 +21,7 @@ from .models import (
     RepairContract,
     Unknown,
 )
+from .signals import schedule_decision_refresh
 
 
 @admin.register(DataBoundary)
@@ -44,6 +45,20 @@ class RemediationEventInline(admin.TabularInline):
 
     def has_add_permission(self, request, obj=None):
         return False
+
+
+def _refresh_within_the_write(deployment_ids) -> None:
+    """Recompute the stored decision of each deployment named, inside the transaction
+    that wrote its input, as the API's writes do (``assurance.views.
+    _refresh_stored_decision``): the recompute alone, and the rest of the refresh -- the
+    declared conditions read, the route noted -- once it has committed.
+
+    The whole refresh ran here. The change form of a deployment had already written the
+    deployment's row, so a pause of it waited while every condition was read, up to ten
+    seconds (``tests/test_a_pause_waits_for_no_open_insert.py``)."""
+    for deployment in Deployment.objects.filter(pk__in=set(deployment_ids) - {None}).order_by("pk"):
+        recompute_decision(deployment)
+        schedule_decision_refresh(deployment.pk)
 
 
 class _RefreshesTheStoredDecision:
@@ -80,12 +95,12 @@ class _RefreshesTheStoredDecision:
 
     def save_related(self, request, form, formsets, change):
         super().save_related(request, form, formsets, change)
-        refresh_stored_decisions(getattr(request, "_assurance_decision_deployments", ()))
+        _refresh_within_the_write(getattr(request, "_assurance_decision_deployments", ()))
 
     def delete_model(self, request, obj):
         deployments = self._deployments_of(type(obj)._default_manager.filter(pk=obj.pk))
         super().delete_model(request, obj)
-        refresh_stored_decisions(deployments)
+        _refresh_within_the_write(deployments)
 
     def delete_queryset(self, request, queryset):
         # The changelist's bulk delete is not wrapped in a transaction by the admin
@@ -93,7 +108,7 @@ class _RefreshesTheStoredDecision:
         with transaction.atomic(using=queryset.db):
             deployments = self._deployments_of(queryset)
             super().delete_queryset(request, queryset)
-            refresh_stored_decisions(deployments)
+            _refresh_within_the_write(deployments)
 
 
 @admin.register(Deployment)

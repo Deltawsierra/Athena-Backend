@@ -279,5 +279,12 @@ def test_the_renderer_imports_nothing_from_a_signing_or_receipt_path(report):
             imported.append(node.module or "")
     # Only the standard library and weasyprint: nothing on a signing, receipt,
     # evidence-pack, digest, anchoring, chain or failsafe path can be reached.
-    assert set(imported) <= {"__future__", "html", "json", "pathlib", "typing", "weasyprint"}, imported
+    assert set(imported) <= {
+        "__future__", "html", "json", "pathlib", "typing", "weasyprint", "pentest.report_bounds"}, imported
+    # The one module of this service it may import draws nothing and reaches nothing: the
+    # standard library alone, so none of those paths is behind it either.
+    behind = ast.parse((pathlib.Path(report.__file__).parent / "report_bounds.py").read_text(encoding="utf-8"))
+    reached = {alias.name for n in ast.walk(behind) if isinstance(n, ast.Import) for alias in n.names}
+    reached |= {n.module or "" for n in ast.walk(behind) if isinstance(n, ast.ImportFrom)}
+    assert reached <= {"__future__", "collections.abc", "heapq", "json", "typing"}, reached
     assert "scan.engine_response" in src  # it reads the engine's answer
