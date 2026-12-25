@@ -1874,6 +1874,11 @@ ROUTES: dict[str, str] = {
     "accounts:user-me": _READ,
     "accounts:user-set-role": _DOCS + "a role change: answers the user it changed, as user-detail reads it",
     "audit_log_list": _READ,
+    # How the gateway stands: words of its own list, counts by route name, and signed records.
+    "gateway-mode": _READ,
+    "gateway-records": _DOCS + "draws up a record; answers it, as gateway-mode reads it",
+    "gateway-signatures": _DOCS + "takes a signature; answers how the gateway stands, as gateway-mode reads it",
+    "gateway-watch": _DOCS + "turns blocking off (a stop); answers only that it did, from nothing stored",
     "export_pdf": "exports",
     "detection:cve-classify": _READ,
     "detection:cve-detail": _READ,

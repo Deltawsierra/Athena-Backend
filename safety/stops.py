@@ -460,7 +460,7 @@ SHOWN_BY = {
         "deployment-list", "deployment-economics-scenarios", "deployment-economics-scenario-overrides",
     ),
     "token_revoke": (),
-    "gateway-watch": ("gateway",),
+    "gateway-watch": ("gateway-mode",),
 }
 
 #: URL name -> methods: what a person goes through to reach a stop. Signing in, being told
@@ -516,7 +516,7 @@ NOT_STOPS = {
         "PATCH": "edits an account, but every field of its serializer is read-only, so it changes nothing",
     },
     "audit_log_list": _get(),
-    "gateway": _get("reads whether the gateway blocks or watches, and who turned it on: it changes nothing"),
+    "gateway-mode": _get("reads whether the gateway blocks or watches, and who turned it on: it changes nothing"),
     "gateway-records": {
         "POST": "draws up a record that two people may sign: it turns nothing on, and stops nothing"
     },

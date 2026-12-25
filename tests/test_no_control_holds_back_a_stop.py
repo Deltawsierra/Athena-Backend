@@ -138,6 +138,8 @@ EXPECTED_STOPS = {
     # T6: sign-out, a person's refresh token revoked (safety.revoke). It only takes
     # access away, as an operator removed or demoted does.
     "token_revoke": {"POST"},
+    # The gateway's blocking turned off by one person: it only takes a power to refuse away.
+    "gateway-watch": {"POST"},
 }
 
 #: Not stops, exempt the same way: how an operator stays able to make one.
@@ -224,6 +226,7 @@ STOP_REQUESTS = [
     ("deployment-economics-override-revoke", "POST", OVERRIDE_REVOKE, {"reason": "approved in error"}, {}),
     ("token_refresh", "POST", "/api/token/refresh/", _fresh_refresh, {}),
     ("token_revoke", "POST", "/api/token/revoke/", _fresh_refresh, {}),
+    ("gateway-watch", "POST", "/api/audit/gateway/watch/", {}, {}),
 ]
 
 MULTIPART = "multipart/form-data; boundary=zz"
@@ -621,6 +624,7 @@ EXPECTED_STOP_PERMISSIONS = {
     "deployment-economics-override-revoke": {"rest_framework.permissions.IsAuthenticated"},
     "token_refresh": set(),
     "token_revoke": set(),
+    "gateway-watch": {"accounts.permissions.IsAdminOrAnalyst"},
 }
 #: SHA-256 of the WSGI and ASGI entry points, as reviewed: each wraps Django's
 #: handler to start the owed-dispatch sweeper (#303), and a limit added in
@@ -892,7 +896,7 @@ def test_what_each_stop_view_reads_of_a_body_is_what_the_stop_set_says_it_reads(
     assert set(stops.EXEMPT_ROUTES) - set(stops.STOP_FIELDS) == {
         "failsafe:state", "failsafe:command-detail", "failsafe:submit-signature", "failsafe:cancel-command",
         "failsafe:pending", "pentest:stop_pentest_scan", "accounts:user-detail",
-        "deployment-economics-override-revoke", "token_refresh", "token_revoke",
+        "deployment-economics-override-revoke", "token_refresh", "token_revoke", "gateway-watch",
     }
 
 

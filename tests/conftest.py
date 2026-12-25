@@ -164,20 +164,16 @@ def engine_keyring(tmp_path, monkeypatch):
     return path
 
 
-# The gateway's mode is read by a thread of each process that serves (audit.gateway_mode). No
-# test starts it: a test reads when it means to. Until one does, a gateway a test builds with
-# the setting off stands as an installation does that blocked before records were kept.
+# The gateway's mode is read by a thread of each process that serves (safety.gateway), and no
+# test process starts one: a test reads when it means to. Until one does, a gateway a test
+# builds with the setting off stands as an installation does that blocked before records of who
+# turned blocking on were kept, and a test of a new installation says that it is one.
 @pytest.fixture(autouse=True)
 def _the_gateway_stands_by_its_setting(monkeypatch):
-    import time as clock
-    from datetime import UTC, datetime
+    from audit import gateway_approval, gateway_record
+    from safety import gateway
 
-    from audit import gateway_mode, gateway_record
-
-    by_a_setting = gateway_record.Standing(gateway_record.ENFORCING, "by_a_setting", blocks=None)
-    held = gateway_mode._Held(by_a_setting, clock.monotonic() + 10**6, datetime(2000, 1, 1, tzinfo=UTC))
-    for name, value in {
-        "reads_by_itself": False, "_held": held, "_off_here": None, "_rules": None, "_thread": None, "_to_write": [],
-        "_seen": {"since": None, "judged": 0, "matched": {}},
-    }.items():
-        monkeypatch.setattr(gateway_mode, name, value)
+    monkeypatch.setattr(gateway, "_STANDING", [gateway_record.BY_A_SETTING])
+    monkeypatch.setattr(gateway_approval, "_was_here_before", lambda: True)
+    for name, value in {"_rules": None, "_to_write": [], "_seen": {"since": None, "judged": 0, "matched": {}}}.items():
+        monkeypatch.setattr(gateway_approval, name, value)

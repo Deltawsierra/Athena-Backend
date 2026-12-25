@@ -174,6 +174,10 @@ def watching(why: str, **more) -> Standing:
     return Standing(SHADOW, why, **more)
 
 
+#: An installation that blocked before records were kept: no list, and nobody by name.
+BY_A_SETTING = Standing(ENFORCING, "by_a_setting", blocks=None)
+
+
 def standing(
     document: object, envelopes: Sequence, keyring, *, at: datetime, off_at: datetime | None = None,
     stopped_at: datetime | None = None, rules_digest: str | None = None,

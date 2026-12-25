@@ -1,29 +1,22 @@
-"""The gateway's routes, under ``/api/audit/gateway/``.
+"""The record that turns the gateway's blocking on, over HTTP: an admin draws one up, and each of
+two enrolled people signs it with a key of their own, which this service never holds.
 
-- ``GET  ``: whether this service's gateway blocks or watches, why, since when, by whom and
-  until when; the list it may refuse by; what was seen while it watched; the records and the
-  signatures that count; and the last changes. An admin or an analyst reads it.
-- ``POST records/`` (an admin): draw up a record: ``{"blocks": [...], "days": 30}``. It turns
-  nothing on. The answer has the document and, for each approver, the draft that person signs
-  on their own machine with their own key.
-- ``POST records/<uuid>/signatures/`` (an admin or an analyst): hand over what one person
-  signed. Who signed is the key's to say, never the session's.
-- ``POST watch/`` (an admin, an analyst, or the failsafe service token): turn blocking off, at
-  once. ONE person, no signature, no reason asked. It is a stop (``safety.stops``).
+    POST /api/audit/gateway/records/                     draw one up (admin); it turns nothing on
+    POST /api/audit/gateway/records/<uuid>/signatures/   take one person's signature
+
+How the gateway stands, and the press that turns blocking off, are :mod:`audit.gateway_views`.
 """
 
 from __future__ import annotations
 
 import contextlib
-import logging
 import secrets
 from datetime import timedelta
 
-from django.db import DatabaseError, IntegrityError, transaction
+from django.db import IntegrityError, transaction
 from django.db.models import Max, Min
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from django.utils.decorators import method_decorator
 from mythos_core import approval_statement as signed
 from rest_framework import status
 from rest_framework.exceptions import ValidationError
@@ -32,11 +25,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from accounts.permissions import IsAdmin, IsAdminOrAnalyst
-from safety.limit import NOT_IN_FORCE_HEADERS, STOP_WAITS_AT_MOST_SECONDS, lock_refused, say_owed, waiting_at_most
+from safety import gateway
 
-from . import gateway_mode as mode
+from . import gateway_approval as approval
 from . import gateway_record as gr
-from .models import GatewayModeChange, GatewayRecord, GatewaySignature, GatewayWatched
+from .models import GatewayRecord, GatewaySignature, GatewayWatched
 
 SHOWN = 20
 
@@ -71,8 +64,8 @@ def watched(rules_digest: str | None) -> dict:
 
 def _signatures(record: GatewayRecord, at) -> list[dict]:
     try:
-        keyring, _tenant = mode.approvers(at)
-    except mode.ApproversUnreadable:
+        keyring, _tenant = approval.approvers(at)
+    except approval.ApproversUnreadable:
         keyring = None
     rows = []
     for row in GatewaySignature.objects.filter(record=record).order_by("id"):
@@ -84,38 +77,23 @@ def _signatures(record: GatewayRecord, at) -> list[dict]:
     return rows
 
 
-def _said(standing: gr.Standing) -> dict:
+def how_it_stands(standing: gr.Standing) -> dict:
+    """A standing in words, for a reader."""
     return {
-        "mode": standing.mode, "blocking": bool(standing), "why": standing.why, "says": gr.WHY[standing.why],
-        "blocks": None if standing.blocks is None else list(standing.blocks) if standing else [],
-        "signed_by": list(standing.signers), "starts_at": standing.starts_at, "ends_at": standing.ends_at,
-        "record": standing.record or None,
+        "why": standing.why, "says": gr.WHY[standing.why],
+        # What it may refuse: nothing while it watches, and no list where a setting alone turned it on.
+        "types": None if standing.blocks is None else list(standing.blocks) if standing else [],
+        "approved_by": list(standing.signers) if standing else [], "signed_by": list(standing.signers),
+        "starts_at": standing.starts_at, "ends_at": standing.ends_at, "record": standing.record or None,
     }
 
 
-class GatewayView(APIView):
-    permission_classes = [IsAuthenticated, IsAdminOrAnalyst]
-
-    def get(self, request):
-        at = timezone.now()
-        by_record = mode.read(at)
-        setting = mode.setting_says_watch()
-        now = gr.watching("setting_says_watch") if setting else by_record
-        changes = list(GatewayModeChange.objects.exclude(why=mode.BEFORE_RECORDS).order_by("-id")[:SHOWN])
-        records = GatewayRecord.objects.order_by("-id")[:SHOWN]
-        return Response({
-            **_said(now),
-            # What the record alone says: the same, unless the setting says to watch.
-            "by_the_record": _said(by_record),
-            "since": changes[0].at if changes and changes[0].mode == now.mode else None,
-            "watched": watched(mode.rules_now()),
-            "records": [
-                {"uuid": str(row.uuid), "digest": row.digest, "document": row.document, "drafted_at": row.drafted_at,
-                 "drafted_by": row.drafted_by_ref, "signatures": _signatures(row, at)} for row in records],
-            "changes": [
-                {"at": row.at, "mode": row.mode, "why": row.why, "says": gr.WHY.get(row.why, row.why), "by": row.by,
-                 "record": row.record_digest or None} for row in changes],
-        }, headers={"Cache-Control": "no-store"})
+def records(at) -> list[dict]:
+    """The records, newest first, each with who signed and whether that counts now."""
+    return [
+        {"uuid": str(row.uuid), "digest": row.digest, "document": row.document, "drafted_at": row.drafted_at,
+         "drafted_by": row.drafted_by_ref, "signatures": _signatures(row, at)}
+        for row in GatewayRecord.objects.order_by("-id")[:SHOWN]]
 
 
 def _refused(code: str, detail: str, answer=status.HTTP_409_CONFLICT):
@@ -137,10 +115,10 @@ class GatewayRecordsView(APIView):
             raise ValidationError({"days": f"a whole number from 1 to {gr.MAX_DAYS}"})
         now = timezone.now()
         try:
-            keyring, tenant = mode.approvers(now)
-        except mode.ApproversUnreadable as refused:
+            keyring, tenant = approval.approvers(now)
+        except approval.ApproversUnreadable as refused:
             return _refused("approvers_unreadable", str(refused))
-        rules = mode.rules_now()
+        rules = approval.rules_now()
         seen = watched(rules)
         if rules is None:
             return _refused("rules_not_known", "the engine has not said which rules it judges by, so nobody can sign for them")
@@ -180,8 +158,8 @@ class GatewaySignaturesView(APIView):
             raise ValidationError({"body": "takes envelope, what the core's sign command printed under that name"})
         now = timezone.now()
         try:
-            keyring, _tenant = mode.approvers(now)
-        except mode.ApproversUnreadable as refused:
+            keyring, _tenant = approval.approvers(now)
+        except approval.ApproversUnreadable as refused:
             return _refused("approvers_unreadable", str(refused))
         why = gr.why_not_counted(body["envelope"], row.document, keyring, at=now)
         if why is not None:
@@ -195,41 +173,11 @@ class GatewaySignaturesView(APIView):
         except IntegrityError:
             return _refused("already_signed", "that key has signed this record already")
         # This process blocks from its next request where two have signed; the others within a second.
-        standing = mode.refresh()
-        with contextlib.suppress(Exception):
-            mode.write_change(gr.watching("setting_says_watch") if mode.setting_says_watch() else standing)
-        return Response(
-            {"recorded": True, "by_the_record": _said(standing), "setting_says_watch": mode.setting_says_watch()},
-            status=status.HTTP_201_CREATED)
-
-
-class GatewayWatchView(APIView):
-    """Turn blocking off. A stop: this process watches from its next request, before anything
-    is read or written, and the row then tells the others within a second."""
-
-    permission_classes = [IsAuthenticated, IsAdminOrAnalyst]
-
-    @method_decorator(transaction.non_atomic_requests)
-    def dispatch(self, request, *args, **kwargs):
-        with waiting_at_most(STOP_WAITS_AT_MOST_SECONDS):
-            return super().dispatch(request, *args, **kwargs)
-
-    def post(self, request):
-        at = mode.turn_off_here(_ref(request.user))
-        saved = True
-        try:
-            mode.write_off()
-        except DatabaseError as exc:
-            saved = False
-            if lock_refused(exc):
-                say_owed("turning the gateway's blocking off")
-            else:
-                logging.getLogger(__name__).error("The gateway's off could not be written (%s)", type(exc).__name__)
-        if saved:
-            return Response({"blocking": False, "in_force": True, "saved": True, "since": at})
+        with contextlib.suppress(Exception):  # the signature is recorded, and the keeper reads it too
+            gateway.look()
+            gateway.say_how_it_stands()
+        by_record = gateway.standing(True)
         return Response({
-            "blocking": False, "in_force": True, "saved": False, "owed": True, "since": at,
-            "detail": "The process that answered this only watches now. It could not write that down yet, so another "
-                      "process of this service may still block, and so would a restart. It tries again every second. "
-                      "Send this again to reach another process.",
-        }, status=status.HTTP_503_SERVICE_UNAVAILABLE, headers=NOT_IN_FORCE_HEADERS)
+            "recorded": True, "by_the_record": {"blocking": bool(by_record), **how_it_stands(by_record)},
+            "allowed_by_setting": not gateway.watches_by_setting(), "mode": gateway.mode(),
+        }, status=status.HTTP_201_CREATED)

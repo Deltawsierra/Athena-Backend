@@ -8,3 +8,7 @@ class SafetyConfig(AppConfig):
     def ready(self):
         # The deployment check on the sign-in limiter's store.
         from . import checks  # noqa: F401
+        from . import gateway
+
+        # A process that serves follows whether somebody turned the gateway's blocking off.
+        gateway.on_ready()

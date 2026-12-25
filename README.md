@@ -110,7 +110,52 @@ instead (`signer_unavailable`). It is read by that literal name, and needs the s
 of settings line as the economics signer key.
 
 `DEFENDER_MONITOR_ONLY` defaults to on: block and throttle decisions are logged
-but not enforced. Turning enforcement on is a deliberate go-live step.
+but not enforced. Turning it off is not enough to block: that takes a record two people
+signed, below.
+
+### Who turns blocking on
+
+The gateway is delivered watching. It blocks only while a record is in force that names what
+it may refuse and that two people have each signed, with a key of their own.
+
+1. Both people make a key on their own machine (`python -m mythos_core.approval_statement
+   keygen --out dana`) and are enrolled, by the public half alone, in the file of approvers
+   (`achilles.approvers/1`, one customer to a gateway), each with the obligation
+   `gateway-enforcement`. `ATHENA_GATEWAY_APPROVERS` names that file, and
+   `ATHENA_GATEWAY_TENANT` the customer where it holds more than one. A key that also stops
+   the engine is refused there.
+2. The gateway watches. What the engine's rules matched is counted by type and by route.
+3. An admin draws up a record: `POST /api/audit/gateway/records/` with `blocks`, a list of
+   `sql_injection`, `xss`, `command_injection`, `path_traversal` and `request_rate`, and
+   `days`, 90 at most. It is refused until those rules were watched on 14 different days, and
+   it turns nothing on. The answer has a draft for each approver, with what was seen.
+4. Each signs their own draft (`... sign --key dana.key --decision approve --draft draft.json`)
+   and the `envelope` it prints is posted to `records/<uuid>/signatures/`.
+5. With the second signature the gateway refuses what is listed, where the setting lets it,
+   until the day the record ends. No other type, no learned score, no held address and no
+   request without an address is refused, and an engine that does not answer by the list
+   blocks nothing.
+
+`GET /api/audit/gateway/` says how it stands: whether it blocks, why, who signed, until when, what
+was seen, and every change recorded with who made it. Anything missing, ended, changed or
+unreadable is watching, and it says which. A pause, a stand-down or a terminate of the engine
+ends the record too: two people sign again.
+
+**One person turns it off, at once.** One press of an admin or an analyst ends blocking:
+`POST /api/audit/gateway/watch/`, which asks for no body, no reason and no second person. It is a
+stop, so neither the gateway nor a throttle holds it, and the failsafe service token may send it.
+The process that takes it watches from its next answer, before anything is read or written; every
+other process follows within about a second. It lasts over a restart, whatever the setting says,
+and no one person undoes it: only two signatures made after it do. When the database does not let
+the press in, the answer is a 503 that says this process watches and the others do not yet; the
+press is kept and written as soon as it can be (`safety/gateway.py`,
+`tests/test_one_person_turns_blocking_off.py`).
+
+**An installation that blocked before records were kept** goes on as it was. It is logged as
+an error at every start and once a day, because no named person approved it, until two people
+sign, a person turns it off, or the day its operator names in
+`ATHENA_GATEWAY_RECORD_REQUIRED_FROM` (YYYY-MM-DD) comes. A new installation needs a record
+from its first day.
 
 The gateway sends the engine the first `DEFENDER_MAX_BODY_BYTES` (64 KiB) of a body.
 At most 80 Ki characters are sent whatever the setting says, and a higher setting is

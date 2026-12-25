@@ -28,11 +28,11 @@ from assurance.identity_evidence import MAX_BODY_BYTES as _IDENTITY_RECORD_BOUND
 from assurance.observed_effects import MAX_BODY_BYTES as _OBSERVED_EFFECT_BOUND
 from assurance.observed_outcomes import MAX_BODY_BYTES as _OUTCOME_BATCH_BOUND
 from assurance.oplog import log_later
-from safety import collection, outbound
+from safety import collection, gateway, outbound
 from safety.ready import load_what_a_request_needs
 from safety.stops import answer_in_json, is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
 
-from . import gateway_mode, gateway_record
+from . import gateway_approval, gateway_record
 
 logger = logging.getLogger(__name__)
 
@@ -1520,6 +1520,9 @@ class DefenderMiddleware:
             return self.get_response(request)
 
         self._count_what_matched(request, decision)
+        now = self._standing()  # blocking may have been turned off, or ended, since the request was sent
+        if not now:
+            standing = now
         if standing and standing.blocks:
             return self._by_the_record(request, ctx, unexpected, standing, decision)
         watching = not standing
@@ -1559,11 +1562,10 @@ class DefenderMiddleware:
         return self.get_response(request)
 
     def _standing(self):
-        """Whether this gateway refuses for this request, and why (audit.gateway_mode): read
-        from memory. What cannot say is watching."""
+        """Whether this gateway refuses for this request, and why (safety.gateway): read from
+        memory. What cannot say is watching."""
         try:
-            gateway_mode.keep(self.monitor_only)
-            return gateway_mode.current(self.monitor_only)
+            return gateway.standing(not self.monitor_only)
         except Exception as exc:  # noqa: BLE001 - a gateway that cannot tell how it stands watches, and says so
             self._record_failure(f"whether blocking is on could not be read: {exc.__class__.__name__}")
             return gateway_record.watching("unreadable")
@@ -1571,7 +1573,7 @@ class DefenderMiddleware:
     def _count_what_matched(self, request, decision):
         """Count what the engine's answer matched, for the people who sign for a list."""
         try:
-            gateway_mode.seen(decision, stops_view_name(request) or "no such route")
+            gateway_approval.seen(decision, stops_view_name(request) or "no such route")
         except Exception as exc:  # noqa: BLE001 - a count that is lost holds up no request
             self._record_failure(f"an answer could not be counted: {exc.__class__.__name__}")
 
@@ -1660,7 +1662,7 @@ class DefenderMiddleware:
             return
         there = "an unknown number of" if ctx["body_bytes"] is None else ctx["body_bytes"]
         logger.log(
-            logging.WARNING if unexpected and not self.monitor_only else logging.INFO,
+            logging.WARNING if unexpected and ctx["mode"] == ENFORCING else logging.INFO,
             "Defender let through %s %s from %s, inspected in part: %s of %s bytes of its body were sent to the engine",
             ctx["method"], ctx["path"], ctx["ip"], ctx["body_bytes_sent"], there,
         )
