@@ -30,7 +30,7 @@ from assurance.observed_outcomes import MAX_BODY_BYTES as _OUTCOME_BATCH_BOUND
 from assurance.oplog import log_later
 from safety import collection, outbound
 from safety.ready import load_what_a_request_needs
-from safety.stops import is_stop, view_name as stops_view_name
+from safety.stops import answer_in_json, is_stop, view_name as stops_view_name
 
 logger = logging.getLogger(__name__)
 
@@ -1389,6 +1389,7 @@ class DefenderMiddleware:
         # attached, it is let go at once; and if letting go fails, the stop is
         # still answered (HOLD_LIMIT bounds a hold nobody let go).
         if is_stop(request):
+            answer_in_json(request)
             try:
                 hold = collection.hold_for_a_stop()
             except Exception:  # noqa: BLE001 - a stop is served without the hold rather than not at all

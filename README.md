@@ -209,7 +209,10 @@ The athena-dashboard server sends it when a person's session ends: it signs each
 person in to this backend as themselves (T6), and so it holds their refresh tokens.
 A stop is recognised only in its canonical form: JSON or a URL-encoded form in
 UTF-8 or ASCII, at most 64 KiB, carrying only the stop's own fields and an
-optional `note` or `reason`. Anything else on those routes is not a stop. So the
+optional `note` or `reason`, under a `Content-Type` of at most 256 characters, which
+is read here and not by the framework. Anything else on those routes is not a stop. A
+stop is answered in JSON whatever its `Accept` says: the framework answered 406 to one
+that accepted nothing it writes, before anything was stopped. So the
 engine no longer sees stops, including stops that will fail authentication.
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
 all, and is allowed without a decision after that. A hostile engine can hold
