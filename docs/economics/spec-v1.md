@@ -9253,8 +9253,8 @@ states it: the deployment's latest portfolio (section 33), as GET .../economics/
 ### 38.2 Every figure says what kind it is
 
 Roadmap AT-6. A confirmed loss, a remediation expense, deferred revenue, a modelled
-exposure, insurance promised and received, funds frozen and returned are different
-things, and a report that adds them, or shows one under another's name, misleads the
+exposure, insurance promised and received, funds frozen and returned, and a planned
+expense are different things, and a report that adds them, or shows one under another's name, misleads the
 person it is handed to. Mythos-Core holds the types (`mythos_core.measures`,
 Mythos-Core #66); the report holds every figure of loss or exposure it shows as one of them
 (`assurance/economics/exposure_measures.py`). The rule, as the report states it: every figure of loss or exposure in this report is held as a measure of mythos_core.measures: its kind, its money in one currency at the minor unit, the period it is for and the snapshot it rests on. Figures of two kinds are never added, nor figures in two currencies, at any rate; a modelled exposure is never added to any figure, another modelled exposure included: a total of modelled exposures is a model run's own to state. A figure whose kind is not established reads unknown, with the reason, and is never shown under a default kind.
@@ -9269,6 +9269,10 @@ Mythos-Core #66); the report holds every figure of loss or exposure it shows as 
 | `insurance_received` | insurance money actually received |
 | `funds_frozen` | assets held where they are, and not yet returned |
 | `funds_returned` | assets actually returned to those they were taken from |
+| `planned_expense` | money a plan or an option says will be spent: not booked, and never added to an expense |
+
+No figure of the report is a `planned_expense`. One that were would read estimated,
+never measured: a plan says what somebody intends, not what was spent.
 
 - **What the report's figures are.** Every amount of a scenario run, of a residual
   run and of the deployment total is a statistic of a simulated distribution (an

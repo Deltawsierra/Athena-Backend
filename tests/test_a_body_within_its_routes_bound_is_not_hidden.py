@@ -4,7 +4,8 @@ The Defender gateway (:mod:`audit.middleware`) sends the engine the first
 ``DEFENDER_MAX_BODY_BYTES`` (64 KiB) of a body and recorded every longer one as "truncated
 for inspection": a failure, counted toward the gateway's one alert, the one an engine outage
 raises ("Defender engine unavailable for N of the last 60s"). #234 raised the observed-effect
-intake's bound to 456,634 bytes, read from the core, so every valid large version 5 record
+intake's bound to 456,634 bytes (560,355 since the core defined version 7, which is larger),
+read from the core, so every valid large version 5 record
 counted toward an alert that means something is being kept from inspection.
 
 The gateway now holds each route's own bound: a table built when it is loaded
@@ -374,7 +375,7 @@ def test_each_bound_in_the_table_is_the_very_object_its_route_reads():
         assert f"declared > {module.rsplit('.', 1)[1]}.{name}:" in source, reference
     # The observed-effect bound is the core's two numbers, and one object for them.
     assert observed_effects.MAX_BODY_BYTES is observed_effects.MAX_BODY_BYTES
-    assert observed_effects.MAX_BODY_BYTES == oc.MAX_PAYLOAD_B64 + core.MAX_EVIDENCE_BYTES == 456_634
+    assert observed_effects.MAX_BODY_BYTES == oc.MAX_PAYLOAD_B64 + core.MAX_EVIDENCE_BYTES_V7 == 560_355
     assert gateway.declared_body_bound(_post(EFFECTS, b"{}")) is observed_effects.MAX_BODY_BYTES
     assert gateway.declared_body_bound(_post(SCAN_RESULTS, b"{}")) is achilles_results.MAX_BODY_BYTES
     assert gateway.declared_body_bound(_post(SCAN_RESULTS, b"{}", method="GET")) is None
@@ -558,8 +559,8 @@ def test_nothing_is_imported_while_a_request_is_served():
         f"stop = lambda: RequestFactory().post('/api/assurance/deployments/{U}/recompute/',"
         " data='{\"paused\": true}', content_type='application/json');"
         "body = lambda path, size: RequestFactory().post(path, data='x' * size, content_type='application/json');"
-        f"effects, undeclared = '{EFFECTS}', '{UNDECLARED}';"
-        "serve = lambda: [app(stop()), app(body(effects, 300000)), app(body(effects, 456635)), app(body(undeclared, 300000))];"
+        f"effects, undeclared, over = '{EFFECTS}', '{UNDECLARED}', {observed_effects.MAX_BODY_BYTES + 1};"
+        "serve = lambda: [app(stop()), app(body(effects, 300000)), app(body(effects, over)), app(body(undeclared, 300000))];"
         "before = set(sys.modules); serve(); serve();"
         "loaded = set(sys.modules) - before;"
         "assert app.inspected_in_part == 2, app.inspected_in_part;"
