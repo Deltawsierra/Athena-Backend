@@ -17,6 +17,8 @@
         "state": "owed",
         "requested_at": "2026-01-05T15:00:00Z",
         "delivered_at": null,
+        "last_tried_at": null,
+        "next_try_at": null,
         "detail": "The engine could not be reached."
       },
       "pdf_url": null,
@@ -59,6 +61,8 @@
         "state": "delivered",
         "requested_at": "2026-01-05T12:00:00Z",
         "delivered_at": "2026-01-05T12:00:00Z",
+        "last_tried_at": null,
+        "next_try_at": null,
         "detail": "The engine is stopping run run-3."
       },
       "pdf_url": null,

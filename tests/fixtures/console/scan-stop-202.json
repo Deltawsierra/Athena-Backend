@@ -6,7 +6,9 @@
     "state": "owed",
     "requested_at": "2026-01-05T14:00:00Z",
     "delivered_at": null,
-    "detail": "Owed, not delivered. This scan's launch answer was lost, so the engine has named no run for it and no stop has been sent: if the launch reached the engine, this Stop has not stopped its run. The launch is not sent again while this Stop is owed. The engine is asked what came of it, which starts nothing, by manage.py deliver_owed_stops and by a reconcile of this scan."
+    "last_tried_at": "2026-01-05T14:00:00Z",
+    "next_try_at": "2026-01-05T14:00:01Z",
+    "detail": "Owed, not delivered. This scan's launch answer was lost, so the engine has named no run for it and no stop has been sent: if the launch reached the engine, this Stop has not stopped its run. The launch is not sent again while this Stop is owed. The engine is asked what came of it, which starts nothing, by this backend itself, by manage.py deliver_owed_stops and by a reconcile of this scan."
   },
   "stop_saved": true
 }
