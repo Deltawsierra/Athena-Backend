@@ -141,3 +141,31 @@ def test_a_launch_that_answers_before_the_scan_has_ended(analyst, client, monkey
         launch_202_pending=_launched(client, engagement, monkeypatch, ScanStillRunning(said, "run-6", told=said)),
         launch_202_unknown=_launched(client, engagement, monkeypatch, LaunchOutcomeUnknown(lost, told=lost)),
     )
+
+
+#: What Athena-Engine's POST /api/classify-cve answers (engine/core.py ``classify_cve``): a
+#: label with its confidence and how to read it, and with no model loaded, an error. Never a
+#: severity, a score, a root cause, a CWE, a file, a fix or a cost.
+CLASSES = ["auth_bypass", "path_traversal", "rce", "sqli", "xss"]
+CLASSIFIED = {"label": "sqli", "confidence": 0.31, "informative": True, "engine_version": "ml-v1",
+              "baseline": 0.2, "classes": CLASSES}
+NO_SIGNAL = {**CLASSIFIED, "label": "rce", "confidence": 0.2, "informative": False}
+NO_MODEL = {"label": None, "confidence": 0.0, "informative": False, "engine_version": "ml-v1",
+            "error": "CVE model is not loaded"}
+
+
+def test_a_cve_classification_and_the_list_of_them(client, monkeypatch, tmp_path):
+    from detection.models import CVEClassifyResult
+
+    said = iter([CLASSIFIED, NO_SIGNAL, NO_MODEL])
+    monkeypatch.setattr(
+        "ai_engine.services.cyberengine_client.CyberEngineClient.classify_cve", lambda self, text: next(said))
+    answers = []
+    for number, text in enumerate(("SQL injection in the login form", "zzzz", "Cross-site scripting"), start=1):
+        answer = client.post("/api/detection/cve/classify/", {"text": text}, format="json")
+        assert answer.status_code == 201, answer.content
+        # The number and the time are this database's own.
+        made = CVEClassifyResult.objects.filter(pk=answer.json()["id"])
+        made.update(id=number, classified_at=START + timedelta(hours=number))
+        answers.append({**answer.json(), "id": number, "classified_at": "2026-01-05T10:00:00Z"})
+    _the_samples_are(tmp_path, cve_classify=answers[0], cve_list=_read(client, "/api/detection/cve/"))
