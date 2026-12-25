@@ -171,6 +171,36 @@ def refuse_a_reverse_past_an_irreversible_step(sender, plan=None, **kwargs):
                 )
 
 
+#: The migrations that make the assurance records' tables, and the tables each makes: a
+#: reverse of one drops them, and every row recorded in them.
+RECORD_TABLES = {"0094_fixed_list": ("FixedList", "ListAnswer"), "0095_measured_run": ("MeasuredRun",)}
+
+
+@receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_assurance_record")
+def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEFAULT_DB_ALIAS, **kwargs):
+    """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES` while a
+    row of its tables is recorded -- BEFORE it unapplies anything, for the reason above. The
+    records are append-only: a row dropped cannot be written again from here. With none
+    recorded the reverse is allowed."""
+    if getattr(sender, "name", None) != "assurance" or not plan:
+        return
+    from django.apps import apps
+    from django.db.migrations.exceptions import IrreversibleError
+
+    for migration, backwards in plan:
+        if not backwards or migration.app_label != "assurance":
+            continue
+        for name in RECORD_TABLES.get(migration.name, ()):
+            recorded = apps.get_model("assurance", name).objects.using(using).count()
+            if recorded:
+                raise IrreversibleError(
+                    f"assurance.{migration.name} cannot be reversed while a row of {name} is on record. The reverse "
+                    f"drops the table, and {recorded} recorded row{'' if recorded == 1 else 's'} with it. This is "
+                    "refused before anything is unapplied, so the database stays where it is. To go back, restore a "
+                    "backup made before the upgrade."
+                )
+
+
 @receiver(post_migrate, dispatch_uid="assurance_restore_fired_holds")
 def carry_what_a_release_that_did_not_carry_left(sender, using=None, apps=None, **kwargs):
     """Carry every watch and legal ruling a re-derive of an earlier release left on a
