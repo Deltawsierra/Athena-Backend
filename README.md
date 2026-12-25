@@ -2922,6 +2922,11 @@ The launch waited for the run in full: the engine held it inline for 20 s
 got the run's id back. Nothing collected a scan whose run outlasted that wait: it stayed
 `pending` with no verdict, no ingest, no report and no mail.
 
+`POST /api/pentest/scan/` reads `url`, `consent`, `engagement_id`, `recipient_email` and
+`wait_seconds`. The engine takes no scan type, page limit or list of further targets for a
+scan, so the route has no field for one: a body that names one is launched as if it did not,
+and the Penetration Testing page no longer offers them.
+
 **`wait_seconds`** on `POST /api/pentest/scan/` is optional: a number of seconds from 0
 to `SCAN_COLLECT_SECONDS`, how long the launch waits for the run in all. The engine is
 asked to hold the launch inline for the smaller of it and 20 s, and the run is collected

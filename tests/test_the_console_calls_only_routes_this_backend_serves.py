@@ -8,6 +8,7 @@ as true as the route behind it, so a path with no route fails here.
 
 from __future__ import annotations
 
+import inspect
 import re
 from pathlib import Path
 
@@ -44,3 +45,15 @@ def test_every_api_path_the_console_names_is_routed():
     named = _named()
     assert "/api/pentest/scan/" in named and "/api/accounts/users/1/" in named, sorted(named)
     assert {path: sorted(files) for path, files in named.items() if not _routed(path)} == {}
+
+
+def test_every_field_the_scan_launch_sends_is_one_the_route_reads():
+    """A field the route ignores is a control that does nothing: the page offered a scan
+    type and a page limit, and a scan ran the same whatever they said."""
+    from pentest import views
+
+    built = (SOURCE / "lib" / "scan-request.ts").read_text(encoding="utf-8")
+    sent = set(re.findall(r"^      (\w+):", built[built.index("    request: {"):], flags=re.MULTILINE))
+    assert {"url", "consent", "engagement_id"} <= sent, sent
+    route = inspect.getsource(views.run_pentest_scan)
+    assert {field for field in sent if f'request.data.get("{field}"' not in route} == set()

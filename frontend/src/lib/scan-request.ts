@@ -5,13 +5,14 @@
 // target (403), so the page asks for the engagement and sends its id. Whether the
 // engagement authorises the scan is the backend's to decide: every engagement the
 // account may see is offered, with its status, and none is chosen for the operator.
+//
+// The engine takes no scan type, page limit or list of further targets for a scan, so the
+// page offers none.
 
 /** What the page's form holds, as it was typed. */
 export interface ScanForm {
   url: string;
   consent: boolean;
-  scanType: string;
-  maxPages: string;
   recipientEmail: string;
   engagementId: string;
 }
@@ -51,8 +52,6 @@ export function scanRequest(form: ScanForm): ScanRequest {
     request: {
       url: form.url,
       consent: true,
-      scan_type: form.scanType,
-      max_pages: parseInt(form.maxPages) || 3,
       recipient_email: form.recipientEmail || undefined,
       engagement_id: Number(form.engagementId),
     },
