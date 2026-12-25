@@ -2181,8 +2181,11 @@ bound. Its `MATRIX` is the full table. What each fault reads as:
   (200) and begins none after `--seconds` (60), each read with no write transaction open
   and written in one short transaction only if the row is unchanged since; a row it
   cannot recompute, or one with a live watch (left for its first publishing read), stays
-  held. It runs from that command alone: never at import, in a request or inside a
-  transaction, so no stop waits on it (`tests/test_a_held_decision_nobody_reads_is_swept.py`).
+  held. The command does all it can, then exits non-zero while any row is still held,
+  naming each it tried; so does `python manage.py recompute_chain_decisions` while any
+  decision it was run for is not brought current. The sweep runs from its command alone:
+  never at import, in a request or inside a transaction, so no stop waits on it
+  (`tests/test_a_held_decision_nobody_reads_is_swept.py`).
 - The pause, the dispatch kill switch and a claim take-down load their row with
   nothing a stop does not need. A failed read of the findings, chain outcomes, assets
   or transition log no longer drops them.
