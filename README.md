@@ -3101,6 +3101,21 @@ person who wants everything owed sent now, or for a backend that is not running.
 `ATHENA_OWED_STOP_KEEPER=off` in the environment starts none, and is logged; the tests
 set it.
 
+**An owed Stop also rides on the engine's own poll** (`pentest/owed_on_the_poll.py`). An
+engine behind a link that lets it out and nobody in never gets the request above, and its scan
+goes on. So an answered poll names the runs owed a Stop at that moment, in the header
+`X-Failsafe-Owed-Stops`, and the engine's next poll says of each `aborting`, `ended` or
+`not-known`, in `X-Failsafe-Owed-Stops-Answer`. The first two settle the Stop. `not-known`
+settles nothing: which engine holds a run is not known here, so each that polls is told of
+every run. Both headers carry a MAC under a key derived from the poll token, bound to the
+engine's name. The list can stop a run this backend started and nothing else, and it is never
+among the signed commands. At most 32 runs are named at once: the newest sixteen, and sixteen
+drawn from the rest. A run that no polling engine knew for more than seven days is named to
+none any more: the scan and an ERROR in the log say so, the direct way goes on, and pressing
+Stop again names it again. **The poll needs TLS**: without it, somebody on the way can take
+the header away or read run ids, though not make one up. An engine from before this ignores
+the header.
+
 A Stop owed on an `unknown` launch names no run. It is delivered by asking the engine what
 came of the launch, by the launch's own key: this backend asks by itself,
 `deliver_owed_stops` asks, a reconcile asks, and so does the launch that lost its answer when a Stop was asked while it waited. The

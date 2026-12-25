@@ -58,7 +58,9 @@ MASTER = {
     "draft": {"insert": 2, "select": 3},
     "sign first": {"insert": 3, "select": 4, "update": 3},
     "sign later": {"insert": 2, "select": 3, "update": 3},
-    "poll": {"select": 7, "pragma": 3},
+    # One read more than master's seven: the runs still owed a Stop, read last
+    # (tests/test_an_owed_stop_rides_on_the_poll.py).
+    "poll": {"select": 8, "pragma": 3},
 }
 
 #: The data statements cancelling a resume that had lifted one pause made

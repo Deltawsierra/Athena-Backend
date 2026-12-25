@@ -1,0 +1,198 @@
+{
+ "format": "owed-stops-v1",
+ "about": "A Stop the control plane still owes an engine, in a header beside the commands of its poll, and what the engine says of it with the next one. K = HMAC-SHA256(poll token, label). Each MAC is HMAC-SHA256(K, the parts named here joined by a newline), in lower-case hex; all text is UTF-8.",
+ "label": "mythos/failsafe/owed-stops/v1",
+ "list_header": "X-Failsafe-Owed-Stops",
+ "answer_header": "X-Failsafe-Owed-Stops-Answer",
+ "list_mac_parts": [
+  "owed",
+  "engine_id",
+  "t",
+  "key",
+  "ids as sent"
+ ],
+ "answer_mac_parts": [
+  "answer",
+  "engine_id",
+  "t",
+  "a as sent"
+ ],
+ "most_ids": 32,
+ "words": [
+  "aborting",
+  "ended",
+  "not-known"
+ ],
+ "lists": [
+  {
+   "name": "three runs",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "key": "sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459",
+   "ids": [
+    "9c6bc43b-ca80-568b-9f1a-39b0d207d4a2",
+    "dd31829c-70b6-5530-a047-64ae881f161d",
+    "33a13b10-4184-56f1-ac30-bc4a082a92e4"
+   ],
+   "t": 1766700000,
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d,33a13b10-4184-56f1-ac30-bc4a082a92e4;mac=fd30c9d5688baa4b6d0e7c5d6199b1af25f6cf564a02f1b7ea7b7f5a32ac0148"
+  },
+  {
+   "name": "one run",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "key": "sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459",
+   "ids": [
+    "9c6bc43b-ca80-568b-9f1a-39b0d207d4a2"
+   ],
+   "t": 1766700000,
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2;mac=14c034a50e071da49ecdc966aa892c14cb685d59ac970e8e2df55ca0c3794753"
+  },
+  {
+   "name": "the most a list may name",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "key": "sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459",
+   "ids": [
+    "9c6bc43b-ca80-568b-9f1a-39b0d207d4a2",
+    "dd31829c-70b6-5530-a047-64ae881f161d",
+    "33a13b10-4184-56f1-ac30-bc4a082a92e4",
+    "d34f3f5f-50bd-5318-8097-79878f19281f",
+    "4d1f8bcc-d9c5-5903-8590-dbaa0ad15765",
+    "e26122ad-c723-5481-b3e7-6dc5edb30858",
+    "4a64e10f-5ec6-5bae-bde4-08dcaeb98ec6",
+    "eb0e56dc-b3d2-5872-be91-8139aa12d4e7",
+    "688ae7c5-f237-5d09-88f9-a78eaa71355b",
+    "84e515ae-dec9-5fdc-bf9e-e731bf957df9",
+    "7e7345b8-85ae-5b29-b7f4-bfff7cc6abeb",
+    "a68cef0f-6567-5749-801b-72324438b5aa",
+    "36f88897-83bd-55c9-aa26-0548f41bee2b",
+    "53e8bb83-b7e9-56e6-bac9-4ccf45fa6475",
+    "036370de-bfe0-5ca7-ab3c-c5164903ad77",
+    "f621bba4-31af-5fb7-ad83-1ec25ba6711f",
+    "64000a94-10e2-54ae-b202-9e869f9e7ec7",
+    "9bd6f07f-1a24-5e46-ad62-8447b06c1c91",
+    "f511ffd7-52b2-5279-92f7-ab6d279e01a0",
+    "07581c62-c6ba-524f-8879-f575332f7aa9",
+    "c0cb1098-b6d2-5124-bc6f-38ecc7d4cdf9",
+    "f6a2b5d9-67a8-53fe-9c4e-da210261e889",
+    "a549033d-834b-5779-8b3e-5ad84ae97450",
+    "d9b5e78b-4ee0-5fb7-83d8-90fd449d9f59",
+    "a36c5fba-6d68-5320-a991-a9937efd8607",
+    "ab0a275f-a309-55b9-9058-e0bcf1b38c92",
+    "1a43e5fc-fb05-5a75-92f8-b6d5441eba7c",
+    "62e6ec20-2ac9-5df4-a6ce-4904de3e09c0",
+    "dd12ac1f-dbe5-52c7-a8a1-bf71f7166aa3",
+    "ca9f730f-4d70-5d3b-9fda-ae5955a2ce10",
+    "f1844f56-0c32-5a07-83e5-90612eaf0083",
+    "f589d81f-bf30-5425-8b3b-124128a9d5cd"
+   ],
+   "t": 1766700000,
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d,33a13b10-4184-56f1-ac30-bc4a082a92e4,d34f3f5f-50bd-5318-8097-79878f19281f,4d1f8bcc-d9c5-5903-8590-dbaa0ad15765,e26122ad-c723-5481-b3e7-6dc5edb30858,4a64e10f-5ec6-5bae-bde4-08dcaeb98ec6,eb0e56dc-b3d2-5872-be91-8139aa12d4e7,688ae7c5-f237-5d09-88f9-a78eaa71355b,84e515ae-dec9-5fdc-bf9e-e731bf957df9,7e7345b8-85ae-5b29-b7f4-bfff7cc6abeb,a68cef0f-6567-5749-801b-72324438b5aa,36f88897-83bd-55c9-aa26-0548f41bee2b,53e8bb83-b7e9-56e6-bac9-4ccf45fa6475,036370de-bfe0-5ca7-ab3c-c5164903ad77,f621bba4-31af-5fb7-ad83-1ec25ba6711f,64000a94-10e2-54ae-b202-9e869f9e7ec7,9bd6f07f-1a24-5e46-ad62-8447b06c1c91,f511ffd7-52b2-5279-92f7-ab6d279e01a0,07581c62-c6ba-524f-8879-f575332f7aa9,c0cb1098-b6d2-5124-bc6f-38ecc7d4cdf9,f6a2b5d9-67a8-53fe-9c4e-da210261e889,a549033d-834b-5779-8b3e-5ad84ae97450,d9b5e78b-4ee0-5fb7-83d8-90fd449d9f59,a36c5fba-6d68-5320-a991-a9937efd8607,ab0a275f-a309-55b9-9058-e0bcf1b38c92,1a43e5fc-fb05-5a75-92f8-b6d5441eba7c,62e6ec20-2ac9-5df4-a6ce-4904de3e09c0,dd12ac1f-dbe5-52c7-a8a1-bf71f7166aa3,ca9f730f-4d70-5d3b-9fda-ae5955a2ce10,f1844f56-0c32-5a07-83e5-90612eaf0083,f589d81f-bf30-5425-8b3b-124128a9d5cd;mac=c1efe2f994a0b0dfac25bc03616d4cecbbf5ee227be103986e677044e376ac7c"
+  },
+  {
+   "name": "an engine id that is not ASCII",
+   "token": "a-made-up-poll-token",
+   "engine_id": "Mótor-東京",
+   "key": "sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459",
+   "ids": [
+    "9c6bc43b-ca80-568b-9f1a-39b0d207d4a2",
+    "dd31829c-70b6-5530-a047-64ae881f161d"
+   ],
+   "t": 1766700000,
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d;mac=1fcb82b4653c77214fdd6d084a8b41ce2ffd2492df7bc4c31c074d5eb639b784"
+  }
+ ],
+ "ignored": [
+  {
+   "name": "made with another token",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d;mac=3b199142b2106fde9cfd783e9f3bc323217eb2bd8bf48fb5eba914c4e1e40002"
+  },
+  {
+   "name": "made for another engine",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d;mac=44e5d187c4d324e62ba32c9687a7ebdd34ca165e747b53f7715ac86106901992"
+  },
+  {
+   "name": "one id changed since",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,e26122ad-c723-5481-b3e7-6dc5edb30858;mac=8e1736a027a116b94dcd7026e4e773a868e9e5c4c4da82148c89ce28fda0886d"
+  },
+  {
+   "name": "the key changed since",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:0000000000000000000000000000000000000000000000000000000000000000;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d;mac=8e1736a027a116b94dcd7026e4e773a868e9e5c4c4da82148c89ce28fda0886d"
+  },
+  {
+   "name": "the time changed since",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700001;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d;mac=8e1736a027a116b94dcd7026e4e773a868e9e5c4c4da82148c89ce28fda0886d"
+  },
+  {
+   "name": "one more than a list may name",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d,33a13b10-4184-56f1-ac30-bc4a082a92e4,d34f3f5f-50bd-5318-8097-79878f19281f,4d1f8bcc-d9c5-5903-8590-dbaa0ad15765,e26122ad-c723-5481-b3e7-6dc5edb30858,4a64e10f-5ec6-5bae-bde4-08dcaeb98ec6,eb0e56dc-b3d2-5872-be91-8139aa12d4e7,688ae7c5-f237-5d09-88f9-a78eaa71355b,84e515ae-dec9-5fdc-bf9e-e731bf957df9,7e7345b8-85ae-5b29-b7f4-bfff7cc6abeb,a68cef0f-6567-5749-801b-72324438b5aa,36f88897-83bd-55c9-aa26-0548f41bee2b,53e8bb83-b7e9-56e6-bac9-4ccf45fa6475,036370de-bfe0-5ca7-ab3c-c5164903ad77,f621bba4-31af-5fb7-ad83-1ec25ba6711f,64000a94-10e2-54ae-b202-9e869f9e7ec7,9bd6f07f-1a24-5e46-ad62-8447b06c1c91,f511ffd7-52b2-5279-92f7-ab6d279e01a0,07581c62-c6ba-524f-8879-f575332f7aa9,c0cb1098-b6d2-5124-bc6f-38ecc7d4cdf9,f6a2b5d9-67a8-53fe-9c4e-da210261e889,a549033d-834b-5779-8b3e-5ad84ae97450,d9b5e78b-4ee0-5fb7-83d8-90fd449d9f59,a36c5fba-6d68-5320-a991-a9937efd8607,ab0a275f-a309-55b9-9058-e0bcf1b38c92,1a43e5fc-fb05-5a75-92f8-b6d5441eba7c,62e6ec20-2ac9-5df4-a6ce-4904de3e09c0,dd12ac1f-dbe5-52c7-a8a1-bf71f7166aa3,ca9f730f-4d70-5d3b-9fda-ae5955a2ce10,f1844f56-0c32-5a07-83e5-90612eaf0083,f589d81f-bf30-5425-8b3b-124128a9d5cd,a9cd42af-1f1d-5a74-9fbf-a43279aadcff;mac=1e42aa1b41c162653227f002792a0eb09cc993d7b91b36cd43ce78c24de6adc0"
+  },
+  {
+   "name": "an id in capitals",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9C6BC43B-CA80-568B-9F1A-39B0D207D4A2;mac=7c5cc66fde944312dd6873898ad15e7cefd9969718fb03dca0a192219114a776"
+  },
+  {
+   "name": "the word all",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=all;mac=9a87a33cd505be8799cfe6e0fb1416d11e9aae0217b9047c295bd16610098999"
+  },
+  {
+   "name": "no id",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=;mac=495667271b3f100848ff79924da71027388e8f3cddecf45f08d8ac8719165dc0"
+  },
+  {
+   "name": "no MAC",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v1;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d"
+  },
+  {
+   "name": "another version",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "header": "v2;t=1766700000;key=sha256:733a174012fc8dffb5ca1b020ae2af4335c757e926344dfcbcb38b4bb9b31459;ids=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2,dd31829c-70b6-5530-a047-64ae881f161d;mac=8e1736a027a116b94dcd7026e4e773a868e9e5c4c4da82148c89ce28fda0886d"
+  }
+ ],
+ "answers": [
+  {
+   "name": "each word once",
+   "token": "a-made-up-poll-token",
+   "engine_id": "athena-example-1",
+   "t": 1766700002,
+   "words": {
+    "9c6bc43b-ca80-568b-9f1a-39b0d207d4a2": "aborting",
+    "dd31829c-70b6-5530-a047-64ae881f161d": "ended",
+    "33a13b10-4184-56f1-ac30-bc4a082a92e4": "not-known"
+   },
+   "header": "v1;t=1766700002;a=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2:aborting,dd31829c-70b6-5530-a047-64ae881f161d:ended,33a13b10-4184-56f1-ac30-bc4a082a92e4:not-known;mac=ff45ab62f6f52683687c50ca675845f6a9586e1e02fdc0d28e91c343e2aab51b"
+  },
+  {
+   "name": "an engine id that is not ASCII",
+   "token": "a-made-up-poll-token",
+   "engine_id": "Mótor-東京",
+   "t": 1766700002,
+   "words": {
+    "9c6bc43b-ca80-568b-9f1a-39b0d207d4a2": "ended"
+   },
+   "header": "v1;t=1766700002;a=9c6bc43b-ca80-568b-9f1a-39b0d207d4a2:ended;mac=59651b543c305c85a3f50665257021832689b711b0ccc6ccb6de02cd73499eab"
+  }
+ ]
+}
