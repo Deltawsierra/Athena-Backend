@@ -8,8 +8,8 @@ import itertools
 
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, run_inputs, runs
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
+from assurance.records import lists, run_inputs, runs, sheets, suppliers
+from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun, SupplierSheet
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -57,8 +57,16 @@ class Rows:
         }
         return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
 
+    def supplier_sheet(self) -> SupplierSheet:
+        """A sheet with as many copies, and fields in each, as one may name."""
+        fields = [f"field_{n}" for n in range(suppliers.MAX_FIELDS)]
+        copies = [{"id": f"copy-{n}", "what": "x" * suppliers.MAX_TEXT, "fields": fields} for n in range(suppliers.MAX_COPIES)]
+        return sheets.record(
+            self.deployment, {"key": f"supplier-{next(_numbers)}", "supplier": "Example", "copies": copies}, by=self.by)
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
+        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
+                SupplierSheet: self.supplier_sheet}[table]
 
 
 def words(monkeypatch) -> None:

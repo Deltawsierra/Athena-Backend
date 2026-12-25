@@ -1,5 +1,5 @@
 """Records an assessment is read from beside its findings: lists fixed before they are
-answered, and what a run measured.
+answered, what a run measured, and what a supplier holds.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -13,6 +13,8 @@ answered, and what a run measured.
 - :mod:`~assurance.records.acceptance`: acceptance criteria, and what the runs made under
   them say of each. Pure.
 - :mod:`~assurance.records.gate`: criteria agreed to by another administrator, and read.
+- :mod:`~assurance.records.suppliers`: what a supplier's sheet says and reads as. Pure.
+- :mod:`~assurance.records.sheets`: a supplier's sheet recorded, and read.
 - :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).

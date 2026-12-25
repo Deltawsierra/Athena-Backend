@@ -130,6 +130,38 @@ class ListAnswer(AssuranceRecord):
         return f"{self.item_id}: {self.answer}"
 
 
+class SupplierSheet(AssuranceRecord):
+    """One version of what one supplier holds of a deployment's customer data: its copies,
+    each with the names of its fields, what it is for, who receives it, how long it is kept
+    and who holds its key. No value of a field is ever here. Append-only: a change is the
+    next version, and one whose row no longer has its ``content_digest`` reads as unreadable
+    (:mod:`assurance.records.suppliers`)."""
+
+    deployment = deployment_key()
+    key = models.CharField(max_length=64)
+    supplier = models.CharField(max_length=120)
+    version = models.PositiveIntegerField()
+    #: The digest of the version before this one; null at version 1.
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    copies = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "key", "version"], name="uq_supplier_sheet_version"),
+            models.CheckConstraint(
+                condition=Q(version=1, supersedes__isnull=True) | Q(version__gt=1, supersedes__isnull=False),
+                name="supplier_sheet_supersedes_from_the_second",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.key} v{self.version}"
+
+
 class MeasuredRun(AssuranceRecord):
     """What one run measured of one case family: its counts as they were posted or signed
     (``inputs``, ``mythos.measured-run/v1``) and the metric-set document they make.
