@@ -7,9 +7,10 @@ shown, instead of silently rounding down to "fine" or up to "broken".
 
 Two sources feed it, and the second exists because the first is not enough:
 
-* **Unverified findings.** A finding the scan flagged but could not confirm, or
-  one nothing documented. The evidence class says so; the gap is the question of
-  whether it is real.
+* **Findings nobody has observed.** One the scan flagged but could not confirm, one
+  that rests on what a vendor, a contract or a document says, or one nothing
+  documented. The evidence class says so (:func:`is_unobserved`); the gap is the
+  question of whether it is real.
 
 * **Undeclared provider postures.** The data-boundary assessment
   (:mod:`assurance.boundary`) reconciles where a deployment's data actually goes
@@ -27,8 +28,8 @@ It is **idempotent** and **non-destructive**, exactly like ingestion: an Unknown
 is keyed within its deployment by a fingerprint derived from the finding, so a
 re-derive updates the machine-owned fields and refreshes ``last_seen`` rather
 than duplicating the row, and human-set state (status, owner, review date,
-notes) is never clobbered. When a finding stops being unverified — it was
-resolved, or fresh evidence upgraded its class — its still-open derived Unknown
+notes) is never clobbered. When a finding stops asking its question — it was
+resolved, or fresh evidence is an observation of it — its still-open derived Unknown
 is auto-resolved, because the question it asked has been answered. Nothing here
 reaches the network.
 """
@@ -53,25 +54,27 @@ from .models import (
     EvidenceClass,
     Finding,
     Unknown,
+    evidence_strength,
     severity_rank,
 )
 
-# The evidence classes that mean "we saw something but cannot stand behind it":
-# a low-strength observation the scan could not confirm, an unknown, or nothing
-# documented. These are the honest gaps — a technically- or configuration-verified
-# finding is a known quantity and belongs in the decision, not the register.
-# (This is intentionally broader than ``decision._UNVERIFIED``: the decision's
-# NEEDS_MORE_EVIDENCE state is a whole-deployment verdict for the narrow "clean
-# but unproven" case, whereas a gap is worth tracking per-finding the moment the
-# evidence is merely partial.)
-UNVERIFIED_CLASSES = frozenset(
-    {
-        EvidenceClass.PARTIALLY_VERIFIED.value,
-        EvidenceClass.UNKNOWN.value,
-        EvidenceClass.NOT_DOCUMENTED.value,
-    }
-)
 
+def is_unobserved(evidence_class: str) -> bool:
+    """Whether a finding whose weakest evidence is ``evidence_class`` has not been
+    observed, and so is an open question.
+
+    A technically- or configuration-verified finding was seen: it is a known quantity
+    and belongs in the decision, not the register. Every weaker class is what somebody
+    said of it (a document, a contract, the vendor), what was only partly checked, or
+    nothing, and none of those answers whether it is real. Read off the evidence order
+    (``models.EVIDENCE_STRENGTH_ORDER``, mythos-core's), never listed here, so a class
+    added to it below those two is not missed, and neither is a label nobody defined.
+
+    Broader than ``decision._UNVERIFIED`` on purpose: the decision's
+    NEEDS_MORE_EVIDENCE is a whole-deployment verdict for the narrow "clean but
+    unproven" case, whereas a gap is worth tracking per finding as soon as nobody has
+    seen it. The register moves no decision."""
+    return evidence_strength(evidence_class) > evidence_strength(EvidenceClass.CONFIGURATION_VERIFIED)
 
 
 def _slug(value: str) -> str:
@@ -121,17 +124,20 @@ def _question(finding: Finding) -> str:
     return f"Is '{finding.title}' real, and what is its true severity?"
 
 
-def _why(finding: Finding) -> str:
+def _why(finding: Finding, evidence_class: str) -> str:
+    held = dict(EvidenceClass.choices).get(evidence_class, "unrecognised").lower()
     return (
-        f"A {finding.severity} finding was reported but its evidence is unverified, "
-        "so it can neither be counted as a confirmed risk nor cleared."
+        f"A {finding.severity} finding was reported, and the weakest evidence behind it "
+        f"({held}) is not an observation of it, so it can neither be counted as a "
+        "confirmed risk nor cleared."
     )
 
 
 def _evidence_needed(finding: Finding) -> str:
     return (
-        "Reproduce the finding against the live system, or obtain configuration / "
-        "vendor evidence that confirms or rules it out."
+        "Reproduce the finding against the live system, or read the configuration that "
+        "confirms or rules it out. A vendor's statement, a contract or a document does "
+        "not: none of them is an observation of the finding."
     )
 
 
@@ -178,7 +184,8 @@ def _derive_finding_unknowns(deployment: Deployment, now) -> tuple[set[str], lis
     ).prefetch_related("evidence")
 
     for finding in active:
-        if finding.evidence_class not in UNVERIFIED_CLASSES:
+        weakest = finding.evidence_class
+        if not is_unobserved(weakest):
             continue
         fingerprint = _fingerprint(finding)
         live.add(fingerprint)
@@ -187,7 +194,7 @@ def _derive_finding_unknowns(deployment: Deployment, now) -> tuple[set[str], lis
             "finding": finding,
             "subject": _subject_for(finding),
             "question": _question(finding),
-            "why_it_matters": _why(finding),
+            "why_it_matters": _why(finding, weakest),
             "evidence_needed": _evidence_needed(finding),
             "deployment_impact": _impact_for(finding),
             "source": Unknown.Source.DERIVED,
@@ -383,8 +390,8 @@ def _derive_posture_unknowns(deployment: Deployment, now) -> tuple[set[str], lis
 def derive_unknowns(deployment: Deployment) -> list[Unknown]:
     """Reconcile the deployment's Unknowns register with what it cannot answer.
 
-    Creates or refreshes a machine-owned Unknown for every active finding whose
-    evidence is unverified *and* for every provider posture the data-boundary
+    Creates or refreshes a machine-owned Unknown for every active finding nobody has
+    observed (:func:`is_unobserved`) *and* for every provider posture the data-boundary
     assessment could not assess, then auto-resolves the machine-owned Unknowns
     whose gap has closed. Returns the Unknowns that are currently open after
     reconciliation. Manually raised Unknowns are never touched, and human-set

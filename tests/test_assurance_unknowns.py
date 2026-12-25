@@ -77,6 +77,65 @@ def test_verified_finding_creates_no_unknown():
     assert Unknown.objects.count() == 0
 
 
+#: The two classes in which the finding itself was observed; every other is what somebody
+#: said, what is only partly checked, or nothing.
+OBSERVED = {EvidenceClass.TECHNICALLY_VERIFIED, EvidenceClass.CONFIGURATION_VERIFIED}
+
+
+@pytest.mark.parametrize("evidence_class", EvidenceClass.values)
+def test_a_finding_nobody_has_observed_is_an_open_question_whoever_stated_it(evidence_class):
+    """A finding resting on a vendor's word, a contract or a document raised no question,
+    while one that was partly checked did, though its evidence class is the weaker."""
+    deployment = _deployment()
+    _finding(deployment, evidence_class=evidence_class)
+    raised = derive_unknowns(deployment)
+    assert len(raised) == (0 if evidence_class in OBSERVED else 1), evidence_class
+    if raised:
+        assert raised[0].deployment_impact == Unknown.Impact.HIGH
+        assert "a contract or a document does not" in raised[0].evidence_needed
+
+
+def test_a_class_the_order_does_not_rank_as_observed_is_never_missed(monkeypatch):
+    """The set is read off the evidence order, so a class added to it below the observed
+    ones asks its question without being listed here, and so does a label nobody knows."""
+    from mythos_core import evidence as core_evidence
+
+    from assurance.unknowns import is_unobserved
+
+    assert {c for c in EvidenceClass.values if not is_unobserved(c)} == {c.value for c in OBSERVED}
+    assert is_unobserved("a label nobody defined") and is_unobserved("")
+    rank = core_evidence.evidence_class_rank
+    monkeypatch.setattr(
+        core_evidence, "evidence_class_rank",
+        lambda name: rank(EvidenceClass.CONFIGURATION_VERIFIED) + 0.5 if name == "peer_reported" else rank(name),
+    )
+    assert is_unobserved("peer_reported")
+
+
+def test_a_question_closes_on_an_observation_and_not_on_a_statement():
+    deployment = _deployment()
+    finding = _finding(deployment, evidence_class=EvidenceClass.PARTIALLY_VERIFIED)
+    (raised,) = derive_unknowns(deployment)
+    finding.evidence.update(classification=EvidenceClass.CONTRACTUALLY_STATED)
+    assert [u.pk for u in derive_unknowns(deployment)] == [raised.pk], "a contract answered whether the finding is real"
+    finding.evidence.update(classification=EvidenceClass.CONFIGURATION_VERIFIED)
+    assert derive_unknowns(deployment) == []
+    raised.refresh_from_db()
+    assert raised.status == Unknown.Status.RESOLVED and raised.auto_resolved
+
+
+def test_the_decision_does_not_move_for_a_question():
+    """The register asks; the decision keeps its own narrower rule, and no stop reads either."""
+    from assurance.decision import _decision_from_findings
+
+    for evidence_class in (EvidenceClass.VENDOR_ASSERTED, EvidenceClass.CONTRACTUALLY_STATED):
+        deployment = Deployment.objects.create(name=f"d-{evidence_class}")
+        _finding(deployment, evidence_class=evidence_class, severity="info")
+        before = _decision_from_findings(deployment)
+        assert derive_unknowns(deployment)
+        assert _decision_from_findings(deployment) == before == Deployment.Decision.READY
+
+
 def test_derive_is_idempotent_and_preserves_human_state():
     deployment = _deployment()
     _finding(deployment, evidence_class=EvidenceClass.NOT_DOCUMENTED)

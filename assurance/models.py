@@ -1031,7 +1031,7 @@ class Unknown(models.Model):
     a review date so a gap is worked, not forgotten.
 
     Unknowns are derived idempotently from two sources (see
-    ``assurance.unknowns``) — findings whose honest evidence class is unverified,
+    ``assurance.unknowns``) — findings whose honest evidence class is no observation,
     and provider postures the data-boundary assessment could not assess because
     nobody declared them — and can also be raised by hand. The second source
     matters because a gap with no finding behind it is exactly the one a
