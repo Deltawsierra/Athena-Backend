@@ -1,0 +1,206 @@
+"""What the gateway does with a request it got no decision for, counted and said.
+
+:class:`audit.middleware.DefenderMiddleware` asks the engine about every request that is not
+a stop, and lets a request go on when it gets no decision. It wrote that to the log and
+nowhere else: nobody who ran this backend could see how many requests had gone on unjudged,
+of what kind, or for how long, and an answer that said neither yes nor no was counted as a
+healthy one.
+
+"No decision" is one thing here, with seven reasons (:data:`REASONS`). Every request that
+goes on without one is counted, by the hour, by its reason and by the class
+:mod:`safety.degraded` gives its route, and :func:`mark` says it in the answer to somebody
+who is signed in. Beside it stands whether the request would have waited, had this gateway
+been told to hold what it cannot judge: a request that changes something would, a read and an
+assessment would not (:func:`would_wait`). NOTHING IS HELD HERE. This module only counts.
+
+A stop never reaches it: the gateway leads a stop past itself before it asks anything
+(:mod:`safety.stops`), and no module of a stop imports this one
+(``tests/test_a_request_without_a_decision_is_counted_and_said.py``).
+
+The counts are this process's own, in memory, for the last :data:`HOURS_KEPT` hours. Every
+worker has its own, and a restart begins them again; the read says both.
+"""
+
+from __future__ import annotations
+
+import math
+import threading
+import time
+from collections import Counter, deque
+from datetime import datetime, timezone
+
+from safety import degraded
+from safety.stops import view_name
+
+#: The connection was never made, or it was cut before an answer began.
+NO_ANSWER = "no_answer"
+#: No whole answer by the gateway's deadline.
+LATE = "late"
+#: An HTTP status that is not 200.
+ERROR_CODE = "error_code"
+#: An answer that is not a decision: not JSON, not an object, too long, broken off.
+UNREADABLE = "unreadable"
+#: An object that says neither yes nor no.
+SAYS_NEITHER = "says_neither"
+#: Every engine call this process may have under way at once was under way.
+NO_FREE_CALL = "no_free_call"
+#: The question could not be put: this gateway's own fault.
+NOT_ASKED = "not_asked"
+
+REASONS: tuple[str, ...] = (NO_ANSWER, LATE, ERROR_CODE, UNREADABLE, SAYS_NEITHER, NO_FREE_CALL, NOT_ASKED)
+
+#: How the gateway's own words for a failure begin, and the reason each is. Words that begin
+#: like none of these are about an answer that came and could not be used.
+_BEGINS = (
+    ("engine unreachable", NO_ANSWER),
+    ("engine gave no decision within", LATE),
+    ("engine refused the operator key", ERROR_CODE),
+    ("engine returned HTTP", ERROR_CODE),
+)
+
+#: Changes by their class that never wait for a decision. Signing in is how a person reaches
+#: a stop, so a silent engine must not stand before it.
+NEVER_WAITS = frozenset({"token_obtain_pair"})
+
+#: The class of a request whose path is no route of this backend.
+NO_ROUTE = "no_route"
+
+HOURS_KEPT = 48
+DELAYS_KEPT = 2048
+
+#: What the answer to a request that went on unjudged carries, for somebody signed in.
+HEADER = "X-Athena-Gateway"
+
+_ALLOWS = frozenset({"allow", "throttle"})
+
+
+class NoDecision:
+    """What the gateway holds in place of a decision: why there is none. It is false, as the
+    ``None`` it stands for was."""
+
+    __slots__ = ("reason",)
+
+    def __init__(self, reason: str) -> None:
+        self.reason = reason
+
+    def __bool__(self) -> bool:
+        return False
+
+
+def reason_of(problem: str) -> str:
+    """The reason the gateway's words for a failed call come to."""
+    return next((reason for begins, reason in _BEGINS if problem.startswith(begins)), UNREADABLE)
+
+
+def says_yes_or_no(decision: dict, refusals) -> bool:
+    """Whether an engine's answer decides anything: a word that refuses (``refusals``), or
+    ``allow`` as a boolean, or an action that lets a request through. ``allow`` as anything
+    but a boolean decides nothing, whatever the action beside it says."""
+    action = str(decision.get("action", "")).strip().lower()
+    if action in refusals:
+        return True
+    if "allow" in decision:
+        return isinstance(decision["allow"], bool)
+    return action in _ALLOWS
+
+
+def would_wait(name: str | None, klass: str) -> bool:
+    """Whether a request without a decision would wait, by its route's class alone."""
+    return klass == degraded.EFFECT and name not in NEVER_WAITS
+
+
+class Ledger:
+    """The counts of one process. Its lock is held for a few additions and taken by nothing
+    that serves a stop."""
+
+    def __init__(self, clock=time.time) -> None:
+        self._clock = clock
+        self._lock = threading.Lock()
+        self._since = clock()
+        self._hour = 0
+        self._went_on: dict[int, Counter] = {}
+        self._asked: Counter = Counter()
+        self._delays: deque[float] = deque(maxlen=DELAYS_KEPT)
+        #: Whether this gateway acts on a refusal or only watches; None before it is built.
+        self.blocks: bool | None = None
+
+    def asked(self, seconds: float) -> None:
+        """One request was put to the engine, and that took ``seconds`` of its time."""
+        with self._lock:
+            self._asked[self._this_hour()] += 1
+            self._delays.append(seconds)
+
+    def went_on(self, reason: str, klass: str, waits: bool) -> None:
+        """One request goes on without a decision."""
+        with self._lock:
+            self._went_on.setdefault(self._this_hour(), Counter())[(reason, klass, waits)] += 1
+
+    def _this_hour(self) -> int:
+        """The hour now, with every hour that is kept no longer dropped at its first count."""
+        hour = int(self._clock() // 3600)
+        if hour != self._hour:
+            self._hour = hour
+            for kept in (self._went_on, self._asked):
+                for old in [h for h in kept if h <= hour - HOURS_KEPT]:
+                    del kept[old]
+        return hour
+
+    def read(self) -> dict:
+        """The counts as the route serves them."""
+        with self._lock:
+            now, since = self._clock(), self._since
+            hours = {hour: dict(counts) for hour, counts in self._went_on.items()}
+            asked, delays = dict(self._asked), sorted(self._delays)
+        oldest = int(now // 3600) - HOURS_KEPT
+        rows = [
+            {"hour": _iso(hour * 3600), "reason": reason, "operation_class": klass,
+             "would_have_waited": waits, "requests": count}
+            for hour, counts in sorted(hours.items(), reverse=True) if hour > oldest
+            for (reason, klass, waits), count in sorted(counts.items())
+        ]
+        return {
+            "counted_by": "this worker process alone; each worker has its own counts",
+            "since": _iso(max(since, (oldest + 1) * 3600)),
+            "read_at": _iso(now),
+            "gateway": None if self.blocks is None else ("blocks" if self.blocks else "watches"),
+            "asked": sum(count for hour, count in asked.items() if hour > oldest),
+            "went_on_without_a_decision": sum(row["requests"] for row in rows),
+            "would_have_waited": sum(row["requests"] for row in rows if row["would_have_waited"]),
+            "held": 0,
+            "by_hour": rows,
+            "added_delay_ms": _delays_said(delays),
+        }
+
+
+def _iso(at: float) -> str:
+    return datetime.fromtimestamp(at, timezone.utc).isoformat()
+
+
+def _delays_said(ordered: list[float]) -> dict:
+    """What asking the engine added to the last requests asked about. None before the first:
+    a delay nobody measured is not zero."""
+    def at(share: float) -> float | None:
+        return round(ordered[math.ceil(share * len(ordered)) - 1] * 1000, 2) if ordered else None
+
+    return {"requests": len(ordered), "half_within": at(0.5), "95_of_100_within": at(0.95), "longest": at(1.0)}
+
+
+#: This process's counts.
+LEDGER = Ledger()
+
+
+def count(request, no_decision) -> str:
+    """Count ``request``, which goes on without a decision, and return why there is none."""
+    reason = getattr(no_decision, "reason", NOT_ASKED)
+    name = view_name(request)
+    klass = degraded.class_of(name, (request.method or "").upper()) or NO_ROUTE
+    LEDGER.went_on(reason, klass, would_wait(name, klass))
+    return reason
+
+
+def mark(request, response, reason: str):
+    """Say in ``response`` that its request was not judged, to somebody who is signed in. To
+    nobody else: it would tell a stranger when this gateway is blind."""
+    if getattr(getattr(request, "user", None), "is_authenticated", False):
+        response[HEADER] = f"not-judged; reason={reason}"
+    return response

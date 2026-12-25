@@ -458,6 +458,7 @@ NOT_STOPS = {
     },
     "audit_log_list": _get(),
     "export_pdf": _get("renders the audit log as a PDF: a read that changes nothing"),
+    "gateway_no_answer": _get(),
     "asset-detail": _get(),
     "asset-list": _get(),
     "claim-list": _get(),

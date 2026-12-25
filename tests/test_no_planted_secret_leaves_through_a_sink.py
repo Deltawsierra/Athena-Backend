@@ -1868,6 +1868,7 @@ ROUTES: dict[str, str] = {
     "accounts:user-set-role": _DOCS + "a role change: answers the user it changed, as user-detail reads it",
     "audit_log_list": _READ,
     "export_pdf": "exports",
+    "gateway_no_answer": _DOCS + "counts of requests by hour, reason and class; no path, body or address is in them",
     "detection:cve-classify": _READ,
     "detection:cve-detail": _READ,
     "detection:cve-email": _DOCS + "e-mails the CVE report, searched as mail when sent",

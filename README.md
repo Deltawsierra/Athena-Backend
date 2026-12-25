@@ -127,6 +127,24 @@ whose route's bound cannot be read count toward the alert exactly as before, as 
 every other reason a body could not be fully inspected. Stops are judged before any
 of this and never reach it (`tests/test_a_body_within_its_routes_bound_is_not_hidden.py`).
 
+### Requests the gateway got no decision for
+
+The gateway lets a request go on when the engine gives no decision. Each one is counted
+(`audit/unanswered.py`), by hour, by why there was none, and by the class
+`safety/degraded.py` gives its route, for the last 48 hours. There are seven reasons:
+`no_answer`, `late`, `error_code`, `unreadable`, `says_neither` (an answer without a yes
+or a no, which used to pass for a yes and for a healthy engine), `no_free_call` and
+`not_asked`. `GET /api/audit/gateway/no-answer/` serves the counts to an admin, with what
+asking the engine adds to a request, and with how many of these requests would have waited
+had the gateway been told to hold what it cannot judge: the ones that change something,
+signing in excepted. It holds none of them. Each worker process counts for itself, and a
+restart begins the counts again; the answer says both.
+
+Somebody who is signed in sees it on the answer itself: `X-Athena-Gateway: not-judged;
+reason=late`. A caller who is not signed in is not told. A stop is never put to the engine,
+so it is never counted, held or marked here
+(`tests/test_a_request_without_a_decision_is_counted_and_said.py`).
+
 ### What a scan's PDF report draws
 
 A report draws a part of a fixed size of what the engine answered
