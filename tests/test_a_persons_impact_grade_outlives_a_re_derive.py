@@ -17,6 +17,7 @@ from django.test import Client, RequestFactory
 from django.urls import reverse
 from rest_framework.test import APIClient
 
+from assurance import unknowns
 from assurance.chain_registry import register_birth
 from assurance.models import Deployment, Evidence, EvidenceClass, Finding, Unknown
 from assurance.serializers import UnknownSerializer
@@ -142,14 +143,13 @@ def test_an_old_row_says_neither_is_recorded_until_the_register_is_derived_again
 def test_a_grade_set_while_the_register_is_being_derived_is_kept(deployment, monkeypatch):
     gap = _gap(deployment)
     Finding.objects.update(severity="medium")
-    read = Unknown.objects.get_or_create
+    write = unknowns.in_short_writes
 
-    def then_a_person_sets_it(*args, **kwargs):
-        found = read(*args, **kwargs)
+    def once_a_person_set_it(rows, *args, **kwargs):
         Unknown.objects.filter(pk=gap.pk).update(deployment_impact=LOW, impact_set_by_person=True)
-        return found
+        write(rows, *args, **kwargs)
 
-    monkeypatch.setattr(Unknown.objects, "get_or_create", then_a_person_sets_it)
+    monkeypatch.setattr(unknowns, "in_short_writes", once_a_person_set_it)
     [derived] = derive_unknowns(deployment)
     assert (derived.deployment_impact, derived.impact_set_by_person) == (LOW, True)
     assert _grades(gap) == (LOW, MEDIUM, True)

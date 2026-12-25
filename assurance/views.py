@@ -12,7 +12,6 @@ global. Writes are restricted separately, most of them to admins
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import re
 import uuid as uuidlib
@@ -31,6 +30,7 @@ from rest_framework.settings import api_settings
 from django.db import OperationalError, connection, transaction
 
 from config.parsers import SafeJSONParser
+from safety.limit import NOT_IN_FORCE_HEADERS, lock_refused, not_in_force_body, say_owed
 from safety.stops import STOP_ROUTES, view_name
 
 from .access import assess_effective_access
@@ -322,70 +322,20 @@ def _refresh_stored_decision(deployment) -> None:
     schedule_decision_refresh(deployment.pk)
 
 
-#: How long a pause waits for a lock another transaction holds before it answers that it
-#: is owed (:func:`_pause_owed`). A write of the deployment's own row is its transaction's
-#: last, so what a pause waits for in the ordinary way is one recompute and a commit; past
-#: this, somebody holds the row -- a transaction opened by hand and left open, a client
-#: that hung -- and a longer wait would only be a pause that hangs with it.
-PAUSE_WAITS_AT_MOST_SECONDS = 2.0
-#: How long an operator's client waits before it sends an owed pause again.
-PAUSE_RETRY_AFTER_SECONDS = 1
-
-#: PostgreSQL's codes for a lock this transaction was not given: not in time
-#: (``lock_not_available``), or refused to end a deadlock (``deadlock_detected``). Either
-#: way the statement waiting for it did nothing, and the transaction is rolled back.
-_LOCK_REFUSED = frozenset({"55P03", "40P01"})
-
-
-@contextlib.contextmanager
-def _waiting_for_a_lock_at_most(seconds):
-    """A transaction in which no statement waits longer than ``seconds`` for a lock
-    (PostgreSQL's ``lock_timeout``, for this transaction alone); one that would is refused
-    (:func:`_lock_refused`). On SQLite, nothing: there the write lock is the whole
-    database's, and the connection's own busy timeout bounds the wait for it."""
-    if connection.vendor != "postgresql":
-        yield
-        return
-    with transaction.atomic():
-        with connection.cursor() as cursor:
-            cursor.execute("SELECT set_config('lock_timeout', %s, true)", [f"{int(seconds * 1000)}ms"])
-        yield
-
-
-def _lock_refused(exc) -> bool:
-    """Whether the database raised ``exc`` because a lock was not given."""
-    return getattr(exc.__cause__, "sqlstate", None) in _LOCK_REFUSED
-
-
 def _pause_owed(deployment):
-    """The answer to a pause that was not given the deployment's row: nothing was saved,
-    the pause is owed, and why. A 503 with ``Retry-After``, as an override's revoke the
-    database refused is answered: never a 200, and never a 202, which would say it is kept
-    here and will land by itself. Reads the decision in force with no lock, so the
-    operator is told what stands meanwhile."""
-    log_later(
-        logging.ERROR,
-        "deployment %s: a pause was not given the deployment's row within %s s and was answered as owed; "
-        "another transaction holds it",
-        deployment.pk,
-        PAUSE_WAITS_AT_MOST_SECONDS,
-        logger_name=__name__,
-    )
+    """The answer to a pause the database did not let in (:mod:`safety.limit`): nothing was
+    saved, and it is owed. Every stop's one shape, with what a pause's caller reads as
+    well. Reads the decision in force with no lock, so the operator is told what stands
+    meanwhile. A write of the deployment's own row is its transaction's last, so past two
+    seconds somebody holds it, or the whole database: a longer wait would hang with them."""
+    say_owed(f"a pause of deployment {deployment.pk}")
     in_force = published_decision(deployment.pk)
     return Response(
-        {
-            "code": "pause_owed",
-            "paused": False,
-            "owed": True,
-            "decision": None if in_force is None else in_force[0],
-            "detail": (
-                "Not paused. Another transaction holds this deployment's record and did not let go within "
-                f"{PAUSE_WAITS_AT_MOST_SECONDS:g} seconds, so the pause was not saved. It is still owed: send it "
-                "again. If it is refused again, end the transaction that holds the record."
-            ),
-        },
+        not_in_force_body(
+            code="pause_owed", paused=False, decision=None if in_force is None else in_force[0]
+        ),
         status=503,
-        headers={"Retry-After": str(PAUSE_RETRY_AFTER_SECONDS), "Cache-Control": "no-store"},
+        headers=NOT_IN_FORCE_HEADERS,
     )
 
 
@@ -399,12 +349,9 @@ def _route_recompute(deployment, *, paused, also_in_transaction=None):
     meanwhile. Inside an open transaction there is no lock to keep the read out of,
     and it is the recompute under the lock it always was.
 
-    A pause waits for that lock for :data:`PAUSE_WAITS_AT_MOST_SECONDS` and no longer
-    (:func:`_waiting_for_a_lock_at_most`)."""
-    if paused is True:
-        with _waiting_for_a_lock_at_most(PAUSE_WAITS_AT_MOST_SECONDS):
-            return recompute_decision(deployment, paused=paused, also_in_transaction=also_in_transaction)
-    if connection.in_atomic_block:
+    A pause waits for that lock a bounded time, as every stop's request does
+    (:mod:`safety.limit`)."""
+    if paused is True or connection.in_atomic_block:
         return recompute_decision(deployment, paused=paused, also_in_transaction=also_in_transaction)
     decision, _why = recompute_decision_read_first(
         deployment, hold=False, paused=paused, also_in_transaction=also_in_transaction
@@ -968,7 +915,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         try:
             decision, recorder = _recompute_recording_what_is_owed(deployment, paused=paused)
         except OperationalError as exc:
-            if paused is not True or not _lock_refused(exc):
+            if paused is not True or not lock_refused(exc):
                 raise
             return _pause_owed(deployment)
         # The answer is the decision as committed, not as computed: recompute_decision

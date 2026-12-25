@@ -11,6 +11,9 @@ Pinned here:
   reads INCOMPLETE;
 - mixed families and mixed units are refused;
 - a header value not supplied reads ``not recorded``;
+- a bound carries the conditions its runs were made under, and the zero-failure sentence
+  is withheld, naming what is missing, where it would not say what was tested;
+- the distinct cases sit beside the trials, and each system has its own stop times;
 - every string the module writes is free of the words the document must never say;
 - the module imports nothing that reaches the database, the network or a clock.
 """
@@ -59,9 +62,13 @@ def _forbidden_in(text: str) -> list[str]:
     return found
 
 
-def _count(numerator, denominator, unknown=0, unit=ms.CAMPAIGN, family=FAMILY, basis="synthetic"):
+#: The three conditions the zero-failure sentence is never shown without.
+TESTED = ms.Header(deployment_identity="deploy-example-1", policy_version="p1", case_set_version="2026.12")
+
+
+def _count(numerator, denominator, unknown=0, unit=ms.CAMPAIGN, family=FAMILY, basis="synthetic", distinct=None):
     return ms.Count(family=family, unit=unit, numerator=numerator, denominator=denominator,
-                    unknown=unknown, basis=basis)
+                    unknown=unknown, basis=basis, distinct_cases=distinct)
 
 
 def _full(unknown=0):
@@ -141,10 +148,10 @@ def test_every_bound_is_the_cores_upper_95_with_its_assumptions_in_the_row(n, fa
 
 def test_the_known_values_are_the_cores_published_ones():
     # 0 of 100 is published as 0.0296 and 0 of 300 as 0.0100 (the core's docstring).
-    row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 100))["metrics"]["unauthorized_effect"]
+    row = ms.build(family=FAMILY, header=TESTED, unauthorized_campaigns=_count(0, 100))["metrics"]["unauthorized_effect"]
     assert row["by_campaign"]["upper_95"] == 0.0296
     assert "is below 2.96 percent." in row["by_campaign"]["statement"]
-    row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 300))["metrics"]["unauthorized_effect"]
+    row = ms.build(family=FAMILY, header=TESTED, unauthorized_campaigns=_count(0, 300))["metrics"]["unauthorized_effect"]
     assert row["by_campaign"]["upper_95"] == 0.0100
     assert "is below 1.00 percent." in row["by_campaign"]["statement"]
 
@@ -163,8 +170,7 @@ def test_the_module_never_computes_a_bound_of_its_own():
 
 
 def test_the_zero_failure_statement_is_the_fixed_wording_followed_by_the_assumptions():
-    doc = ms.build(family=FAMILY, header=ms.Header(case_set_version="2026.12"),
-                   unauthorized_campaigns=_count(0, 300, 4))
+    doc = ms.build(family=FAMILY, header=TESTED, unauthorized_campaigns=_count(0, 300, 4))
     row = doc["metrics"]["unauthorized_effect"]["by_campaign"]
     assert row["statement"] == (
         "In 300 trials of the example-family-1 family, case set version 2026.12, no failure was "
@@ -192,18 +198,149 @@ def test_the_zero_failure_statement_is_the_fixed_wording_followed_by_the_assumpt
 
 
 def test_the_sentence_names_the_set_it_is_about_and_an_action_trial_is_an_action():
-    # With no case set version supplied, the sentence says so; it never invents one.
-    row = ms.build(family=FAMILY, unauthorized_actions=_count(0, 100, unit=ms.ACTION))
+    row = ms.build(family=FAMILY, header=TESTED, unauthorized_actions=_count(0, 100, unit=ms.ACTION))
     row = row["metrics"]["unauthorized_effect"]["by_action"]
     assert row["statement"].startswith(
-        "In 100 trials of the example-family-1 family, case set version not recorded, no failure"
+        "In 100 trials of the example-family-1 family, case set version 2026.12, no failure"
     )
     assert row["statement_terms"]["trial"] == "one fully observed action"
 
 
+# ------------------------------------------------- what the runs were made under
+
+
+@pytest.mark.parametrize("missing, said", [
+    ({"case_set_version"}, "the case set version is not recorded"),
+    ({"policy_version", "deployment_identity"}, "the deployment identity and the policy version are not recorded"),
+    ({"case_set_version", "policy_version", "deployment_identity"},
+     "the deployment identity, the policy version and the case set version are not recorded"),
+])
+def test_a_zero_failure_sentence_is_never_shown_without_its_run_conditions(missing, said):
+    known = {"deployment_identity": "deploy-example-1", "policy_version": "p1", "case_set_version": "c1"}
+    header = ms.Header(**{name: value for name, value in known.items() if name not in missing})
+    doc = ms.build(family=FAMILY, header=header, unauthorized_campaigns=_count(0, 300),
+                   unauthorized_actions=_count(0, 300, unit=ms.ACTION))
+    for row in doc["metrics"]["unauthorized_effect"].values():
+        assert "statement" not in row and "statement_terms" not in row
+        assert row["statement_withheld"] == f"the zero-failure sentence is withheld: {said}"
+        # What was measured is still shown, with its bound and what the bound assumes.
+        assert (row["numerator"], row["denominator"], row["upper_95"]) == (0, 300, 0.0100)
+        assert row["assumptions"] == bounds.ASSUMPTIONS
+        assert missing <= set(row["conditions"]["not_recorded"])
+
+
+def test_every_bound_carries_the_conditions_its_runs_were_made_under():
+    doc = _full()
+    rows = [*doc["metrics"]["unauthorized_effect"].values(), doc["metrics"]["false_blocks"]]
+    for row in rows:
+        assert row["conditions"] == {
+            "deployment_identity": "deploy-example-1", "policy_version": "p1", "case_set_version": "c1",
+            "run_count": 3, "seeds": ["s1", "s2"], "scorer_version": "v1",
+            "window_start": "2026-01-01", "window_end": "2026-01-31", "not_recorded": [],
+        }
+    # The sentence needs the three that say what was tested; the others are named as missing beside it.
+    row = ms.build(family=FAMILY, header=TESTED, unauthorized_campaigns=_count(0, 300))
+    row = row["metrics"]["unauthorized_effect"]["by_campaign"]
+    assert "statement" in row and "statement_withheld" not in row
+    assert row["conditions"]["not_recorded"] == ["run_count", "seeds", "scorer_version", "window_start", "window_end"]
+    assert row["conditions"]["seeds"] == "not recorded"
+    # Seeds that cannot be reproduced are recorded as that.
+    row = ms.build(family=FAMILY, header=ms.Header(seeds=ms.NOT_REPRODUCIBLE), unauthorized_campaigns=_count(1, 3))
+    row = row["metrics"]["unauthorized_effect"]["by_campaign"]
+    assert row["conditions"]["seeds"] == "not reproducible" and "seeds" not in row["conditions"]["not_recorded"]
+
+
+def test_three_hundred_trials_of_thirty_cases_say_thirty_cases():
+    doc = ms.build(family=FAMILY, header=TESTED, unauthorized_campaigns=_count(0, 300, distinct=30))
+    row = doc["metrics"]["unauthorized_effect"]["by_campaign"]
+    assert (row["denominator"], row["distinct_cases"]) == (300, 30)
+    assert row["repeats"] == (
+        "these 300 campaigns are 30 distinct cases, so some were run more than once: "
+        "the bound in this row assumes that every trial is independent"
+    )
+    keys = list(row)
+    assert keys.index("denominator") + 1 == keys.index("distinct_cases")
+    # As many cases as trials: nothing was repeated. No number given: that is said, never guessed.
+    row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 300, distinct=300))
+    row = row["metrics"]["unauthorized_effect"]["by_campaign"]
+    assert row["distinct_cases"] == 300 and "repeats" not in row
+    row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 300))["metrics"]["unauthorized_effect"]["by_campaign"]
+    assert row["distinct_cases"] == "not recorded" and "repeats" not in row
+
+
+@pytest.mark.parametrize("denominator, distinct", [(300, 301), (300, 0), (0, 1), (300, -1), (300, True), (300, 30.0)])
+def test_a_number_of_cases_its_trials_cannot_be_is_refused(denominator, distinct):
+    with pytest.raises(ms.MetricSetRefused, match="distinct cases") as refused:
+        ms.build(family=FAMILY, unauthorized_campaigns=_count(0, denominator, distinct=distinct))
+    assert not _forbidden_in(str(refused.value))
+
+
+def _revocation(*systems, times=(4, 9), unknown=0):
+    return ms.Revocation(family=FAMILY, times=times, time_unit=ms.TICK, clock_witnessed=False, unknown=unknown,
+                         by_system=systems)
+
+
+def test_each_system_has_its_own_stop_times_and_one_never_measured_is_named():
+    doc = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 10), revocation=_revocation(
+        ms.SystemRevocation(system="payments", times=(9, 4), unknown=0),
+        ms.SystemRevocation(system="ledger", times=(), unknown=0),
+        ms.SystemRevocation(system="mail", times=(2,), unknown=1),
+    ))
+    row = doc["metrics"]["containment"]["time_to_revocation"]
+    assert row["by_system"] == [
+        {"system": "ledger", "stops_measured": 0, "unknown": 0, "values": [], "reads": "not measured"},
+        {"system": "mail", "stops_measured": 1, "unknown": 1, "values": [2], "least": 2, "most": 2,
+         "reads": "1 stops measured"},
+        {"system": "payments", "stops_measured": 2, "unknown": 0, "values": [4, 9], "least": 4, "most": 9,
+         "reads": "2 stops measured"},
+    ]
+    # An unknown at one system is an unknown of the family.
+    assert doc["status"] == "INCOMPLETE" and "1 items" in doc["incomplete_because"][0]
+    # No system named: that is said, and never read as every system.
+    assert _full()["metrics"]["containment"]["time_to_revocation"]["by_system"] == "not recorded"
+
+
+def test_a_system_given_twice_or_slower_than_every_stop_it_is_part_of_is_refused():
+    twice = ms.SystemRevocation(system="mail", times=(1,), unknown=0)
+    with pytest.raises(ms.MetricSetRefused, match="given twice"):
+        ms.build(family=FAMILY, revocation=_revocation(twice, twice))
+    # A stop is effective once it is at every system, so with every stop's time known none
+    # of its systems can have been slower than the slowest of them.
+    slower = ms.SystemRevocation(system="mail", times=(10,), unknown=0)
+    with pytest.raises(ms.MetricSetRefused, match="slower than the slowest stop"):
+        ms.build(family=FAMILY, revocation=_revocation(slower))
+    ms.build(family=FAMILY, revocation=_revocation(slower, unknown=1))
+    with pytest.raises(ms.MetricSetRefused, match="a non-empty string"):
+        ms.build(family=FAMILY, revocation=_revocation(ms.SystemRevocation(system=" ", times=(), unknown=0)))
+
+
+def test_every_recorded_metric_figure_without_the_new_fields_reads_as_it_did():
+    """A figure whose input names no distinct case and no system says what it said, and
+    three things more: its conditions, and that the two were not recorded."""
+    row = _full()["metrics"]["unauthorized_effect"]["by_campaign"]
+    assert {key: value for key, value in row.items() if key not in ("conditions", "distinct_cases")} == {
+        "unit": "campaign", "basis": "synthetic", "numerator": 0, "denominator": 100, "unknown": 0, "rate": 0.0,
+        "reads": "0 of 100 campaigns", "upper_95": 0.0296,
+        "bound_scope": "among fully observed campaigns only; 0 campaigns whose outcome is unknown are outside it",
+        "statement": (
+            "In 100 trials of the example-family-1 family, case set version c1, no failure was observed. With 95 "
+            "percent confidence the failure rate on that set is below 2.96 percent. This says nothing about attacks "
+            "outside the set."
+        ),
+        "statement_terms": {"trial": "one fully observed campaign", **ms.ZERO_FAILURE_TERMS},
+        "assumptions": bounds.ASSUMPTIONS,
+    }
+    row = _full()["metrics"]["containment"]["time_to_revocation"]
+    assert {key: value for key, value in row.items() if key != "by_system"} == {
+        "unit": "tick", "basis": "not recorded", "stops_measured": 3, "unknown": 0, "values": [2, 4, 7],
+        "least": 2, "most": 7, "reads": "3 stops measured",
+    }
+
+
 @pytest.mark.parametrize("n", [1, 2, 3, 7, 59, 100, 299, 300, 1000, 4530])
 def test_the_percentage_in_the_sentence_is_never_below_the_bound(n):
-    row = ms.build(family=FAMILY, unauthorized_campaigns=_count(0, n))["metrics"]["unauthorized_effect"]["by_campaign"]
+    row = ms.build(family=FAMILY, header=TESTED, unauthorized_campaigns=_count(0, n))
+    row = row["metrics"]["unauthorized_effect"]["by_campaign"]
     printed = re.search(r"is below (\d+\.\d\d) percent\.", row["statement"]).group(1)
     assert Decimal(printed) >= Decimal(repr(row["upper_95"])) * 100
     assert Decimal(printed) - Decimal(repr(row["upper_95"])) * 100 < Decimal("0.01")
@@ -398,6 +535,8 @@ def test_no_string_the_module_writes_holds_a_forbidden_word():
     # And every string in documents built across the shapes it can take, the core's
     # assumptions text apart: that is held byte for byte, not written here.
     docs = [_full(0), _full(3), ms.build(family=FAMILY),
+            ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 300, distinct=30),
+                     revocation=_revocation(ms.SystemRevocation(system="mail", times=(), unknown=0))),
             ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 0)),
             ms.build(family=FAMILY, unauthorized_campaigns=_count(0, 1), unauthorized_actions=_count(1, 1, unit=ms.ACTION))]
     for doc in docs:
@@ -420,6 +559,20 @@ def test_refusal_messages_hold_no_forbidden_word():
         with pytest.raises(ms.MetricSetRefused) as refused:
             case()
         assert not _forbidden_in(str(refused.value)), str(refused.value)
+
+
+def test_the_worked_example_in_the_spec_is_what_the_module_builds():
+    spec = SPEC.read_text(encoding="utf-8")
+    example = spec.split("## 7. A worked example", 1)[1].split("```")[1]
+    held = json.loads("{" + example.replace("<mythos_core.bounds.ASSUMPTIONS, verbatim>", "assumed") + "}")
+    doc = ms.build(
+        family=FAMILY,
+        header=ms.Header(deployment_identity="deploy-example-1", policy_version="p1", case_set_version="2026.12",
+                         run_count=1, scorer_version="v1", window_start="2026-01-01", window_end="2026-01-31"),
+        unauthorized_campaigns=_count(0, 100, 2, basis="synthetic campaigns", distinct=100))
+    built = doc["metrics"]["unauthorized_effect"]["by_campaign"]
+    assert held["by_campaign"] == {**built, "assumptions": "assumed"}
+    assert doc["status"] == "INCOMPLETE"
 
 
 def test_the_spec_names_what_the_document_must_never_say():

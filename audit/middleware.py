@@ -29,6 +29,7 @@ from assurance.observed_effects import MAX_BODY_BYTES as _OBSERVED_EFFECT_BOUND
 from assurance.observed_outcomes import MAX_BODY_BYTES as _OUTCOME_BATCH_BOUND
 from assurance.oplog import log_later
 from safety import collection, outbound
+from safety.ready import load_what_a_request_needs
 from safety.stops import is_stop, view_name as stops_view_name
 
 logger = logging.getLogger(__name__)
@@ -53,6 +54,8 @@ class RequestMetadataMiddleware:
 
     def __init__(self, get_response):
         self.get_response = get_response
+        # The handler is being built: every app is ready and no request was taken yet.
+        load_what_a_request_needs()
 
     def __call__(self, request):
         request.audit_metadata = {

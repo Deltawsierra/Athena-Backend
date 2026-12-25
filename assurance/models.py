@@ -30,6 +30,7 @@ from mythos_core import status as core_status
 from . import composition
 from .append_only import HistoryForeignKey, HistoryQuerySet, insert_only
 from .economics import models as economics_models  # noqa: F401 -- Economic Exposure's models are this app's
+from .records import models as record_models  # noqa: F401 -- the assurance records' tables are this app's
 
 # ---------------------------------------------------------------------------
 # Shared vocabularies

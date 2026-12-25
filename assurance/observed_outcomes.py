@@ -95,6 +95,10 @@ _SLUG = re.compile(r"^[-a-zA-Z0-9_]{1,200}$")
 #: A reconciliation receipt's DSSE payload type (assurance.effect_reconciliation),
 #: spelled here so a refusal can name where one goes without importing that module.
 RECONCILIATION_PAYLOAD_TYPE = "application/vnd.mythos.effect-reconciliation+json"
+#: The names a measuring key is filed under, one for each engine that may measure a run
+#: (assurance.records.runs, which records them). Named here because this route refuses what
+#: they sign, and nothing a stop runs through imports that package.
+MEASURING_SIGNERS = ("achilles-measure", "athena-measure", "minotaur-measure")
 
 
 class KeyringUnavailable(Exception):
@@ -516,6 +520,16 @@ def ingest(deployment, envelopes: list, *, keyring=None, now: datetime | None = 
                     "an outcome signed by Achilles' scan-result key is a scan result, recorded with the document "
                     "its digest names on the achilles-scan-results route (assurance.achilles_results); posted "
                     "here it would prove nothing",
+                )
+            )
+            continue
+        if outcome["observer"]["engine"] in MEASURING_SIGNERS:
+            # Nor is a measured run, signed over counts this route never reads.
+            refusals.append(
+                Refusal(
+                    index,
+                    "an outcome signed by a measuring key is a measured run, recorded with the inputs its digest "
+                    "names on the measured-runs route (assurance.records.runs); posted here it would prove nothing",
                 )
             )
             continue
