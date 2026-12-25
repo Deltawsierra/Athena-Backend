@@ -22,8 +22,10 @@ engine reached through it (a scan's Stop delivered, and owed and delivered, by
 it) and nothing else; a route that raises -- and then every route that reads is
 read. After each path every
 SINK is serialised whole and searched for every canary, however encoded
-(tests/canary_search.py, #76's search unchanged; a PDF's compressed streams are
-inflated first).
+(tests/canary_search.py, #76's search unchanged; a PDF is read first, as a person
+reads it: tests/pdf_text.py). The whole run is made once per PDF exporter, WeasyPrint
+(production's) and ReportLab, and a PDF whose text cannot be read, or lacks words
+known to be on its page, fails every claim that a canary is absent from its sink.
 
 The sinks: every API answer (receipts and evidence packs among them, and the
 error pages), every export (PDF), e-mail, every log record of every logger at
@@ -53,6 +55,7 @@ import base64
 import collections
 import contextlib
 import copy
+import hashlib
 import io
 import json
 import logging
@@ -65,7 +68,6 @@ import threading
 import time
 import types
 import uuid
-import zlib
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -75,7 +77,8 @@ import pytest
 from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from tests.canary_search import Needles, search
+from tests.canary_search import Needles, search, serialise
+from tests.pdf_text import PRODUCERS, PdfUnreadable, exporters, pdf_texts, read_pdf, uppercased, use_exporter
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -157,12 +160,14 @@ ORIGINS: dict[str, Origin] = {
     ),
 }
 CANARY = {name: origin.canary for name, origin in ORIGINS.items()}
-_EXTRA = {
-    "signing.key": {
+#: And each in capitals: the report's styles set some of its text so.
+_EXTRA = uppercased(CANARY)
+_EXTRA["signing.key"].update(
+    {
         "seed.b64": base64.b64encode(_SIGNING_SEED).decode("ascii"),
         "seed.b64url": base64.urlsafe_b64encode(_SIGNING_SEED).decode("ascii").rstrip("="),
     }
-}
+)
 
 #: The credentials: none of them belongs in any sink.
 CREDENTIALS = frozenset(
@@ -189,8 +194,8 @@ SINKS: dict[str, str] = {
     "api.receipts": "the receipt, the assurance receipt and the signed assurance receipt",
     "api.packs": "evidence packs: the assurance packs, the incident pack, the vendor packet",
     "api.error_pages": "the answer to a route that raises (a 500) and to a route that does not exist",
-    "exports": "every PDF a route serves, inflated: the scan report, the CVE report, the audit log",
-    "mail": "every e-mail sent, whole, with its attachments (PDFs inflated)",
+    "exports": "every PDF a route serves, its text read: the scan report, the CVE report, the audit log",
+    "mail": "every e-mail sent, whole, with its attachments (a PDF's text read)",
     "logs": "every record of every logger at every level, and stdout and stderr",
     "db": "every row of every model, serialised",
     "files": "every file under MEDIA_ROOT, read whole",
@@ -558,27 +563,27 @@ def _record_line(record: logging.LogRecord) -> str:
 
 
 # ---------------------------------------------------------------------------
-# PDFs: their streams are compressed, so they are inflated before the search
+# PDFs: each is read (tests/pdf_text.py) before it is searched
 # ---------------------------------------------------------------------------
 
-_STREAM = re.compile(rb"stream\r?\n(.*?)endstream", re.DOTALL)
+#: Words on every scan report, whichever exporter made it: its target's host.
+REPORT_WORDS = "offline.invalid"
+#: Words on the page of each PDF a route serves. A route that is not here and serves
+#: one has none, so its PDF counts as unread until its words are written here.
+PDF_WORDS = {
+    "pentest:download_scan_pdf": REPORT_WORDS,
+    "detection:cve-pdf": "CVE Classification Report",
+    "export_pdf": "Cybersecurity Audit Logs",
+}
 
 
-def _pdf_texts(data: bytes) -> list[str]:
-    """The PDF whole, and every stream in it decoded: Flate, and ASCII85 then Flate
-    (reportlab's ``[/ASCII85Decode /FlateDecode]``)."""
-    texts = [data.decode("latin-1")]
-    for match in _STREAM.finditer(data):
-        raw = match.group(1).strip()
-        candidates = [raw]
-        with contextlib.suppress(Exception):
-            candidates.append(base64.a85decode(raw if raw.startswith(b"<~") else b"<~" + raw, adobe=True))
-        for candidate in candidates:
-            for window in (zlib.MAX_WBITS, -zlib.MAX_WBITS):
-                with contextlib.suppress(zlib.error):
-                    texts.append(zlib.decompress(candidate, window).decode("latin-1"))
-                    break
-    return texts
+@dataclass(frozen=True)
+class PdfRead:
+    sink: str
+    label: str
+    producer: str
+    #: Why its text could not be read; empty where it was.
+    why: str
 
 
 # ---------------------------------------------------------------------------
@@ -606,6 +611,9 @@ class World:
     patch: pytest.MonkeyPatch = field(default_factory=pytest.MonkeyPatch)
     paths: list[PathRun] = field(default_factory=list)
     called: set[tuple[str, str]] = field(default_factory=set)
+    pdfs: list[PdfRead] = field(default_factory=list)
+    #: Which of the scan report's two exporters is in use.
+    exporter: str = "weasyprint"
     timed: list[Timed] = field(default_factory=list)
     #: Whether urllib3's records are searched too (the feeds path).
     client_records: bool = False
@@ -623,6 +631,7 @@ class World:
         from tests import signed_chains
         from tests.test_an_exception_reaches_a_span_as_its_type_alone import _SDKLikeTrace, _Status, _StatusCode
 
+        use_exporter(self.exporter, self.patch)
         self.state = self.tmp / "state"
         self.media = self.state / "media"
         self.media.mkdir(parents=True)
@@ -764,11 +773,22 @@ class World:
         if not content and hasattr(response, "streaming_content"):
             content = b"".join(response.streaming_content)
         if content[:5] == b"%PDF-":
-            docs["exports"].append((f"{method} {url}", _pdf_texts(content)))
+            self.read_pdf(docs, "exports", f"{method} {url}", content, PDF_WORDS.get(route, ""))
         else:
             docs[sink].append((f"{method} {url}", content.decode("utf-8", "replace")))
         docs["api.answers"].append((f"{method} {url} headers", dict(response.items())))
         return response
+
+    def read_pdf(self, docs, sink, label, data, words) -> None:
+        """A PDF's text kept under ``sink``, once ``words`` (known to be on its page) are
+        found in it. One that cannot be read is kept as it is and noted, and fails every
+        claim that a canary is absent from that sink (``_assert_read``)."""
+        try:
+            texts, producer, why = pdf_texts(data, marker=words), read_pdf(data).producer, ""
+        except PdfUnreadable as unreadable:
+            texts, producer, why = [data.decode("latin-1")], "", str(unreadable)
+        docs[sink].append((label, texts))
+        self.pdfs.append(PdfRead(sink, label, producer, why))
 
     def command(self, docs, name, *args, raises=False):
         from django.core.management import call_command
@@ -805,17 +825,17 @@ class World:
             for path in sorted(self.state.rglob("*"))
             if path.is_file()
         }
-        docs["files"].append(("files", files))
         for label, data in files.items():
+            docs["files"].append(("files", {label: data}))
             if data[:5] == b"%PDF-":
-                docs["files"].append((label, _pdf_texts(data)))
+                self.read_pdf(docs, "files", label, data, REPORT_WORDS)
         for message in mail.outbox:
             whole = message.message().as_bytes()
             docs["mail"].append((message.subject, whole.decode("latin-1")))
             for attachment in message.attachments:
                 content = attachment[1] if isinstance(attachment, tuple) else attachment.get_payload(decode=True)
                 if isinstance(content, bytes) and content[:5] == b"%PDF-":
-                    docs["mail"].append((f"{message.subject} attachment", _pdf_texts(content)))
+                    self.read_pdf(docs, "mail", f"{message.subject} attachment", content, REPORT_WORDS)
         mail.outbox = []
         spans = []
         for span in self.trace.spans:
@@ -2169,16 +2189,18 @@ class Observation:
     hits: list[Hit]
     called: set[tuple[str, str]]
     timed: list[Timed]
+    exporter: str
+    pdfs: list[PdfRead]
 
 
 NEEDLES = Needles(CANARY, _EXTRA)
 
 
-@pytest.fixture(scope="module")
-def observed(django_db_setup, django_db_blocker, tmp_path_factory) -> Observation:
+@pytest.fixture(scope="module", params=exporters())
+def observed(request, django_db_setup, django_db_blocker, tmp_path_factory) -> Observation:
     from django.db import transaction
 
-    world = World(tmp_path_factory.mktemp("canary"))
+    world = World(tmp_path_factory.mktemp("canary"), exporter=request.param)
     with django_db_blocker.unblock():
         with transaction.atomic():
             try:
@@ -2189,12 +2211,25 @@ def observed(django_db_setup, django_db_blocker, tmp_path_factory) -> Observatio
                 world.close()
                 transaction.set_rollback(True)
     hits = []
+    # A stored report is the same file on every path after the one that made it: each
+    # document is searched once, and what was found is said of every path that has it.
+    found: dict[bytes, list[tuple[str, str, bool, str]]] = {}
     for run in world.paths:
         for sink, documents in run.documents.items():
             for _label, document in documents:
-                for origin, form, digest, context in search(document, NEEDLES):
+                whole = f"{type(document).__name__}:{serialise(document)}"
+                key = hashlib.sha256(whole.encode("utf-8", "surrogatepass")).digest()
+                if key not in found:
+                    found[key] = search(document, NEEDLES)
+                for origin, form, digest, context in found[key]:
                     hits.append(Hit(origin, sink, run.name, form, digest, context))
-    return Observation(world.paths, hits, world.called, world.timed)
+    return Observation(world.paths, hits, world.called, world.timed, world.exporter, world.pdfs)
+
+
+def _assert_read(observed: Observation, sink: str) -> None:
+    """Every PDF of ``sink`` was read: an absence in one that was not says nothing."""
+    unread = [f"{pdf.label}: {pdf.why}" for pdf in observed.pdfs if pdf.sink == sink and pdf.why]
+    assert unread == [], "\n".join([f"{sink}: nothing can be said to be absent from:", *unread])
 
 
 # ---------------------------------------------------------------------------
@@ -2554,15 +2589,14 @@ def test_every_canary_went_in(observed):
     # cannot show where it is not.
     for origin in ("request.body", "tenant.evidence", "exception.message", "request.target_userinfo"):
         assert origin in reached, f"{origin}'s canary is found nowhere: the search cannot be trusted for it"
-    # The PDFs are searched inflated: the scan's report names its target's host.
-    exported = [
-        text
-        for run in observed.paths
-        for _label, document in run.documents.get("exports", [])
-        if isinstance(document, list)
-        for text in document
-    ]
-    assert any("offline.invalid" in text for text in exported), "no PDF export was read inflated"
+    # The PDFs were read, in every sink that carries one, and the scan's report was made
+    # by the exporter this run is for: a fallback to the other would go unnoticed.
+    producer = PRODUCERS[observed.exporter]
+    for sink in ("exports", "files", "mail"):
+        _assert_read(observed, sink)
+        assert any(producer in pdf.producer for pdf in observed.pdfs if pdf.sink == sink), (
+            f"{sink}: no PDF made by {producer} was read"
+        )
 
 
 def test_a_stop_is_delivered_with_every_canary_planted_and_inside_its_bound(observed):
@@ -2588,6 +2622,7 @@ _DECLARED_CELLS = sorted(cell for cell, status in MATRIX.items() if status == DE
 
 @pytest.mark.parametrize(("origin", "sink"), _DECLARED_CELLS)
 def test_a_declared_sink_never_carries_the_canary(observed, origin, sink):
+    _assert_read(observed, sink)
     leaks = [hit for hit in observed.hits if hit.origin == origin and hit.sink == sink]
     assert leaks == [], "\n".join(f"{h.path}: {h.form}: ...{h.context}..." for h in leaks)
 
@@ -2600,7 +2635,8 @@ def test_the_observed_matrix(observed, capsys):
     for hit in observed.hits:
         paths[(hit.origin, hit.sink)].add(hit.path)
         kinds[(hit.origin, hit.sink)].add("digest" if hit.digest else "canary")
-    lines = []
+    lines = [f"PDF exporter: {observed.exporter}"]
+    unread = {pdf.sink for pdf in observed.pdfs if pdf.why}
     for (origin, sink), status in MATRIX.items():
         cell = (origin, sink)
         if cell in paths:
@@ -2608,6 +2644,8 @@ def test_the_observed_matrix(observed, capsys):
             seen = f"PRESENT ({'+'.join(sorted(kinds[cell]))}) on {len(on)}/{len(PATHS)} paths: {', '.join(on)}"
         elif status == NOT_DECLARED:
             continue
+        elif sink in unread:
+            seen = "UNKNOWN: a PDF there could not be read"
         else:
             seen = f"absent on all {len(PATHS)} paths"
         lines.append(f"{status:12} {origin:24} {sink:16} {seen}")

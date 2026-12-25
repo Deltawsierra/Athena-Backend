@@ -18,33 +18,31 @@ The tripwire plants a distinct key in the userinfo, the query, a ``;param`` and 
 fragment of a standard scan and of an LLM scan, has the engine quote the target
 back (whole, and each key on its own) in its answer and in a refusal, and then walks
 every shown site the inventory found: every API answer (the launch, the reconcile,
-detail, list, the refusals), both report renderers (ReportLab, and the Mythos HTML
-renderer through a weasyprint stub), the stored PDF, the unused HTML template, the
+detail, list, the refusals), the report as each exporter makes it (the whole walk is
+made once with WeasyPrint, production's, and once with ReportLab) and the Mythos
+renderer's HTML through a weasyprint stub, the stored PDF, the unused HTML template, the
 e-mail (subject, body, attachment), the admin changelist and change form, every log
 record, ``str(scan)``, and every row of every model but the scan's own
 ``target_url``. Each key is searched for in every encoding (``tests.canary_search``,
-a PDF's streams inflated first). The engine still receives the real URL, key and
-all.
+a PDF's text read first, as a person reads it: ``tests.pdf_text``). The engine still
+receives the real URL, key and all.
 """
 
 from __future__ import annotations
 
-import base64
-import contextlib
 import importlib
 import json
 import logging
-import re
 import secrets
 import sys
 import types
-import zlib
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
 
 from tests.canary_search import Needles, search
+from tests.pdf_text import PRODUCERS, exporters, pdf_texts, read_pdf, uppercased, use_exporter
 from tests.test_no_outbound_call_follows_a_redirect_or_reads_the_environment import (
     Recorder,
     no_environment_proxy,  # noqa: F401 - a fixture
@@ -53,25 +51,6 @@ from tests.test_no_outbound_call_follows_a_redirect_or_reads_the_environment imp
 ROOT = Path(__file__).resolve().parent.parent
 PLACES = ("login", "query", "param", "fragment")
 SHOWN = "•••"
-
-_STREAM = re.compile(rb"stream\r?\n(.*?)endstream", re.DOTALL)
-
-
-def _pdf_texts(data: bytes) -> list[str]:
-    """The PDF whole, and every stream in it decoded: Flate, and ASCII85 then Flate
-    (reportlab's ``[/ASCII85Decode /FlateDecode]``), as the sink harness reads one."""
-    texts = [data.decode("latin-1")]
-    for match in _STREAM.finditer(data):
-        raw = match.group(1).strip()
-        candidates = [raw]
-        with contextlib.suppress(Exception):
-            candidates.append(base64.a85decode(raw if raw.startswith(b"<~") else b"<~" + raw, adobe=True))
-        for candidate in candidates:
-            for window in (zlib.MAX_WBITS, -zlib.MAX_WBITS):
-                with contextlib.suppress(zlib.error):
-                    texts.append(zlib.decompress(candidate, window).decode("latin-1"))
-                    break
-    return texts
 
 
 # ---------------------------------------------------------------------------
@@ -230,13 +209,14 @@ class _Weasy:
         self.module = stub
 
 
-@pytest.fixture
-def world(no_environment_proxy, monkeypatch, tmp_path, settings, caplog, mailoutbox, db):  # noqa: F811 - mailoutbox: the locmem backend
+@pytest.fixture(params=exporters())
+def world(request, no_environment_proxy, monkeypatch, tmp_path, settings, caplog, mailoutbox, db):  # noqa: F811 - mailoutbox: the locmem backend
     from django.contrib.auth import get_user_model
     from django.utils import timezone
 
     from pentest.models import Engagement
 
+    use_exporter(request.param, monkeypatch)
     settings.MEDIA_ROOT = str(tmp_path / "media")
     caplog.set_level(logging.DEBUG)
     # The test-only allowlist: the scope guard lets these hosts through, and logs it.
@@ -250,7 +230,8 @@ def world(no_environment_proxy, monkeypatch, tmp_path, settings, caplog, mailout
         testing_window_start=now - timedelta(hours=1), testing_window_end=now + timedelta(hours=1),
     )
     admin = User.objects.create_superuser(username="root", email="root@example.com", password=None)
-    return types.SimpleNamespace(analyst=analyst, admin=admin, engagement=engagement, caplog=caplog)
+    return types.SimpleNamespace(analyst=analyst, admin=admin, engagement=engagement, caplog=caplog,
+                                 exporter=request.param)
 
 
 def _outbox() -> list:
@@ -290,6 +271,7 @@ def _shown_sites(world, scan) -> dict[str, object]:
     from pentest.utils import render_scan_pdf_bytes
 
     scan.refresh_from_db()
+    host = scan.target_shown.split("@")[-1].split("/")[0]
     api = _api(world.analyst)
     sites: dict[str, object] = {
         "api.detail": api.get(f"/api/pentest/scans/{scan.uuid}/").content,
@@ -302,12 +284,14 @@ def _shown_sites(world, scan) -> dict[str, object]:
         ).render(Context({"scan": scan})),
     }
     if scan.status == PentestScan.STATUS_COMPLETED:
-        sites["api.pdf"] = _pdf_texts(api.get(f"/api/pentest/scans/{scan.uuid}/pdf/").content)
-        sites["report.reportlab"] = _pdf_texts(render_scan_pdf_bytes(scan))
+        sites["api.pdf"] = pdf_texts(api.get(f"/api/pentest/scans/{scan.uuid}/pdf/").content, marker=host)
+        rendered = render_scan_pdf_bytes(scan)
+        assert PRODUCERS[world.exporter] in read_pdf(rendered).producer, "the other exporter made the report"
+        sites["report.pdf"] = pdf_texts(rendered, marker=host)
         sites["report.mythos"] = _mythos_html(scan, {"client": "Client Q3"})
         if scan.pdf_file:
             with scan.pdf_file.open("rb") as stored:
-                sites["media.pdf"] = _pdf_texts(stored.read())
+                sites["media.pdf"] = pdf_texts(stored.read(), marker=host)
     admin = Client()
     admin.force_login(world.admin)
     for name, url in (("admin.changelist", reverse("admin:pentest_pentestscan_changelist")),
@@ -316,9 +300,8 @@ def _shown_sites(world, scan) -> dict[str, object]:
         assert page.status_code == 200, (name, page.status_code)
         sites[name] = page.content
     # The walk is not vacuous: each site that names the target shows it, as shown.
-    host = scan.target_shown.split("@")[-1].split("/")[0]
     for name in ("api.detail", "api.list", "str(scan)", "template.scan_report", "admin.changelist",
-                 "admin.change", "report.mythos", "report.reportlab", "api.pdf", "media.pdf"):
+                 "admin.change", "report.mythos", "report.pdf", "api.pdf", "media.pdf"):
         if name in sites:
             seen = sites[name]
             text = seen.decode("utf-8", "replace") if isinstance(seen, bytes) else "".join(map(str, seen)) \
@@ -332,7 +315,8 @@ def _mythos_html(scan, context) -> list[str]:
     imported for it is taken out again, so no later test renders through the stub."""
     weasy = _Weasy()
     name = "pentest.report_mythos"
-    before_module, before_weasy = sys.modules.get(name), sys.modules.get("weasyprint")
+    absent = object()  # not None: a blocked import is a None in sys.modules, and is put back
+    before_module, before_weasy = sys.modules.get(name, absent), sys.modules.get("weasyprint", absent)
     sys.modules["weasyprint"] = weasy.module
     sys.modules.pop(name, None)
     try:
@@ -340,9 +324,9 @@ def _mythos_html(scan, context) -> list[str]:
     finally:
         sys.modules.pop(name, None)
         sys.modules.pop("weasyprint", None)
-        if before_module is not None:
+        if before_module is not absent:
             sys.modules[name] = before_module
-        if before_weasy is not None:
+        if before_weasy is not absent:
             sys.modules["weasyprint"] = before_weasy
     return weasy.docs
 
@@ -363,7 +347,7 @@ def _everything_else(world) -> dict[str, object]:
         sites[f"mail[{i}].body"] = message.body
         sites[f"mail[{i}].message"] = message.message().as_string()
         for j, (_name, content, _type) in enumerate(message.attachments):
-            sites[f"mail[{i}].attachment[{j}]"] = _pdf_texts(content)
+            sites[f"mail[{i}].attachment[{j}]"] = pdf_texts(content, marker=".invalid")
     for model in apps.get_models():
         rows = model.objects.values()
         if model is PentestScan:
@@ -373,7 +357,7 @@ def _everything_else(world) -> dict[str, object]:
 
 
 def _found(sites: dict[str, object], keys: dict[str, str]) -> list[tuple[str, str, str, str]]:
-    needles = Needles(keys)
+    needles = Needles(keys, uppercased(keys))
     hits = []
     for site, document in sites.items():
         if isinstance(document, (bytes, bytearray)):

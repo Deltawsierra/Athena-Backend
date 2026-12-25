@@ -2462,7 +2462,11 @@ with a credentialed proxy in the environment, and a route that raises; and then
 searches every sink whole, in every encoding (the engines' search, Athena-Engine
 #76): every API answer, receipt and pack, the PDFs, e-mail, every record of every
 logger at every level with stdout and stderr, every row of every model, every file
-under `MEDIA_ROOT`, every span, and every management command's output. A route,
+under `MEDIA_ROOT`, every span, and every management command's output. A PDF is
+searched in the text it shows, read through its own fonts' maps (`tests/pdf_text.py`),
+and one that cannot be read fails the search. The whole run is made once with
+WeasyPrint, which production's reports are made with, and once with ReportLab; where
+WeasyPrint is not installed, each of its tests is skipped and says so. A route,
 model, management command, file writer, log configuration or span attribute it
 does not classify fails it, so a new sink cannot ship unchecked. What a tenant
 sends is the record itself in most of those places; where it is found is printed
