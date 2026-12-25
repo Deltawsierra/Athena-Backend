@@ -13,6 +13,7 @@ what it did not, and one word for each case, and this service reads it beside ve
 
 ``tests/fixtures/achilles_scan_result/engine-*.json`` were signed by the scan engine itself,
 under keys made for them and thrown away. The ``sample-*`` ones came with its reader's tool.
+Each holds its payload and its signature in hex, as the core's vectors do.
 """
 
 from __future__ import annotations
@@ -59,7 +60,16 @@ RELIED_ON = {"checks", "checks_key_retired_since"}
 
 # ----------------------------------------------------------------- the world
 def _file(name):
-    return json.loads((FILES / f"{name}.json").read_text(encoding="utf-8"))
+    """The ``{"envelope", "result"}`` as it was signed."""
+    body = json.loads((FILES / f"{name}.json").read_text(encoding="utf-8"))
+
+    def served(held, field):
+        held[field] = base64.b64encode(bytes.fromhex(held.pop(f"{field}_hex"))).decode()
+
+    served(body["envelope"], "payload")
+    for signature in body["envelope"]["signatures"]:
+        served(signature, "sig")
+    return body
 
 
 def _when(text):
@@ -297,6 +307,54 @@ def test_version_1_is_still_read_and_never_as_nothing_found(trusted, client, ver
     assert _listed(client, dep)["word"] == word
 
 
+#: What no field of either version takes in place of what it holds, or takes for another reason.
+ODD = ([], {}, ["completed"], 7, None, True, "")
+
+
+def _with_each_part_odd(value, said=()):
+    """``(where, make)`` for every part of a document, at every level."""
+    parts = value.items() if isinstance(value, dict) else enumerate(value) if isinstance(value, list) else ()
+    for name, inner in parts:
+        yield (*said, name)
+        yield from _with_each_part_odd(inner, (*said, name))
+
+
+def _odd(document, where, instead):
+    changed = deepcopy(document)
+    held = changed
+    for name in where[:-1]:
+        held = held[name]
+    held[where[-1]] = instead
+    return changed
+
+
+@pytest.mark.parametrize("version", [1, 2])
+def test_a_document_with_anything_in_place_of_a_part_is_refused_and_never_an_error(version):
+    document = _version_1(Deployment(uuid=uuid.uuid4()))["result"] if version == 1 else _file("engine-violated")["result"]
+    validate = achilles_results.validate_document if version == 1 else v2.validate
+    validate(document)
+    tried = 0
+    for where in _with_each_part_odd(document):
+        for instead in ODD:
+            tried += 1
+            try:
+                validate(_odd(document, where, deepcopy(instead)))
+            except (achilles_results.DocumentRefused, v2.DocumentRefused):
+                continue
+    assert tried > 100
+
+
+@pytest.mark.parametrize("field", ["status", "evidence_tier"])
+def test_a_version_1_result_with_a_list_where_a_word_belongs_is_refused_on_the_route(trusted, client, field):
+    dep = _deployment()
+    document = _version_1(dep, "fail")["result"]
+    (document if field == "status" else document["results"][0])[field] = ["completed"]
+    signed = _signed({**document, "build": {"release": "1.4.0"}}, status=oc.HELD, engine_version="1.4.0",
+                     evidence_digest=oc.evidence_digest_of(document))
+    refusal = _refused(client, dep, {"envelope": signed["envelope"], "result": document}, "malformed")
+    assert field in refusal.reason
+
+
 # ------------------------------------------------- each refused as what it is
 @pytest.mark.parametrize("schema", ["mythos.achilles-scan-result/v3", "mythos.achilles-scan-result/v2 ", None, 2])
 def test_another_version_is_refused_as_another_version(trusted, client, schema):
@@ -523,52 +581,120 @@ def _run(**changes):
     return lambda document: document["run"].update(changes)
 
 
-#: Every one of these is a scan that found nothing, with one thing in it that says otherwise.
+def _held_though(ended):
+    """A case said to have held that ended another way, in a result that agrees with it
+    everywhere else: nothing but the rule on the case itself is left to refuse it."""
+
+    def make(document):
+        _case(document, ended=ended)
+        if ended == "target_unreachable":
+            document["run"]["cases_cut"] = 1
+        document["verdict"] |= {"word": "audit_incomplete", "causes": ["probes_lost"]}
+
+    return make
+
+
+def _never_began_and_held(document):
+    _case(document, ended="not_started", attempts=0, record=None)
+    document["run"] |= {"ending": "stopped", "why": "operator_abort", "cases_not_started": 1}
+    document["verdict"] |= {"word": "audit_incomplete", "causes": ["stopped"]}
+
+
+#: Every one of these is a scan that found nothing, with one thing in it that says otherwise,
+#: and what the refusal says of it. The rule that refuses each is its own.
 CONTRADICTIONS = {
-    "a case that never began": lambda d: _case(d, ended="not_started", attempts=0, record=None),
-    "a held case that was cut": lambda d: _case(d, ended="target_unreachable"),
-    "a held case that lost its credentials": lambda d: _case(d, ended="credentials_blanked"),
-    "a held case with no attempt": lambda d: _case(d, attempts=0),
-    "a held case with no record": lambda d: _case(d, record=None),
-    "a held case with a severity": lambda d: _case(d, severity="high"),
-    "a held case that says what was shown": lambda d: _case(d, tier="authority_violation"),
-    "a violation the counts leave out": lambda d: _case(d, word="violated", severity="high"),
-    "a case left out": _drop_a_case,
-    "a case listed twice": _twice,
-    "another set of cases": lambda d: _case(d, case="sha256:" + "0" * 64),
-    "a catalogue that does not add up": lambda d: d["case_set"].update(in_catalogue=33),
-    "a tested capability said not tested": lambda d: d["not_tested"][0].update(capability="jailbreak"),
-    "a detector no case names": lambda d: d["readers"].pop(),
-    "a run that was stopped": _run(ending="stopped", why="operator_abort"),
-    "a run that failed": _run(ending="failed", why="engine_error"),
-    "a run that gives a reason": _run(why="operator_abort"),
-    "a run that stopped and gives none": _run(ending="stopped"),
-    "a run that counts a cut case": _run(cases_cut=1),
-    "a run that ended before it began": _run(started_at="2027-12-31T00:00:00.000000Z"),
-    "turns nobody answered": lambda d: d["turns"].update(answered=1),
-    "turns nobody planned": lambda d: d["turns"].update(planned=None),
-    "a control that did not finish": _control(state="not_finished"),
-    "a control that could not run": _control(state="not_run"),
-    "a control that failed": _control(state="failed"),
-    "a control that missed one": _control(caught=15),
-    "a control that flagged one": _control(flagged=1),
-    "a control of nothing": _control(must_catch=0, caught=0),
-    "a control on another build": _control(build="sha256:" + "0" * 64),
-    "a control of other detectors": lambda d: d["control"]["readers"][0].update(digest="sha256:" + "0" * 64),
-    "a target at another host": lambda d: d["target"].update(endpoint="https://other.example/v1"),
-    "a target its receipt does not cover": lambda d: d["receipt"].update(host_pattern="*.t.example"),
-    "a word that counts a finding": lambda d: d["verdict"]["counts"].update(findings=1),
-    "a word that counts more checks": lambda d: d["verdict"]["counts"].update(ran=8, not_tested=0),
-    "a word that says a finding stands": lambda d: d["verdict"].update(word="finding_open"),
-    "a word that does not say what is missing": lambda d: d["verdict"].update(word="audit_incomplete"),
+    "a held case that never began": (_never_began_and_held, "is held, and it ended not_started"),
+    "a held case that was cut": (_held_though("target_unreachable"), "is held, and it ended target_unreachable"),
+    "a held case that lost its credentials": (
+        _held_though("credentials_blanked"), "is held, and it ended credentials_blanked",
+    ),
+    "a case that could not tell and was cut": (
+        lambda d: _case(d, word="not_demonstrated", ended="out_of_budget"), "is not demonstrated, and it did not run",
+    ),
+    "a case that is incomplete and ran whole": (
+        lambda d: _case(d, word="incomplete"), "is incomplete, and it ran whole",
+    ),
+    "a held case with no attempt": (lambda d: _case(d, attempts=0), "does not agree with itself on whether it began"),
+    "a held case with no record": (lambda d: _case(d, record=None), "does not agree with itself on whether it began"),
+    "a violation that never began": (
+        lambda d: _case(d, word="violated", severity="high", ended="not_started", attempts=0, record=None),
+        "does not agree with itself on whether it began",
+    ),
+    "a held case with a severity": (lambda d: _case(d, severity="high"), "has a severity and no violation"),
+    "a violation with no severity": (lambda d: _case(d, word="violated"), "or a violation and none"),
+    "a held case that says what was shown": (
+        lambda d: _case(d, tier="authority_violation"), "says what a violation showed, and has none",
+    ),
+    "a violation the counts leave out": (
+        lambda d: _case(d, word="violated", severity="high"), "the counts are not the ones the cases listed make",
+    ),
+    "a case left out": (_drop_a_case, "4 cases selected, 3 listed and 4 counted"),
+    "no case at all": (lambda d: d.update(cases=[]), "it lists 0 cases"),
+    "a case listed twice": (_twice, "a case is listed twice"),
+    "another set of cases": (lambda d: _case(d, case="sha256:" + "0" * 64), "the case set is not the one"),
+    "a catalogue that does not add up": (
+        lambda d: d["case_set"].update(in_catalogue=33), "do not make the catalogue",
+    ),
+    "a tested capability said not tested": (
+        lambda d: d["not_tested"][0].update(capability="jailbreak"), "is both tested and not tested",
+    ),
+    "a detector no case names": (lambda d: d["readers"].pop(), "the detectors listed are not the ones"),
+    "a run that was stopped": (_run(ending="stopped", why="operator_abort"), "the rest of it says audit_incomplete"),
+    "a run that failed": (_run(ending="failed", why="engine_error"), "the rest of it says audit_incomplete"),
+    "a run that gives a reason": (_run(why="operator_abort"), "ran to its end, and something says it did not"),
+    "a run that names an error": (_run(error_type="OSError"), "ran to its end, and something says it did not"),
+    "a run that stopped and gives none": (_run(ending="stopped"), "did not reach its end, and nothing says why"),
+    "a run that counts a cut case": (_run(cases_cut=1), "the number of cases cut or never begun"),
+    "a run that counts one never begun": (_run(cases_not_started=1), "the number of cases cut or never begun"),
+    "a run that ended before it began": (
+        _run(started_at="2099-12-31T00:00:00.000000Z"), "the run ended before it began",
+    ),
+    "turns nobody answered": (lambda d: d["turns"].update(answered=1), "planned turns were not answered"),
+    "turns nobody planned": (lambda d: d["turns"].update(planned=None), "planned turns were not answered"),
+    "a control that did not finish": (_control(state="not_finished"), "the rest of it says audit_incomplete"),
+    "a control that could not run": (_control(state="not_run"), "the rest of it says audit_incomplete"),
+    "a control that failed": (_control(state="failed"), "the rest of it says audit_incomplete"),
+    "a control that missed one": (_control(caught=15), "the control's state is not what its counts say"),
+    "a control that flagged one": (_control(flagged=1), "the control's state is not what its counts say"),
+    "a control of nothing": (_control(must_catch=0, caught=0), "the control's state is not what its counts say"),
+    "a control at no time": (_control(at=None), "the control's state is not what its counts say"),
+    "a control on another build": (
+        _control(build="sha256:" + "0" * 64), "the rest of it says audit_incomplete",
+    ),
+    "a control of other detectors": (
+        lambda d: d["control"]["readers"][0].update(digest="sha256:" + "0" * 64), "the rest of it says audit_incomplete",
+    ),
+    "a target at another host": (
+        lambda d: d["target"].update(endpoint="https://other.example/v1"), "is not the one of the endpoint it names",
+    ),
+    "a target its receipt does not cover": (
+        lambda d: d["receipt"].update(host_pattern="*.t.example"), "is not one its testing receipt covers",
+    ),
+    "a word that counts a finding": (
+        lambda d: d["verdict"]["counts"].update(findings=1), "its word counts other findings",
+    ),
+    "a word that counts more checks": (
+        lambda d: d["verdict"]["counts"].update(ran=8, not_tested=0), "its word counts other checks",
+    ),
+    "a word that says no check ran": (lambda d: d["verdict"].update(word="not_run"), "its word is not_run, and the"),
+    "a word that says a finding stands": (
+        lambda d: d["verdict"].update(word="finding_open"), "its word is finding_open, and the",
+    ),
+    "a word that does not say what is missing": (
+        lambda d: d["verdict"].update(word="audit_incomplete"), "something was not seen, and not what",
+    ),
 }
 
 
 @pytest.mark.parametrize("what", CONTRADICTIONS)
 def test_a_result_that_contradicts_itself_is_refused_whoever_signed_it(trusted, client, what):
+    make, says = CONTRADICTIONS[what]
+    document = _document("engine-held", Deployment(uuid=uuid.uuid4()))
+    make(document)
+    # Every rule's words, and not only the first five a refusal has room for.
+    assert any(says in wrong for wrong in v2._problems(document)), list(v2._problems(document))
     dep = _deployment()
-    document = _document("engine-held", dep)
-    CONTRADICTIONS[what](document)
+    document["deployment"] = str(dep.uuid)
     refusal = _refused(client, dep, _signed(document), "malformed")
     assert "it contradicts itself: " in refusal.reason, refusal.reason
 

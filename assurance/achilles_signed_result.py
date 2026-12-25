@@ -359,16 +359,13 @@ def _problems(document: Mapping[str, Any]) -> Iterator[str]:
 def _word_problems(document: Mapping[str, Any]) -> Iterator[str]:
     verdict = document["verdict"]
     word, gap = worked_out(document)
-    # The less favourable of the two words is the one a reader shows. A document whose own
-    # word reads better than what is in it says two things, and is not shown at all.
-    if scan_verdict.less_favourable(word, verdict["word"]) != verdict["word"]:
-        yield f"its word is {verdict['word']}, and the rest of it says {word}"
     says_gap = scan_verdict.AUDIT_INCOMPLETE in (verdict["word"], *verdict["also"])
-    if document["counts"][oc.VIOLATED] and verdict["word"] != scan_verdict.FINDING_OPEN:
-        yield "its word leaves out a violation"
-    if verdict["word"] == scan_verdict.FINDING_OPEN and not document["counts"][oc.VIOLATED]:
-        yield "its word says a finding stands, and no case shows a violation"
-    if gap and not says_gap:
+    # The engine knows of things missing that are not in the document. So its word may say
+    # something was not seen where the rest shows nothing missing, and never the reverse.
+    says_more = (verdict["word"], word) == (scan_verdict.AUDIT_INCOMPLETE, scan_verdict.NO_FINDING_IN_CHECKS_RUN)
+    if verdict["word"] != word and not says_more:
+        yield f"its word is {verdict['word']}, and the rest of it says {word}"
+    elif gap and not says_gap:
         yield "its word leaves out that something was not seen"
     if says_gap and not verdict["causes"]:
         yield "its word says something was not seen, and not what"

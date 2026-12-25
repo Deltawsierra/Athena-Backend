@@ -311,7 +311,7 @@ def _validate_result(result: Any, where: str) -> None:
     if verdict != FAIL and severity != SEVERITY_INFO:
         raise DocumentRefused(f"{where} is a {verdict} with a severity: only a fail carries one")
     tier = result["evidence_tier"]
-    if tier is not None and tier not in TIERS:
+    if tier is not None and (not isinstance(tier, str) or tier not in TIERS):
         raise DocumentRefused(f"{where}.evidence_tier is null or one of {sorted(TIERS)}")
     if tier is not None and verdict != FAIL:
         raise DocumentRefused(f"{where} is a {verdict} with an evidence tier: only a fail establishes one")
@@ -347,7 +347,7 @@ def validate_document(document: Any) -> dict[str, Any]:
     _token(document["release"], "release")
     if not isinstance(document["observed_at"], str) or not _INSTANT.match(document["observed_at"]):
         raise DocumentRefused("observed_at is YYYY-MM-DDTHH:MM:SS.ffffffZ")
-    if document["status"] not in {"completed", "aborted", "failed"}:
+    if document["status"] not in ("completed", "aborted", "failed"):
         raise DocumentRefused("status is completed, aborted or failed")
     pack = document["evidence_pack"]
     if not isinstance(pack, dict) or set(pack) != PACK_FIELDS:
