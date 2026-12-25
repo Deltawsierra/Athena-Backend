@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import json
+import string
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -18,14 +19,16 @@ READ, REFRESH, SIGN_OUT = "/api/failsafe/audit/", "/api/token/refresh/", "/api/t
 
 @pytest.fixture
 def person():
-    return get_user_model().objects.create_user(username="token-reader", password="pw", role="admin")
+    return get_user_model().objects.create_user(
+        username="token-reader", password="pw", role="admin"  # pragma: allowlist secret
+    )
 
 
 @pytest.mark.parametrize("taken", [REFRESH, SIGN_OUT], ids=["spent", "signed out"])
 def test_a_token_that_is_spent_or_revoked_is_so_in_every_spelling(person, taken):
     """One token can be written in more than one way: padded, or with the bits of its last
     character that no byte uses turned over. It is known by its id, so each is the same token."""
-    alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_"
+    alphabet = string.ascii_uppercase + string.ascii_lowercase + string.digits + "-_"
     refresh = str(RefreshToken.for_user(person))
     assert APIClient().post(taken, {"refresh": refresh}, format="json").status_code in (200, 204, 205)
     for again in (refresh, f"{refresh}=", refresh[:-1] + alphabet[alphabet.index(refresh[-1]) ^ 1]):
