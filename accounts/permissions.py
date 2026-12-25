@@ -32,19 +32,3 @@ class IsAdminOrAnalyst(IsAuthenticatedWithRole):
             super().has_permission(request, view)
             and (request.user.is_admin or request.user.is_analyst)
         )
-
-
-class IsAnyRole(IsAuthenticatedWithRole):
-    """
-    Any authenticated user holding a role this system recognises.
-
-    This used to add nothing to its base class, whose only extra test was that
-    the user has a `role` attribute at all, which is always true. A blank or
-    misspelled role passed it.
-    """
-
-    def has_permission(self, request, view):
-        if not super().has_permission(request, view):
-            return False
-        return request.user.role in request.user.Roles.values
-
