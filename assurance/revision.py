@@ -309,16 +309,17 @@ def in_force_of(decision, revision, logged_revision, logged_decision) -> tuple[s
     return decision, revision
 
 
-def logged_head() -> dict:
+def logged_head(deployment: str = "pk") -> dict:
     """The head of each deployment's transition log, as annotations to read WITH
-    the row: ``logged_revision`` and ``logged_decision``.
+    the row: ``logged_revision`` and ``logged_decision``. ``deployment``: the column of
+    the rows read that names the deployment, where they are another table's.
 
     In the statement that reads the row, so the two are one moment: read apart, a
     transition committed between them makes a current row look behind its log. And
     in a list's one query, so reconciling every row the list publishes does not
     cost a query per row to ask whether it is behind.
     """
-    latest = DecisionTransition.objects.filter(deployment_id=OuterRef("pk")).order_by("-revision")
+    latest = DecisionTransition.objects.filter(deployment_id=OuterRef(deployment)).order_by("-revision")
     return {
         "logged_revision": Subquery(latest.values("revision")[:1]),
         "logged_decision": Subquery(latest.values("to_decision")[:1]),
@@ -336,6 +337,19 @@ def published_decision(pk) -> tuple[str | None, int] | None:
         .first()
     )
     return None if row is None else in_force_of(*row)
+
+
+def deployment_in_force(pk) -> Deployment | None:
+    """Deployment ``pk`` as an instance that holds the decision IN FORCE and its revision,
+    and not the bare columns of a row that may stand behind its log: the row and the head
+    of its log in ONE statement, no lock, no write. ``None`` for no such deployment. For a
+    reader that hands the instance on; ``Deployment.save`` writes neither column back."""
+    deployment = Deployment.objects.annotate(**logged_head()).filter(pk=pk).first()
+    if deployment is not None:
+        deployment.decision, deployment.decision_revision = in_force_of(
+            deployment.decision, deployment.decision_revision, deployment.logged_revision, deployment.logged_decision
+        )
+    return deployment
 
 
 #: ``logged_revision`` was not read with this instance.
