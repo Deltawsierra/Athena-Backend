@@ -3213,6 +3213,9 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
             authority_chain_records.chain_detail_payload(found, cited[found.row.pk], receipts.get(found.row.pk, ()))
         )
 
+    #: An outcome's id, as every signed outcome is given one.
+    _OUTCOME_ID = re.compile(r"[0-9a-f]{32}")
+
     @action(
         detail=True,
         methods=["get"],
@@ -3241,7 +3244,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
                 },
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        if not authority_chain_records.OUTCOME_ID.fullmatch(outcome or ""):
+        if not self._OUTCOME_ID.fullmatch(outcome or ""):
             return Response(
                 {"error": "an outcome's id is 32 lowercase hex digits", "code": "bad_outcome_id"},
                 status=status.HTTP_400_BAD_REQUEST,

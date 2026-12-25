@@ -31,7 +31,6 @@ authority nobody recorded, and that reads unproven (the owner's decision of 7 Oc
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
 
 from django.db.models import Q
@@ -521,10 +520,6 @@ def read_chains(
         )
         for row in rows
     ]
-
-
-#: An outcome's id, as every signed outcome is given one: 32 lowercase hex digits.
-OUTCOME_ID = re.compile(r"[0-9a-f]{32}")
 
 
 def _records_the_effect(deployment, outcome_id: str) -> bool:
