@@ -276,7 +276,6 @@ def test_a_version_recorded_before_the_column_reads_not_recorded_and_is_never_ba
         [ApprovedWorkflow(deployment=dep, slug="refund", name="Refund", description="d1", approved_by=alice)]
     )
     workflow = ApprovedWorkflow.objects.get(deployment=dep, slug="refund")
-    head = MigrationExecutor(connection).loader.graph.leaf_nodes("assurance")[0]
     try:
         _migrate(_BEFORE)
         assert "declared_by_id" not in _columns()
@@ -289,7 +288,10 @@ def test_a_version_recorded_before_the_column_reads_not_recorded_and_is_never_ba
         _migrate(_AFTER)
         assert "declared_by_id" in _columns()
     finally:
-        _migrate(head)
+        # Every app's newest migration, not this one's alone: another app's table that
+        # depends on this one went with the way back.
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
     (before,) = ApprovalVersion.objects.filter(deployment=dep)
     # Not alice, though she is the approval's approver: who moved it to this version is

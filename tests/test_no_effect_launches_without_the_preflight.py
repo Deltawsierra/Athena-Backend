@@ -116,6 +116,7 @@ EFFECTS = {
     ("deployment-economics-portfolio-groups", "POST"): _RECORD,
     ("deployment-legal-obligations", "POST"): _RECORD,
     ("deployment-legal-obligation-supersede", "POST"): _RECORD,
+    ("claims-file-versions", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,
     ("deployment-record-bom-drift", "POST"): _RECORD,
     ("finding-detail", "PUT"): _RECORD,

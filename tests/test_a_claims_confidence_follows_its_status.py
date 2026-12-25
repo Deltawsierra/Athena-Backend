@@ -454,12 +454,14 @@ def test_migration_0048_recomputes_every_believed_claims_confidence_and_leaves_h
     }
     # Forward to 0048 itself, as the 0047 test does to 0047: a later migration
     # moving the leaf does not change what this one is tested against.
-    head = MigrationExecutor(connection).loader.graph.leaf_nodes("assurance")[0]
     try:
         _migrate(_BEFORE_0048)
         _migrate(("assurance", "0048_claim_confidence_follows_its_status"))
     finally:
-        _migrate(head)
+        # Every app's newest migration, not this one's alone: another app's table that
+        # depends on this one went with the way back.
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
 
     read = {name: AssuranceClaim.objects.get(pk=row.pk) for name, row in rows.items()}
     assert read["person-supported"].confidence == strong

@@ -1990,6 +1990,11 @@ ROUTES.update(
         "deployment-legal-obligations": _READ,
         "deployment-legal-obligation": _READ,
         "deployment-legal-obligation-supersede": _READ,
+        # The claims files: a version and the state it reads in, served to an admin.
+        "claims-file-current": _READ,
+        "claims-file-version": _READ,
+        "claims-file-versions": _DOCS + "records a signed claims file; answers its subject, version and digest, "
+        "or a refusal's codes, and claims-file-version reads the row",
         # The review and override routes a signed receipt needs (spec, section 35): a
         # scenario version's reviews and its overrides read; an approval and a
         # revocation answer the override they moved, as the overrides route reads it.
@@ -2110,6 +2115,10 @@ def _readable_urls(world):
             options = [{"cmd_uuid": str(c.uuid)} for c in FailsafeCommand.objects.all()[:3]]
         elif name == "accounts:user-detail":
             options = [{"pk": world.admin.pk}]
+        elif name == "claims-file-current":
+            options = [{"subject": "product"}]
+        elif name == "claims-file-version":
+            options = [{"subject": "product", "version": 1}]
         kwargs_by_route[name] = options
     for name, options in sorted(kwargs_by_route.items()):
         for kwargs in options:
@@ -2290,7 +2299,7 @@ def _python_files(*roots: Path):
             yield path
 
 
-_APPS = ("accounts", "ai_engine", "assurance", "audit", "detection", "failsafe", "idempotency", "pentest",
+_APPS = ("accounts", "ai_engine", "assurance", "audit", "claimsfile", "detection", "failsafe", "idempotency", "pentest",
          "safety", "config", "tools")
 
 #: Every management command, and the sink its output is.
@@ -2312,6 +2321,9 @@ COMMANDS: dict[str, str] = {
     "raise_source_trust": "commands",
     "fetch_financial_source": "commands",
     "check_financial_assurance": "commands",
+    # Prints the subject, version and digest it recorded, or a refusal's codes and
+    # sentences, which repeat no text of the file.
+    "record_claims_file": "commands: records a signed claims file; prints its subject, version and digest, or why not",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
     # Review round 1 of #169 (spec, section 35.9): binds rows recorded before the row
     # key; prints counts only.

@@ -46,3 +46,20 @@ urlpatterns = [
 # (500)" that names nothing. A stop, and anything it cannot place, keeps Django's
 # own 500 unchanged; it runs only after a view has raised (safety.degraded).
 handler500 = "safety.degraded.server_error"
+
+# The record of signed claims files. A fault in that app leaves its routes unserved and
+# every other route, the stops among them, served.
+try:
+    from django.urls import include as _include_claims
+    from django.urls import path as _path_claims
+
+    urlpatterns = [
+        *urlpatterns,
+        _path_claims("api/claims-files/", _include_claims("claimsfile.urls")),
+    ]
+except Exception:  # noqa: BLE001 - never raised into the configuration every stop is served by
+    import logging as _logging_claims
+
+    _logging_claims.getLogger(__name__).exception(
+        "The claims-file routes could not be included; they are not served"
+    )

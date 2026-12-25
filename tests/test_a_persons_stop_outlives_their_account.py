@@ -156,7 +156,6 @@ def test_the_snapshot_migration_names_every_persons_event_whose_account_is_there
     gone_event = apply_claim_transition(claim, Status.REVOKED, actor=gone, note="gone's withdrawal")
     machine_event = claim.events.order_by("pk").first()
     assert machine_event.actor_id is None
-    head = MigrationExecutor(connection).loader.graph.leaf_nodes("assurance")[0]
     try:
         _migrate(_BEFORE)
         assert not {"by_person", "actor_username", "carried_from_id"} & _columns()
@@ -176,7 +175,10 @@ def test_the_snapshot_migration_names_every_persons_event_whose_account_is_there
         assert (gone_event.by_person, gone_event.actor_username) == (False, "")
         assert (machine_event.by_person, machine_event.actor_username) == (False, "")
     finally:
-        _migrate(head)
+        # Every app's newest migration, not this one's alone: another app's table that
+        # depends on this one went with the way back.
+        executor = MigrationExecutor(connection)
+        executor.migrate(executor.loader.graph.leaf_nodes())
     assert "by_person" in _columns()
 
 

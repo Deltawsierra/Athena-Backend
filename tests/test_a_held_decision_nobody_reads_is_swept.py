@@ -240,7 +240,8 @@ def test_the_sweep_is_called_from_its_command_alone():
     product is the management command (an AST walk of every module but the tests)."""
     callers = []
     # The application packages only: no settings module is read, and config/ is not walked.
-    packages = ("accounts", "ai_engine", "assurance", "audit", "detection", "failsafe", "idempotency", "pentest", "safety")
+    packages = ("accounts", "ai_engine", "assurance", "audit", "claimsfile", "detection", "failsafe", "idempotency",
+                "pentest", "safety")
     for path in (p for package in packages for p in sorted((REPO / package).rglob("*.py"))):
         parts = path.relative_to(REPO).parts
         if "migrations" in parts or "settings" in path.name.lower():

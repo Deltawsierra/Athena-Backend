@@ -71,8 +71,8 @@ REPO = Path(__file__).resolve().parent.parent
 VECTORS = Path(__file__).resolve().parent / "vectors" / "acceptance-reopen-v1.json"
 #: Byte for byte Mythos-Core's tests/vectors/acceptance-reopen-v1.json at the pin.
 VECTOR_SHA256 = "5f94793c8369d2a6c06d5362b7fea23ea411fcf89fa969fb290b2e376a6a9955"
-#: The core's main on 1 Dec 2026: the merge of #93, which carries #84 to #93 (#85 among them).
-PIN = "13d721cb124087c8868f21d6de09ee58d032ed74"
+#: The core's main on 24 Dec 2026: the merge of #98, which carries #84 to #98 (#85 among them).
+PIN = "4b069d79b5dc6bcc334e799d577a7d5a1bbf5d35"
 RECEIPT_VECTORS = Path(__file__).resolve().parent / "vectors" / "recovery-receipt-v1.json"
 #: The words no recovery receipt says, and so nothing here.
 REASSURANCE = {"clean", "resolved", "secure", "safe"}
@@ -609,8 +609,8 @@ def test_the_verified_field_set_is_the_cores_public_one_and_never_its_alias(monk
 
 #: The first-party packages, every module of which is read below (settings files never).
 _PACKAGES = (
-    "accounts", "ai_engine", "assurance", "audit", "config", "deployment", "detection", "failsafe", "idempotency",
-    "pentest", "safety", "tools",
+    "accounts", "ai_engine", "assurance", "audit", "claimsfile", "config", "deployment", "detection", "failsafe",
+    "idempotency", "pentest", "safety", "tools",
 )
 
 
