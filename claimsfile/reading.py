@@ -48,6 +48,7 @@ class NotRead:
     fallen: Sequence[str] = ()
     projection_of: str | None = None
     entries_withheld: int = 0
+    way_out: str | None = None
 
 
 def _unreadable(reason: str, digest: str | None = None):

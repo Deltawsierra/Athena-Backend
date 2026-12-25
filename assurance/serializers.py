@@ -562,6 +562,24 @@ class DataBoundarySerializer(serializers.ModelSerializer):
         return seen
 
 
+class RefusedInPlace(serializers.ListSerializer):
+    """A list a route takes, refused with one entry for each item that was sent, ``{}`` for an
+    item with nothing wrong: what callers of these routes read since they were written.
+
+    From release 3.18 the framework answers with the wrong items alone, keyed by position.
+    Its switch back leaves with 3.20, so the shape is held here."""
+
+    def to_internal_value(self, data):
+        try:
+            return super().to_internal_value(data)
+        except serializers.ValidationError as refused:
+            wrong = refused.detail
+            if not isinstance(wrong, dict) or not all(isinstance(place, int) for place in wrong):
+                raise
+            sent = len(data) if isinstance(data, list) else max(wrong) + 1
+            raise serializers.ValidationError([wrong.get(place, {}) for place in range(sent)]) from None
+
+
 class DeclaredComponentSerializer(serializers.ModelSerializer):
     """One component the customer declares their AI system is built from (SPINE
     Stage 3). The write shape is the declaration; ``uuid`` and the kind label are
@@ -570,6 +588,7 @@ class DeclaredComponentSerializer(serializers.ModelSerializer):
     kind_label = serializers.CharField(source="get_kind_display", read_only=True)
 
     class Meta:
+        list_serializer_class = RefusedInPlace
         model = DeclaredComponent
         fields = ["uuid", "kind", "kind_label", "name", "identifier", "provider_name", "note"]
         read_only_fields = ["uuid", "kind_label"]
@@ -586,6 +605,9 @@ class ToolApprovalSerializer(serializers.Serializer):
     registration's ``(kind, identifier)`` and, optionally, the contract digest the
     approver looked at (:func:`assurance.tool_contract.approve_workflow_tools`
     refuses one that is not the contract in force)."""
+
+    class Meta:
+        list_serializer_class = RefusedInPlace
 
     kind = serializers.ChoiceField(
         choices=[Asset.Kind.TOOL, Asset.Kind.MCP_SERVER, Asset.Kind.SKILL]
@@ -633,6 +655,7 @@ class ApprovedWorkflowSerializer(serializers.ModelSerializer):
     tools = ToolApprovalSerializer(many=True, required=False, write_only=True)
 
     class Meta:
+        list_serializer_class = RefusedInPlace
         model = ApprovedWorkflow
         fields = [
             "uuid",
@@ -770,6 +793,7 @@ class WorkflowChainOutcomeSerializer(serializers.ModelSerializer):
     effect_reading = serializers.SerializerMethodField()
 
     class Meta:
+        list_serializer_class = RefusedInPlace
         model = WorkflowChainOutcome
         fields = [
             "uuid",
@@ -910,6 +934,9 @@ class AuthorityChainSerializer(serializers.Serializer):
     engine signed it -- ``envelope``, a signed outcome whose evidence digest is the
     chain's own digest -- and that is decided from the signature, never typed in.
     """
+
+    class Meta:
+        list_serializer_class = RefusedInPlace
 
     workflow = serializers.SlugField(max_length=200)
     hops = serializers.JSONField()

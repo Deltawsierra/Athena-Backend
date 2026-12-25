@@ -1,58 +1,38 @@
-aiohappyeyeballs==2.6.1
-aiohttp==3.12.15
-aiosignal==1.4.0
 asgiref==3.9.1
-attrs==25.3.0
-beautifulsoup4==4.13.5
-Brotli==1.1.0
-certifi==2025.8.3
-cffi==1.17.1
+Brotli==1.2.1
+certifi==2026.11.20
+cffi==2.1.1
 charset-normalizer==3.4.3
-click==8.3.0
+# Only mythos-core asks for this one, with no upper bound, and it signs and checks what this
+# service records. Unnamed here, an install kept whatever version it already had, and an old
+# cffi held a new install to an old one.
+cryptography==51.0.1
 cssselect2==0.8.0
-Django==5.2.5
+Django==5.2.20
 django-cors-headers==4.7.0
-djangorestframework==3.16.1
+djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
-fonttools==4.59.1
-frozenlist==1.7.0
-idna==3.10
-joblib==1.5.2
-lxml==6.0.2
-multidict==6.6.4
-nltk==3.9.1
+fonttools==4.63.0
+idna==3.22
 numpy==2.3.3
-optional-django==0.3.0
 packaging==25.0
-pillow==11.3.0
-pipeline==0.1.0
-propcache==0.3.2
+pillow==13.0.0
 pycparser==2.22
 pydyf==0.11.0
-PyJWT==2.10.1
+PyJWT==2.15.1
 pyphen==0.17.2
 PyYAML==6.0.2
-react==4.3.0
 redis==6.4.0
-regex==2025.9.1
 reportlab==4.4.3
-requests==2.32.5
-scikit-learn==1.7.2
-scipy==1.16.2
-setuptools==80.9.0
-soupsieve==2.8
-sqlparse==0.5.3
-tailwind==3.1.5b0
-threadpoolctl==3.6.0
-tinycss2==1.4.0
+requests==2.34.2
+sqlparse==0.6.1
+tinycss2==1.5.1
 tinyhtml5==2.0.0
-tqdm==4.67.1
 typing_extensions==4.15.0
 tzdata==2025.2
 urllib3==2.8.0
-weasyprint==66.0
+weasyprint==70.0
 webencodings==0.5.1
-yarl==1.20.1
 zopfli==0.2.3.post1
 
 # The shared Mythos foundation. The failsafe control plane uses
@@ -206,8 +186,8 @@ zopfli==0.2.3.post1
 # proxy is quoted with its userinfo replaced; and tracing.span records an
 # exception that leaves it by its type alone and raises it on unchanged. The
 # core's advisories.toml registers the advisories against the HTTP client and
-# the span, and the core now requires requests>=2.32.4, which requests==2.32.5
-# here already meets. Carried, not reached: this service makes no safe_http
+# the span, and the core now requires requests>=2.32.4, which the version
+# here already met. Carried, not reached: this service makes no safe_http
 # request (pentest/views.py asks egress.check_target, which #50 does not
 # change), and assurance/observability.py records an exception by its type alone
 # itself, before it reaches the core's span. mythos_core.currency is byte for
@@ -585,8 +565,7 @@ zopfli==0.2.3.post1
 # A target URL's login no longer reaches an engine's scan row, its ledger or its log.
 # (6) approval_statement, gate_refusal, scan_verdict, witness_admission, on_time_work,
 # restore_plan, data_policy, userinfo and the stages of action_assurance.containment are
-# new. This service uses none of them: it checks no approval, reads no gate's refusal and
-# says no scan word.
+# new. This service checks no approval and reads no gate's refusal.
 # (7) The diff of src/ touches also authority/ledger.py, db.py, evidence.py,
 # failsafe/channel.py, failsafe/sign.py, failsafe/wire.py, http/safe_http.py, incident.py,
 # log.py, provenance.py, status.py, stopline/lane.py, stopline/supervise.py and tenancy.py:
@@ -605,10 +584,30 @@ zopfli==0.2.3.post1
 # patterns could need more steps together than a reader will do is refused before any is
 # run (too_much_matching). The claimsfile app reads through it and keeps no rule of its own;
 # docs/claims-file/record.md names the new code.
-# (2) A version recorded before with a pattern the core no longer takes reads unreadable,
-# and no version can follow it: the core holds the version before to the same rules.
+# (2) A version recorded before with a pattern the core no longer takes reads unreadable.
+# At this pin no version could follow it. The next pin lifts that.
 # (3) The diff of src/ touches claims_file.py alone. pinguard.py, templates/pin_bootstrap.py
 # and the vector files carried here are byte for byte what they were at 593c7ca (the core's
 # claims-file-v1.json is not carried here), so tests/pin_bootstrap.py is unchanged. The pin
 # guard stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@f52fe29b0f3c65d2d880122774fdcb901e1f2d6e
+#
+# What the pin since f52fe29 (Mythos-Core#100) adds:
+#
+# Mythos-Core#101 and #102 -- the b0b5b68 pin, the head of the core's main on 25 Dec 2026
+# (the merge of #102, a backstop for the stop line).
+# (1) mythos_core.claims_file.verify_previous_version reads the version a later one
+# replaces, held to its signature and its shape and to no rule made stricter since it was
+# signed. The claimsfile app takes the version before through it and keeps no exception of
+# its own, so no such rule can freeze a file, and an unreadable version is served with what
+# the next one has to do (WAYS_OUT).
+# (2) The core asks for requests>=2.33.0 and cryptography>=50.0.0, which the versions named
+# above meet.
+# (3) mythos_core.advisories, standards_tags, served_output, request_lanes,
+# served_connections and slow_callers are new, with two standards' data. This service uses
+# none of them at this pin.
+# (4) The diff of src/ touches also failsafe/wire.py, http/safe_http.py and stopline/: the
+# engines' paths, or words of a docstring. This service makes no safe_http request.
+# pinguard.py, templates/pin_bootstrap.py and the vector files carried here are byte for
+# byte what they were at f52fe29, so tests/pin_bootstrap.py is unchanged. The pin guard
+# stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@b0b5b68b81a2a2ab6318634c27a7af230416346a

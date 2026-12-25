@@ -226,7 +226,7 @@ def test_a_client_the_caller_names_comes_first(report):
 def test_no_inter_text_is_set_at_the_fonts_default_instance(report, css):
     """Inter is a variable font (opsz 14-32, wght 100-900) whose default instance is
     opsz 14, wght 400: 10.5pt (14 px) at the regular weight. Pango describes text at
-    that instance with no variations, and WeasyPrint 66.0 (the pinned version)
+    that instance with no variations, and WeasyPrint 66.0 (pinned when this was found)
     embeds that face, beside the instanced faces the other sizes use, under glyph
     ids that do not match the ones it writes: the cover's target line was drawn as
     other glyphs while its text layer read correctly. Alone on a page it rendered

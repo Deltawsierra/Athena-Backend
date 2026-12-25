@@ -40,6 +40,8 @@ from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, Ou
 from rest_framework_simplejwt.utils import datetime_from_epoch
 from rest_framework_simplejwt.views import TokenViewBase
 
+from .limit import limited
+
 
 def revoke(refresh):
     """Blacklist the verified refresh token ``refresh``: its outstanding row is
@@ -88,4 +90,4 @@ class RevokeView(TokenViewBase):
         """A stop route (``safety.stops.STOP_ROUTES``): never wrapped in a request
         transaction (``ATOMIC_REQUESTS``), which would wait for the write lock at the start
         of the request. Its one write is its own."""
-        return transaction.non_atomic_requests(super().as_view(**initkwargs))
+        return limited(transaction.non_atomic_requests(super().as_view(**initkwargs)))

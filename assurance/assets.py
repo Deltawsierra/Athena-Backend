@@ -55,6 +55,7 @@ from .graph_refs import (
 )
 from .ingest import _host
 from .models import Asset, Deployment, Finding, Provider
+from .short_writes import in_short_writes
 
 
 def _endpoint_identifier(location: str) -> str:
@@ -872,7 +873,7 @@ def _derive_assets(deployment: Deployment, scan) -> list[Asset]:
     #    are identical to ``_get_or_refresh`` — create-only name, machine-owned
     #    classification refresh that never clobbers a human decision, last_seen
     #    and metadata refreshed — just amortised across the whole scan.
-    findings = list(deployment.findings.all())
+    findings = list(deployment.findings.only("pk", "deployment", "location", "asset"))
 
     # Distinct endpoint identifiers, each with the display name from the first
     # finding that introduces it (the create-time name of the per-finding path).
@@ -900,6 +901,7 @@ def _derive_assets(deployment: Deployment, scan) -> list[Asset]:
 
     to_create: list[Asset] = []
     to_refresh: list[Asset] = []
+    already = {asset.pk for asset in touched}
     for ident, name in endpoint_name.items():
         existing = api_by_identifier.get(ident)
         if existing is None:
@@ -917,7 +919,7 @@ def _derive_assets(deployment: Deployment, scan) -> list[Asset]:
             )
             api_by_identifier[ident] = asset
             to_create.append(asset)
-        elif existing not in touched:
+        elif existing.pk not in already:
             # An endpoint the host/scope pass already refreshed keeps that
             # reconciliation; only endpoints new to this pass are refreshed here.
             existing.last_seen = now
@@ -929,14 +931,23 @@ def _derive_assets(deployment: Deployment, scan) -> list[Asset]:
             existing.metadata = {**(existing.metadata or {}), "source": "finding_endpoint"}
             to_refresh.append(existing)
 
-    if to_create:
-        Asset.objects.bulk_create(to_create)
-    if to_refresh:
-        Asset.objects.bulk_update(to_refresh, ["last_seen", "classification", "metadata"])
+    in_short_writes(
+        to_create,
+        # An endpoint another ingest recorded since the read above is that row, seen now.
+        lambda batch: Asset.objects.bulk_create(
+            batch, update_conflicts=True, unique_fields=["deployment", "kind", "identifier"], update_fields=["last_seen"]
+        ),
+    )
 
-    for asset in to_create + to_refresh:
-        if asset not in touched:
-            touched.append(asset)
+    def refresh(batch):
+        Asset.objects.bulk_update(batch, ["last_seen", "metadata"])
+        # Only where the machine still owns it: a person may have classified it since.
+        Asset.objects.filter(
+            pk__in=[asset.pk for asset in batch], classification_source=Asset.ClassificationSource.MACHINE
+        ).exclude(classification=Asset.Classification.KNOWN).update(classification=Asset.Classification.KNOWN)
+
+    in_short_writes(to_refresh, refresh)
+    touched.extend(to_create + to_refresh)
 
     # A located finding belongs to its endpoint; else an LLM finding to the
     # model, an agent finding to the agent; everything else to the host.
@@ -948,7 +959,6 @@ def _derive_assets(deployment: Deployment, scan) -> list[Asset]:
         if target_asset is not None and finding.asset_id != target_asset.pk:
             finding.asset = target_asset
             changed.append(finding)
-    if changed:
-        Finding.objects.bulk_update(changed, ["asset"])
+    in_short_writes(changed, lambda batch: Finding.objects.bulk_update(batch, ["asset"]))
 
     return touched
