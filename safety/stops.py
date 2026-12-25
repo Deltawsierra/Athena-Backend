@@ -678,6 +678,12 @@ NOT_STOPS = {
         "POST": "records an authored version of a deployment's correlation group, or returns the one recorded the "
         "same: economics records, append-only; it starts and stops nothing",
     },
+    # What abuse costs, in four columns (assurance.economics.abuse_costs_api, spec section
+    # 39): a POST because the customer's figures come in its body. It writes no row.
+    "deployment-economics-abuse-costs": {
+        "POST": "returns the figures a customer states for a period beside an approved scenario version's own run, "
+        "in four columns that are never added; it writes nothing, and starts and stops nothing",
+    },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

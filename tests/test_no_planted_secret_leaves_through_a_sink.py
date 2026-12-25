@@ -1665,6 +1665,14 @@ class World:
         signals["portfolio"] = self.call(
             docs, "api.answers", admin, "get", portfolio_url, "deployment-economics-portfolio",
         ).status_code
+        # What abuse costs (spec, section 39): no figure stated, and a scenario version nobody
+        # approved, whose title its answer names (200).
+        signals["abuse_costs"] = self.call(
+            docs, "api.answers", admin, "post",
+            f"/api/assurance/deployments/{self.deployment.uuid}/economics/abuse-costs/",
+            "deployment-economics-abuse-costs",
+            data={"period": {"start": "2026-10-01", "end": "2026-12-31"}, "scenario": scenario_uuid}, format="json",
+        ).status_code
         # The read routes the dashboard needs (spec, section 30): the deployment's
         # scenario versions listed (200), each with its title, which carries the
         # tenant's canaries; and a completed exposure run receipted -- signed by the
@@ -2047,6 +2055,9 @@ ROUTES.update(
         "deployment-economics-portfolio": _READ,
         "deployment-economics-portfolio-simulate": _READ,
         "deployment-economics-portfolio-groups": _READ,
+        # What abuse costs (spec, section 39): the figures in its own body, and a named scenario
+        # version's title where its run is not read. It records nothing.
+        "deployment-economics-abuse-costs": _READ,
         # Continuous financial assurance (E6, spec section 34): a run's freshness, the
         # deployment's assurance and its check, and a stale scenario's refresh.
         "deployment-economics-scenario-freshness": _READ,
@@ -2622,7 +2633,8 @@ def test_every_path_ran(observed):
         s["records"]["scenario_roi"],
         s["records"]["portfolio_simulate"],
         s["records"]["portfolio"],
-    ) == (400, 201, 200, 201, 503, 200, 201, 201, 200, 201, 200), s["records"]
+        s["records"]["abuse_costs"],
+    ) == (400, 201, 200, 201, 503, 200, 201, 201, 200, 201, 200, 200), s["records"]
     # The industry-pack registry is read, and its answer searched (E7).
     assert s["records"]["packs"] == 200, s["records"]
     # The read routes the dashboard needs: the list read, a receipt issued and its bytes read.

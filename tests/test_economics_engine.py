@@ -842,8 +842,8 @@ def test_the_economics_routes_are_imported_guarded():
     """Read, not run: assurance/urls.py imports each economics route module -- the
     parameter-set routes, the scenario builder's (section 24), the scenario
     endpoints with the report (section 27), the remediation option with its ROI
-    (section 28), the data-health route (section 29) and the portfolio's (section 33) --
-    inside a try of its own whose handler
+    (section 28), the data-health route (section 29), the portfolio's (section 33) and
+    what abuse costs (section 39) -- inside a try of its own whose handler
     logs and serves none of that module's routes, never re-raising. A fault in one
     leaves the others served."""
     tree = ast.parse((REPO / "assurance" / "urls.py").read_text(encoding="utf-8"))
@@ -859,6 +859,7 @@ def test_the_economics_routes_are_imported_guarded():
         inner.module for node in guarded for inner in node.body if isinstance(inner, ast.ImportFrom)
     )
     assert modules == [
+        "economics.abuse_costs_api",
         "economics.api", "economics.health_api", "economics.portfolio_api", "economics.remediation_api",
         "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
@@ -962,8 +963,8 @@ def test_nothing_but_the_models_registration_imports_economics():
     mounted = _imports(REPO / "assurance" / "urls.py", "assurance")
     # The scenario step's route module, (section 24) the scenario builder's,
     # (section 27, step 6) the scenario endpoints with the report, (section 28, step
-    # 13) the remediation option with its ROI, (section 29, step 10) data health, and
-    # (section 33, E5) the portfolio's.
+    # 13) the remediation option with its ROI, (section 29, step 10) data health,
+    # (section 33, E5) the portfolio's, and (section 39) what abuse costs.
     assert [m for m in mounted if m.startswith("assurance.economics")] == [
         "assurance.economics.api",
         "assurance.economics.api.urlpatterns",
@@ -979,6 +980,8 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.health_api.urlpatterns",
         "assurance.economics.portfolio_api",
         "assurance.economics.portfolio_api.urlpatterns",
+        "assurance.economics.abuse_costs_api",
+        "assurance.economics.abuse_costs_api.urlpatterns",
     ]
 
 

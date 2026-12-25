@@ -1059,6 +1059,12 @@ def _economics_reviewed_scenario():
     return dep, scenario, reviewer
 
 
+def _economics_abuse_costs():
+    dep = Deployment.objects.create(name="abuse-costs")
+    body = {"period": {"start": "2026-10-01", "end": "2026-12-31"}}
+    return dep, lambda c: c.post(_base(dep) + "economics/abuse-costs/", body, format="json")
+
+
 def _economics_review():
     dep, scenario, reviewer = _economics_reviewed_scenario()
     return dep, _as(reviewer, lambda c: c.post(
@@ -1325,6 +1331,11 @@ CANNOT_MOVE = {
         "records an authored version of the deployment's correlation group, an economics record; the decision "
         "reads no economics record",
         _economics_portfolio_groups,
+    ),
+    ("AbuseCostsView", "post", "post"): (
+        "sets the figures in its body beside a scenario version's own run, in four columns; it writes nothing at "
+        "all, and the decision reads no economics record",
+        _economics_abuse_costs,
     ),
     ("AssuranceView", "post", "post"): (
         "records each stale Economic Exposure run of the deployment with the refresh it owes, economics records; "

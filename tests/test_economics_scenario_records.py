@@ -737,6 +737,8 @@ def test_no_economics_route_is_a_stop():
         "deployment-economics-scenario-freshness",
         "deployment-economics-assurance",
         "deployment-economics-scenario-refresh",
+        # What abuse costs, in four columns (spec, section 39).
+        "deployment-economics-abuse-costs",
     }
     revoke = "deployment-economics-override-revoke"
     for name in set(found) - {revoke}:
@@ -755,6 +757,7 @@ def test_no_economics_route_is_a_stop():
     assert set(stops.NOT_STOPS["deployment-economics-portfolio"]) == {"GET"}
     assert set(stops.NOT_STOPS["deployment-economics-portfolio-simulate"]) == {"POST"}
     assert set(stops.NOT_STOPS["deployment-economics-portfolio-groups"]) == {"GET", "POST"}
+    assert set(stops.NOT_STOPS["deployment-economics-abuse-costs"]) == {"POST"}
     assert set(stops.NOT_STOPS["deployment-economics-scenarios"]) == {"GET"}
     assert set(stops.NOT_STOPS["deployment-economics-receipt"]) == {"GET"}
     assert set(stops.NOT_STOPS["deployment-economics-exposure-report"]) == {"GET"}

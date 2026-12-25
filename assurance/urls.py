@@ -23,11 +23,12 @@ from .views import (
 logger = logging.getLogger(__name__)
 
 # Economic Exposure's route modules (docs/economics/spec-v1.md, sections 2, 19 and 24,
-# section 27 for step 6's, section 28 for step 13's, section 29 for step 10's and
-# section 33 for the portfolio's): the customer parameter-set routes, the scenario
-# builder's, the scenario endpoints with the report, the remediation option with its
-# ROI, the data routes (data health, and step 12's normalization, section 12.9) and
-# the portfolio's, none of them a stop. Each is imported GUARDED,
+# section 27 for step 6's, section 28 for step 13's, section 29 for step 10's,
+# section 33 for the portfolio's and section 39 for what abuse costs): the customer
+# parameter-set routes, the scenario builder's, the scenario endpoints with the report,
+# the remediation option with its ROI, the data routes (data health, and step 12's
+# normalization, section 12.9), the portfolio's and the abuse-costs route, none of them
+# a stop. Each is imported GUARDED,
 # in a guard of its own. This module is the root URLconf's, and an import that
 # raised here would take the URLconf down, and every
 # route with it: the scan's Stop, every other stop, and the URL check
@@ -85,6 +86,13 @@ except Exception:
         "Economic Exposure's portfolio routes could not be loaded; they are not served, and nothing else is"
     )
     economics_portfolio_urlpatterns = []
+try:
+    from .economics.abuse_costs_api import urlpatterns as economics_abuse_costs_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's abuse-costs route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_abuse_costs_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -142,6 +150,7 @@ urlpatterns = (
     + economics_remediation_urlpatterns
     + economics_health_urlpatterns
     + economics_portfolio_urlpatterns
+    + economics_abuse_costs_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
 )
