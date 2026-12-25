@@ -270,6 +270,20 @@ class ProviderAssertion(models.Model):
         "": EvidenceClass.VENDOR_ASSERTED,
     }
 
+    #: Whether each source is independent of the vendor the assertion is about. Only a
+    #: measurement is: the vendor's documentation is what it publishes about itself, a
+    #: contract is what it undertakes to do, and a self-declared fact is what it says.
+    #: Each is evidence of its own class (:attr:`SOURCE_CEILING`), and none is anybody
+    #: else having seen that it is so. A source not in the table, or none on record, is
+    #: not independent.
+    SOURCE_INDEPENDENT = {
+        Source.MEASURED: True,
+        Source.CONTRACT: False,
+        Source.VENDOR_DOC: False,
+        Source.SELF_DECLARED: False,
+        "": False,
+    }
+
     def __str__(self) -> str:
         return f"{self.provider.name}: {self.get_field_display()} = {self.value[:40]}"
 
