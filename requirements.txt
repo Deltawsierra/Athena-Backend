@@ -594,4 +594,21 @@ zopfli==0.2.3.post1
 # the vector files carried here before are byte for byte what they were at 4b069d7, so
 # tests/pin_bootstrap.py is unchanged. The pin guard stays ON (DEPENDENCY_PIN_GUARD is set
 # nowhere).
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@593c7cae97d4f7e068ee76f6984241291c7b52db
+#
+# What the pin since 593c7ca (Mythos-Core#99) adds:
+#
+# Mythos-Core#100 -- the f52fe29 pin, the head of the core's main on 25 Dec 2026 (the merge
+# of #100, a claims pattern always ends).
+# (1) mythos_core.claims_file admits only a pattern whose most steps can be counted from its
+# form: at most one repeat with no upper number, and no repeat around a choice, around
+# another repeat or around a part that reads no character (bad_pattern). A file whose
+# patterns could need more steps together than a reader will do is refused before any is
+# run (too_much_matching). The claimsfile app reads through it and keeps no rule of its own;
+# docs/claims-file/record.md names the new code.
+# (2) A version recorded before with a pattern the core no longer takes reads unreadable,
+# and no version can follow it: the core holds the version before to the same rules.
+# (3) The diff of src/ touches claims_file.py alone. pinguard.py, templates/pin_bootstrap.py
+# and the vector files carried here are byte for byte what they were at 593c7ca (the core's
+# claims-file-v1.json is not carried here), so tests/pin_bootstrap.py is unchanged. The pin
+# guard stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@f52fe29b0f3c65d2d880122774fdcb901e1f2d6e

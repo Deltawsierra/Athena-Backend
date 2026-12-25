@@ -160,6 +160,11 @@ needs set to the same host for the scan to reach it.
   permitted; a different port, a different host, or another spelling of loopback
   is refused as before. It never widens the engagement scope, and the engine's
   own egress policy still applies.
+- **Never a cloud's metadata service or a link-local address.** Neither is permitted
+  though it is listed: by any spelling of the address, by the clouds' own names for the
+  service, or by any address a listed name resolves to when it is looked at. The rule is
+  Mythos-Core's, asked and not copied. A listed name that does not resolve here goes on
+  to the engine, whose own policy decides.
 - **Audited.** Every target permitted this way is logged at WARNING
   (`pentest.views`) naming the variable, so the deviation is visible.
 - **Never a production setting.** A deployment that scans anything real leaves it
@@ -2424,7 +2429,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned 593c7ca, imported 593c7ca from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned f52fe29, imported f52fe29 from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.
