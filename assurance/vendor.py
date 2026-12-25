@@ -224,10 +224,14 @@ def _vendor_dict(provider, assets: list) -> dict:
         )
     for a in assertion_dicts:
         if a["gap"]:
+            # Said to be the vendor's own only where the source on record is one of its
+            # own: a weak measurement is not, and with no source nobody can say.
+            own = a["source"] and ProviderAssertion.SOURCE_INDEPENDENT.get(a["source"]) is False
+            whose = "the vendor's own statement, " if own else ""
             gaps.append(
                 f"'{a['field_label']}' rests on {a['evidence_class_label'].lower()} "
-                f"evidence ({(a['source_label'] or 'no source on record').lower()}) — the vendor's own "
-                "statement, not independently evidenced"
+                f"evidence ({(a['source_label'] or 'no source on record').lower()}) — "
+                f"{whose}not independently evidenced"
             )
     for d in unmanaged:
         gaps.append(

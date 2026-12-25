@@ -113,11 +113,11 @@ _RESOLVED_STATUSES = RESOLVED_FINDING_STATUSES
 
 # Evidence classes that mean "we genuinely do not know this" — they drive
 # "Requires additional evidence" rather than a clean pass. This is deliberately
-# NARROWER than the Unknowns Register's unverified set (which also includes
-# ``partially_verified``): a partially-verified finding carries a severity that
-# already places the deployment (READY_RESTRICTED and up), so it does not also
-# need this info-severity fallback state — whereas the register still tracks it
-# as a gap to confirm. The two serve different axes (how bad vs. how sure) and
+# NARROWER than the Unknowns Register's rule (``unknowns.is_unobserved``: every class
+# weaker than a verified configuration): a partially-verified finding, or one that
+# rests on what somebody stated, carries a severity that already places the
+# deployment (READY_RESTRICTED and up), so it does not also need this info-severity
+# fallback state — whereas the register still tracks it as a gap to confirm. The two serve different axes (how bad vs. how sure) and
 # only truly-unknown evidence, with no severity to place it, lands here.
 _UNVERIFIED = frozenset({EvidenceClass.UNKNOWN, EvidenceClass.NOT_DOCUMENTED})
 

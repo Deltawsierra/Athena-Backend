@@ -182,6 +182,23 @@ def test_a_fact_from_the_vendors_documentation_or_contract_keeps_its_class_and_s
     ]
 
 
+@pytest.mark.parametrize("source, held, own", [
+    (Source.MEASURED, "independently measured", False),
+    (Source.SELF_DECLARED, "self-declared", True),
+    (Source.CONTRACT, "contract / dpa", True),
+    ("", "no source on record", False),
+    ("a-source-nobody-knows", "a-source-nobody-knows", False),
+])
+def test_a_gap_says_a_fact_is_the_vendors_own_statement_only_when_its_source_says_so(source, held, own):
+    """A measurement too weak to count is not something the vendor said, and nobody can
+    say whose word a fact with no source this code knows is."""
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _asset(dep, provider=_provider("Vend", region=("eu", EvidenceClass.UNKNOWN, source)), name="m")
+    (gap,) = _vendors_by_name(assess_vendors(dep))["Vend"]["gaps"]
+    whose = "the vendor's own statement, " if own else ""
+    assert gap == f"'Data region' rests on unknown evidence ({held}) — {whose}not independently evidenced"
+
+
 def test_posture_band_reflects_weakest_evidence_and_is_never_secure():
     dep = Deployment.objects.create(name="d", owner=_user())
     # One strongly-evidenced fact, one bare vendor claim: the weakest link sets it.
