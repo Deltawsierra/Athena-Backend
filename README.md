@@ -247,8 +247,9 @@ them. While the gateway watches, an engine that knows them allows a request and 
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
 all, and is allowed without a decision after that. An answer is read for what it says: one
 that carries a decision (a true or false `allow`) is that decision whatever its status,
-but for a 401 or 403, which refuse the gateway's key. One that carries none is recorded as
-a failure and the request goes on. A hostile engine can hold
+but for a 401 or 403, which refuse the gateway's key. One that carries none, or that says
+the engine read nothing of the request (`"inspected": false`), is recorded as a failure and
+the request goes on, with blocking on too: no record says yet that such a request is held. A hostile engine can hold
 all `DEFENDER_MAX_IN_FLIGHT` call slots; every other request then waits out its
 deadline and is allowed, and stops are unaffected.
 

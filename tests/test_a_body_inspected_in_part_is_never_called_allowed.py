@@ -179,6 +179,31 @@ def test_a_refused_key_is_never_read_as_a_decision(configure, engine, status, ca
     assert any("refused the operator key" in said for _level, said in _logged(caplog))
 
 
+#: The engine's answer for a request it did not read, as its next version gives it.
+UNREAD = {"allow": False, "action": "block", "reason": "too_large_to_inspect", "matched": [], "block_seconds": None,
+          "inspected": False, "detail": "It is over 1 MiB.", "mode": None, "would_block": True, "prevents_dispatch": None}
+
+
+@pytest.mark.parametrize("blocking", [True, False])
+@pytest.mark.parametrize("path", [ORDINARY, "/api/token/"], ids=["any request", "the sign-in"])
+def test_a_request_the_engine_did_not_read_is_let_through_and_said_to_be_that(configure, engine, caplog, blocking, path):  # noqa: F811
+    """``allow: false`` beside ``inspected: false`` is no judgement of the request. Whether one
+    nobody could inspect is held belongs to the people who turn blocking on, and no record of
+    theirs says so yet."""
+    engine.said = UNREAD
+    with caplog.at_level(logging.WARNING, logger="audit.middleware"):
+        assert _app(configure, blocking)(_post(dumped({"a": 1}), path=path)).status_code == 200
+        assert _until(lambda: _logged(caplog))
+    [(_level, said)] = _logged(caplog)
+    assert "inspected nothing of the request" in said and "too_large_to_inspect" in said
+
+
+@pytest.mark.parametrize("inspected", [True, None, "no", 0])
+def test_only_a_plain_false_says_that_a_request_was_not_read(configure, engine, inspected):  # noqa: F811
+    engine.said = {**UNREAD, "inspected": inspected}
+    assert _app(configure)(_post(dumped({"a": 1}))).status_code == 403
+
+
 # --- No limit makes the engine refuse the whole of it -------------------------------
 
 

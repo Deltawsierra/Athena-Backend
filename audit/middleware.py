@@ -1364,6 +1364,15 @@ def _decision_in(raw):
     return decision if isinstance(decision, dict) and isinstance(decision.get("allow"), bool) else None
 
 
+def _judged(decision):
+    """``decision``, or the failure it is where the engine says it read nothing of the request
+    (``inspected`` is false: one too large for it). Its ``allow`` is then no judgement, so the
+    request goes on, as after every other failure, and is recorded as not inspected."""
+    if decision.get("inspected") is False:
+        return None, f"engine inspected nothing of the request: {str(decision.get('reason'))[:100]}"
+    return decision, None
+
+
 def _lengths(request, body, cut, read):
     """What the engine is told of the length of a body: whether it was ``cut``, how many bytes
     there were (``read``; the declared length where none could be read; None where neither is
@@ -1727,7 +1736,7 @@ class DefenderMiddleware:
             # request goes on, as after every other failure.
             decision = None if problem else _decision_in(raw)
             if decision is not None:
-                return decision, None
+                return _judged(decision)
             return None, f"engine returned HTTP {status}" + (
                 ": the request was too long for the engine, so nothing of it was inspected" if status == 413 else "")
         if problem:
@@ -1742,7 +1751,7 @@ class DefenderMiddleware:
         # raise, turning a bad engine response into a 500 on every request.
         if not isinstance(decision, dict):
             return None, "engine returned a decision that is not an object"
-        return decision, None
+        return _judged(decision)
 
     def _read_answer(self, response, deadline):
         """The answer's body, read as it arrives and no longer than the deadline.
