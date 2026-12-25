@@ -479,6 +479,13 @@ def test_it_starts_in_a_process_that_serves_and_not_in_a_command(monkeypatch, ar
     assert owed_stops.wanted(argv) is False
 
 
+def test_a_test_process_keeps_none_of_its_own():
+    """Django is set up before the tests' conftest is read, so a switch set there came too
+    late: each test process ran a keeper, which sent other tests' owed Stops."""
+    assert owed_stops._WANTED == [False]
+    assert not owed_stops.running()
+
+
 def test_a_stop_starts_a_keeper_that_died(engine, quick, monkeypatch):  # noqa: F811
     """Asked for a thread the system could not give, or whose thread ended: the next Stop
     left owed starts it, and waits for nothing."""
