@@ -20,6 +20,7 @@ transitive paths through the asset graph:
 from __future__ import annotations
 
 import json
+import re
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -30,7 +31,7 @@ from assurance.access import (
     PRIVILEGE_HIGH,
     assess_effective_access,
 )
-from assurance.capability import RISK_HIGH
+from assurance.capability import _PERMISSION_CAPABILITIES, RISK_HIGH
 from assurance.models import Asset, Deployment
 from assurance.views import DeploymentViewSet
 
@@ -381,3 +382,12 @@ def test_an_identity_nobody_can_place_keeps_the_access_claim_off_verified():
     )
     assert claim.status == AssuranceClaim.ClaimStatus.PARTIALLY_VERIFIED
     assert "assistant → svc-nowhere" in claim.supporting_summary
+
+
+def test_the_module_names_every_high_privilege_power():
+    """The list of high-privilege powers in the module's docstring is the catalogue's."""
+    from assurance import access
+
+    listed = access.__doc__.split(":mod:`assurance.capability`:", 1)[1].split("are high-privilege", 1)[0]
+    high = {capability["key"] for _, capability in _PERMISSION_CAPABILITIES if capability["risk"] == RISK_HIGH}
+    assert set(re.findall(r"``(\w+)``", listed)) == high
