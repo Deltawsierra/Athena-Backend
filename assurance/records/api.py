@@ -39,7 +39,7 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import lists, runs
+from . import gate, lists, runs
 from .models import FixedList
 from .refusals import RecordRefused
 
@@ -149,7 +149,8 @@ class ListAnswersView(RecordsView):
     def post(self, request, uuid, fixed_list):
         deployment, by = self.deployment(uuid), self.writer()
         row = self._list(deployment, fixed_list)
-        recorded = lists.answer(deployment, row, self.body(), by=by)
+        record = gate.agree if row.purpose == fl.ACCEPTANCE_CRITERIA else lists.answer
+        recorded = record(deployment, row, self.body(), by=by)
         return Response(
             {
                 "recorded": True, "answer": str(recorded.uuid),

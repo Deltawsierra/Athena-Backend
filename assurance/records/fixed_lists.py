@@ -167,6 +167,16 @@ def _read_item(item: Mapping, answer: Answer | None) -> dict:
     return {**row, "answer": answer.answer, "because": None}
 
 
+def release(words: Iterable[str], *, nothing_yet: bool) -> str:
+    """The core's release word for items that read ``words``."""
+    said = set(words)
+    if nothing_yet:
+        return NOT_RUN
+    if NO in said:
+        return FAIL
+    return AUDIT_INCOMPLETE if NOT_CHECKED in said else PASS
+
+
 def read(fixed: Fixed, answers: Iterable[Answer] = (), *, runs: int = 0) -> dict:
     """The reading of one version: ``answers`` oldest first, of which the latest to each
     item is read, and ``runs`` the number of runs on record that were judged by it."""
@@ -179,16 +189,11 @@ def read(fixed: Fixed, answers: Iterable[Answer] = (), *, runs: int = 0) -> dict
     latest = {answer.item: answer for answer in answers}
     items = [_read_item(item, latest.pop(item["id"], None)) for item in fixed.items]
     count = {word: sum(1 for item in items if item["answer"] == word) for word in ANSWERS}
-    if not runs and all(item["because"] == NO_ANSWER for item in items):
-        release = NOT_RUN
-    elif count[NO]:
-        release = FAIL
-    elif count[NOT_CHECKED]:
-        release = AUDIT_INCOMPLETE
-    else:
-        release = PASS
+    word = release(
+        [item["answer"] for item in items],
+        nothing_yet=not runs and all(item["because"] == NO_ANSWER for item in items))
     return {
-        "readable": True, "release": release, **count, "items": items,
+        "readable": True, "release": word, **count, "items": items,
         # An answer to an item this version does not hold is named, never dropped.
         "answers_to_no_item": sorted(latest),
         "reads": f"{count[YES]} yes, {count[NO]} no, {count[NOT_CHECKED]} not checked",

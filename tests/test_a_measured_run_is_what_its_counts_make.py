@@ -34,6 +34,7 @@ from rest_framework.test import APIClient
 from assurance import metric_set as ms
 from assurance import observed_outcomes
 from assurance.models import Deployment, Evidence, Finding, WorkflowChainOutcome
+from assurance.records import acceptance as ac
 from assurance.records import run_inputs as ri
 from assurance.records import runs
 from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, MeasuredRun
@@ -146,11 +147,11 @@ def test_a_run_a_stop_ended_says_what_it_did_not_reach():
 def test_four_times_the_text_takes_at_most_eight_times_as_long():
     """Every pattern read over posted text, on the text that makes it work longest."""
     def took(length):
-        hostile = ("1" * length, "a" * length, "2026-01-05T09:00:00." + "0" * length, "sha256:" + "a" * length, "1." * length)
+        hostile = ("1" * length, "a" * length, "0." + "0" * length, "1." + "0" * length, "2026-01-05T09:00:00." + "0" * length, "sha256:" + "a" * length, "1." * length)
         best = []
         for _again in range(5):
             began = time.perf_counter()
-            for pattern in (ri.NAME, ri.DIGEST, ri._RUN, ri._INSTANT, ri._AMOUNT):
+            for pattern in (ri.NAME, ri.DIGEST, ri._RUN, ri._INSTANT, ri._AMOUNT, ac._WHOLE, ac._SHARE):
                 for text in hostile:
                     for _ in range(20):
                         pattern.fullmatch(text)

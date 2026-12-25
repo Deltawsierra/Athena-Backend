@@ -1079,8 +1079,9 @@ is never `PASS`. These are machine words; show a person the counts.
 
 The words of the checklist and of the fraud follow-through are not set. Until they are, a
 list of either is refused (409 `template_not_set`), and `templates` says so.
-`acceptance_criteria` and `running_copies` lists cannot be fixed yet, and nobody types an
-answer to one. Every role that sees the deployment reads; only an admin writes. A refusal
+`assurance/records/DRAFT_WORDS.md` holds a draft of both that nobody has agreed to, and no
+code reads it. A `running_copies` list cannot be fixed yet, and nobody types an answer to
+one, nor to `acceptance_criteria`, which the measured runs answer (below). Every role that sees the deployment reads; only an admin writes. A refusal
 has a `code` and `"recorded": false`.
 
 What a run measured is recorded beside them, as its counts and never as a figure:
@@ -1108,6 +1109,36 @@ the workflow `measured-run`. Its key is filed in `ASSURANCE_OUTCOME_KEYRING` und
 engine signs one yet. A run a stop ended is recorded too, and must count the cases it did
 not reach as unknown, so it reads `INCOMPLETE`. A correction is a new row, from whoever
 measured the run, of the same family, setting and criteria; both rows stay.
+
+Acceptance criteria are written before the run they judge, by one admin, and agreed to by
+another. The same routes take them:
+
+- `POST .../fixed-lists/` with `purpose` `acceptance_criteria`, a `key` and `items`, the one
+  that matters most first. An item is `id`, `text`, `family`, `figure`, `on`, `unit`,
+  `min_items`, `evidence` (`observed`, `reported` or `simulated`), and its limit as text,
+  `at_most` or `at_least`. `assurance/records/acceptance.py` (`FIGURES`) names each figure
+  and the one way its limit goes.
+- `POST .../fixed-lists/<list uuid>/answers/` with `item` `agreed_here`, `answer` `yes` and
+  `evidence` `[{"kind": "criteria", "ref": <content_digest>}]` agrees to them. Whoever wrote
+  them is refused (409 `agreed_by_the_writer`). The reading then says "agreed here by
+  <person>; the customer's own agreement is not recorded", and nothing says more than that.
+- `GET` on that route reads each criterion against the runs that name the criteria:
+
+| A criterion reads | When |
+|---|---|
+| `not met` | a run shows it, whatever was left unknown would have been |
+| `met` | every run judged by it, of its family, meets it even if all that was unknown had gone badly |
+| `not known` | anything else, with why |
+
+What was not measured is never met. Too few cases, a repeated case under a bound that
+assumes none, a run a stop ended and evidence that is less than the criterion asks for all
+read `not known`. There is no total and no percentage, and a run that says nothing is not
+passed over for one that does: the way on is a new version of the criteria, which starts at
+`NOT_RUN` while the old one stays as it reads.
+
+A run is judged only by the version it names (`criteria`, its `content_digest`), and only
+when it opened after that version was agreed to and before a later one was. Every other run
+that names it is listed under `not_judged` with why.
 
 Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
 waits for it. Each write is checked first and is then one insert, and a row's deployment

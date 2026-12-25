@@ -328,9 +328,12 @@ def test_the_items_of_a_templated_list_are_the_templates_word_for_word(people, d
     assert _fix(people["ada"], deployment, items=[dict(item) for item in ITEMS]).status_code == 201
 
 
+def test_a_list_of_running_copies_cannot_be_fixed_here_yet(people, deployment):
+    _refused(_fix(people["ada"], deployment, purpose="running_copies"), "purpose_not_open", 409)
+
+
 @pytest.mark.parametrize("purpose", fl.COMPUTED)
-def test_nobody_types_an_answer_to_a_computed_list_nor_fixes_one_here_yet(people, deployment, purpose):
-    _refused(_fix(people["ada"], deployment, purpose=purpose), "purpose_not_open", 409)
+def test_nobody_types_an_answer_to_a_computed_list(people, deployment, purpose):
     row = FixedList(deployment=deployment, purpose=purpose, key="k", version=1, items=[dict(ITEMS[0])], fixed_by_ref="user:1")
     row.content_digest = fl.digest(lists.as_fixed(row, deployment))
     row.save()
@@ -472,3 +475,26 @@ def test_nothing_recorded_here_moves_a_decision_a_finding_or_a_claim(people, dep
         Deployment.objects.filter(pk=deployment.pk).values().get(), Finding.objects.filter(pk=seen.finding_id).values().get(),
         AssuranceClaim.objects.count(),
     )
+
+
+# ----------------------------------------------------------------------- the draft words
+
+
+def test_the_draft_words_are_a_draft_nobody_agreed_to_and_nothing_reads_them(people, deployment):
+    """The words proposed for the two lists are beside the code, to be said yes or no to.
+    Until they are set in ``TEMPLATES``, both lists are refused."""
+    import re
+
+    draft = (REPO / "assurance" / "records" / "DRAFT_WORDS.md").read_text(encoding="utf-8")
+    assert "This is a draft nobody has agreed to." in draft.split("\n\n")[1]
+    assert fl.TEMPLATES == {}
+    incident = str(_evidence(deployment).finding.uuid)
+    for purpose, over in (("checklist", {}), ("fraud_follow_through", {"finding": incident})):
+        _refused(_fix(people["ada"], deployment, purpose=purpose, **over), "template_not_set", 409)
+    for source in (REPO / "assurance").rglob("*.py"):
+        assert "DRAFT_WORDS" not in source.read_text(encoding="utf-8"), source
+    # Each could be set as it stands: a line that is no item would be found only then.
+    for section in draft.split("\n## ")[1:]:
+        items = [{"id": name, "text": text} for name, text in re.findall(r"^- `([^`]+)`: (.+)$", section, re.M)]
+        assert len(items) >= 6 and fl.items_refusal(items) is None
+        assert all(item["text"].endswith(".") for item in items)

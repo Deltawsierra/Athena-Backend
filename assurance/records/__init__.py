@@ -10,6 +10,9 @@ answered, and what a run measured.
 - :mod:`~assurance.records.run_inputs`: a run's counts, and the metric-set document they
   make. Pure.
 - :mod:`~assurance.records.runs`: a measured run recorded, signed or reported, and read.
+- :mod:`~assurance.records.acceptance`: acceptance criteria, and what the runs made under
+  them say of each. Pure.
+- :mod:`~assurance.records.gate`: criteria agreed to by another administrator, and read.
 - :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).
