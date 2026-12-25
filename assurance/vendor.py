@@ -13,10 +13,12 @@ It is honest in the same way the rest of the assurance layer is:
 
 - **A vendor claim reads as a vendor claim.** Each assertion is carried at its
   true evidence strength. An assertion graded ``vendor_asserted`` (or weaker), or
-  one whose ``source`` is ``self_declared``, is surfaced as **vendor-asserted /
-  self-attested** and counted as a gap — never promoted to "independently
-  evidenced". Only an assertion backed by evidence stronger than a bare vendor
-  claim *and* from a non-self-declared source counts as independently evidenced.
+  one whose ``source`` is not independent of the vendor
+  (``ProviderAssertion.SOURCE_INDEPENDENT``: its documentation and its contract are
+  not, any more than its own declaration), is surfaced as the **vendor's own
+  statement** and counted as a gap — never promoted to "independently evidenced".
+  Only an assertion backed by evidence stronger than a bare vendor claim *and* from
+  an independent source counts as independently evidenced.
 - **Nothing is claimed secure.** A vendor is never presented as "secure" or
   "compliant". Its roll-up is an ordinal **posture band** (the risk-band
   vocabulary :mod:`assurance.capability` already uses — ``high`` / ``elevated`` /
@@ -69,7 +71,7 @@ The return shape of :func:`assess_vendors`::
           "summary": {
             "assertion_count": 3,
             "independently_evidenced": 1,
-            "vendor_asserted": 2,          # assertions read as vendor-asserted / self-attested
+            "vendor_asserted": 2,          # assertions read as the vendor's own statement
             "gap_count": 2,
             "dependent_asset_count": 2,
             "unmanaged_dependencies": 0,
@@ -88,7 +90,7 @@ The return shape of :func:`assess_vendors`::
         "assertions_total": 5,
         "assertions_by_evidence_strength": {"technically_verified": 1, "vendor_asserted": 4},
         "independently_evidenced": 1,
-        "vendor_asserted": 4,              # assertions read as vendor-asserted / self-attested
+        "vendor_asserted": 4,              # assertions read as the vendor's own statement
         "gaps": 4,
         "provider_less_dependencies": 1,
         "unmanaged_dependencies": 1,
@@ -122,20 +124,30 @@ _VENDOR_ASSERTED_RANK = evidence_strength(EvidenceClass.VENDOR_ASSERTED)
 _CONTRACTUALLY_STATED_RANK = evidence_strength(EvidenceClass.CONTRACTUALLY_STATED)
 _PARTIALLY_VERIFIED_RANK = evidence_strength(EvidenceClass.PARTIALLY_VERIFIED)
 
-# Sources that are not independent of the vendor — the vendor's own word. An
-# assertion from one of these is a gap even if it were labelled with a strong
-# evidence class, so a self-declared claim never reads as independently evidenced.
-_SELF_ATTESTED_SOURCES = {ProviderAssertion.Source.SELF_DECLARED}
-
 
 def _is_independently_evidenced(evidence_class: str, source: str) -> bool:
     """True only when an assertion is backed by evidence stronger than a bare
-    vendor claim *and* comes from a source that is not the vendor's own say-so. A
-    ``vendor_asserted`` (or weaker) class, or a ``self_declared`` source, is never
-    independently evidenced — that is the honesty this module exists to keep."""
-    if source in _SELF_ATTESTED_SOURCES:
+    vendor claim *and* comes from a source independent of the vendor
+    (``ProviderAssertion.SOURCE_INDEPENDENT``). A ``vendor_asserted`` (or weaker) class
+    never is, and neither is anything from the vendor's documentation, its contract, its
+    own declaration, no source at all or one this code does not know, however strongly
+    it is labelled — that is the honesty this module exists to keep."""
+    if ProviderAssertion.SOURCE_INDEPENDENT.get(source or "", False) is not True:
         return False
     return evidence_strength(evidence_class) < _VENDOR_ASSERTED_RANK
+
+
+def finding_is_independently_evidenced(finding) -> bool:
+    """The same rule, of a finding. What it stands on
+    (``Finding.standing_evidence_class``) has a class and no source this app knows, so it
+    is read as coming from the least source that can carry that class
+    (``ProviderAssertion.SOURCE_CEILING``): a contractually stated finding rests on a
+    contract, a document-supported one on a document, and only a measurement carries a
+    verified one."""
+    stands_on = finding.standing_evidence_class
+    ceilings = {s: evidence_strength(c) for s, c in ProviderAssertion.SOURCE_CEILING.items()}
+    carriers = [s for s, rank in ceilings.items() if rank <= evidence_strength(stands_on)]
+    return _is_independently_evidenced(stands_on, max(carriers, key=ceilings.__getitem__))
 
 
 def _posture_from_evidence(weakest_evidence: str | None) -> str:
@@ -225,10 +237,14 @@ def _vendor_dict(provider, assets: list) -> dict:
         )
     for a in assertion_dicts:
         if a["gap"]:
+            # Said to be the vendor's own only where the source on record is one of its
+            # own: a weak measurement is not, and with no source nobody can say.
+            own = a["source"] and ProviderAssertion.SOURCE_INDEPENDENT.get(a["source"]) is False
+            whose = "the vendor's own statement, " if own else ""
             gaps.append(
                 f"'{a['field_label']}' rests on {a['evidence_class_label'].lower()} "
-                f"evidence ({a['source_label'].lower()}) — vendor-asserted, not "
-                "independently evidenced"
+                f"evidence ({(a['source_label'] or 'no source on record').lower()}) — "
+                f"{whose}not independently evidenced"
             )
     for d in unmanaged:
         gaps.append(

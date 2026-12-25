@@ -1153,7 +1153,7 @@ def _launch_fields(request):
 # truncation is a failure, and the failure window is this gateway's one alert, the
 # one an engine outage raises: it says something is being kept from inspection. A
 # signed record that a route takes in at its own bound -- an observed effect of
-# 456,634 bytes, a scan result of 512 KiB -- is that route's normal traffic, and an
+# 560,355 bytes, a scan result of 512 KiB -- is that route's normal traffic, and an
 # alert that fires on normal traffic is an alert nobody reads. So such a body is
 # counted and logged under this name, and is never a failure. The engine is sent
 # the same first DEFENDER_MAX_BODY_BYTES as for any other body: its /defend states

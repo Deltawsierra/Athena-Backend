@@ -17,7 +17,9 @@ What it is, and what it refuses to be:
   find one — turning the graph into a currency figure would be a fabrication, not
   a summary.
 - **Honest about what is unknown.** Unknown and shadow assets lower coverage
-  rather than being hidden; unverified findings are counted as such; a resolved
+  rather than being hidden; unverified findings are counted as such; a finding that
+  rests on what a vendor, a contract or a document says is not independently
+  evidenced (the one rule, :mod:`assurance.vendor`'s); a resolved
   *remediation* state is reported as a process claim, never as the security
   disposition (a finding is securely closed only through ``status``, which the
   decision already reflects). Nothing here says a system is secure.
@@ -43,10 +45,10 @@ from .models import (
     Asset,
     EvidenceClass,
     Finding,
-    evidence_strength,
     severity_rank,
 )
 from .governance import GOVERNED, is_shadow
+from .vendor import finding_is_independently_evidenced
 
 # Findings in these states are resolved — no longer active. Mirrors
 # ``assurance.decision`` and the sibling assessments so every view agrees on what
@@ -73,7 +75,6 @@ _COVERAGE_GAP_CLASSIFICATIONS = {Asset.Classification.UNKNOWN, Asset.Classificat
 # Evidence classes that mean "genuinely not known", counted as unverified — the
 # same pair the decision uses for NEEDS_MORE_EVIDENCE.
 _UNVERIFIED = frozenset({EvidenceClass.UNKNOWN, EvidenceClass.NOT_DOCUMENTED})
-_VENDOR_ASSERTED_RANK = evidence_strength(EvidenceClass.VENDOR_ASSERTED)
 
 # Remediation states that are not open work: RESOLVED (a human called the work
 # done — a process claim) and WONT_FIX (closed out). Everything else is open.
@@ -172,7 +173,9 @@ def _evidence_and_findings(deployment) -> tuple[dict, dict, int]:
         # The finding's honest evidence class is the weakest behind it.
         ec = finding.evidence_class
         by_class[ec] = by_class.get(ec, 0) + 1
-        if evidence_strength(ec) < _VENDOR_ASSERTED_RANK:
+        # Not of that class alone: a contract filed on an observed finding is its weakest
+        # evidence, and takes nothing from the observation.
+        if finding_is_independently_evidenced(finding):
             independently += 1
         if ec in _UNVERIFIED:
             unverified += 1

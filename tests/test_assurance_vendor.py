@@ -23,6 +23,7 @@ from assurance.models import (
     EvidenceClass,
     Provider,
     ProviderAssertion,
+    evidence_strength,
 )
 from assurance.vendor import assess_vendors
 from assurance.views import DeploymentViewSet
@@ -124,6 +125,78 @@ def test_independently_evidenced_assertion_is_recognised():
     assert a["independently_evidenced"] is True
     assert a["gap"] is False
     assert v["summary"]["independently_evidenced"] == 1
+
+
+Source = ProviderAssertion.Source
+#: Whether each source an assertion can name is independent of the vendor it is about. Its
+#: documentation and its contract are what the vendor says, however formally; one with no
+#: source on record, or a source this code does not know, is not independent either.
+INDEPENDENT = {
+    Source.MEASURED.value: True,
+    Source.VENDOR_DOC.value: False,
+    Source.CONTRACT.value: False,
+    Source.SELF_DECLARED.value: False,
+    "": False,
+    "a-source-nobody-knows": False,
+}
+
+
+@pytest.mark.parametrize("source", INDEPENDENT)
+@pytest.mark.parametrize("label", EvidenceClass.values)
+def test_only_an_independent_measurement_reads_as_independently_evidenced(source, label):
+    """A fact read out of the vendor's own documentation, or its contract, read as
+    independently evidenced, because only ``self_declared`` counted as its own word."""
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _asset(dep, provider=_provider("Vend", trains_on_data=("No", label, source)), name="m")
+    v = _vendors_by_name(assess_vendors(dep))["Vend"]
+    stated = evidence_strength(label) < evidence_strength(EvidenceClass.VENDOR_ASSERTED)
+    (a,) = v["assertions"]
+    assert a["independently_evidenced"] is (INDEPENDENT[source] and stated), (source, label)
+    assert a["gap"] is not a["independently_evidenced"]
+    assert v["summary"]["independently_evidenced"] == int(a["independently_evidenced"])
+    assert len(v["gaps"]) == int(a["gap"])
+
+
+def test_every_source_an_assertion_can_name_says_whether_it_is_independent():
+    assert set(ProviderAssertion.SOURCE_INDEPENDENT) == set(ProviderAssertion.SOURCE_CEILING)
+    assert {s for s in Source.values} == {s for s in ProviderAssertion.SOURCE_INDEPENDENT if s}
+    assert {str(s): held for s, held in ProviderAssertion.SOURCE_INDEPENDENT.items()} == {
+        s: held for s, held in INDEPENDENT.items() if s != "a-source-nobody-knows"}
+
+
+def test_a_fact_from_the_vendors_documentation_or_contract_keeps_its_class_and_says_whose_word_it_is():
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _asset(dep, name="m", provider=_provider(
+        "Vend",
+        dpa=("signed", EvidenceClass.CONTRACTUALLY_STATED, Source.CONTRACT),
+        region=("eu-west-1", EvidenceClass.DOCUMENT_SUPPORTED, Source.VENDOR_DOC)))
+    v = _vendors_by_name(assess_vendors(dep))["Vend"]
+    assert {a["field"]: a["evidence_class"] for a in v["assertions"]} == {
+        "dpa": EvidenceClass.CONTRACTUALLY_STATED, "region": EvidenceClass.DOCUMENT_SUPPORTED}
+    assert v["posture_band"] == RISK_BASELINE, "the band is the evidence's, and it did not move"
+    assert v["gaps"] == [
+        "'Data-processing agreement' rests on contractually stated evidence (contract / dpa) — the vendor's own "
+        "statement, not independently evidenced",
+        "'Data region' rests on document supported evidence (vendor documentation) — the vendor's own statement, not "
+        "independently evidenced",
+    ]
+
+
+@pytest.mark.parametrize("source, held, own", [
+    (Source.MEASURED, "independently measured", False),
+    (Source.SELF_DECLARED, "self-declared", True),
+    (Source.CONTRACT, "contract / dpa", True),
+    ("", "no source on record", False),
+    ("a-source-nobody-knows", "a-source-nobody-knows", False),
+])
+def test_a_gap_says_a_fact_is_the_vendors_own_statement_only_when_its_source_says_so(source, held, own):
+    """A measurement too weak to count is not something the vendor said, and nobody can
+    say whose word a fact with no source this code knows is."""
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _asset(dep, provider=_provider("Vend", region=("eu", EvidenceClass.UNKNOWN, source)), name="m")
+    (gap,) = _vendors_by_name(assess_vendors(dep))["Vend"]["gaps"]
+    whose = "the vendor's own statement, " if own else ""
+    assert gap == f"'Data region' rests on unknown evidence ({held}) — {whose}not independently evidenced"
 
 
 def test_posture_band_reflects_weakest_evidence_and_is_never_secure():

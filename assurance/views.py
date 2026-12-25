@@ -2364,13 +2364,13 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
     )
     def observed_effects(self, request, uuid=None):
         """Record one observed effect: the outcome Achilles signed with its
-        observed-effect key, and the ``mythos.observed-effect`` document (v1 to v6) its digest
+        observed-effect key, and the ``mythos.observed-effect`` document (v1 to v7) its digest
         names (:mod:`assurance.observed_effects`; the document's one definition is
         Mythos-Core's). The only writer of an ``observed_effect``, and the only route that
         takes one.
 
         The body is bounded before it is parsed: one envelope and one document of the
-        largest size the core's rules allow a version 5 document
+        largest size the core's rules allow any version of it
         (``observed_effects.MAX_BODY_BYTES``, both numbers read from the core), 413 for a
         byte more. Evidence: it stops nothing, and no stop waits on it.
 
@@ -3360,7 +3360,8 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         each incident -- a finding with a recovery record -- with every step oldest first,
         each step's conditions with their witnesses, its gaps, restrictions and release,
         its residual uncertainty with the sources of each item, and the scope revision it
-        was derived under beside the incident's current one (SP-3). The deployment is
+        was derived under beside the incident's current one (SP-3); and the eight recovery
+        gates (:mod:`assurance.recovery_gates`). The deployment is
         read through ``get_object()``, the per-user queryset, so a deployment the person
         cannot read is answered as every other deployment read answers it. ``?offset=``
         pages the incidents. A read: it records, derives and repairs nothing."""
@@ -4258,7 +4259,9 @@ class FindingViewSet(
         ``GET`` serves every step, oldest first, to any operator who can see the finding:
         each with the scope revision it was derived under (SP-3), and the incident's
         current one. A recovered step whose scope no longer stands is not served as
-        recovered (:func:`assurance.recovery_record.served`).
+        recovered (:func:`assurance.recovery_record.served`). Beside the steps, the eight
+        recovery gates as the last step and the scope show them now, worked out and never
+        posted (:mod:`assurance.recovery_gates`).
         ``POST`` records the next steps -- admin-only, as every write to the assurance
         record is (:func:`_require_admin`), and attributed to the caller. Body: what the
         step rests on (``evidence``, ``permits``, ``receipts``, ``coverage``, ``gaps``,

@@ -410,6 +410,27 @@ def test_independently_verified_no_reuse_is_the_only_way_reuse_is_ruled_out():
     assert assess_training_reuse(dep)["summary"]["verified_no_reuse"] == 1
 
 
+@pytest.mark.parametrize("source, evidence_class", [
+    (ProviderAssertion.Source.CONTRACT, EvidenceClass.CONTRACTUALLY_STATED),
+    (ProviderAssertion.Source.VENDOR_DOC, EvidenceClass.DOCUMENT_SUPPORTED),
+])
+def test_a_vendors_contract_or_document_does_not_rule_reuse_out(source, evidence_class):
+    """What a vendor promises or publishes about training is its own statement: reuse is
+    denied, and nobody independent of the vendor has seen that it is not done."""
+    dep = _dep()
+    p = _provider("Promises")
+    for field, value in (
+        (ProviderAssertion.Field.TRAINS_ON_DATA, "No"), (ProviderAssertion.Field.SUBPROCESSORS, "None — no subprocessors"),
+        (ProviderAssertion.Field.DATA_RETENTION, "Zero retention"),
+    ):
+        _assert(p, field, value, evidence_class=evidence_class, source=source)
+    _asset(dep, kind=Asset.Kind.MODEL, name="m", provider=p)
+    result = assess_training_reuse(dep)
+    provider = result["providers"][0]
+    assert _posture(provider, ProviderAssertion.Field.TRAINS_ON_DATA)["verified"] is False
+    assert provider["reuse_possible"] is True and result["summary"]["verified_no_reuse"] == 0
+
+
 def test_training_reuse_empty_graph_is_honest_empty():
     dep = _dep()
     result = assess_training_reuse(dep)

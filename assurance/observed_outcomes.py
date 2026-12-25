@@ -466,7 +466,7 @@ def ingest(deployment, envelopes: list, *, keyring=None, now: datetime | None = 
     """Verify and record ``envelopes`` for ``deployment``, all or none.
 
     ``evidence``: for the observed-effects route only, the
-    ``mythos.observed-effect`` document (v1 to v6) posted beside each envelope, by position
+    ``mythos.observed-effect`` document (v1 to v7) posted beside each envelope, by position
     (:mod:`assurance.observed_effects`). Then every envelope must be an observed
     effect its document matches, and each is recorded with its document. Without
     it -- the signed-outcome route -- an observed effect is refused: it is recorded
