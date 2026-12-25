@@ -399,8 +399,7 @@ SITES = {
     "failsafe/views.py::_new_draft::FailsafeCommand.objects.create": "failsafe-drafts",
     "pentest/utils.py::send_pentest_scan_email::EmailMessage": "report-email",
     "pentest/views.py::resend_scan_email::send_pentest_scan_email": "report-email",
-    "pentest/views.py::run_llm_pentest_scan::send_pentest_scan_email": "report-email",
-    # The launch and the collect mail through one helper, so this is their one site.
+    # Both launches and the collect mail through one helper, so this is their one site.
     "pentest/views.py::_mail_report::send_pentest_scan_email": "report-email",
     "pentest/views.py::run_llm_pentest_scan::PentestScan.objects.create": "engine-llm-scan-start",
     "pentest/views.py::run_llm_pentest_scan::run_llm_scan": "engine-llm-scan-start",
