@@ -1,5 +1,4 @@
-"""A reverse of the migration that made these tables drops every recorded list, copy and
-reading with them."""
+"""A reverse of a migration that made one of these tables drops every row recorded in it."""
 
 from __future__ import annotations
 
@@ -7,7 +6,7 @@ from django.db.models.signals import pre_migrate
 from django.dispatch import receiver
 
 APP = "assurance"
-TABLES = ("AdvisoryCopy", "OwnedList", "AdvisoryReading")
+TABLES = ("AdvisoryCopy", "OwnedList", "AdvisoryReading", "SecretsFound")
 
 
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_advisory_record")
@@ -34,7 +33,7 @@ def refuse_a_reverse_that_drops_an_advisory_record(sender, plan=None, using="def
     recorded = sum(getattr(models, name).objects.using(using).count() for name in TABLES if name in dropped)
     if recorded:
         raise IrreversibleError(
-            f"the reverse drops the component lists, advisory copies and readings on record: {recorded} recorded "
+            f"the reverse drops advisory records on record (lists, copies, readings, secrets found): {recorded} recorded "
             f"row{'' if recorded == 1 else 's'} that cannot be made again from here. This is refused before anything "
             "is unapplied, so the database stays where it is. To go back, restore a backup made before the upgrade."
         )

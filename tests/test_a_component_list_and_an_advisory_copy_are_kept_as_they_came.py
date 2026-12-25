@@ -1,13 +1,11 @@
-"""A deployment's newest component lists are read against the advisory copies held.
+"""A deployment's component lists and the advisory copies are kept, each as it came.
 
 Held here, over a real archive on disk and rows in the database:
 
-- each component comes to the answer the core's rule gives it, and one that cannot be told
-  is never "nothing published";
 - the copy in force is the one with the newest news: a refused, an older or a much shorter
   file takes nothing away, and a half-written one is never read;
-- the newest list of each place is read, one deployment's list says nothing of another's, and
-  what was recorded is never rewritten;
+- a list is recorded whole or refused, with no login, address or path of the customer's in
+  it, and what was recorded is never rewritten;
 - each command signs its person in, says what it did in counts, and records nothing when it
   refuses;
 - no stop waits on any of it: every check comes before the one insert, nothing a stop runs
@@ -46,7 +44,6 @@ from assurance.advisories import (
     lists,
     osv,
     packing,
-    readings,
     signals,
 )
 from assurance.advisories.models import (
@@ -68,7 +65,6 @@ from tests.test_a_reverse_that_would_drop_a_recorded_claims_file_is_refused impo
     _migrate,
 )
 from tests.test_an_advisory_copy_is_read_within_its_bounds_or_refused import (
-    _affected,
     _record,
     _zip,
 )
@@ -104,147 +100,7 @@ def _list(deployment, packages, place="agent host", form="pip", **more):
     return intake.record(raw, form, deployment=deployment, place=place, by_ref="user:1", **more)
 
 
-def _read(as_of=NOW):
-    return [row for _held, row in readings.read_lists(as_of=as_of)]
-
-
-def _answers(row):
-    """The answer and reason of each component, by its name."""
-    said, content, components = {}, row.content(), row.owned_list.components()
-    for one in content["named"]:
-        said[components[one["at"]]["name"]] = (one["answer"], one["reason"])
-    for group in content["rest"]:
-        for at in group["at"]:
-            said[components[at]["name"]] = (group["answer"], group["reason"])
-    assert len(said) == len(components) == row.owned_list.total
-    return said
-
-
 OLD = _record(id="MADEUP-1", aliases=[], modified="2026-12-24T00:00:00Z")
-OTHER = _record(
-    id="MADEUP-2", aliases=[], affected=[_affected(name="sextant", events=[("introduced", "2.0.0b1"), ("fixed", "2.4")])]
-)
-
-
-# ------------------------------------------------------------------ what a reading says
-
-
-def test_each_component_comes_to_the_answer_the_rule_gives_it(folder, deployment):
-    copy = _keep([OLD, OTHER])
-    held = _list(deployment, [("orrery_core", "1.4.2"), ("sextant", "2.4"), ("kelp", "1.0"), ("Sextant", "2.0.0b3")])
-    [row] = _read()
-    assert _answers(row) == {
-        "orrery_core": ("affected", "in_range"),
-        "sextant": ("not_affected", "past_the_fix"),
-        "Sextant": ("affected", "in_range"),
-        "kelp": ("nothing_published", "none_names_it"),
-    }
-    content = row.content()
-    assert [one["at"] for one in content["named"]] == [0, 3, 1], "the worst first, then the list's order"
-    assert row.counts == {**dict.fromkeys(row.counts, 0), "affected": 2, "not_affected": 1, "nothing_published": 1}
-    assert sum(row.counts.values()) == held.total and row.owned_list_id == held.id
-    assert content["advisories"]["MADEUP-1"]["url"] == "https://osv.dev/vulnerability/MADEUP-1"
-    assert content["named"][0]["answers"][0]["fixed_in"] == ["1.5.0"]
-    [said] = row.copies
-    assert said["copy"] == str(copy.uuid) and said["sha256"] == copy.sha256 and said["standing"] == "fresh"
-    assert row.rule == readings.rule_digest() and row.digest == packing.digest_of(content)
-
-
-def test_an_old_copy_still_accuses_and_no_longer_acquits(folder, deployment):
-    _keep([OLD, OTHER])
-    _list(deployment, [("orrery_core", "1.4.2"), ("sextant", "2.4"), ("kelp", "1.0")])
-    [row] = _read(NOW + timedelta(days=30))
-    assert _answers(row) == {
-        "orrery_core": ("affected", "in_range"),
-        "sextant": ("not_looked", "copy_old"),
-        "kelp": ("not_looked", "copy_old"),
-    }
-
-
-def test_what_no_copy_covers_was_not_looked_at(folder, deployment):
-    _list(deployment, [("orrery_core", "1.4.2")])
-    dpkg = b"libtide6\t1.0-1\ttide\t1.0-1\tii \n"
-    intake.record(dpkg, "dpkg", deployment=deployment, place="base image", by_ref="user:1", distribution="debian")
-    first, second = _read()
-    assert _answers(first) == {"orrery_core": ("not_looked", "no_copy")}
-    assert _answers(second) == {"tide": ("not_looked", "not_covered")}
-
-
-@pytest.mark.parametrize("harm", ["gone", "changed", "cut"])
-def test_a_copy_whose_file_is_not_the_one_on_record_is_not_held(folder, deployment, harm):
-    copy = _keep([OLD])
-    _list(deployment, [("orrery_core", "1.4.2"), ("kelp", "1.0")])
-    path = holdings.path_of(copy)
-    if harm == "gone":
-        path.unlink()
-    elif harm == "changed":
-        path.write_bytes(_zip([OTHER]).getvalue())
-    else:
-        path.write_bytes(path.read_bytes()[:50])
-    [row] = _read()
-    assert set(_answers(row).values()) == {("not_looked", "no_copy")}
-    assert row.copies[0]["standing"] == "no_copy"
-
-
-def test_a_record_that_could_not_be_read_is_never_nothing_published(folder, deployment):
-    unreadable = _record(id="MADEUP-3", affected=[_affected(name="kelp")], withdrawn="last week")
-    anything = b"{"
-    _keep([OLD, unreadable, anything])
-    _list(deployment, [("orrery_core", "1.4.2"), ("kelp", "1.0"), ("loom", "1.0")])
-    [row] = _read()
-    assert _answers(row) == {
-        "orrery_core": ("affected", "in_range"),
-        "kelp": ("range_not_readable", "range_unreadable"),
-        "loom": ("nothing_published", "none_names_it"),
-    }
-    assert row.copies[0]["may_name_anything"] == 1, "it could be about any of them, and the reading says so"
-
-
-def test_a_record_that_names_more_than_the_rule_takes_does_not_end_the_reading(folder, deployment, monkeypatch):
-    """The rule takes so many products in one advisory, and a record that names more, or one
-    the rule refuses, is still said beside each of the products it names."""
-    names = ["orrery_core", "kelp", "sextant"]
-    _keep([_record(id="MADEUP-4", affected=[_affected(name=name) for name in names], withdrawn="last week")])
-    _list(deployment, [(name, "1.0") for name in [*names, "loom"]])
-    monkeypatch.setattr(readings.core, "MAX_AFFECTED", 2)
-    [row] = _read()
-    said = _answers(row)
-    assert {said[name] for name in names} == {("range_not_readable", "range_unreadable")}
-    assert said["loom"] == ("nothing_published", "none_names_it")
-    assert row.content()["advisories"]["MADEUP-4"] == {"read": False}, "nothing is told of what was not read"
-
-
-def test_a_version_no_order_can_place_is_said_and_ends_nothing(folder, deployment):
-    _keep([OLD, OTHER])
-    _list(deployment, [("orrery_core", "as built"), ("sextant", "2.4")])
-    [row] = _read()
-    assert _answers(row)["orrery_core"][0] == "version_not_comparable"
-    assert _answers(row)["sextant"] == ("not_affected", "past_the_fix")
-
-
-def test_a_package_that_may_not_be_the_public_one_is_a_question(folder, deployment):
-    _keep([OLD])
-    raw = json.dumps([{"name": "orrery_core", "version": "1.4.2", "editable_project_location": "/srv/o"}]).encode()
-    intake.record(raw, "pip", deployment=deployment, place="agent host", by_ref="user:1")
-    [row] = _read()
-    assert _answers(row) == {"orrery_core": ("product_not_matched", "product_unconfirmed")}
-
-
-def test_the_newest_list_of_each_place_is_read_and_each_deployment_s_alone(folder, deployment):
-    _keep([OLD])
-    first = _list(deployment, [("orrery_core", "1.4.2")])
-    newer = _list(deployment, [("orrery_core", "1.5.0")])
-    gateway = _list(deployment, [("orrery_core", "1.3.0")], place="gateway image")
-    another = Deployment.objects.create(name="harbour", owner=deployment.owner)
-    theirs = _list(another, [("kelp", "1.0")])
-    rows = _read()
-    assert [row.owned_list_id for row in rows] == [newer.id, gateway.id, theirs.id]
-    assert [_answers(row).popitem()[1][0] for row in rows] == ["not_affected", "affected", "nothing_published"]
-    assert OwnedList.objects.filter(id=first.id).exists(), "the list before it stays on record"
-    _read()
-    assert AdvisoryReading.objects.count() == 6, "and so does every reading"
-
-
 # ------------------------------------------------------------------ the copies
 
 
@@ -366,8 +222,6 @@ def test_without_a_directory_nothing_is_kept_and_nothing_recorded(tmp_path, monk
             monkeypatch.setenv(holdings.DIRECTORY_VARIABLE, named)
         with pytest.raises(holdings.NoDirectory):
             _keep([OLD])
-        with pytest.raises(CommandError, match="nothing was read"):
-            call_command("read_owned_lists")
     assert not AdvisoryCopy.objects.exists()
 
 
@@ -376,7 +230,9 @@ def test_without_a_directory_nothing_is_kept_and_nothing_recorded(tmp_path, monk
 
 def test_no_recorded_row_is_rewritten_or_deleted_by_hand(folder, deployment):
     copy, held = _keep([OLD]), _list(deployment, [("kelp", "1.0")])
-    [row] = _read()
+    row = AdvisoryReading.objects.create(
+        owned_list=held, as_of=NOW, rule="sha256:x", copies=[], counts={}, packed=packing.pack({}), digest="sha256:x"
+    )
     for one in (copy, held, row):
         with pytest.raises(AdvisoryRecordRewriteRefused):
             one.save()
@@ -427,36 +283,26 @@ def test_a_place_is_one_printable_line_and_a_refused_list_records_nothing(deploy
     assert not OwnedList.objects.exists()
 
 
-def test_what_is_more_than_one_row_holds_is_refused_and_said(folder, deployment, typed, tmp_path, monkeypatch):
-    _keep([OLD])
-    held = _list(deployment, [("orrery_core", "1.4.2")])
-    small = _list(deployment, [("kelp", "1.0")], place="gateway image")
-    most = max(len(packing.pack(row.content())) for row in _read()) - 1
-    monkeypatch.setattr(packing, "MAX_PACKED", most)
-    with pytest.raises(CommandError, match=f"1 list.*no new reading.*{held.uuid}"):
-        _run("read_owned_lists")
-    assert [row.owned_list_id for row in AdvisoryReading.objects.all()] == [small.id, small.id, held.id]
+def test_a_list_that_is_more_than_one_row_holds_is_refused(deployment, typed, tmp_path, monkeypatch):
     monkeypatch.setattr(packing, "MAX_PACKED", 10)
     options = ["--format", "pip", "--deployment", str(deployment.uuid), "--place", "agent host", "--as", "cid"]
     with pytest.raises(CommandError, match="more than one record holds"):
         _run("import_owned_list", _written(tmp_path, PIP), *options)
-    assert OwnedList.objects.count() == 2
+    assert not OwnedList.objects.exists()
 
 
-def test_no_login_address_or_path_of_a_list_is_in_a_row_once_it_is_opened(folder, deployment):
+def test_no_login_address_or_path_of_a_list_is_in_a_row_once_it_is_opened(deployment):
     """The search for planted secrets reads every row as text, and a packed column is not
     text: so the rows of a list that carries some are opened here."""
     planted = ("PLANTED-LOGIN", "PLANTED-HOST", "PLANTED-PATH", "PLANTED-NOTE")
     tree = {"name": "own", "path": "/srv/PLANTED-PATH", "dependencies": {
-        "orrery": {"version": "1.0.0", "resolved": "https://u:PLANTED-LOGIN@registry.npmjs.org/orrery/-/orrery-1.0.0.tgz"},
+        "orrery": {"version": "1.0.0", "resolved": f"https://u:{planted[0]}@registry.npmjs.org/orrery/-/orrery-1.0.0.tgz"},
         "sextant": {"version": "2.0.0", "resolved": "git+ssh://git@PLANTED-HOST/o.git#a1", "note": "PLANTED-NOTE"},
         "kelp": {"version": "1.0.0", "resolved": "file:/home/PLANTED-PATH/kelp", "path": "/srv/PLANTED-PATH"},
     }}
-    _keep([_record(affected=[_affected(name="orrery", ecosystem="npm")])], "npm")
     held = intake.record(json.dumps(tree).encode(), "npm", deployment=deployment, place="agent host", by_ref="user:1")
-    [row] = _read()
-    columns = [{f.attname: getattr(one, f.attname) for f in one._meta.concrete_fields} for one in (held, row)]
-    opened = json.dumps([held.components(), row.content(), columns], default=str)
+    columns = {f.attname: getattr(held, f.attname) for f in held._meta.concrete_fields}
+    opened = json.dumps([held.components(), columns], default=str)
     assert held.total == 3 and "sextant" in opened
     assert [word for word in planted if word in opened] == []
 
@@ -543,19 +389,18 @@ PIP = json.dumps([{"name": "orrery_core", "version": "1.4.2"}, {"name": "own", "
                                                                 "editable_project_location": "/srv"}]).encode()
 
 
-def test_the_three_commands_take_a_list_and_a_copy_to_a_reading(folder, deployment, typed, tmp_path):
+def test_the_two_commands_record_a_list_and_a_copy(folder, deployment, typed, tmp_path):
     options = ["--format", "pip", "--deployment", str(deployment.uuid), "--place", "agent host", "--as", "cid"]
     said = _run("import_owned_list", _written(tmp_path, PIP), *options, "--whole", "yes")
     assert "2 component(s), 0 row(s) that could not be read" in said and "1 of them are not known" in said
     held = OwnedList.objects.get()
     assert (held.whole, held.source, held.recorded_by_ref) == (
         "yes", "package_list", f"user:{User.objects.get(username='cid').pk}")
-    recent = _record(modified=datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ"))
-    copy = _written(tmp_path, _zip([recent]).getvalue())
-    assert "1 record(s)" in _run("load_advisory_copy", copy, "--ecosystem", "PyPI", "--as", "cid")
-    said = _run("read_owned_lists")
-    assert "affected 1, product_not_matched 1" in said and "1 list(s) read" in said
     assert "orrery" not in said, "a command's output names no component"
+    copy = _written(tmp_path, _zip([OLD]).getvalue())
+    assert "1 record(s)" in _run("load_advisory_copy", copy, "--ecosystem", "PyPI", "--as", "cid")
+    kept = holdings.in_force("PyPI")
+    assert (kept.brought_by, kept.recorded_by_ref) == ("person", held.recorded_by_ref)
 
 
 def test_the_formats_are_printed_with_the_command_a_customer_runs():
@@ -612,16 +457,14 @@ def test_every_check_is_made_with_no_transaction_open_and_each_row_is_one_insert
 
     watched(lists, "read_list")
     watched(osv, "read_copy")
-    watched(readings.core, "read_component")
     watched(packing, "spelled")
     with CaptureQueriesContext(connection) as queries:
         _keep([OLD])
         _list(deployment, [("orrery_core", "1.4.2")])
-        _read()
-    assert {name for name, _ in looked} == {"read_list", "read_copy", "read_component", "spelled"}
+    assert {name for name, _ in looked} == {"read_list", "read_copy", "spelled"}
     assert not [name for name, inside in looked if inside]
     writes = [q["sql"].split('"')[1] for q in queries if q["sql"].startswith(("INSERT", "UPDATE", "DELETE"))]
-    assert writes == [model._meta.db_table for model in (AdvisoryCopy, OwnedList, AdvisoryReading)]
+    assert writes == [model._meta.db_table for model in (AdvisoryCopy, OwnedList)]
 
 
 @pytest.mark.django_db(transaction=True)
@@ -667,17 +510,17 @@ def test_a_stop_lands_within_its_bound_while_the_largest_lists_are_written_back_
     assert [(status, during) for _, status, during in timings] == [(200, True)] * len(claims), timings
 
 
-READERS = ("intake", "holdings", "readings", "lists", "osv")
+READERS = ("intake", "holdings", "lists", "osv")
 
 
-def test_nothing_a_stop_runs_through_imports_the_readers_or_the_rule(monkeypatch):
+def test_nothing_a_stop_runs_through_imports_the_readers(monkeypatch):
     fenced = tuple(f"assurance.advisories.{name}" for name in READERS)
-    monkeypatch.setattr(fence, "FENCED", (*fenced, "mythos_core.advisories"))
+    monkeypatch.setattr(fence, "FENCED", fenced)
     sources = fence._sources()
     roots = fence._stop_modules(sources)
     assert fence._fenced_paths(sources, roots) == []
     package, source = sources["assurance.models"]
-    planted = {**sources, "assurance.models": (package, source + "\nfrom .advisories import readings\n")}
+    planted = {**sources, "assurance.models": (package, source + "\nfrom .advisories import holdings\n")}
     assert fence._fenced_paths(planted, roots), "the fence itself catches one"
 
 

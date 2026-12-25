@@ -6,11 +6,12 @@
 - :mod:`.models`: the lists, the copies and the readings on record, append-only;
   :mod:`.packing`: the bounded form a row holds them in.
 - :mod:`.intake`: a list, read and recorded. :mod:`.holdings`: the copies, on disk and on
-  record. :mod:`.readings`: each newest list read against the copies in force.
+  record.
 
-The first three are pure readers: no Django, no database, no network. Three commands call the
-rest (``import_owned_list``, ``load_advisory_copy``, ``read_owned_lists``), and nothing here
-sends a request. A reading changes no finding, claim or decision.
+The first three are pure readers: no Django, no database, no network. Two commands call the
+rest (``import_owned_list``, ``load_advisory_copy``), and nothing here sends a request. What
+reads a list against the copies is not here yet, nor what records the secrets Achilles finds
+in a file a customer hands in: their two tables are, and nothing writes them.
 
 Nothing here is on a stop path. :mod:`assurance.models` loads :mod:`.models`, which
 holds columns and the append-only guard, and no module a stop runs through loads the readers.

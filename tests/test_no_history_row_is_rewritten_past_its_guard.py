@@ -102,7 +102,7 @@ from assurance.models import (
     ToolContractRewriteRefused,
 )
 from assurance.advisories import packing
-from assurance.advisories.models import AdvisoryCopy, AdvisoryReading, AdvisoryRecordRewriteRefused, OwnedList
+from assurance.advisories.models import AdvisoryCopy, AdvisoryReading, AdvisoryRecordRewriteRefused, OwnedList, SecretsFound
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.records import fixed_lists, run_inputs, runs
@@ -147,6 +147,7 @@ APPEND_ONLY = {
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
     AdvisoryReading: AdvisoryRecordRewriteRefused,
+    SecretsFound: AdvisoryRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -488,6 +489,13 @@ def _advisory_reading(w, n):
     )
 
 
+def _secrets_found(w, n):
+    return SecretsFound(
+        deployment=w.dep, place=f"export {n}", file_sha256=f"{n:064x}", whole=True, records=n, secrets=0,
+        packed=packing.pack({}), digest=packing.digest_of({}), recorded_by_ref="user:1",
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -516,6 +524,7 @@ RECORDS = {
     OwnedList: (_owned_list, "whole", "yes"),
     AdvisoryCopy: (_advisory_copy, "records", 1_000),
     AdvisoryReading: (_advisory_reading, "counts", {"affected": 0}),
+    SecretsFound: (_secrets_found, "secrets", 7),
 }
 
 ECONOMICS_ROWS = (

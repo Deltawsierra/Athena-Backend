@@ -24,8 +24,8 @@ class AdvisoryRecordRewriteRefused(ValueError):
     """A recorded row of one of these tables was asked to change."""
 
 
-REWRITTEN = "A recorded list, copy or reading is history and is never rewritten; record the next one."
-DELETED = "A recorded list, copy or reading is history and is never deleted."
+REWRITTEN = "A recorded advisory record is history and is never rewritten; record the next one."
+DELETED = "A recorded advisory record is history and is never deleted."
 
 
 class AdvisoryRecordQuerySet(HistoryQuerySet):
@@ -149,8 +149,8 @@ class AdvisoryReading(AdvisoryRecord):
     next reading, and this one still says what was known that day.
 
     ``rule`` is the digest of the rule's own source. ``copies`` are the copies it was read
-    against, each with how old it was. What was said is
-    :func:`assurance.advisories.readings.content_of`, packed."""
+    against, each with how old it was. What was said is packed, as a list is. Nothing writes
+    a row of it yet."""
 
     owned_list = models.ForeignKey(OwnedList, on_delete=models.CASCADE, related_name="+")
     as_of = models.DateTimeField()
@@ -169,4 +169,43 @@ class AdvisoryReading(AdvisoryRecord):
         return f"reading of list {self.owned_list_id} at {self.as_of:%Y-%m-%d}"
 
     def content(self) -> dict[str, Any]:
+        return packing.unpack(self.packed)
+
+
+class SecretsFound(AdvisoryRecord):
+    """Which secrets Achilles found in one file a customer handed in: their kinds, how often
+    and where, and never what they are. Append-only: the newest for a ``place`` is the one
+    that is read.
+
+    ``packed`` is Achilles' own document, held to its format. Nothing writes a row of it yet.
+    ``whole`` is whether the file was read to its end; where it was not, ``why`` says so, and
+    no count here is of the whole file."""
+
+    deployment = models.ForeignKey(
+        "assurance.Deployment", on_delete=models.CASCADE, related_name="+", db_constraint=False
+    )
+    place = models.CharField(max_length=80)
+    file_sha256 = models.CharField(max_length=64)
+    whole = models.BooleanField()
+    why = models.CharField(max_length=32, blank=True, default="")
+    records = models.PositiveIntegerField()
+    secrets = models.PositiveIntegerField()
+    packed = models.BinaryField()
+    digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "place", "-id"], name="secrets_found_newest")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(whole=True, why="") | (Q(whole=False) & ~Q(why="")), name="secrets_found_whole_or_says_why"
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.secrets} secrets found in {self.place}"
+
+    def document(self) -> dict[str, Any]:
         return packing.unpack(self.packed)

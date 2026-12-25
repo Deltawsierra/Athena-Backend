@@ -4,8 +4,8 @@
 
 ``--formats`` prints the formats and, for each, the command a customer runs. The file is read
 by :mod:`assurance.advisories.lists`: whole or not at all, with no path of the customer's
-machine and no address in it kept. The newest list of a place is the one that is read against
-the advisories (``read_owned_lists``), and the ones before it stay on record.
+machine and no address in it kept. The newest list of a place is the one in use, and the
+ones before it stay on record.
 
 ``--as`` names the admin the list is recorded under, whose password is typed at the terminal,
 as ``raise_source_trust`` asks for it. A refusal names its code and records nothing.

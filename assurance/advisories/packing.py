@@ -3,8 +3,8 @@
 An insert holds SQLite's one write lock for as long as its bytes take to write, and a stop
 needs that lock. So what a row holds is spelled and packed before any transaction opens, and
 is refused over :data:`MAX_PACKED`. A list of 20,000 components is about 3 MB as text and
-half a megabyte packed (``tests/test_an_owned_list_is_read_against_the_copies_held.py`` times
-a stop against rows of the largest size).
+half a megabyte packed. A stop is timed against rows of the largest size in
+``tests/test_a_component_list_and_an_advisory_copy_are_kept_as_they_came.py``.
 """
 
 from __future__ import annotations

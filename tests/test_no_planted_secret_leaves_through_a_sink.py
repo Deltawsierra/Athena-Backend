@@ -2427,6 +2427,11 @@ COMMANDS: dict[str, str] = {
     # Prints the subject, version and digest it recorded, or a refusal's codes and
     # sentences, which repeat no text of the file.
     "record_claims_file": "commands: records a signed claims file; prints its subject, version and digest, or why not",
+    # Take in a file a person carried: a customer's component list, which the reader keeps no
+    # path, address or login of (tests/test_a_component_list_is_read_to_products_and_versions.py),
+    # and a public advisory file. A refusal repeats nothing of the file.
+    "import_owned_list": "commands: records a component list; prints its uuid and counts, or why not",
+    "load_advisory_copy": "commands: takes in a public advisory file; prints its uuid, count, day and digest, or why not",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
     # Review round 1 of #169 (spec, section 35.9): binds rows recorded before the row
     # key; prints counts only.
@@ -2487,6 +2492,10 @@ FILE_WRITERS: dict[str, str] = {
     "assurance/economics/capacity.py": "files: the economics run slots, empty lock files in "
     "ATHENA_ECONOMICS_SLOT_DIR (run-<i>.lock, tenant-<sha256 of a deployment uuid>-<i>.lock), never written to; "
     "they carry no byte of any request",
+    # Not under MEDIA_ROOT either. Public files from an advisory database, byte for byte as a
+    # person brought them, each named by its own digest.
+    "assurance/advisories/holdings.py": "files: the copies of public advisory files in ATHENA_ADVISORY_DIR "
+    "(<sha256>.zip, and incoming-<random>.part while one is read); they carry no byte of any request",
     # Not under MEDIA_ROOT either. Each report holds a fixed set of fields, and its counts
     # are whole numbers (tests/test_health_counts_every_worker.py,
     # test_a_report_carries_its_workers_identity_and_whole_number_counts_only).
