@@ -120,6 +120,15 @@ whose route's bound cannot be read count toward the alert exactly as before, as 
 every other reason a body could not be fully inspected. Stops are judged before any
 of this and never reach it (`tests/test_a_body_within_its_routes_bound_is_not_hidden.py`).
 
+### What a scan's PDF report draws
+
+A report draws a part of a fixed size of what the engine answered
+(`pentest/report_bounds.py`): the 100 most severe findings, 2,000 characters and 40 lines
+of each text of one, and 1,200 lines of text in all, given to the most severe first.
+Whatever is left out is counted in words where it would have stood, and the reader is told
+where the whole is: `GET /api/pentest/scans/<uuid>/`. Every count of findings is of all of
+them, and the scan's record is not changed.
+
 ### Testing against a loopback target (`ATHENA_PENTEST_TEST_TARGETS`)
 
 A scan's target is held to a scope guard (`pentest/views.py`
