@@ -111,6 +111,7 @@ from rest_framework.views import APIView
 from audit import middleware as gateway_module
 from audit.middleware import DefenderMiddleware
 from safety import stops
+from safety.limit import limited
 from safety.throttling import StopsPass
 
 # --- The classification, declared here as well ---------------------------------
@@ -495,6 +496,18 @@ def _unwrapped(function):
     return chain
 
 
+#: The code of the wrapper :func:`safety.limit.limited` makes, whichever view it is round.
+_THE_LIMIT = limited(lambda request: None).__code__
+
+
+def _without_the_limit(callback):
+    """:func:`_unwrapped`, less the one wrapper a stop route is given (:mod:`safety.limit`):
+    told by its own code, once and outermost. It refuses nothing: it bounds how long the
+    view's writes wait."""
+    chain = _unwrapped(callback)
+    return chain[1:] if chain[:1] == [_THE_LIMIT] else chain
+
+
 def _throttle_problems(callback):
     cls = callback.cls
     problems = []
@@ -517,7 +530,7 @@ def _throttle_problems(callback):
     # callback must be exactly what the view class builds.
     actions = getattr(callback, "actions", None)
     built = cls.as_view(actions, **callback.initkwargs) if actions else cls.as_view(**callback.initkwargs)
-    if _unwrapped(callback) != _unwrapped(built):
+    if _without_the_limit(callback) != _without_the_limit(built):
         problems.append("is routed through a wrapper the view class does not build")
     return problems
 
@@ -2202,6 +2215,9 @@ def test_the_saturation_catches_a_limit_that_is_not_a_throttle(saturated, monkey
         return callback(request, *args, **kwargs)
 
     assert "is routed through a wrapper the view class does not build" in _throttle_problems(wrapped)
+    # Nor is one hidden behind the limit a stop route has, nor is that limit put on twice.
+    for hidden in (limited(wrapped), limited(callback)):
+        assert "is routed through a wrapper the view class does not build" in _throttle_problems(hidden)
 
 
 # --- The failsafe service token: stops without a password sign-in (H1) ---------

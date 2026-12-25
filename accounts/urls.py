@@ -2,6 +2,7 @@ from django.db import transaction
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from accounts.views import UserViewSet
+from safety.limit import limited
 
 app_name = "accounts"
 
@@ -20,6 +21,8 @@ _routed = router.urls
 for _pattern in _routed:
     if getattr(_pattern, "name", None) in NON_ATOMIC_STOP_ROUTES:
         transaction.non_atomic_requests(_pattern.callback)
+        # A stop made through it waits a bounded time for the database (safety.limit).
+        _pattern.callback = limited(_pattern.callback)
 
 urlpatterns = [
     path("", include(_routed)),

@@ -25,7 +25,7 @@ from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
 
 from django.conf import settings
-from django.db import DEFAULT_DB_ALIAS, connection, connections, transaction
+from django.db import DEFAULT_DB_ALIAS, OperationalError, connection, connections, transaction
 from django.db.models import Case, CharField, DateTimeField, F, Max, Q, UUIDField, Value, When
 from django.http import Http404
 from django.shortcuts import get_object_or_404
@@ -979,7 +979,9 @@ def _stop_draft(request, action, engine_id, reason, ttl):
             earlier = _canonical_unsigned_draft(request.user, engine_id, action, reason, ttl, before=command.pk)
             if earlier is not None:
                 FailsafeCommand.objects.filter(pk=command.pk, status=_AWAITING, signed=False).delete()
-    except Exception:  # noqa: BLE001 - a stop draft is never refused; on any error the row is made afresh
+    except Exception as exc:  # noqa: BLE001 - a stop draft is never refused; on any error the row is made afresh
+        if isinstance(exc, OperationalError) and "locked" in str(exc):
+            raise  # it waited its whole time for the write lock: made afresh, it would wait as long again
         logger.exception("could not settle a duplicate stop draft; making it afresh")
         command, earlier = _insert_draft(request, action, engine_id, reason, ttl), None
     if earlier is not None:

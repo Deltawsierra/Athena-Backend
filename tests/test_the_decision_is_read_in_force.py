@@ -177,7 +177,6 @@ NAMED = {
     "rows its recompute moved",
     ("assurance/signals.py", "recompute_decisions_computed_under_another_rule"): "whether a decision was ever stored, for "
     "the upgrade that recomputes each one that was",
-    ("assurance/ingest.py", "_ingest_findings"): "a trace attribute, on the instance recompute_decision just brought level",
     ("assurance/operational.py", "assess_operational"): "DeploymentViewSet.operational_assurance, its one caller, reconciles "
     "the instance it hands over (current_decision)",
     ("assurance/receipt.py", "build_assurance_receipt"): "reconciles the instance itself before it reads it (current_decision)",
