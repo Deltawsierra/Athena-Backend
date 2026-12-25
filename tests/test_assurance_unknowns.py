@@ -13,6 +13,7 @@ import pytest
 from django.contrib.auth import get_user_model
 
 from assurance.models import (
+    EVIDENCE_STRENGTH_ORDER,
     Deployment,
     Evidence,
     EvidenceClass,
@@ -110,6 +111,53 @@ def test_a_class_the_order_does_not_rank_as_observed_is_never_missed(monkeypatch
         lambda name: rank(EvidenceClass.CONFIGURATION_VERIFIED) + 0.5 if name == "peer_reported" else rank(name),
     )
     assert is_unobserved("peer_reported")
+
+
+#: Whether a finding with two rows asks its question, for every pair of classes, strongest
+#: first: "?" when it does. What somebody STATED of a finding (document-supported,
+#: contractually stated, vendor-asserted) asks only where neither row is an observation;
+#: what was looked at and not settled (the last three) asks whatever stands beside it.
+PAIRS = {
+    #                         technically   configuration   document   contract   vendor   partially   unknown   not documented
+    "technically_verified":   ".            .               .          .          .        ?           ?         ?",
+    "configuration_verified": ".            .               .          .          .        ?           ?         ?",
+    "document_supported":     ".            .               ?          ?          ?        ?           ?         ?",
+    "contractually_stated":   ".            .               ?          ?          ?        ?           ?         ?",
+    "vendor_asserted":        ".            .               ?          ?          ?        ?           ?         ?",
+    "partially_verified":     "?            ?               ?          ?          ?        ?           ?         ?",
+    "unknown":                "?            ?               ?          ?          ?        ?           ?         ?",
+    "not_documented":         "?            ?               ?          ?          ?        ?           ?         ?",
+}
+
+
+@pytest.mark.parametrize("first", PAIRS)
+def test_whether_a_finding_asks_its_question_for_every_pair_of_classes(first):
+    """Evidence added to a finding never makes it less known: a contract filed on a finding
+    somebody observed made it an open question. A row that settled nothing still does."""
+    assert list(PAIRS) == [c.value for c in EVIDENCE_STRENGTH_ORDER]
+    asks = {}
+    for second in PAIRS:
+        deployment = Deployment.objects.create(name=f"{first}+{second}")
+        finding = _finding(deployment, evidence_class=first)
+        Evidence.objects.create(finding=finding, classification=second, source="another")
+        asks[second] = "?" if derive_unknowns(deployment) else "."
+    assert asks == dict(zip(PAIRS, PAIRS[first].split(), strict=True))
+
+
+@pytest.mark.parametrize("stated", ["document_supported", "contractually_stated", "vendor_asserted"])
+def test_a_statement_never_opens_a_question_and_an_observation_beside_it_closes_one(stated):
+    seen, said = Deployment.objects.create(name="seen"), Deployment.objects.create(name="said")
+    observed = _finding(seen, evidence_class=EvidenceClass.CONFIGURATION_VERIFIED)
+    assert derive_unknowns(seen) == []
+    Evidence.objects.create(finding=observed, classification=stated, source="contract")
+    assert derive_unknowns(seen) == [], "a statement made an observed finding an open question"
+
+    finding = _finding(said, evidence_class=stated)
+    (raised,) = derive_unknowns(said)
+    Evidence.objects.create(finding=finding, classification=EvidenceClass.TECHNICALLY_VERIFIED, source="retest")
+    assert derive_unknowns(said) == []
+    raised.refresh_from_db()
+    assert raised.status == Unknown.Status.RESOLVED and raised.auto_resolved
 
 
 def test_a_question_closes_on_an_observation_and_not_on_a_statement():

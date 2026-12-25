@@ -8,9 +8,10 @@ shown, instead of silently rounding down to "fine" or up to "broken".
 Two sources feed it, and the second exists because the first is not enough:
 
 * **Findings nobody has observed.** One the scan flagged but could not confirm, one
-  that rests on what a vendor, a contract or a document says, or one nothing
-  documented. The evidence class says so (:func:`is_unobserved`); the gap is the
-  question of whether it is real.
+  that rests only on what a vendor, a contract or a document says, or one nothing
+  documented. The evidence class it stands on says so (:func:`is_unobserved` of
+  ``Finding.standing_evidence_class``); the gap is the question of whether it is
+  real. A statement added to a finding somebody observed asks nothing.
 
 * **Undeclared provider postures.** The data-boundary assessment
   (:mod:`assurance.boundary`) reconciles where a deployment's data actually goes
@@ -60,8 +61,9 @@ from .models import (
 
 
 def is_unobserved(evidence_class: str) -> bool:
-    """Whether a finding whose weakest evidence is ``evidence_class`` has not been
-    observed, and so is an open question.
+    """Whether a finding that stands on ``evidence_class``
+    (``Finding.standing_evidence_class``) has not been observed, and so is an open
+    question.
 
     A technically- or configuration-verified finding was seen: it is a known quantity
     and belongs in the decision, not the register. Every weaker class is what somebody
@@ -184,7 +186,7 @@ def _derive_finding_unknowns(deployment: Deployment, now) -> tuple[set[str], lis
     ).prefetch_related("evidence")
 
     for finding in active:
-        weakest = finding.evidence_class
+        weakest = finding.standing_evidence_class
         if not is_unobserved(weakest):
             continue
         fingerprint = _fingerprint(finding)

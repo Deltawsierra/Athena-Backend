@@ -907,6 +907,27 @@ class Finding(models.Model):
             return EvidenceClass.UNKNOWN.value
         return max(classes, key=evidence_strength)
 
+    @property
+    def standing_evidence_class(self) -> str:
+        """The class the finding stands on when the question is whether anybody has
+        observed it: its weakest row, as :attr:`evidence_class`, but leaving out what was
+        only STATED of it (document-supported, contractually stated, vendor-asserted)
+        where another row is an observation (configuration-verified or stronger).
+
+        The two kinds of weak row differ in what they say. A statement says that the
+        finding is so: beside an observation it adds to what is known and takes nothing
+        from it, so a contract filed on a finding somebody saw does not make it less
+        known. A row that is partially verified, unknown or not documented says that
+        something was looked at and not settled, and an observation beside it does not
+        say that it was: it stays the weakest link. Told apart by the evidence order, so
+        a class added to it, or a label nobody defined, falls on one side or the other."""
+        classes = [e.classification for e in self.evidence.all()] or [EvidenceClass.UNKNOWN.value]
+        observed = evidence_strength(EvidenceClass.CONFIGURATION_VERIFIED)
+        unsettled = evidence_strength(EvidenceClass.PARTIALLY_VERIFIED)
+        if any(evidence_strength(c) <= observed for c in classes):
+            classes = [c for c in classes if not observed < evidence_strength(c) < unsettled]
+        return max(classes, key=evidence_strength)
+
 
 # ---------------------------------------------------------------------------
 # Evidence — graded proof behind a finding
