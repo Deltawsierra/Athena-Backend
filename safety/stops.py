@@ -249,8 +249,9 @@ def _demotion(request, read):
 
 def _authority_withdrawn(request, read):
     """An edit that only withdraws a scan's authority: the status moved off
-    running, the scope emptied, the window closed now or earlier. A widening,
-    or an edit of any other field of the engagement, is not a stop."""
+    running, the scope emptied or made smaller, the window closed now or earlier.
+    A widening, or any other field, is not a stop. Each stops the scans it no
+    longer authorises (:mod:`pentest.withdrawn`)."""
     data = _fields(read(), "pentest:engagement_detail")
     if data is None:
         return False
@@ -261,11 +262,28 @@ def _authority_withdrawn(request, read):
         status = data["status"]
         if not isinstance(status, str) or status not in choices or status == "running":
             return False
-    if "scope_hosts" in data and data["scope_hosts"] != []:
+    if "scope_hosts" in data and data["scope_hosts"] != [] and not _smaller_scope(request, data["scope_hosts"]):
         return False
     if "testing_window_end" in data and not _closed_by(data["testing_window_end"]):
         return False
     return True
+
+
+def _smaller_scope(request, hosts):
+    """Whether ``hosts`` leaves out some of the engagement's scope as it stands and names
+    nothing new. One indexed row is read; a read that fails is a stop, as for a demotion."""
+    if not isinstance(hosts, list) or not all(isinstance(host, str) for host in hosts):
+        return False
+    pk = str(_match(request).kwargs.get("engagement_id", ""))
+    if not pk.isdigit():
+        return False
+    from pentest.models import Engagement
+
+    try:
+        now = Engagement.objects.filter(pk=int(pk)).values_list("scope_hosts", flat=True).first()
+    except Exception:  # noqa: BLE001 - a read that fails must not hold back a withdrawal
+        return True
+    return isinstance(now, list) and set(hosts) < {host for host in now if isinstance(host, str)}
 
 
 def _closed_by(value):
@@ -391,9 +409,11 @@ STOP_ROUTES = {
     # The automated-dispatch kill switch of one deployment, switched off.
     "deployment-dispatch-policy": {"PUT": _dispatch_off},
     # A scan's authority withdrawn: paused, cancelled or completed, its scope
-    # emptied, or its window closed. Deleting the engagement is not a stop: it
-    # destroys the record of what was authorised, and a PATCH to a status that
-    # is not running withdraws the same authority and keeps the record.
+    # emptied or made smaller, or its window closed. Its open scans get their Stop
+    # (pentest.withdrawn). Deleting the engagement is not a stop: it destroys the
+    # record of what was authorised, is refused while a scan of it is open, and a
+    # PATCH to a status that is not running withdraws the same authority and keeps
+    # the record.
     "pentest:engagement_detail": {"PATCH": _authority_withdrawn},
     # A scan's Stop: its run on the engine aborted, or owed until the run is named.
     # Every request on it is a stop; it never sends a launch.
@@ -947,8 +967,8 @@ NOT_STOPS = {
     "pentest:engagement_detail": {
         "GET": _READ,
         "DELETE": (
-            "deletes an engagement and with it the record of what was authorised; withdrawing "
-            "a scan's authority is a PATCH to a status that is not running, which is a stop"
+            "deletes an engagement and with it the record of what was authorised, and is refused while a scan of it "
+            "is open; withdrawing a scan's authority is a PATCH to a status that is not running, which is a stop"
         ),
     },
     "pentest:engagement_plan": {"POST": "returns a suggested plan for an engagement; it writes nothing"},

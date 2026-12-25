@@ -48,7 +48,9 @@ class NotRead:
     fallen: Sequence[str] = ()
     projection_of: str | None = None
     entries_withheld: int = 0
-    way_out: str | None = None
+    #: No field, as in the core, which works it out from the reasons: a format that
+    #: cannot be loaded has no words for one.
+    way_out = None
 
 
 def _unreadable(reason: str, digest: str | None = None):

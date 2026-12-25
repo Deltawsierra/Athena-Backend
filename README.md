@@ -203,8 +203,8 @@ on a resume or release), a resume or release cancelled (cancelling a pause,
 stand-down or terminate withdraws a stop, so it is not one), the three
 stop-lane reads (the failsafe state, the command list, and a command's detail),
 the engines' poll with its token, a deployment's automated dispatch switched
-off, an engagement's authority withdrawn (moved off running, scope emptied, or
-window closed -- deleting an engagement destroys its record and is not a stop),
+off, an engagement's authority withdrawn (moved off running, scope emptied or made
+smaller, or window closed -- deleting an engagement destroys its record and is not a stop),
 a scan's Stop (`POST /api/pentest/scans/<uuid>/stop/`, below), and an operator
 demoted (never promoted) or removed. A token refresh whose
 refresh token verifies, for an account that exists and is active, and has not
@@ -3210,6 +3210,21 @@ before anything is collected; by this backend itself (below); by the next Stop; 
 `python manage.py deliver_owed_stops`, which sends every owed Stop whose scan names a
 run, then looks up each launch whose answer was lost (below), and exits non-zero while
 any is owed. A Stop never sends a launch again to learn the run: a stop starts nothing.
+
+**Withdrawing an engagement's authority stops its scans** (`pentest/withdrawn.py`). `PATCH
+/api/pentest/engagements/<id>/` saves the engagement first, and then every open scan whose
+target it no longer authorises gets a Stop, on the same road as a pressed one: owed until the
+engine confirms. That is every open scan when it is moved off running, its scope emptied or
+its window closed, and only the scans of the hosts taken out when its scope got smaller. The
+answer names them in `scans`, each `stopped` (the engine confirmed), `owed` (asked, not
+confirmed) or `not-known` (the launch's answer was lost), and does not wait for the engine. A
+testing window that runs out by the clock, or a change made in the admin, is found by the
+thread below: at the moment the window ends, or up to five seconds later for a scan it has not
+seen yet. A launch that is on its way asks once more before it is sent, and is not sent under
+an authority that was withdrawn. Giving the authority back takes no Stop back. `DELETE` of an
+engagement is refused with 409 while a scan of it is open. Two things it does not reach:
+retests, which are started at the engine and not known to this service, and a scan of a model
+endpoint, whose run the engine does not name; that one's result is not kept.
 
 **An owed Stop is sent again by itself** (`pentest/owed_stops.py`). Each process that
 serves this backend keeps one thread for it, from its start and whether or not it gets a
