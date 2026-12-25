@@ -413,6 +413,10 @@ STOP_ROUTES = {
     # access away -- as an operator removed or demoted does. The dashboard sends it
     # when a person's session ends (T6: it signs each person in as themselves).
     "token_revoke": {"POST": _valid_revoke},
+    # The gateway's blocking turned off, by one person (audit.gateway_api). It only takes a
+    # power to refuse away, and it must never be put to the gateway it turns off: one that
+    # wrongly refuses an office would refuse the request to stop it. The body is not read.
+    "gateway-watch": {"POST": always},
 }
 
 #: Not stops, but what an operator needs in order to make one, exempt the same
@@ -507,6 +511,14 @@ NOT_STOPS = {
         "PATCH": "edits an account, but every field of its serializer is read-only, so it changes nothing",
     },
     "audit_log_list": _get(),
+    "gateway": _get("reads whether the gateway blocks or watches, and who turned it on: it changes nothing"),
+    "gateway-records": {
+        "POST": "draws up a record that two people may sign: it turns nothing on, and stops nothing"
+    },
+    "gateway-signatures": {
+        "POST": "takes one person's signature on a record: two turn the gateway's blocking on, which is start-direction "
+        "and no stop"
+    },
     "export_pdf": _get("renders a page of the stop trail as a PDF: a read that changes nothing"),
     "asset-detail": _get(),
     "asset-list": _get(),

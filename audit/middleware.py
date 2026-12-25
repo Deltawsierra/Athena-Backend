@@ -29,6 +29,8 @@ from assurance.observed_effects import MAX_BODY_BYTES as _OBSERVED_EFFECT_BOUND
 from assurance.observed_outcomes import MAX_BODY_BYTES as _OUTCOME_BATCH_BOUND
 from assurance.oplog import log_later
 from safety import collection, outbound
+
+from . import gateway_mode, gateway_record
 from safety.stops import is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
 
 logger = logging.getLogger(__name__)
@@ -1321,8 +1323,8 @@ def _decoded(raw, encoding):
 #: (``mythos_core.action_assurance.gate``; a test holds the two together): whether it acts on
 #: the answer or only watches. An engine that is not told takes a gateway as watching, and
 #: holds no address for it.
-SHADOW = "SHADOW"
-ENFORCING = "ENFORCING"
+SHADOW = gateway_record.SHADOW
+ENFORCING = gateway_record.ENFORCING
 
 _BLOCKED = "blocked"
 _THROTTLED = "throttled"
@@ -1382,6 +1384,12 @@ def _lengths(request, body, cut, read):
         declared = str(request.META.get("CONTENT_LENGTH") or "0")
         read = int(declared) if declared.isascii() and declared.isdigit() and not multipart else None
     return {"body_cut": bool(cut), "body_bytes": read, "body_bytes_sent": len(body.encode("utf-8", "replace"))}
+
+
+def _watching_because(standing):
+    """Why nothing is refused, in the words the log has always used where it is the setting."""
+    return "monitor mode is on" if standing.why == "setting_says_watch" else (
+        f"the gateway only watches: {gateway_record.WHY.get(standing.why, standing.why)}")
 
 
 def _why(decision):
@@ -1500,22 +1508,27 @@ class DefenderMiddleware:
             self._count_a_way(request)
             return self.get_response(request)
 
-        ctx, unexpected = self._context(request)
+        standing = self._standing()
+        ctx, unexpected = self._context(request, standing)
         decision = self._ask_engine(ctx)
         if not decision:
             self._say_in_part(ctx, unexpected)
             return self.get_response(request)
 
+        self._count_what_matched(request, decision)
+        if standing and standing.blocks:
+            return self._by_the_record(request, ctx, unexpected, standing, decision)
+        watching = not standing
         held = _would_be(decision)
         if not held:
             # "allow" is about the part the engine was sent, so it is never said alone.
             self._say_in_part(ctx, unexpected)
         if held == _BLOCKED:
-            if self.monitor_only or not _refuses(decision):
+            if watching or not _refuses(decision):
                 logger.warning(
                     "Defender would have blocked %s %s from %s (%s); %s",
                     ctx["method"], ctx["path"], ctx["ip"], _why(decision),
-                    "monitor mode is on" if self.monitor_only else "its answer lets this one through",
+                    _watching_because(standing) if watching else "its answer lets this one through",
                 )
                 return self.get_response(request)
             return JsonResponse(
@@ -1527,10 +1540,10 @@ class DefenderMiddleware:
             )
 
         if held == _THROTTLED:
-            if self.monitor_only:
+            if watching:
                 logger.info(
-                    "Defender would have throttled %s %s from %s; monitor mode is on",
-                    ctx["method"], ctx["path"], ctx["ip"],
+                    "Defender would have throttled %s %s from %s; %s",
+                    ctx["method"], ctx["path"], ctx["ip"], _watching_because(standing),
                 )
                 return self.get_response(request)
             # Sleeping here spent a worker on the caller's behalf, which turns
@@ -1541,7 +1554,48 @@ class DefenderMiddleware:
 
         return self.get_response(request)
 
-    def _context(self, request):
+    def _standing(self):
+        """Whether this gateway refuses for this request, and why (audit.gateway_mode): read
+        from memory. What cannot say is watching."""
+        try:
+            gateway_mode.keep(self.monitor_only)
+            return gateway_mode.current(self.monitor_only)
+        except Exception as exc:  # noqa: BLE001 - a gateway that cannot tell how it stands watches, and says so
+            self._record_failure(f"whether blocking is on could not be read: {exc.__class__.__name__}")
+            return gateway_record.watching("unreadable")
+
+    def _count_what_matched(self, request, decision):
+        """Count what the engine's answer matched, for the people who sign for a list."""
+        try:
+            gateway_mode.seen(decision, stops_view_name(request) or "no such route")
+        except Exception as exc:  # noqa: BLE001 - a count that is lost holds up no request
+            self._record_failure(f"an answer could not be counted: {exc.__class__.__name__}")
+
+    def _by_the_record(self, request, ctx, unexpected, standing, decision):
+        """Act on ``decision`` as two people signed for: refuse what the engine says is on
+        their list, and nothing else. An engine that does not answer by the list is one that
+        cannot be held to it, so its request goes on, and that is recorded as a failure."""
+        listed = decision.get("blocks") == ctx["blocks"]
+        if listed and decision.get("prevents_dispatch") is True:
+            reason = decision.get("reason")
+            logger.warning(
+                "Defender blocked %s %s from %s (%s), by the record %s",
+                ctx["method"], ctx["path"], ctx["ip"], reason, standing.record)
+            if _action(decision) == "throttle":
+                response = JsonResponse({"detail": "Rate limited"}, status=429)
+                response["Retry-After"] = str(int(decision.get("block_seconds") or 1))
+                return response
+            return JsonResponse({"detail": "Request blocked by AI Defender", "reason": reason}, status=403)
+        if not listed:
+            self._record_failure("the engine does not answer by the list of what may be blocked: nothing is blocked")
+        elif _would_be(decision) or decision.get("alert"):
+            logger.warning(
+                "Defender let through %s %s from %s (%s): it is not on the list of what may be blocked",
+                ctx["method"], ctx["path"], ctx["ip"], decision.get("alert") or decision.get("reason"))
+        self._say_in_part(ctx, unexpected)
+        return self.get_response(request)
+
+    def _context(self, request, standing):
         """What the engine is sent of ``request``, and whether it is an unexpected part of
         it: a body that could not be read, or that is longer than its route declares. That is
         recorded as a failure here."""
@@ -1576,7 +1630,11 @@ class DefenderMiddleware:
             "user_agent": request.META.get("HTTP_USER_AGENT", ""),
             "query": query,
             "body": body,
-            "mode": SHADOW if self.monitor_only else ENFORCING,
+            "mode": standing.mode,
+            # What two people signed that it may refuse, where they have. An engine that is
+            # given a list answers by it alone and names it back: no other type, no learned
+            # score and no held address refuses anything.
+            **({"blocks": list(standing.blocks)} if standing and standing.blocks else {}),
             # What an address hold must never stand before, or null: the engine then takes
             # this gateway's word, and does not go by a list of its paths of its own.
             "stands_before": stands_before(request),
@@ -1611,7 +1669,7 @@ class DefenderMiddleware:
         engine that hangs, not a fault of this gateway's own. The call takes one of the same
         slots as any other, and with none free it is not made, which is recorded."""
         try:
-            ctx, _unexpected = self._context(request)
+            ctx, _unexpected = self._context(request, self._standing())
             deadline = time.monotonic() + self.timeout
             if not self._slots.acquire(blocking=False):
                 self._record_failure(f"all {self.max_in_flight} engine call slots are in use; not asking")
