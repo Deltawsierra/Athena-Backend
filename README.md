@@ -1318,6 +1318,15 @@ signed-in person's acceptance, refused (403) unless they are the deployment's ow
 names no one. A refused link or field is a 400; a step that changes links and no state,
 or may not follow the last, is a 409 with the reason.
 
+**The eight gates.** Both reads also serve `gates`: the eight gates of recovery practice,
+in order, each `met`, `not_met` or `not_recorded`, with its `condition`, `why`, its
+`witnesses` and what is `open`, named (`assurance/recovery_gates.py`). They are worked out
+at the read from the last step and the incident's current scope; nobody posts one, none is
+stored, and none moves a state or holds one back. Scope, repair plan, validation,
+execution and restoration are read from the record's own witnesses. Authority,
+preservation and explanation have no record here and read `not_recorded`, which is never a
+pass (`tests/test_the_eight_recovery_gates_are_read_off_the_record.py`).
+
 ## The recovery record says what a recovery receipt could say (SPINE SP-4, part 2a)
 
 Mythos-Core#82 defines the recovery receipt (`mythos_core.recovery_receipt`,

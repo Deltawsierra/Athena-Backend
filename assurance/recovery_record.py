@@ -610,6 +610,44 @@ def _at_or_after(stamp, instant) -> bool:
         return False
 
 
+def _named_by(kind, ref, links: dict, missing: dict, since=None) -> list[dict]:
+    """Each link that names the scope item ``kind`` ``ref``, as ``{kind, ref}``: ``evidence``
+    of a finding attached to that asset; a ``permit`` of that workflow; ``coverage``, where
+    the manifest (``missing``, what ``coverage.coverage_ratio`` says it lacks) lists the asset
+    as a required source, observes it in full and, given ``since``, was posted at or after
+    that instant. Pure."""
+    if kind == core_scope.WORKFLOW:
+        return [
+            {"kind": PERMIT, "ref": one["outcome_id"]}
+            for one in links.get("permits", []) if isinstance(one, dict) and one.get("workflow") == ref
+        ]
+    if kind != core_scope.ASSET:
+        return []
+    by = [
+        {"kind": EVIDENCE, "ref": one["uuid"]}
+        for one in links.get("evidence", []) if isinstance(one, dict) and one.get("asset") == ref
+    ]
+    source = f"{kind}:{ref}"
+    if missing.get(source) == () and (since is None or _at_or_after(links.get("coverage_recorded_at"), since)):
+        by.append({"kind": COVERAGE, "ref": source})
+    return by
+
+
+def unexamined(links: dict, manifest: cov.Manifest, revisions) -> list[str]:
+    """Each item in the incident's current scope that nothing a step links names, as
+    ``<kind>:<ref>``: the first declared items among them, which hold nothing back
+    (:func:`scope_items`) and which nobody would otherwise see were not looked at. An item
+    a later revision added is held to :func:`scope_items`' recency rule. Empty when the
+    scope cannot be read: the caller says that. Pure."""
+    first = revisions[0].revision if revisions else None
+    declared_at = {row.revision: getattr(row, "declared_at", None) for row in revisions}
+    missing = cov.coverage_ratio(manifest).missing
+    return [
+        f"{kind}:{ref}" for (kind, ref), revision in (incident_scope.since(revisions) or {}).items()
+        if not _named_by(kind, ref, links, missing, None if revision == first else declared_at[revision])
+    ]
+
+
 def scope_items(links: dict, manifest: cov.Manifest, scope_revision, revisions) -> dict:
     """What a step derived under ``scope_revision`` and resting on ``links`` and
     ``manifest`` says of the items its scope gained and lost:
@@ -641,20 +679,7 @@ def scope_items(links: dict, manifest: cov.Manifest, scope_revision, revisions) 
     for (kind, ref), revision in standing.items():
         if revision <= first:
             continue
-        by = []
-        if kind == core_scope.ASSET:
-            by += [
-                {"kind": EVIDENCE, "ref": one["uuid"]}
-                for one in links.get("evidence", []) if isinstance(one, dict) and one.get("asset") == ref
-            ]
-            source = f"{kind}:{ref}"
-            if missing.get(source) == () and _at_or_after(links.get("coverage_recorded_at"), declared_at[revision]):
-                by.append({"kind": COVERAGE, "ref": source})
-        elif kind == core_scope.WORKFLOW:
-            by += [
-                {"kind": PERMIT, "ref": one["outcome_id"]}
-                for one in links.get("permits", []) if isinstance(one, dict) and one.get("workflow") == ref
-            ]
+        by = _named_by(kind, ref, links, missing, declared_at[revision])
         added.append({"revision": revision, "kind": kind, "ref": ref, "covered_by": by})
     return {"added": added, "removed": incident_scope.removed(revisions, scope_revision)}
 
@@ -1425,6 +1450,9 @@ def served_steps(steps: list, revisions: list, at=None) -> list[dict]:
 
 
 def _incident(finding, steps: list, revisions: list, at) -> dict:
+    # Loaded by a read of a recovery and by nothing else.
+    from .recovery_gates import gates_of
+
     read = served_steps(steps, revisions, at)
     last = read[-1] if read else None
     return {
@@ -1443,6 +1471,9 @@ def _incident(finding, steps: list, revisions: list, at) -> dict:
         "scope_removed": incident_scope.removed(revisions) if revisions else None,
         # As the last step reads now, never as a recovered state its scope has left behind.
         "current": None if last is None else {"version": last["version"], "state": last["state"], "release": last["release"]},
+        # The eight gates from incident to service, each as the last step and the scope show
+        # it now (:mod:`assurance.recovery_gates`): worked out, never posted or stored.
+        "gates": gates_of(finding, steps, read, revisions),
         "steps": read,
     }
 

@@ -3227,7 +3227,8 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         each incident -- a finding with a recovery record -- with every step oldest first,
         each step's conditions with their witnesses, its gaps, restrictions and release,
         its residual uncertainty with the sources of each item, and the scope revision it
-        was derived under beside the incident's current one (SP-3). The deployment is
+        was derived under beside the incident's current one (SP-3); and the eight recovery
+        gates (:mod:`assurance.recovery_gates`). The deployment is
         read through ``get_object()``, the per-user queryset, so a deployment the person
         cannot read is answered as every other deployment read answers it. ``?offset=``
         pages the incidents. A read: it records, derives and repairs nothing."""
@@ -4125,7 +4126,9 @@ class FindingViewSet(
         ``GET`` serves every step, oldest first, to any operator who can see the finding:
         each with the scope revision it was derived under (SP-3), and the incident's
         current one. A recovered step whose scope no longer stands is not served as
-        recovered (:func:`assurance.recovery_record.served`).
+        recovered (:func:`assurance.recovery_record.served`). Beside the steps, the eight
+        recovery gates as the last step and the scope show them now, worked out and never
+        posted (:mod:`assurance.recovery_gates`).
         ``POST`` records the next steps -- admin-only, as every write to the assurance
         record is (:func:`_require_admin`), and attributed to the caller. Body: what the
         step rests on (``evidence``, ``permits``, ``receipts``, ``coverage``, ``gaps``,
