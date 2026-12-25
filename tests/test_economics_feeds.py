@@ -873,21 +873,30 @@ def test_a_newer_version_waiting_for_a_raise_is_not_used(reviewed, deployment, p
 
 
 # ====================================================================
-# The card and the grade: a stale source lowers every figure it feeds
+# The card and the grade: a stale source lowers the run that reads a figure it feeds
 # ====================================================================
 
 GAMMA = {"id": "gamma", "version": 1, "params": {"shape": "4", "scale": "25000"}}
 POISSON = {"id": "poisson", "version": 1, "params": {"rate": "2"}}
+#: A count of affected customers around 50,000, as a customer's own range states one.
+LOGNORMAL = {"id": "lognormal", "version": 1, "params": {"mu": "10.8198", "sigma": "0.5"}}
 
 
-def _scenario(deployment, author, *, as_of, evidence, title="Cross-customer exposure"):
+def _scenario(deployment, author, *, as_of, evidence, title="Cross-customer exposure", policy=None):
     """A scenario version as rows (as ``tests/test_economics_validity_card.py``
     builds one): a lump-sum regulatory figure whose evidence is ``evidence`` and a
-    notification cost, at ``as_of``. SYNTHETIC / ILLUSTRATIVE."""
+    notification cost, at ``as_of``. ``policy``: the evidence of the deductible, where
+    the set states an insurance policy; the affected customers are then the customer's
+    own count, not an expert's, so neither line is graded D before a source lowers it.
+    SYNTHETIC / ILLUSTRATIVE."""
     variables = {
         "notification_unit_cost": _entry("money_per_unit", "2", effective_date="2026-09-01"),
         "notification_fixed_cost": _entry("money", "40000", effective_date="2026-09-01"),
     }
+    if policy is not None:
+        variables["insurance_deductible"] = _entry("money", "10000", effective_date="2026-09-01", evidence_ref=policy)
+        variables["insurance_limit"] = _entry("money", "1000000", effective_date="2026-09-01")
+        variables["insurance_waiting_period_hours"] = _entry("hours", "0", effective_date="2026-09-01")
     pset = CustomerParameterSet.record(deployment, "bank_prod_2026q4", {"variables": variables}, author=author)
     scenario = FinancialScenario.objects.create(deployment=deployment, title=title, author=author,
                                                 system_fingerprint="ab" * 32)
@@ -898,8 +907,9 @@ def _scenario(deployment, author, *, as_of, evidence, title="Cross-customer expo
             low=low, base=base, high=high, evidence_ref=ref, effective_date=date(2026, 9, 1), distribution=distribution,
         )
 
-    affected = parameter("exposure.affected_customers", "count", "20000", "50000", "120000", "EXPERT_ESTIMATE",
-                         "SYNTHETIC / ILLUSTRATIVE: made up")
+    affected = parameter("exposure.affected_customers", "count", "20000", "50000", "120000",
+                         "EXPERT_ESTIMATE" if policy is None else "CUSTOMER_PROVIDED",
+                         "SYNTHETIC / ILLUSTRATIVE: made up", None if policy is None else LOGNORMAL)
     amount = parameter("exposure.regulatory_response_cost", "money", "0", "100000", "500000", "OFFICIAL_PUBLIC",
                        evidence, GAMMA)
     parameter(ss.FREQUENCY_PARAMETER, "count", "1", "2", "4", "INDUSTRY_BENCHMARK", "SYNTHETIC: made up", POISSON)
@@ -935,8 +945,9 @@ def _scenario(deployment, author, *, as_of, evidence, title="Cross-customer expo
     return scenario
 
 
-def _carded(deployment, people, *, as_of, evidence):
-    result = simulated(_scenario(deployment, people["analyst"], as_of=as_of, evidence=evidence), draws=5_000)
+def _carded(deployment, people, *, as_of, evidence, policy=None):
+    scenario = _scenario(deployment, people["analyst"], as_of=as_of, evidence=evidence, policy=policy)
+    result = simulated(scenario, draws=5_000)
     outcome = validity_service.issue_card(result)
     assert outcome.card is not None, (outcome.code, outcome.detail)
     # The human review a signed receipt needs (spec, section 35.4).
@@ -977,8 +988,8 @@ def test_a_figure_resting_on_a_fresh_source_keeps_its_grade(reviewed, staging, p
 
 
 @pytest.mark.parametrize("days, state", [(5, "stale"), (12, "blocked")])
-def test_a_stale_source_lowers_the_grade_one_step_for_every_figure_it_feeds(reviewed, staging, people, keys, days,
-                                                                           state):
+def test_a_stale_source_lowers_the_grade_one_step_and_names_the_figures_it_feeds(reviewed, staging, people, keys,
+                                                                                 days, state):
     reviewed(ECB)
     _fetch(ECB)
     through = max(FXObservation.objects.values_list("effective_date", flat=True))
@@ -1004,6 +1015,42 @@ def test_a_stale_source_lowers_the_grade_one_step_for_every_figure_it_feeds(revi
         assert fed.card["freshness"]["claim"] == "stale" and freshness["claim"] == "stale"
         assert (receipt.receipt, receipt.code) == (None, "source_stale")
         assert not FinancialExposureReceipt.objects.exists()
+
+
+@pytest.mark.parametrize("days, state", [(5, "stale"), (12, "blocked")])
+def test_a_stale_source_lowers_each_line_of_the_run_one_step_once_and_data_health_says_so(
+    reviewed, staging, people, monkeypatch, days, state
+):
+    """What ``feeds.EFFECTS`` says a source past its SLA does, against the grade itself.
+    Each line of a run that reads a figure the source feeds is one step lower -- the
+    gross cash too, where only the deductible rests on it, a figure the retained cash
+    alone reads -- and by one step only, however many of the run's figures rest on it."""
+    reviewed(ECB)
+    _fetch(ECB)
+    as_of = max(FXObservation.objects.values_list("effective_date", flat=True)) + timedelta(days=days)
+    published = "a regulator's published schedule"
+
+    def lines(name, evidence, policy):
+        deployment = Deployment.objects.create(name=name, owner=people["owner"], environment="staging")
+        _, card = _carded(deployment, people, as_of=as_of, evidence=evidence, policy=policy)
+        grade = card.card["fields"]["confidence_grade"]
+        return {line: held["grade"] for line, held in grade["lines"].items()}, grade["stale_source_parameters"]
+
+    plain, none = lines("none", published, "the policy schedule")
+    one, fed_one = lines("one", published, FED_BY_ECB)
+    two, fed_two = lines("two", FED_BY_ECB, FED_BY_ECB)
+    assert (none, fed_one) == ([], ["insurance_deductible"])
+    assert fed_two == ["exposure.regulatory_response_cost", "insurance_deductible"]
+    ladder = ["A", "B", "C", "D"]
+    assert set(plain) == {"gross_cash", "retained_cash"} and "D" not in plain.values(), plain
+    assert one == two == {line: ladder[ladder.index(grade) + 1] for line, grade in plain.items()}
+
+    monkeypatch.setattr(feeds.timezone, "now", lambda: datetime(as_of.year, as_of.month, as_of.day, 12, tzinfo=timezone.utc))
+    served = {s["source_key"]: s for s in json.loads(_health(_client(people["owner"]), staging).content)["sources"]}
+    said = "a run that reads a figure it feeds has the grade of each of its lines lowered one step, once (stale_source)"
+    assert served[ECB]["state"] == state and served[ECB]["effect"] == feeds.EFFECTS[state]
+    assert all(feeds.EFFECTS[lowering].startswith(said) for lowering in engine.DOWNGRADING)
+    assert feeds.EFFECTS[engine.FRESH] == "none"
 
 
 def test_a_missing_source_blocks_the_claim_and_the_receipt(staging, people, keys):

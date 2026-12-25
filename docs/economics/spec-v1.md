@@ -5233,7 +5233,7 @@ index value's month's last day) to that date. Its state:
 | State | When | What it does |
 |---|---|---|
 | `fresh` | age at most the SLA | nothing |
-| `stale` | age past the SLA | the grade of each line that reads a figure it feeds is one step lower, once however many such figures the line reads (`stale_source`) |
+| `stale` | age past the SLA | where a run reads a figure it feeds, the grade of each of the run's lines is one step lower, once however many such figures it reads (`stale_source`) |
 | `blocked` | age past twice the SLA | the same, and the Validity Card's claim is stale and a receipt is refused (`source_stale`) |
 | `missing` | no version a run may use, no observation by the date, or a key the registry does not hold | the same, and a receipt is refused (`source_missing`) |
 

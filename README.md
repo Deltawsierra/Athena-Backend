@@ -1994,10 +1994,11 @@ is kept. It sends nothing until the owner sets the keys (`ECONOMICS_FRED_API_KEY
 `ECONOMICS_BLS_API_KEY`; `source_key_missing` otherwise) and turns on
 `ECONOMICS_LIVE_FEEDS_ENABLED`, and every source's licence stays `unreviewed` until the
 owner's review. Each source has a freshness SLA (ECB 3 days, H.10 10, FRED and BLS
-monthly 45): a stale source lowers the grade of each line that reads a figure it feeds
-one step, once however many such figures the line reads, and one past twice its SLA
-makes the Validity Card's claim stale and refuses the receipt (`source_stale`). An FX
-or cost-index source behind a production receipt must be `authoritative` (`source_not_authoritative`). `GET
+monthly 45): where a run reads a figure a stale source feeds, the grade of each of its
+lines is one step lower, once however many such figures it reads, and a source past
+twice its SLA makes the Validity Card's claim stale and refuses the receipt
+(`source_stale`). An FX or cost-index source behind a production receipt must be
+`authoritative` (`source_not_authoritative`). `GET
 /api/assurance/deployments/<uuid>/economics/data-health/` lists each feed's latest
 version, age, SLA, state, last fetch failure (its code) and the Unknowns it causes.
 A run uses the newest usable version of a source whose observations cover its as-of
