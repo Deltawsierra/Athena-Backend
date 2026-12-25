@@ -102,6 +102,7 @@ from assurance.models import (
     ToolContractRewriteRefused,
 )
 from assurance.claim_footing import FootingIsAppendOnly
+from assurance.customer_data.models import CustomerRemovalOrder, CustomerRemovalRewriteRefused, CustomerRemovalStep
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.records import fixed_lists, run_inputs, runs
 from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun
@@ -142,6 +143,8 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    CustomerRemovalOrder: CustomerRemovalRewriteRefused,
+    CustomerRemovalStep: CustomerRemovalRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -452,6 +455,16 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _removal_order(w, n):
+    return CustomerRemovalOrder(named={"engagements": [n], "systems": []}, reason="other", asked_by_ref=f"user:{n}")
+
+
+def _removal_step(w, n):
+    order = _removal_order(w, n)
+    order.save()
+    return CustomerRemovalStep(order=order, kind="approved", recorded_by_ref=f"user:{n}")
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -477,6 +490,8 @@ RECORDS = {
     ListAnswer: (_list_answer, "answer", "no"),
     # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
     MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
+    CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
+    CustomerRemovalStep: (_removal_step, "kind", "finished"),
 }
 
 ECONOMICS_ROWS = (

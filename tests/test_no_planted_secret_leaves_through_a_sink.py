@@ -2446,6 +2446,13 @@ COMMANDS: dict[str, str] = {
     # and who acknowledged it (the --by name and the account) and when.
     "acknowledge_worker_reports": "commands: lists or acknowledges the workers' reports; prints ids, states, "
     "host, pid, ages and whole-number counts, and who acknowledged which when",
+    # Counts one customer's rows by kind; prints ids, counts and fixed sentences.
+    "customer_holdings": "commands: counts what is held about one customer; prints ids, run ids, counts and fixed "
+    "sentences, never a name, a host or a finding",
+    # Records, approves, carries out and shows an order that removes one customer: prints
+    # the order's uuid, what the count above prints, and the order's list.
+    "remove_customer": "commands: removes one customer on two administrators' order; prints ids, run ids, counts, "
+    "digests and fixed sentences, never a name, a host or a finding",
     # AB-STOP-STAYS-SERVED: lists the historic failsafe stops that are not in force (a
     # dry run), and puts in force only those named: prints each stop's engine id,
     # action, uuid, drafting and readiness times and status, and the uuid of a later

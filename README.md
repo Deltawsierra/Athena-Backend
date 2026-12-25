@@ -2744,6 +2744,49 @@ or answers: an engine's refusal may quote the launch back. It is never withheld
 from the engine's answer before it is read, so a login can never rewrite the run
 id a Stop names.
 
+## Taking one customer out of this service
+
+Two administrators order it and one command carries it out (`assurance/customer_data/`). A
+customer is what the order names: permissions to test, by id, and systems, by uuid. Nothing
+is guessed from a name.
+
+```bash
+python manage.py customer_holdings --engagement 12          # only reads: kinds and counts
+python manage.py remove_customer ask --engagement 12 --reason customer_asked --as first
+python manage.py remove_customer approve ORDER --as second  # never the one who asked
+python manage.py remove_customer run ORDER --as second      # one of the two; prints the list
+python manage.py remove_customer show ORDER
+```
+
+Each account's password is typed at the terminal. An order lapses after seven days.
+
+- **The list** says of every kind of row how many there were, how many were removed, how many
+  stay without what they held, how many could not be read, and how many are kept and why. It
+  holds counts, ids, digests and fixed sentences, and no name, host or finding. It is complete
+  only when nothing is left open. `assurance/customer_data/catalogue.py` names every table of
+  this service with what a removal does to it, and a new table that is not there fails a test.
+- **What stays, and why.** The permission to test, which shows that a test was allowed. The
+  records of stops, the log of who did what, accounts, and answers kept for a repeated
+  request. A signed claims file. A scan that was asked to stop keeps its row and its Stop,
+  without its target, its results and its report; a paused system keeps its row and its pause,
+  without its name. Tables that name no customer (uploaded logs, flaw lookups) are searched for
+  the customer's names and hosts, and the list says how many rows a person has to look at.
+- **What it does not reach:** the engines' own records (the list names the run ids), the
+  console, tickets and mails that were sent, log files and backups.
+- **Signed papers.** The digest of each exposure and recovery receipt stays in the list, so the
+  customer can still show that the one in their hands is the one that was issued.
+- **Another customer's rows are never touched.** A system recorded under a permission that is
+  not named, or fed by a scan of one, is refused by its number.
+- **No stop waits for it.** It is refused while a scan may still run, while a Stop is still
+  owed, or while a permission is open. It removes a few rows in each transaction and holds
+  nothing between two (`assurance/short_writes.py`). Ended half way, it says how far it came,
+  and the same order goes on.
+
+On SQLite the database is asked to write over what is removed (`secure_delete`), and the list
+says whether it does. What the write-ahead log or a copy of the file still holds is not
+reached. `tests/test_one_customer_is_removed_and_the_list_says_what_stayed.py` holds all of
+this with two customers in every table.
+
 ## Before deploying
 
 ```bash
