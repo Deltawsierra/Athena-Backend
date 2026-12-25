@@ -842,7 +842,8 @@ NOT_STOPS = {
     "pentest:reconcile_pentest_scan": {
         "POST": (
             "sends a launch whose answer was lost again, with the scan's own key: when the engine "
-            "never saw the first send it starts the scan, so it is launch-direction"
+            "never saw the first send it starts the scan, so it is launch-direction. While a Stop is "
+            "owed it only looks the launch up and delivers that Stop, as deliver_owed_stops does"
         )
     },
     "pentest:collect_pentest_scan": {
