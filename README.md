@@ -2806,14 +2806,19 @@ the scan stays `unknown`. A reconcile mails no report. Only `unknown` scans are
 reconciled. Not covered: the LLM scan's launch (`/api/llm-scan`, a route athena-engine
 does not serve) carries no engine key and is not reconciled.
 
-**While a Stop is owed on the scan, a reconcile sends nothing to the engine** -- not
-the launch, not the preflight gate's check -- and answers 409 saying why. When the
-engine never saw the first send, the resend is that launch: it would start the scan
-the Stop stops, and athena-engine offers no lookup by launch key that cannot launch.
-The scan stays `unknown` and the Stop owed. A reconcile claims the resend in one
-statement, only while no Stop is owed (the scan reads `pending` while the resend is
-out), so a Stop asked before the claim holds it back, and one asked after it is a Stop
-asked while a launch is under way (below).
+**While a Stop is owed on the scan, a reconcile never sends the launch.** When the
+engine never saw the first send, the resend is that launch: it would start the scan the
+Stop stops. The reconcile asks the engine what came of the launch instead
+(`POST /api/scans/launch-lookup`, with the launch's key), which can start nothing, and
+neither the engagement nor the preflight gate is asked first: it delivers a stop. A run
+the lookup names is adopted and sent the Stop (202, the scan `pending` under its run); a
+launch that started no run ends the scan `failed` with nothing to stop (200); any other
+answer is a 409 saying why, the scan still `unknown` and the Stop owed. With no Stop owed
+a reconcile looks nothing up: a lookup of a launch the engine never saw makes the engine
+refuse that launch, which is the resend the reconcile is for. A reconcile claims the
+resend in one statement, only while no Stop is owed (the scan reads `pending` while the
+resend is out), so a Stop asked before the claim holds it back, and one asked after it is
+a Stop asked while a launch is under way (below).
 
 ### A scan's Stop
 
@@ -2835,15 +2840,35 @@ is kept on the scan. It is sent to exactly the run the moment the run is named: 
 the launch -- a first one, or a reconcile already sending -- as the engine names it,
 before anything is collected; by the next Stop; and by
 `python manage.py deliver_owed_stops`, which sends every owed Stop whose scan names a
-run and exits non-zero while any is owed. Run that on a schedule too, like
-`retry_blocking_dispatches`. A Stop never sends a launch again to learn the run: a
-stop starts nothing.
+run, then looks up each launch whose answer was lost (below), and exits non-zero while
+any is owed. Run that on a schedule too, like `retry_blocking_dispatches`. A Stop never
+sends a launch again to learn the run: a stop starts nothing.
 
-A Stop owed on an `unknown` launch names no run and holds every reconcile back, so it
-stays owed: if the launch reached the engine, that run is not stopped by it. Nothing
-here can deliver it until athena-engine offers a lookup by launch key that can never
-launch; with one, a reconcile would look up first, and an owed Stop would be sent
-whenever the lookup names a run.
+A Stop owed on an `unknown` launch names no run. It is delivered by asking the engine what
+came of the launch, by the launch's own key: `deliver_owed_stops` asks, a reconcile asks,
+and so does the launch that lost its answer when a Stop was asked while it waited. The
+Stop's own answer does not: it is saved, answered 202 and never waits on a lookup. What
+the lookup answers:
+
+| The engine says | The Stop | The scan reads |
+|---|---|---|
+| `run`, naming it | sent to that run, and to any other the engine names for the key | `pending`, with the run id |
+| `no_run`: the launch was answered and registered no run | closed: nothing to stop | `failed`, with the engine's reason |
+| `fenced`: the engine holds no launch with the key, and refuses one that arrives later | closed: nothing to stop | `failed`, with the engine's reason |
+| `unknown`: the engine cannot say yet | owed, saying so | `unknown` |
+| anything else: a 503, a 404 from an engine without the route, a gateway's page, a body not marked as a lookup of this key, a timeout, no connection | owed, saying which | `unknown` |
+
+A lookup holds no lock and no transaction, and its answer is written only to a scan that
+still names no run, so a run named while it was out is sent the Stop whatever it says. Its
+answer is waited for at most 5 s (or the engine client's read timeout, where shorter).
+
+When a lookup names more than one run for the launch, the first is kept on the scan and
+every one is sent the Stop, one request each, at most 10 in a delivery. A run that does
+not answer holds back no other. The Stop is delivered once all have answered; until then
+it is owed, the scan stays `unknown` with its run id, and `stop.detail` names the runs
+that answered, those not known to be stopped, and those not sent to yet.
+`deliver_owed_stops` and a reconcile look up and send to every one again; a run that had
+already ended says so, and nothing is done to it.
 
 **Migration `pentest.0019`** adds the Stop's three columns as nullable (a plain
 `ADD COLUMN` each) and the `unknown` status. Rolling it back drops the Stop record of
