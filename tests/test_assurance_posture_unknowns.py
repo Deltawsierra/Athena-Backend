@@ -173,6 +173,7 @@ def test_a_re_derive_never_clobbers_human_set_disposition():
     gap.status = Unknown.Status.INVESTIGATING
     gap.notes = "asked the vendor on the 3rd"
     gap.deployment_impact = Unknown.Impact.LOW
+    gap.impact_set_by_person = True
     gap.save()
 
     derive_unknowns(deployment)
@@ -180,6 +181,7 @@ def test_a_re_derive_never_clobbers_human_set_disposition():
     gap.refresh_from_db()
     assert gap.status == Unknown.Status.INVESTIGATING
     assert gap.notes == "asked the vendor on the 3rd"
+    assert gap.deployment_impact == Unknown.Impact.LOW
 
 
 def test_declaring_the_posture_auto_resolves_the_gap():

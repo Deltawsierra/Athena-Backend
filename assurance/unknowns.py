@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 
+from django.db.models import Q
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -148,11 +149,22 @@ def _upsert(deployment: Deployment, fingerprint: str, machine_fields: dict, now)
     are a human's and are never written here. The one exception is a gap the
     *machine* auto-resolved that has since come back — it is re-opened, because
     the question it asks is live again — and a gap a human resolved or accepted
-    stays exactly as they left it."""
+    stays exactly as they left it.
+
+    The impact grade is the machine's until a person sets one. ``machine_impact`` is
+    always refreshed; the grade shown is written only where no person set it."""
+    machine_fields = dict(machine_fields)
+    grade = machine_fields.pop("deployment_impact")
+    machine_fields["machine_impact"] = grade
     unknown, created = Unknown.objects.get_or_create(
         deployment=deployment,
         fingerprint=fingerprint,
-        defaults={**machine_fields, "first_seen": now},
+        defaults={
+            **machine_fields,
+            "deployment_impact": grade,
+            "impact_set_by_person": False,
+            "first_seen": now,
+        },
     )
     if created:
         return unknown
@@ -165,7 +177,26 @@ def _upsert(deployment: Deployment, fingerprint: str, machine_fields: dict, now)
         unknown.auto_resolved = False
         fields += ["status", "auto_resolved"]
     unknown.save(update_fields=fields)
+    _show_the_machines_grade(unknown, grade)
     return unknown
+
+
+def _show_the_machines_grade(unknown: Unknown, grade: str) -> None:
+    """Show the machine's grade on a gap whose grade no person set.
+
+    Asked of the row as it is now, in the write itself: a person may have set a grade
+    since this one was read."""
+    if unknown.impact_set_by_person or (
+        unknown.impact_set_by_person is False and unknown.deployment_impact == grade
+    ):
+        return
+    not_a_persons = Q(impact_set_by_person=False) | Q(impact_set_by_person__isnull=True)
+    if Unknown.objects.filter(not_a_persons, pk=unknown.pk).update(
+        deployment_impact=grade, impact_set_by_person=False
+    ):
+        unknown.deployment_impact, unknown.impact_set_by_person = grade, False
+    else:
+        unknown.refresh_from_db(fields=["deployment_impact", "impact_set_by_person"])
 
 
 def _derive_finding_unknowns(deployment: Deployment, now) -> tuple[set[str], list[Unknown]]:

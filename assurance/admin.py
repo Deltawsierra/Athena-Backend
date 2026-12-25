@@ -275,6 +275,19 @@ class UnknownAdmin(admin.ModelAdmin):
     list_display = ("question", "deployment", "deployment_impact", "status", "source", "review_by")
     list_filter = ("status", "deployment_impact", "source")
     search_fields = ("question", "why_it_matters")
+    readonly_fields = ("machine_impact", "impact_set_by_person")
+
+    def save_model(self, request, obj, form, change):
+        """A grade given here is a person's: a re-derive keeps it. An edit writes what the
+        form changed and nothing else, as the API's does."""
+        if not change:
+            obj.impact_set_by_person = True
+            return super().save_model(request, obj, form, change)
+        written = {*form.changed_data, "updated_at"}
+        if "deployment_impact" in written:
+            obj.impact_set_by_person = True
+            written.add("impact_set_by_person")
+        obj.save(update_fields=written)
 
 
 # ---------------------------------------------------------------------------

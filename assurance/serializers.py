@@ -504,6 +504,8 @@ class UnknownSerializer(serializers.ModelSerializer):
             "evidence_needed",
             "deployment_impact",
             "impact_label",
+            "impact_set_by_person",
+            "machine_impact",
             "status",
             "status_label",
             "source",
@@ -520,6 +522,17 @@ class UnknownSerializer(serializers.ModelSerializer):
             for f in fields
             if f not in ("status", "owner", "notes", "review_by", "deployment_impact")
         ]
+
+    def update(self, instance, validated_data):
+        """Write what the caller named and nothing else, so an edit of the notes does not
+        put back a grade it read before another person or the deriver changed it. A grade
+        named here is a person's from now on (``unknowns._upsert``)."""
+        if "deployment_impact" in validated_data:
+            validated_data = {**validated_data, "impact_set_by_person": True}
+        for name, value in validated_data.items():
+            setattr(instance, name, value)
+        instance.save(update_fields=[*validated_data, "updated_at"])
+        return instance
 
 
 class DataBoundarySerializer(serializers.ModelSerializer):
