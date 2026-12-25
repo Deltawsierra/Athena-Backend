@@ -38,7 +38,13 @@ rows, and one that checks early (``loaddata``) from then on. ``FOR UPDATE`` wait
 that, and a pause is a stop (``safety.stops``). ``FOR NO KEY UPDATE`` does not.
 
 What a pause still waits for is a transaction that has written the deployment's OWN
-row, or holds this lock, and has not ended: no lock mode changes that.
+row, or holds this lock, and has not ended: no lock mode changes that. So a transaction
+writes that row last, and reads what its decision is computed from before it takes the
+lock (:func:`assurance.decision._recompute_read_before_the_lock`): the decision is written
+only on the version of the row that was read, and is read again if another writer came
+between. A stale read cannot be the last word, because every writer of an input recomputes
+after its write: one that did so before the lock was taken has changed the row's version,
+and one that has yet to waits for the lock and reads what was written under it.
 
 On SQLite, which the test suite uses, Django leaves the lock out of the statement, and
 SQLite serialises writers at the database level anyway. So the concurrency tests that

@@ -409,6 +409,87 @@ def test_a_deployment_saved_in_the_admin_reads_no_watch_before_it_commits(monkey
     assert dep.evidence_incomplete is True and dep.decision == type(dep).Decision.NEEDS_MORE_EVIDENCE
 
 
+@pytest.fixture()
+def row_locks(monkeypatch):
+    """A recompute inside a transaction as it is made on a database with row locks, on
+    SQLite: ``versions`` are what the row's version reads, one a call, the last for good."""
+    from assurance import decision as decision_module
+
+    versions = ["1"]
+
+    def version(pk):
+        return versions.pop(0) if len(versions) > 1 else versions[0]
+
+    monkeypatch.setattr(decision_module, "_holds_a_row_lock_until_its_caller_ends", lambda: connection.in_atomic_block)
+    monkeypatch.setattr(decision_module, "_row_version", version)
+    return versions
+
+
+@pytest.fixture()
+def steps(monkeypatch, asked):
+    """Each lock of a deployment and each read of a decision's inputs, in order."""
+    from assurance import decision as decision_module
+    from assurance.models import Deployment
+
+    found, lock, read = [], QuerySet.select_for_update, decision_module._read_inputs_once
+
+    def locking(self, *args, **kwargs):
+        if self.model is Deployment:
+            found.append("lock")
+        return lock(self, *args, **kwargs)
+
+    def reading(*args, **kwargs):
+        found.append("read")
+        return read(*args, **kwargs)
+
+    monkeypatch.setattr(QuerySet, "select_for_update", locking)
+    monkeypatch.setattr(decision_module, "_read_inputs_once", reading)
+    return found
+
+
+#: What a recompute that writes takes: its own lock, and the one its transition is recorded
+#: under, which it already holds.
+_WRITES = ["lock", "lock"]
+
+
+@pytest.mark.django_db
+@pytest.mark.parametrize(
+    ("versions", "expected"),
+    [
+        (["1"], ["read", *_WRITES]),
+        (["1", "2", "2"], ["read", "lock", "read", *_WRITES]),
+        # Overtaken on every try: the lock first, then the read made under it.
+        (["1", "2", "3", "4", "5", "6"], [*["read", "lock"] * 3, "lock", "read", "lock"]),
+    ],
+    ids=["nobody wrote the row", "written once meanwhile", "written every time"],
+)
+def test_a_write_reads_its_decisions_inputs_before_it_locks_the_row(row_locks, steps, versions, expected):
+    """The lock is for the write alone, on the version of the row that was read; after three
+    that moved, the read is made under the lock, and a decision is always reached."""
+    from assurance.decision import recompute_decision
+    from assurance.models import AssuranceClaim, Deployment
+
+    dep = _deployment()
+    AssuranceClaim.objects.filter(deployment=dep).update(status=AssuranceClaim.ClaimStatus.CONTRADICTED)
+    steps.clear()
+    row_locks[:] = versions
+    decided = recompute_decision(Deployment.objects.get(pk=dep.pk))
+    assert steps == expected
+    dep.refresh_from_db()
+    assert dep.decision == decided and decided not in (Deployment.Decision.READY, Deployment.Decision.READY_RESTRICTED)
+
+
+@pytest.mark.django_db
+def test_a_pause_reads_nothing_and_locks_once(row_locks, steps):
+    from assurance.decision import recompute_decision
+    from assurance.models import Deployment
+
+    dep = _deployment()
+    steps.clear()
+    assert recompute_decision(Deployment.objects.get(pk=dep.pk), paused=True) == Deployment.Decision.PAUSED
+    assert "read" not in steps, steps
+
+
 class _Refused(Exception):
     """What the PostgreSQL driver raises for a lock not granted in time, by its code."""
 

@@ -460,6 +460,131 @@ def test_a_pause_answers_while_the_watches_of_a_deployment_saved_in_the_admin_ar
     assert dep.name == "renamed in the admin"
 
 
+def _contradiction(dep, n):
+    return AssuranceClaim.objects.create(
+        deployment=dep, claim_type="ai_bom", statement=f"found {n}", fingerprint=f"{n:064x}",
+        system_fingerprint="ab" * 32, policy_version="p", environment=dep.environment,
+        status=AssuranceClaim.ClaimStatus.CONTRADICTED,
+    )
+
+
+def _writes(work, dep):
+    """``work`` and the decision it moves, in one transaction, as every write route makes them."""
+    with transaction.atomic():
+        work()
+        recompute_decision(Deployment.objects.get(pk=dep.pk))
+
+
+@pytest.mark.parametrize("writer", ["a write route", "a scan's ingest"])
+def test_a_pause_answers_while_a_write_reads_what_its_decision_is_computed_from(operator, monkeypatch, writer):
+    """Every write that moves the decision reads its inputs before it commits: half a second
+    for a thousand findings, more with each. It held the deployment's row meanwhile."""
+    from assurance import decision as decision_module
+    from assurance.ingest import ingest_scan
+
+    dep = _deployment()
+    scan = _scan_of(dep)
+    work = {
+        "a write route": lambda: _writes(lambda: _contradiction(dep, 1), dep),
+        "a scan's ingest": lambda: ingest_scan(scan, deployment=Deployment.objects.get(pk=dep.pk)),
+    }[writer]
+    reached, go_on = _held_in(monkeypatch, decision_module, "_read_inputs_once")
+    _pauses_while(operator, dep, writer, work, reached, go_on)
+
+
+def _read_then_overtaken(monkeypatch, first, overtakes, times=1):
+    """``first`` reads its decision's inputs; before it writes, ``overtakes`` runs and
+    commits, on each of its first ``times`` reads. Returns how many times it read."""
+    from assurance import decision as decision_module
+
+    real, reads, owner = decision_module._read_inputs_once, [], []
+
+    def reading(row, keyring):
+        parts = real(row, keyring)
+        if threading.current_thread() in owner:
+            reads.append(parts)
+            if len(reads) <= times:
+                other = _Doing(overtakes)
+                assert other.ended(within=OPEN_FOR), "what overtakes a read waited for the reader's lock"
+        return parts
+
+    def run():
+        owner.append(threading.current_thread())
+        first()
+
+    monkeypatch.setattr(decision_module, "_read_inputs_once", reading)
+    assert _Doing(run).ended()
+    monkeypatch.undo()
+    return len(reads)
+
+
+def _holds_every_input(dep):
+    """The stored decision is what its inputs give now, and its log is unbroken."""
+    log = _unbroken(dep)
+    left = dep.decision
+    assert recompute_decision(Deployment.objects.get(pk=dep.pk)) == left, log
+    return left
+
+
+def test_an_input_that_lands_between_the_read_and_the_lock_is_in_the_decision(monkeypatch):
+    dep = _deployment()
+    recompute_decision(Deployment.objects.get(pk=dep.pk))
+    reads = _read_then_overtaken(
+        monkeypatch,
+        first=lambda: _writes(lambda: _of_the_deployment(dep)(), dep),
+        overtakes=lambda: _writes(lambda: _contradiction(dep, 1), dep),
+    )
+    assert reads == 2
+    assert _holds_every_input(dep) not in (D.READY, D.READY_RESTRICTED)
+
+
+def test_an_input_that_moves_no_revision_is_seen_all_the_same(monkeypatch):
+    """The decision is held down by one contradiction. A write takes it away and reads that
+    nothing holds the decision now; before it writes, another contradiction is recorded and
+    commits. The decision it recomputed is the one in force, so no revision moved, and the
+    row names the same one. Its version does not."""
+    dep = _deployment()
+    held_down = _contradiction(dep, 1)
+    recompute_decision(Deployment.objects.get(pk=dep.pk))
+    dep.refresh_from_db()
+    capped, revision_before = dep.decision, dep.decision_revision
+    seen = []
+
+    def records_another():
+        _writes(lambda: _contradiction(dep, 2), dep)
+        seen.append(Deployment.objects.values_list("decision", "decision_revision").get(pk=dep.pk))
+
+    reads = _read_then_overtaken(
+        monkeypatch,
+        first=lambda: _writes(
+            lambda: AssuranceClaim.objects.filter(pk=held_down.pk).update(status="revoked"), dep
+        ),
+        overtakes=records_another,
+    )
+    assert seen == [(capped, revision_before)], "the input moved the revision, and this shows nothing"
+    assert reads == 2
+    assert _holds_every_input(dep) == capped
+
+
+def test_a_write_overtaken_every_time_reads_under_the_lock_and_is_still_right(monkeypatch):
+    """Overtaken on each of its tries it takes the lock and reads under it, as it always
+    did: decided, and last."""
+    from assurance.revision import READ_FIRST_ROUNDS
+
+    dep = _deployment()
+    recompute_decision(Deployment.objects.get(pk=dep.pk))
+    recorded = iter(range(1, 100))
+    reads = _read_then_overtaken(
+        monkeypatch,
+        first=lambda: _writes(lambda: _of_the_deployment(dep)(), dep),
+        overtakes=lambda: _writes(lambda: _contradiction(dep, next(recorded)), dep),
+        times=READ_FIRST_ROUNDS,
+    )
+    assert reads == READ_FIRST_ROUNDS + 1
+    assert _holds_every_input(dep) not in (D.READY, D.READY_RESTRICTED)
+    assert not dep.decision_policy.startswith("unrecomputed:"), dep.decision_policy
+
+
 def test_a_pause_gives_up_on_a_row_somebody_holds_says_it_is_owed_and_lands_when_sent_again(operator):
     """A transaction opened by hand on the deployment's row, and left open. No lock mode
     helps: the pause writes that row. It stops waiting, saves nothing and says so."""

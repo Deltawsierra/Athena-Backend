@@ -1272,6 +1272,9 @@ class ReadFirst:
     #: recompute's own token took the place of its stamp (:data:`READING_PREFIX`); None
     #: where the row names no such token, and it is judged from the row as locked.
     foreign: bool | None = None
+    #: The version of the row that was read (:func:`_row_version`), where the write is made
+    #: on that version alone; None where a token in the row says whether it was written.
+    version: str | None = None
 
 
 def _as_read(row: Deployment) -> tuple:
@@ -1325,6 +1328,7 @@ def recompute_decision(
     unrecomputed_at_least: str | None = None,
     read_first: ReadFirst | None = None,
     mark: str | None = None,
+    row_fields: dict | None = None,
 ) -> str | None:
     """Compute and persist the deployment's decision. Returns the new decision
     (``None`` for a deployment neither findings nor claims have assessed).
@@ -1392,6 +1396,15 @@ def recompute_decision(
     :class:`DecisionMovedWhileRead` is raised and nothing is written. The write is the
     same as any recompute's.
 
+    ``row_fields``: columns of the deployment's own row that the caller's transaction
+    still has to write, by name: the decision is computed with them, and they are written
+    with it. A caller that wrote them first would hold the row for the whole read.
+
+    WHERE THE INPUTS ARE READ. Under the lock -- but inside a caller's open transaction, on
+    a database with row locks, BEFORE it, and written only if the row is still the version
+    that was read (:func:`_recompute_read_before_the_lock`). A stop of the deployment writes
+    that row, and waited for the whole read.
+
     ``mark``: with ``read_first``, place this token in the policy column and nothing
     else, only if the row is still as it was read (else :class:`DecisionMovedWhileRead`):
     no input or rule read, the decision, its revision, keyring and lapse left where they
@@ -1402,12 +1415,31 @@ def recompute_decision(
     from . import observed_outcomes
     from .revision import accept_transition, decision_in_force
 
+    row_fields = row_fields or {}
+    reads_inputs = paused is not True and unrecomputed is None and mark is None
+    if read_first is None and reads_inputs and _holds_a_row_lock_until_its_caller_ends():
+        try:
+            return _recompute_read_before_the_lock(
+                deployment,
+                paused=paused,
+                row_fields=row_fields,
+                brought_current=brought_current,
+                claim=claim,
+                after_claim=after_claim,
+                also_in_transaction=also_in_transaction,
+            )
+        except DecisionMovedWhileRead:
+            pass  # overtaken on every try: read under the lock below, so it is decided
     with transaction.atomic():
         # no_key: a pause waits for no row being inserted under the deployment, and two
         # recomputes still wait for each other (assurance.revision, "What the lock does").
         locked = Deployment.objects.select_for_update(no_key=True).get(pk=deployment.pk)
         if read_first is not None and _as_read(locked) != read_first.row:
             raise DecisionMovedWhileRead(deployment.pk)
+        if read_first is not None and read_first.version is not None and _row_version(locked.pk) != read_first.version:
+            raise DecisionMovedWhileRead(deployment.pk)
+        for name, value in row_fields.items():
+            setattr(locked, name, value)
         if mark is not None:
             # A token for a recompute reading with no write transaction open: the
             # decision and every other column where they stand, nothing read.
@@ -1484,7 +1516,7 @@ def recompute_decision(
                     else claim if keep_foreign else policy_stamp(moved["revision"], pin=pin)
                 ),
             )
-        Deployment.objects.filter(pk=locked.pk).update(**columns)
+        Deployment.objects.filter(pk=locked.pk).update(**row_fields, **columns)
         if mark is not None:
             return decision
         if also_in_transaction is not None:
@@ -1497,12 +1529,81 @@ def recompute_decision(
                 # reports the decision it computed.
                 raise TransactionLostInHook(deployment.pk)
     deployment.refresh_from_db(
-        fields=["decision", "decision_revision", "decision_keyring", "decision_valid_until", "decision_policy"]
+        fields=[
+            "decision", "decision_revision", "decision_keyring", "decision_valid_until", "decision_policy", *row_fields
+        ]
     )
     # Level with its transition log -- the move above was made from the log's
     # reading -- so publishing this instance next asks the log nothing.
     deployment.logged_revision = deployment.decision_revision
     return decision
+
+
+#: The version of a deployment's row, on PostgreSQL: the transaction that wrote it as it
+#: stands. Every UPDATE of the row changes it, one that leaves each column as it was
+#: included; a lock does not.
+_ROW_VERSION = "SELECT xmin::text FROM assurance_deployment WHERE id = %s"
+
+
+def _row_version(pk) -> str | None:
+    """The version of deployment ``pk``'s row now (:data:`_ROW_VERSION`)."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(_ROW_VERSION, [pk])
+        found = cursor.fetchone()
+    return None if found is None else found[0]
+
+
+def _holds_a_row_lock_until_its_caller_ends() -> bool:
+    """Whether a recompute made here keeps the deployment's row locked past its own write:
+    inside a caller's transaction, on PostgreSQL. On SQLite an open transaction already
+    holds the whole database's write lock, so nothing is written between a read and a
+    write of it, and there is nothing to keep the read out of."""
+    from django.db import connection
+
+    return connection.vendor == "postgresql" and connection.in_atomic_block
+
+
+def _recompute_read_before_the_lock(deployment: Deployment, *, paused, row_fields, **written) -> str | None:
+    """:func:`recompute_decision` inside a caller's open transaction: the inputs read with
+    the deployment's row NOT locked, then the lock, and the decision written only if the row
+    is still the version that was read; otherwise read again. Raises
+    :class:`DecisionMovedWhileRead` when it was overtaken on each of
+    ``READ_FIRST_ROUNDS`` tries, and the caller reads under the lock.
+
+    The lock is held until the caller's transaction ends, and a pause waits for it. Held
+    for the read as well, that was half a second for a thousand findings, and more with
+    each.
+
+    WHY A STALE READ CANNOT BE THE LAST WORD. Every writer of a decision input recomputes
+    after its write, in the same transaction or once it has committed
+    (``assurance.signals``). So an input this read missed belongs to a writer that
+
+    - recomputed and committed before this one took the lock. Every recompute writes the
+      row, one that leaves the decision where it stood included, so the row is not the
+      version that was read, and it is read again; or
+    - has yet to recompute. That waits for this lock, or comes after it, and reads what is
+      written here.
+
+    The version is compared and not the revision alone: a recompute that reaches the
+    decision already in force moves no revision, and the input behind it would go unseen
+    (``tests/postgres_lock_cases.py``)."""
+    from .revision import READ_FIRST_ROUNDS
+
+    for _attempt in range(READ_FIRST_ROUNDS):
+        # The version before the row: a write landing between the two is read again for
+        # nothing, and never missed.
+        version = _row_version(deployment.pk)
+        row = _read_with_its_log_head(deployment.pk)
+        for name, value in row_fields.items():
+            setattr(row, name, value)
+        computed = replace(_read_first(row, paused=paused), version=version)
+        try:
+            return recompute_decision(deployment, read_first=computed, paused=paused, row_fields=row_fields, **written)
+        except DecisionMovedWhileRead:
+            continue
+    raise DecisionMovedWhileRead(deployment.pk)
 
 
 def _read_inputs_once(locked: Deployment, keyring) -> DecisionParts:

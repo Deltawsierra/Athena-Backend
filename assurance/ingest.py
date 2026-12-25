@@ -343,8 +343,9 @@ def _reported_checks(engine_response: Any) -> dict:
     }
 
 
-def _record_reported_checks(scan, deployment) -> bool:
-    """Store the latest scan's check coverage on the deployment. True if stored.
+def _reported_check_columns(scan) -> dict:
+    """The deployment's columns that hold the latest scan's check coverage, and their
+    values; none where the scan did not say.
 
     Latest wins, and only a scan that said something overwrites one that did. An
     engine that reports nothing must not erase what a previous engine reported,
@@ -352,11 +353,8 @@ def _record_reported_checks(scan, deployment) -> bool:
     """
     reported = _reported_checks(scan.engine_response)
     if not reported:
-        return False
-    deployment.check_coverage = reported
-    deployment.check_coverage_at = timezone.now()
-    deployment.save(update_fields=["check_coverage", "check_coverage_at", "updated_at"])
-    return True
+        return {}
+    return {"check_coverage": reported, "check_coverage_at": timezone.now()}
 
 
 def _scan_was_incomplete(scan) -> bool:
@@ -589,45 +587,42 @@ def _ingest_findings(scan, deployment, raw_findings) -> list[Finding]:
     # a run against it binds to it (assurance.served_route.route_for_outcome).
     note_route_quietly(deployment)
 
-    # THE DEPLOYMENT'S OWN ROW IS WRITTEN LAST, and nothing goes between here and the
-    # commit but the decision's recompute. A pause writes that row too, so from the first
-    # write of it until this transaction ends a pause waits: written before the unknowns
-    # were derived, it held one for 4.9 s on a thousand findings
-    # (tests/test_a_pause_waits_for_no_open_insert.py).
+    # THE DEPLOYMENT'S OWN ROW IS WRITTEN LAST, with the decision, and only then. A pause
+    # writes that row too, so from the first write of it until this transaction ends a
+    # pause waits: written before the unknowns were derived, it held one for 4.9 s on a
+    # thousand findings (tests/test_a_pause_waits_for_no_open_insert.py). So what this scan
+    # says of the row is gathered here and handed to the recompute below.
     #
     # What the scan actually ASKED. Independent of what it assessed, above: an engine can
     # assess every component while never running whole checks against them, and the
     # asset column cannot show that.
-    _record_reported_checks(scan, deployment)
+    row = _reported_check_columns(scan)
 
     # Whether the evidence this decision will rest on is complete. The engine
     # marks a run it stopped early with an internal `scan_incomplete` row, and
     # every consumer here filters internal rows out -- so without this, a scan the
     # operator stopped and a scan that found nothing produce the same READY.
-    # Recorded on the deployment (not passed to the call below) so a recompute
+    # Recorded on the deployment, not only read by the call below, so a recompute
     # from anywhere else cannot quietly restore the clean answer, and cleared by
     # the first scan that runs to completion.
     incomplete = _scan_was_incomplete(scan)
-    changed = []
     if deployment.evidence_incomplete != incomplete:
-        deployment.evidence_incomplete = incomplete
-        changed.append("evidence_incomplete")
+        row["evidence_incomplete"] = incomplete
     if not incomplete:
         # A scan that ran to completion is an assessment even with nothing to
         # report, and this is the fact that says so. Without it a deployment
         # scanned clean has no findings and therefore no decision -- the same
         # answer as a deployment nobody has scanned at all.
-        deployment.last_complete_scan_at = now
-        changed.append("last_complete_scan_at")
-    if changed:
-        deployment.save(update_fields=[*changed, "updated_at"])
-    # Under the lock, inside the ingest's one transaction: the findings and the decision
-    # they move commit together. Read first here would read the same way -- there is no
-    # write lock to keep a read out of inside an open transaction -- so it stays. What a
-    # stop of another deployment waits on is this whole transaction (BEGIN IMMEDIATE),
-    # of which this read is a small part.
+        row["last_complete_scan_at"] = now
+    if row:
+        row["updated_at"] = timezone.now()
+    # Inside the ingest's one transaction: the findings and the decision they move commit
+    # together. On PostgreSQL its inputs are read before the deployment's row is locked, so
+    # a pause waits for the write alone. On SQLite there is no lock to keep a read out of
+    # inside an open transaction: what a stop waits on there is this whole transaction
+    # (BEGIN IMMEDIATE), of which this read is a small part.
     with obs.span(obs.PLAN, component="recompute_decision", subject=str(deployment.pk)) as active:
-        recompute_decision(deployment)
+        recompute_decision(deployment, row_fields=row)
         if active is not None:
             active.set_attribute(obs.MYTHOS_VERDICT, str(deployment.decision))
 
