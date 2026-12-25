@@ -50,7 +50,7 @@ SERVE = ROOT / "serve.sh"
 #: seconds on a machine with other work. Where a caller could hold it, it would have no answer in
 #: `slow_callers.ANSWERED_WITHIN`: they stay for as long as the test asks.
 WITHIN_S = 8.0
-PASSWORD = "a-pass-of-this-test-alone-0123456789"
+PASSWORD = "a-pass-of-this-test-alone-0123456789"  # pragma: allowlist secret
 
 #: Every test here: the store the server is started over is copied from the tests' own, and that is
 #: made only for tests that say they use it.
