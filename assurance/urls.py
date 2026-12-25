@@ -101,6 +101,13 @@ try:
 except Exception:
     logger.exception("The assurance records' routes could not be loaded; they are not served, and nothing else is")
     record_urlpatterns = []
+# The AI stack's one read route (assurance.advisories). Not a stop, and GUARDED like the
+# rest, in a guard of its own.
+try:
+    from .advisories.api import urlpatterns as advisory_urlpatterns
+except Exception:
+    logger.exception("The AI stack's route could not be loaded; it is not served, and nothing else is")
+    advisory_urlpatterns = []
 
 router = DefaultRouter()
 router.register(r"deployments", DeploymentViewSet, basename="deployment")
@@ -144,4 +151,5 @@ urlpatterns = (
     + economics_portfolio_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
+    + advisory_urlpatterns
 )

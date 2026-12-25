@@ -33,6 +33,13 @@ class PlaceRefused(ValueError):
     """What a list is for is one printable line of at most 80 characters."""
 
 
+def checked_place(place: str) -> str:
+    place = place.strip()
+    if not 0 < len(place) <= MAX_PLACE or not place.isprintable():
+        raise PlaceRefused(PlaceRefused.__doc__)
+    return place
+
+
 def record(
     source: bytes | BinaryIO,
     form: str,
@@ -45,9 +52,7 @@ def record(
 ) -> OwnedList:
     """Record the list in ``source``, or raise :class:`.lists.ListRefused`,
     :class:`PlaceRefused` or :class:`.packing.TooLarge` with nothing written."""
-    place = place.strip()
-    if not 0 < len(place) <= MAX_PLACE or not place.isprintable():
-        raise PlaceRefused(PlaceRefused.__doc__)
+    place = checked_place(place)
     if whole not in dict(OwnedList.WHOLE):
         raise ValueError("whole is yes, no or not_said")
     read = lists.read_list(source, form, distribution=distribution)

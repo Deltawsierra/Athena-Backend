@@ -177,7 +177,8 @@ class SecretsFound(AdvisoryRecord):
     and where, and never what they are. Append-only: the newest for a ``place`` is the one
     that is read.
 
-    ``packed`` is Achilles' own document, held to its format. Nothing writes a row of it yet.
+    ``packed`` is Achilles' own document as :func:`assurance.advisories.secrets_found.read`
+    held it to its format.
     ``whole`` is whether the file was read to its end; where it was not, ``why`` says so, and
     no count here is of the whole file."""
 
