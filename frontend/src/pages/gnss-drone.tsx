@@ -97,7 +97,7 @@ function GNSSWorldMap() {
             />
           </div>
           <div className="max-h-[400px] overflow-y-auto space-y-1.5" data-testid="threat-list-scroll">
-            <h3 className="text-xs font-semibold text-muted-foreground mb-2 sticky top-0 bg-card py-1 z-10">Active Threats</h3>
+            <h3 className="text-xs font-semibold text-muted-foreground mb-2 sticky top-0 bg-card py-1 z-10">Example Threats</h3>
             {gnssThreats.map((threat) => (
               <div key={threat.id} className="flex items-center gap-3 p-2 rounded-md border border-border text-[10px] flex-wrap" data-testid={`gnss-threat-${threat.id}`}>
                 <span className="h-2 w-2 rounded-full flex-shrink-0" style={{ backgroundColor: strengthColor[threat.strength] }} />
@@ -303,7 +303,7 @@ export default function GNSSDrone() {
           GNSS & Drone Operations
         </h1>
         <p className="text-xs text-muted-foreground mt-1">
-          Monitor GNSS threats, satellite integrity, and unmanned system security across your fleet.
+          What a view of GNSS interference, satellite integrity and drones could look like here.
         </p>
       </div>
       <div className="px-4">

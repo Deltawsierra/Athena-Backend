@@ -210,7 +210,7 @@ export default function MissionView() {
           Mission Command View
         </h1>
         <p className="text-xs text-muted-foreground mt-1">
-          Executive risk overview across business missions, attack debt tracking, and ROI analysis.
+          What an overview of risk, attack debt and return could look like here.
         </p>
       </div>
 

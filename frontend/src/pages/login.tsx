@@ -12,7 +12,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
   const [isPending, setIsPending] = useState(false);
-  const { login, loginDemo, isAuthenticated, isLoading } = useAuth();
+  const { login, isAuthenticated, isLoading } = useAuth();
   const [, setLocation] = useLocation();
 
   useEffect(() => {
@@ -32,7 +32,7 @@ export default function LoginPage() {
       const isNetworkError = err instanceof TypeError;
       setError(
         isNetworkError
-          ? "Backend unreachable. Use Demo Mode below to explore without a server."
+          ? "No answer came from the backend. Try again, and if it goes on, ask whoever runs it."
           : err instanceof Error
             ? err.message
             : "Login failed",
@@ -40,12 +40,6 @@ export default function LoginPage() {
     } finally {
       setIsPending(false);
     }
-  }
-
-  function handleDemoLogin() {
-    setError("");
-    loginDemo();
-    setLocation(HOME);
   }
 
   if (isLoading) {
@@ -149,28 +143,11 @@ export default function LoginPage() {
             </Button>
           </form>
 
-          <div className="mt-6 flex items-center gap-3">
-            <div className="h-[1px] flex-1 bg-gradient-to-r from-transparent to-[rgba(0,230,255,0.3)]" />
-            <span className="text-[9px] text-muted-foreground uppercase tracking-widest">or</span>
-            <div className="h-[1px] flex-1 bg-gradient-to-l from-transparent to-[rgba(0,230,255,0.3)]" />
-          </div>
-
-          <Button
-            type="button"
-            variant="outline"
-            data-testid="button-demo-login"
-            onClick={handleDemoLogin}
-            className="w-full mt-4"
-          >
-            Enter Demo Mode (No Backend)
-          </Button>
-          <p className="text-center text-[10px] text-muted-foreground mt-2 tracking-wider">
-            Bypass login to explore the dashboard with sample data
-          </p>
-
           <div className="mt-6 h-[1px] w-full bg-gradient-to-r from-transparent via-[rgba(0,230,255,0.3)] to-transparent" />
-          <p className="text-center text-[10px] text-muted-foreground mt-4 tracking-wider">
-            ENCRYPTED CONNECTION ESTABLISHED
+          <p className="text-center text-[10px] text-muted-foreground mt-4 tracking-wider" data-testid="text-connection">
+            {window.location.protocol === "https:"
+              ? "Your browser loaded this page over HTTPS."
+              : "Your browser loaded this page over plain HTTP: what you type here is not encrypted."}
           </p>
         </div>
       </div>

@@ -34,22 +34,22 @@ const navGroups: NavGroup[] = [
   {
     groupLabel: "Intelligence",
     items: [
-      { label: "Mission View", href: "/mission-view", icon: Target, description: "Executive risk heatmaps and ROI analysis" },
+      { label: "Mission View", href: "/mission-view", icon: Target, description: "Example figures: a risk overview" },
       { label: "Log Analysis", href: "/log-analysis", icon: FileText, description: "What the engine finds in a log you give it" },
     ],
   },
   {
     groupLabel: "Attack Surface",
     items: [
-      { label: "Pentest", href: "/pentest", icon: Shield, description: "Penetration testing and scan management" },
-      { label: "CVE Classifier", href: "/cve-classifier", icon: Shield, description: "CVSS scoring and vulnerability classification" },
+      { label: "Pentest", href: "/pentest", icon: Shield, description: "Launch, follow and stop scans" },
+      { label: "CVE Classifier", href: "/cve-classifier", icon: Shield, description: "Which of the engine's classes a description falls in" },
     ],
   },
   {
     groupLabel: "Infrastructure",
     items: [
-      { label: "GNSS & Drone", href: "/gnss-drone", icon: Satellite, description: "GNSS threat monitoring and drone fleet security" },
-      { label: "Compliance", href: "/compliance", icon: ClipboardCheck, description: "Framework coverage and regulatory compliance" },
+      { label: "GNSS & Drone", href: "/gnss-drone", icon: Satellite, description: "Example figures: satellite navigation and drones" },
+      { label: "Compliance", href: "/compliance", icon: ClipboardCheck, description: "Example figures: framework coverage and forms" },
     ],
   },
 ];
