@@ -1095,6 +1095,71 @@ def test_a_withdrawal_whose_admin_is_removed_meanwhile_is_a_409_and_the_request_
     assert _post(_client(people["cid"]), _withdraw_url(pending)).json()["withdrawn_by"] == "cid"
 
 
+def _removed_meanwhile(people, name):
+    """A client signed in as ``name``, whose account is then removed."""
+    client = _client(people[name])
+    client.raise_request_exception = False
+    User.objects.filter(pk=people[name].pk).delete()
+    return client
+
+
+@pytest.mark.django_db(transaction=True)
+@pytest.mark.parametrize("to_tier", ["licensed_vendor", "authoritative"])
+def test_a_raise_asked_for_by_an_account_removed_meanwhile_says_so(people, to_tier):
+    """The write is refused because the account it names is gone. The answer said another
+    version of the source had been recorded, which sent the reader to look for one."""
+    source = _source()
+    refused = _ask(_removed_meanwhile(people, "bea"), source, to_tier)
+    assert refused.status_code == 409, refused.content
+    assert "account has been removed" in refused.json()["detail"], refused.json()
+    assert "nothing was recorded" in refused.json()["detail"]
+    assert "nother version" not in refused.json()["detail"]
+    _nothing_recorded()
+
+
+@pytest.mark.django_db(transaction=True)
+def test_an_approval_by_an_account_removed_meanwhile_says_so_and_the_request_stands(people):
+    pending = _pending(people, _source())
+    refused = _post(_removed_meanwhile(people, "bea"), _approve_url(pending))
+    assert refused.status_code == 409, refused.content
+    assert "account has been removed" in refused.json()["detail"], refused.json()
+    assert "nother version" not in refused.json()["detail"]
+    assert _raises().objects.get(uuid=pending["uuid"]).state == "pending"
+    assert _post(_client(people["cid"]), _approve_url(pending)).status_code == 200
+
+
+def test_an_approval_that_lost_to_a_newer_version_says_another_version_was_recorded(people, monkeypatch):
+    source = _source()
+    pending = _pending(people, source)
+
+    def a_loader_commits_first(*args, **kwargs):
+        _source(snapshot_hash="sha256:" + "9c" * 32)
+        raise IntegrityError("a constraint")
+
+    monkeypatch.setattr(econ.FinancialSourceTrustRaise, "approve", a_loader_commits_first)
+    raced = _post(_client(people["bea"]), _approve_url(pending))
+    assert raced.status_code == 409, raced.content
+    assert "Another version of this source was recorded" in raced.json()["detail"]
+
+
+def test_a_raise_the_database_refuses_for_neither_reason_names_neither(people, monkeypatch):
+    """The account stands and no version is newer: the cause is not known, and not guessed."""
+    source = _source()
+    pending = _pending(people, source)
+
+    def refused_by_the_database(*args, **kwargs):
+        raise IntegrityError("a constraint")
+
+    monkeypatch.setattr(econ.FinancialSourceTrustRaise, "request", refused_by_the_database)
+    monkeypatch.setattr(econ.FinancialSourceTrustRaise, "approve", refused_by_the_database)
+    for refused in (_ask(_client(people["ada"]), source, "authoritative"),
+                    _post(_client(people["bea"]), _approve_url(pending))):
+        assert refused.status_code == 409, refused.content
+        detail = refused.json()["detail"]
+        assert "nothing was recorded" in detail and "constraint" not in detail
+        assert "nother version" not in detail and "removed" not in detail
+
+
 # ============================================================ a pending raise expires (owner, 13 Oct)
 #
 # The owner adopted the lead's recommendation on review round 1's open point: a

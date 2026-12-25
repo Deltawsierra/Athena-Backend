@@ -61,8 +61,9 @@ else, before the body is read; so is an approval by the requester
 promoted themselves, or who was promoted after the request
 (``approver_role_not_independent``; section 28 hardening, T9b, spec section 35). A raise whose state or source moved meanwhile is 409
 (``trust_raise_not_pending``, ``source_superseded``, ``requester_no_longer_admin``,
-``trust_raise_expired``, or another version of the source recorded at the same
-moment), and every other refusal 400 with its code. A pending raise expires 30 days
+``trust_raise_expired``, or, without a code, another version of the source recorded at
+the same moment or the caller's account removed since it signed in), and every other
+refusal 400 with its code. A pending raise expires 30 days
 after its request, by the service's clock: an approval then is refused
 (``trust_raise_expired``) and moves it to ``expired``, a withdrawal is refused
 (``trust_raise_not_pending``) and writes nothing, and a read shows it ``expired``
@@ -86,6 +87,7 @@ from __future__ import annotations
 
 import json
 
+from django.contrib.auth import get_user_model
 from django.db import IntegrityError, OperationalError
 from django.db.models import Q
 from django.http import QueryDict
@@ -431,11 +433,35 @@ def _busy() -> Response:
     )
 
 
-def _raced() -> Response:
-    return Response(
-        {"detail": "Another version of this source was recorded at the same moment; nothing was recorded."},
-        status=status.HTTP_409_CONFLICT,
-    )
+def _not_recorded(request, source_pk) -> Response:
+    """Why the database refused a raise or its approval, read after the refusal rather
+    than guessed from it: the account the record would name was removed since it signed
+    in, or another version of the source was recorded meanwhile. Where neither reads
+    true, it says neither."""
+    try:
+        if not get_user_model().objects.filter(pk=request.user.pk).exists():
+            detail = (
+                "This account has been removed, and a raise names who asked for it and who approved it; "
+                "nothing was recorded."
+            )
+        elif _superseded_since(source_pk):
+            detail = "Another version of this source was recorded at the same moment; nothing was recorded."
+        else:
+            detail = (
+                "The database refused the record, and nothing was recorded. Read the source again, "
+                "then send this again."
+            )
+    except OperationalError:
+        return _busy()
+    return Response({"detail": detail}, status=status.HTTP_409_CONFLICT)
+
+
+def _superseded_since(source_pk) -> bool:
+    """Whether a later version of this source is recorded than the one named."""
+    named = FinancialSource.objects.filter(pk=source_pk).values("deployment_id", "source_key", "version").first()
+    return named is not None and FinancialSource.objects.filter(
+        deployment_id=named["deployment_id"], source_key=named["source_key"], version__gt=named["version"]
+    ).exists()
 
 
 class SourceTrustRaisesView(APIView):
@@ -484,7 +510,7 @@ class SourceTrustRaisesView(APIView):
         except EconomicsRefused as refused:
             return _trust_refused(refused)
         except IntegrityError:
-            return _raced()
+            return _not_recorded(request, source.pk)
         except OperationalError:
             return _busy()
         return Response(FinancialSourceTrustRaise.objects.get(pk=raised.pk).as_dict(), status=status.HTTP_201_CREATED)
@@ -507,7 +533,7 @@ class TrustRaiseApproveView(APIView):
         except EconomicsRefused as refused:
             return _trust_refused(refused)
         except IntegrityError:
-            return _raced()
+            return _not_recorded(request, found.from_version_id)
         except OperationalError:
             return _busy()
         return Response(done.as_dict())
@@ -530,7 +556,7 @@ class TrustRaiseWithdrawView(APIView):
         except EconomicsRefused as refused:
             return _trust_refused(refused)
         except IntegrityError:
-            # Not _raced(): a withdrawal records no version. What it does record is who
+            # Not _not_recorded(): a withdrawal records no version. What it does record is who
             # withdrew it, and an account removed since it signed in cannot be named.
             return Response(
                 {
