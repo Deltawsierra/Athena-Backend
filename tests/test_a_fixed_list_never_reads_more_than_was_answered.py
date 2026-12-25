@@ -8,15 +8,18 @@ and ``api.py`` the routes. Held here:
 - a list that is not as it was fixed is unreadable, which is not empty;
 - an answer names a record of this deployment that stands, ``not_checked`` included;
 - a change is a new version, answered from nothing, and the old one keeps its answers;
-- the words of the checklist and of the fraud follow-through are not set, so neither can be
-  fixed yet and a read says so; no answer to a computed list is typed;
+- the words of the checklist and of the fraud follow-through are ``docs/fixed-lists/v1.md``,
+  and a later version of them changes no list on record; no answer to a computed list is typed;
+- an item that does not apply says why, counts apart, and is never a ``yes``;
 - a deployment the caller cannot see is 404 for every method, and only an admin writes.
 """
 
 from __future__ import annotations
 
 import ast
+import hashlib
 import json
+import re
 import uuid
 from pathlib import Path
 
@@ -310,8 +313,9 @@ def test_the_first_version_of_a_list_supersedes_none(people, deployment, words):
     _refused(_fix(people["ada"], deployment, supersedes="sha256:" + "0" * 64), "supersedes_not_head", 409)
 
 
-def test_no_list_is_fixed_while_its_words_are_not_set_and_a_read_says_so(people, deployment):
-    assert fl.TEMPLATES == {}
+def test_no_list_is_fixed_while_its_words_are_not_set_and_a_read_says_so(people, deployment, monkeypatch):
+    for purpose in fl.TEMPLATED:
+        monkeypatch.delitem(fl.TEMPLATES, purpose)
     for purpose, over in (("checklist", {}), ("fraud_follow_through", {"finding": str(_evidence(deployment).finding.uuid)})):
         _refused(_fix(people["ada"], deployment, purpose=purpose, **over), "template_not_set", 409)
     templates = _client(people["vic"]).get(_url(deployment)).json()["templates"]
@@ -477,24 +481,106 @@ def test_nothing_recorded_here_moves_a_decision_a_finding_or_a_claim(people, dep
     )
 
 
-# ----------------------------------------------------------------------- the draft words
+# ----------------------------------------------------------------- an item that does not apply
 
 
-def test_the_draft_words_are_a_draft_nobody_agreed_to_and_nothing_reads_them(people, deployment):
-    """The words proposed for the two lists are beside the code, to be said yes or no to.
-    Until they are set in ``TEMPLATES``, both lists are refused."""
-    import re
+def test_an_item_that_does_not_apply_counts_apart_and_never_as_a_yes():
+    aside = fl.Answer(item="owner", answer="not_applicable", reason="Nobody owns it: it is retired.", by="user:1")
+    reading = fl.read(_fixed(), [_said("logs", "yes"), aside])
+    assert [reading[word] for word in fl.ANSWERS] == [1, 0, 0, 1] and reading["release"] == "PASS"
+    assert reading["reads"] == "1 yes, 0 no, 0 not checked, 1 not applicable"
+    owner = reading["items"][1]
+    assert (owner["answer"], owner["reason"], owner["evidence"], owner["because"]) == (
+        "not_applicable", "Nobody owns it: it is retired.", [], None)
+    # With every line set aside nothing was shown, and with one not checked it is not complete.
+    both = [aside, fl.Answer(item="logs", answer="not_applicable", reason="No log is kept.")]
+    assert fl.read(_fixed(), both)["release"] == "AUDIT_INCOMPLETE"
+    assert _word(aside, _said("logs", "not_checked")) == "AUDIT_INCOMPLETE"
+    assert _word(aside, _said("logs", "no")) == "FAIL"
+    # One with no reason is no answer that can be read, and one whose record is gone has fallen.
+    assert fl.read(_fixed(), [fl.Answer(item="owner", answer="not_applicable")])["items"][1]["because"] == fl.NOT_READ
+    fallen = fl.Answer(item="owner", answer="not_applicable", reason="x", evidence=[{"kind": "evidence", "ref": "e"}])
+    assert fl.read(_fixed(), [fallen])["items"][1]["because"] == fl.FALLEN
 
-    draft = (REPO / "assurance" / "records" / "DRAFT_WORDS.md").read_text(encoding="utf-8")
-    assert "This is a draft nobody has agreed to." in draft.split("\n\n")[1]
-    assert fl.TEMPLATES == {}
-    incident = str(_evidence(deployment).finding.uuid)
-    for purpose, over in (("checklist", {}), ("fraud_follow_through", {"finding": incident})):
-        _refused(_fix(people["ada"], deployment, purpose=purpose, **over), "template_not_set", 409)
-    for source in (REPO / "assurance").rglob("*.py"):
-        assert "DRAFT_WORDS" not in source.read_text(encoding="utf-8"), source
-    # Each could be set as it stands: a line that is no item would be found only then.
-    for section in draft.split("\n## ")[1:]:
-        items = [{"id": name, "text": text} for name, text in re.findall(r"^- `([^`]+)`: (.+)$", section, re.M)]
-        assert len(items) >= 6 and fl.items_refusal(items) is None
-        assert all(item["text"].endswith(".") for item in items)
+
+def _aside(user, deployment, fixed_list, **over):
+    body = {"item": "logs", "answer": "not_applicable", "reason": "No log is kept there.", **over}
+    return _client(user).post(_url(deployment, fixed_list), body, format="json")
+
+
+def test_not_applicable_needs_a_reason_and_no_other_answer_takes_one(people, deployment, words):
+    fixed, ada = _fix(people["ada"], deployment).json()["list"]["uuid"], people["ada"]
+    for none in (None, "", "   "):
+        _refused(_aside(ada, deployment, fixed, reason=none), "reason_required", 400)
+    for odd in ("two\nlines", "x" * 501):
+        _refused(_aside(ada, deployment, fixed, reason=odd), "reason_malformed", 400)
+    for said in ("yes", "no", "not_checked"):
+        _refused(_aside(ada, deployment, fixed, answer=said, evidence=_named(_evidence(deployment))), "reason_not_taken", 400)
+    assert not ListAnswer.objects.exists()
+    answered = _aside(ada, deployment, fixed)
+    assert answered.status_code == 201, answered.content
+    assert answered.json()["list"]["reading"]["items"][0]["reason"] == "No log is kept there."
+    [row] = _client(people["vic"]).get(_url(deployment, fixed)).json()["answers"]
+    assert (row["answer"], row["reason"], row["evidence"]) == ("not_applicable", "No log is kept there.", [])
+    # It may name records too, and then they are held as any other's.
+    _refused(_aside(ada, deployment, fixed, evidence=[{"kind": "evidence", "ref": str(uuid.uuid4())}]), "evidence_unknown", 400)
+
+
+@pytest.mark.parametrize("answer, reason", [("not_applicable", ""), ("yes", "because")])
+def test_the_database_holds_a_reason_to_the_answer_it_is_for(people, deployment, words, answer, reason):
+    fixed = FixedList.objects.get(uuid=_fix(people["ada"], deployment).json()["list"]["uuid"])
+    with pytest.raises(IntegrityError), transaction.atomic():
+        ListAnswer.objects.create(
+            list=fixed, item_id="logs", answer=answer, reason=reason, evidence=[], answered_by_ref="user:1")
+
+
+# --------------------------------------------------------------------- the words in force
+
+#: The words of each version, by the SHA-256 of its items. A word changed under its version
+#: fails here: it is a new version, with a page and a digest of its own.
+WORDS = {
+    ("checklist", "v1"): "2179532a5b0fb5f771c82f3adcf92fbad941cb3d472a8f58167def4a1b070000",
+    ("fraud_follow_through", "v1"): "a8bd60d818ac69d16c19238a6b0a7fa37a8803a8d16f5304b813f0a19645ac72",
+}
+
+
+def test_the_words_in_force_are_the_page_s_and_a_changed_word_is_a_new_version():
+    assert {(purpose, template.version) for purpose, template in fl.TEMPLATES.items()} <= set(WORDS)
+    assert set(fl.TEMPLATES) == set(fl.TEMPLATED)
+    for purpose, template in fl.TEMPLATES.items():
+        items = [dict(item) for item in template.items]
+        digest = hashlib.sha256(json.dumps(items, sort_keys=True).encode()).hexdigest()
+        assert digest == WORDS[purpose, template.version], purpose
+        page = (REPO / "docs" / "fixed-lists" / f"{template.version}.md").read_text(encoding="utf-8")
+        section = page.split(f"(`{purpose}`)\n", 1)[1].split("\n## ", 1)[0]
+        assert items == [{"id": name, "text": text} for name, text in re.findall(r"^- `([^`]+)`: (.+)$", section, re.M)]
+        assert fl.items_refusal(items) is None and all(item["text"].endswith(".") for item in items)
+    assert [len(fl.TEMPLATES[purpose].items) for purpose in fl.TEMPLATED] == [9, 6]
+
+
+def test_the_lists_are_fixed_and_answered_in_the_words_in_force(people, deployment):
+    served = _client(people["vic"]).get(_url(deployment)).json()["templates"]
+    assert served["checklist"]["version"] == "v1" and len(served["checklist"]["items"]) == 9
+    incident = _evidence(deployment)
+    for purpose, over in (("checklist", {}), ("fraud_follow_through", {"finding": str(incident.finding.uuid)})):
+        fixed = _fix(people["ada"], deployment, purpose=purpose, key=purpose, **over)
+        assert fixed.status_code == 201, fixed.content
+        row = fixed.json()["list"]
+        assert (row["template_version"], row["items"] if "items" in row else [
+            {"id": item["id"], "text": item["text"]} for item in row["reading"]["items"]]) == ("v1", served[purpose]["items"])
+        first = served[purpose]["items"][0]["id"]
+        assert _answer(people["ada"], deployment, row["uuid"], first, "yes", _named(incident)).status_code == 201
+
+
+def test_a_later_version_of_the_words_changes_no_list_on_record_and_no_answer(people, deployment, monkeypatch):
+    fixed, seen = _fix(people["ada"], deployment).json()["list"], _evidence(deployment)
+    assert _answer(people["ada"], deployment, fixed["uuid"], "stop-tried", "yes", _named(seen)).status_code == 201
+    before = _client(people["vic"]).get(_url(deployment, fixed["uuid"])).json()
+    later = [dict(item) for item in fl.TEMPLATES["checklist"].items if item["id"] != "stop-tried"]
+    later[0]["text"] = "What was tested is written down."
+    monkeypatch.setitem(fl.TEMPLATES, "checklist", fl.Template(version="v2", items=tuple(later)))
+    assert _client(people["vic"]).get(_url(deployment, fixed["uuid"])).json() == before
+    # It is still in force, in the words it was fixed under, and still answered in them.
+    assert _aside(people["ada"], deployment, fixed["uuid"], item="stop-tried").status_code == 201
+    row = FixedList.objects.get(uuid=fixed["uuid"])
+    assert (row.template_version, row.items[0]["text"]) == ("v1", "What was tested, and what was left out, is written down.")

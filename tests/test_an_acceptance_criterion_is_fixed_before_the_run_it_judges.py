@@ -441,7 +441,10 @@ def test_nothing_says_that_the_customer_agreed(people, deployment, bob):  # noqa
     written = _write(people["ada"], deployment).json()["list"]
     texts = [json.dumps(_gate(people["vic"], deployment, written))]
     _agree(bob, deployment, written)
-    texts += [json.dumps(_gate(people["vic"], deployment, written)), json.dumps(_client(people["vic"]).get(_lists(deployment)).json())]
+    listed = _client(people["vic"]).get(_lists(deployment)).json()
+    # The words of the other lists are served beside them, and speak of customers in their own right.
+    assert listed.pop("templates")
+    texts += [json.dumps(_gate(people["vic"], deployment, written)), json.dumps(listed)]
     for text in texts:
         assert "the customer's own agreement is not recorded" in text
         assert text.count("customer") == text.count("the customer's own agreement is not recorded")

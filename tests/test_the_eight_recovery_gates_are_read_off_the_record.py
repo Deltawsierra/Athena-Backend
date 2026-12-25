@@ -255,7 +255,7 @@ def test_the_last_gate_is_read_at_the_readers_instant_and_under_the_current_scop
     revisions = incident_scope.revisions_of([finding.pk])[finding.pk]
 
     def restoration(at):
-        return rr._incident(finding, steps, revisions, at)["gates"][-1]["reading"]
+        return rr._incident(finding, steps, revisions, at, {})["gates"][-1]["reading"]
 
     assert restoration(timezone.now()) == "met"
     assert restoration(timezone.now() + timedelta(days=31)) == "not_met", "an acceptance that has ended still opened the gate"
@@ -297,7 +297,8 @@ def test_a_gate_cannot_be_posted_and_reading_them_records_and_moves_nothing(djan
     rr.record(finding, by=owner, body={"coverage": COVERED})
     before = _history(finding)
     fresh = type(finding).objects.select_related("deployment").get(pk=finding.pk)
-    with django_assert_num_queries(2):  # what the read took before it served any gate
+    # What the read took before it served any gate, and one for the incident's follow-through lists.
+    with django_assert_num_queries(3):
         rr.finding_record(fresh)
     served = client.get(url).json()
     listed = client.get(f"/api/assurance/deployments/{finding.deployment.uuid}/recovery-records/").json()
