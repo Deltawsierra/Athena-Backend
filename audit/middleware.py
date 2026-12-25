@@ -28,7 +28,8 @@ from assurance.identity_evidence import MAX_BODY_BYTES as _IDENTITY_RECORD_BOUND
 from assurance.observed_effects import MAX_BODY_BYTES as _OBSERVED_EFFECT_BOUND
 from assurance.observed_outcomes import MAX_BODY_BYTES as _OUTCOME_BATCH_BOUND
 from assurance.oplog import log_later
-from safety import collection, outbound
+from safety import collection, gateway, outbound
+from safety.gateway import ENFORCING, SHADOW
 from safety.ready import load_what_a_request_needs
 from safety.stops import answer_in_json, is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
 
@@ -1320,13 +1321,6 @@ def _decoded(raw, encoding):
         return None
 
 
-#: What the engine is told of this gateway with every request, in the core's words
-#: (``mythos_core.action_assurance.gate``; a test holds the two together): whether it acts on
-#: the answer or only watches. An engine that is not told takes a gateway as watching, and
-#: holds no address for it.
-SHADOW = "SHADOW"
-ENFORCING = "ENFORCING"
-
 _BLOCKED = "blocked"
 _THROTTLED = "throttled"
 
@@ -1415,7 +1409,7 @@ class DefenderMiddleware:
         self.get_response = get_response
         self.engine_url = settings.CYBERENGINE_URL.rstrip("/")
         self.operator_key = settings.CYBERENGINE_OPERATOR_KEY
-        self.monitor_only = getattr(settings, "DEFENDER_MONITOR_ONLY", True)
+        self.may_block = not getattr(settings, "DEFENDER_MONITOR_ONLY", True)
         self.timeout = getattr(settings, "DEFENDER_TIMEOUT_SECONDS", 0.5)
         self.failure_alert_threshold = getattr(settings, "DEFENDER_FAILURE_ALERT_AFTER", 10)
         self.failure_window = getattr(settings, "DEFENDER_FAILURE_WINDOW_SECONDS", 60)
@@ -1458,6 +1452,12 @@ class DefenderMiddleware:
                 "CYBERENGINE_OPERATOR_KEY is not set: the defender middleware "
                 "will allow every request without asking the engine."
             )
+
+    @property
+    def watches(self) -> bool:
+        """Whether nothing is refused: by the setting, or because a person turned blocking off
+        (safety.gateway). Read in memory at each use, so a press counts for the next answer."""
+        return not gateway.blocks(self.may_block)
 
     def __call__(self, request):
         if request.path.startswith(SKIP_PREFIXES):
@@ -1515,11 +1515,12 @@ class DefenderMiddleware:
             # "allow" is about the part the engine was sent, so it is never said alone.
             self._say_in_part(ctx, unexpected)
         if held == _BLOCKED:
-            if self.monitor_only or not _refuses(decision):
+            watches = self.watches  # asked now: blocking may have been turned off since the request was sent
+            if watches or not _refuses(decision):
                 logger.warning(
                     "Defender would have blocked %s %s from %s (%s); %s",
                     ctx["method"], ctx["path"], ctx["ip"], _why(decision),
-                    "monitor mode is on" if self.monitor_only else "its answer lets this one through",
+                    "monitor mode is on" if watches else "its answer lets this one through",
                 )
                 return self.get_response(request)
             return JsonResponse(
@@ -1531,7 +1532,7 @@ class DefenderMiddleware:
             )
 
         if held == _THROTTLED:
-            if self.monitor_only:
+            if self.watches:
                 logger.info(
                     "Defender would have throttled %s %s from %s; monitor mode is on",
                     ctx["method"], ctx["path"], ctx["ip"],
@@ -1580,7 +1581,7 @@ class DefenderMiddleware:
             "user_agent": request.META.get("HTTP_USER_AGENT", ""),
             "query": query,
             "body": body,
-            "mode": SHADOW if self.monitor_only else ENFORCING,
+            "mode": SHADOW if self.watches else ENFORCING,
             # What an address hold must never stand before, or null: the engine then takes
             # this gateway's word, and does not go by a list of its paths of its own.
             "stands_before": stands_before(request),
@@ -1602,7 +1603,7 @@ class DefenderMiddleware:
             return
         there = "an unknown number of" if ctx["body_bytes"] is None else ctx["body_bytes"]
         logger.log(
-            logging.WARNING if unexpected and not self.monitor_only else logging.INFO,
+            logging.WARNING if unexpected and not self.watches else logging.INFO,
             "Defender let through %s %s from %s, inspected in part: %s of %s bytes of its body were sent to the engine",
             ctx["method"], ctx["path"], ctx["ip"], ctx["body_bytes_sent"], there,
         )

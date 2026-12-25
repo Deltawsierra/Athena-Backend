@@ -109,6 +109,18 @@ or the operator key itself is refused here, nothing is sent, and no other key is
 instead (`signer_unavailable`). It is read by that literal name, and needs the same kind
 of settings line as the economics signer key.
 
+One press of an admin or an analyst ends blocking: `POST /api/audit/gateway/watch/`, which
+asks for no body and no reason. It is a stop, so neither the gateway nor a throttle holds
+it, and the failsafe service token may send it. The process that takes it watches from its
+next answer, before anything is written; every other process follows within about a second.
+It lasts over a restart, whatever the setting says, until an admin runs
+`manage.py gateway_block --as <username>`, which asks for their password. When the database
+does not let the press in, the answer is a 503 that says this process watches and the others
+do not yet; the press is kept and written as soon as it can be. `GET /api/audit/gateway/`
+says whether the gateway blocks, since when and by whom, with every change recorded. No
+record says that anybody approved blocking, and the answer says so
+(`safety/gateway.py`, `tests/test_one_person_turns_blocking_off.py`).
+
 `DEFENDER_MONITOR_ONLY` defaults to on: block and throttle decisions are logged
 but not enforced. Turning enforcement on is a deliberate go-live step.
 

@@ -1,4 +1,9 @@
+import uuid
+
 from django.db import models
+from django.utils import timezone
+
+from assurance.append_only import HistoryQuerySet, insert_only
 
 
 class SignInCount(models.Model):
@@ -23,3 +28,59 @@ class SignInCount(models.Model):
 
     def __str__(self):
         return f"{self.key[:12]} window {self.window}: {self.count}"
+
+
+class GatewayModeRewriteRefused(ValueError):
+    """A recorded change of the gateway's mode was asked to change."""
+
+
+_MODE_REWRITTEN = "A recorded change of the gateway's mode is history and is never rewritten."
+_MODE_DELETED = "A recorded change of the gateway's mode is history and is never deleted."
+
+
+class GatewayModeChangeQuerySet(HistoryQuerySet):
+    refused = GatewayModeRewriteRefused
+    rewritten = _MODE_REWRITTEN
+    deleted = _MODE_DELETED
+
+
+class GatewayModeChange(models.Model):
+    """One change of what the gateway does with a request the engine would refuse: refuse it
+    (``ENFORCING``) or only record it (``SHADOW``). Append-only (:mod:`assurance.append_only`).
+    Written by :mod:`safety.gateway`.
+
+    Who made it is a number and a name, never a foreign key: removing an operator is a stop,
+    and it neither reads this table nor writes to it. A change by a setting names nobody."""
+
+    WHY = [
+        ("setting", "By the setting, at the start of a process"),
+        ("turned_off", "Blocking turned off by a person"),
+        ("turned_on", "Blocking allowed again by a person"),
+    ]
+
+    #: The change's own identity: one press is one row, however often it was tried.
+    change = models.UUIDField(unique=True, default=uuid.uuid4)
+    at = models.DateTimeField(default=timezone.now)
+    #: Empty on the first row there is.
+    before = models.CharField(max_length=10, blank=True)
+    mode = models.CharField(max_length=10)
+    why = models.CharField(max_length=10, choices=WHY)
+    by_pk = models.BigIntegerField(null=True, blank=True)
+    by_username = models.CharField(max_length=150, blank=True)
+    #: On a row written at a start, the key of the row before it: several processes that start
+    #: together write one.
+    started_after = models.BigIntegerField(null=True, blank=True, unique=True)
+
+    objects = GatewayModeChangeQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["pk"]
+
+    def save(self, *args, **kwargs):
+        super().save(*args, **insert_only(self, kwargs, GatewayModeRewriteRefused(_MODE_REWRITTEN)))
+
+    def delete(self, *args, **kwargs):
+        raise GatewayModeRewriteRefused(_MODE_DELETED)
+
+    def __str__(self):
+        return f"{self.before or '-'} to {self.mode}: {self.why}"

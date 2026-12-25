@@ -138,6 +138,8 @@ EXPECTED_STOPS = {
     # T6: sign-out, a person's refresh token revoked (safety.revoke). It only takes
     # access away, as an operator removed or demoted does.
     "token_revoke": {"POST"},
+    # The gateway's blocking turned off: it ends a control and starts nothing.
+    "gateway-watch": {"POST"},
 }
 
 #: Not stops, exempt the same way: how an operator stays able to make one.
@@ -222,6 +224,7 @@ STOP_REQUESTS = [
     ("accounts:user-set-role", "PATCH", SET_ROLE, {"role": "viewer"}, {}),
     ("accounts:user-detail", "DELETE", "/api/accounts/users/7/", None, {}),
     ("deployment-economics-override-revoke", "POST", OVERRIDE_REVOKE, {"reason": "approved in error"}, {}),
+    ("gateway-watch", "POST", "/api/audit/gateway/watch/", {}, {}),
     ("token_refresh", "POST", "/api/token/refresh/", _fresh_refresh, {}),
     ("token_revoke", "POST", "/api/token/revoke/", _fresh_refresh, {}),
 ]
