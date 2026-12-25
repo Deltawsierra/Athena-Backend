@@ -101,6 +101,8 @@ from assurance.models import (
     ToolContract,
     ToolContractRewriteRefused,
 )
+from assurance.advisories import packing
+from assurance.advisories.models import AdvisoryCopy, AdvisoryReading, AdvisoryRecordRewriteRefused, OwnedList, SecretsFound
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.records import fixed_lists, run_inputs, runs
@@ -142,6 +144,10 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    OwnedList: AdvisoryRecordRewriteRefused,
+    AdvisoryCopy: AdvisoryRecordRewriteRefused,
+    AdvisoryReading: AdvisoryRecordRewriteRefused,
+    SecretsFound: AdvisoryRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -243,6 +249,9 @@ class World:
         # A list for the answers built, so that their build reads nothing.
         self.fixed_list = _fixed_list(self, 900)
         self.fixed_list.save()
+        # A list for the readings built, so that their build reads nothing.
+        self.owned_list = _owned_list(self, 900)
+        self.owned_list.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         self.rows = {}
@@ -306,6 +315,10 @@ class World:
             return Asset.objects.create(deployment=self.dep, kind=Asset.Kind.MCP_SERVER, name=f"a{n}", identifier=f"a{n}")
         if model is FixedList:
             row = _fixed_list(self, 1000 + n)
+            row.save()
+            return row
+        if model is OwnedList:
+            row = _owned_list(self, 1000 + n)
             row.save()
             return row
         if model is econ.FinancialSource:
@@ -452,6 +465,37 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _owned_list(w, n):
+    components = [{"product_id": "pkg:pypi/sample", "id_basis": "exact", "name": "sample", "version": str(n),
+                   "version_basis": "installed"}]
+    return OwnedList(
+        deployment=w.dep, place=f"host {n}", source="package_list", format="pip", total=1,
+        packed=packing.pack(components), digest=packing.digest_of(components), recorded_by_ref="user:1",
+    )
+
+
+def _advisory_copy(w, n):
+    return AdvisoryCopy(
+        source="osv", ecosystem="PyPI", state="whole", sha256=f"{n:064x}", size=n, records=n, newest_change=NOW,
+        fetched_at=NOW, brought_by="person", recorded_by_ref="user:1",
+    )
+
+
+def _advisory_reading(w, n):
+    content = {"named": [], "rest": [], "advisories": {}, "schema": f"sample/{n}"}
+    return AdvisoryReading(
+        owned_list=w.owned_list, as_of=NOW, rule="sha256:" + f"{n:064x}", copies=[], counts={},
+        packed=packing.pack(content), digest=packing.digest_of(content),
+    )
+
+
+def _secrets_found(w, n):
+    return SecretsFound(
+        deployment=w.dep, place=f"export {n}", file_sha256=f"{n:064x}", whole=True, records=n, secrets=0,
+        packed=packing.pack({}), digest=packing.digest_of({}), recorded_by_ref="user:1",
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -477,6 +521,10 @@ RECORDS = {
     ListAnswer: (_list_answer, "answer", "no"),
     # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
     MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
+    OwnedList: (_owned_list, "whole", "yes"),
+    AdvisoryCopy: (_advisory_copy, "records", 1_000),
+    AdvisoryReading: (_advisory_reading, "counts", {"affected": 0}),
+    SecretsFound: (_secrets_found, "secrets", 7),
 }
 
 ECONOMICS_ROWS = (
@@ -797,6 +845,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             row.list.save()
         elif model is MeasuredRun:
             row = _measured_run(world, 6, world.other)
+        elif model is AdvisoryReading:
+            row.owned_list = _owned_list(world, 901)
+            row.owned_list.deployment = world.other
+            row.owned_list.save()
         elif hasattr(row, "deployment_id"):
             row.deployment = world.other
         if model is ToolContract:
@@ -809,7 +861,9 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     gone[ListAnswer] = world.rows[ListAnswer].pk
-    assert set(gone) >= set(RECORDS) - {RoleGrant}
+    gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
+    # A role grant is an account's, and an advisory copy the installation's.
+    assert set(gone) >= set(RECORDS) - {RoleGrant, AdvisoryCopy}
 
     world.dep.delete()
 
