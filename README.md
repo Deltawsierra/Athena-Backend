@@ -3110,9 +3110,10 @@ settles nothing: which engine holds a run is not known here, so each that polls 
 every run. Both headers carry a MAC under a key derived from the poll token, bound to the
 engine's name. The list can stop a run this backend started and nothing else, and it is never
 among the signed commands. At most 32 runs are named at once: the newest sixteen, and sixteen
-drawn from the rest. A run that no polling engine knew for more than seven days is named to
-none any more: the scan and an ERROR in the log say so, the direct way goes on, and pressing
-Stop again names it again. **The poll needs TLS**: without it, somebody on the way can take
+drawn from the rest. A run is named to none any more once it has been owed a Stop for more than
+seven days and every engine that polled since the launch has said `not-known`: the scan and an
+ERROR in the log say so, the direct way goes on, and pressing Stop again names it again. While
+one of them has not answered, the run stays on the list and the scan says which one. **The poll needs TLS**: without it, somebody on the way can take
 the header away or read run ids, though not make one up. An engine from before this ignores
 the header.
 

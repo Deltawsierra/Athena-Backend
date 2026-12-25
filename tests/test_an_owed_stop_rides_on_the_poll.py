@@ -34,7 +34,7 @@ from rest_framework.test import APIClient
 
 from ai_engine.services.cyberengine_client import CyberEngineClient
 from pentest import owed_on_the_poll, owed_stops
-from pentest.models import PentestScan
+from pentest.models import PentestScan, PollingEngine
 from tests.test_no_control_holds_back_a_stop import POLL_TOKEN, _admin
 from tests.test_no_control_holds_back_a_stop import configure, rates  # noqa: F401 - fixtures, used by name
 
@@ -92,6 +92,7 @@ def owner():
 def keeper(monkeypatch):
     """This process's keeper, which sends nothing by the direct way: the engine cannot be reached."""
     monkeypatch.setattr(owed_stops, "_due", lambda now: [])
+    owed_stops._NOTED.clear()
     owed_stops.start()
     yield
     owed_stops.stop()
@@ -100,10 +101,22 @@ def keeper(monkeypatch):
 def _owed(owner, *, run=None, asked=0, **more):
     """A scan whose Stop was asked ``asked`` seconds ago and is owed."""
     more.setdefault("status", PentestScan.STATUS_PENDING)
-    return PentestScan.objects.create(
+    asked_at = timezone.now() - timedelta(seconds=asked)
+    scan = PentestScan.objects.create(
         user=owner, target_url="https://client.example/", consent=True, engine_run_id=run or str(uuid.uuid4()),
-        stop_requested_at=timezone.now() - timedelta(seconds=asked), stop_detail="Owed.", **more,
+        stop_requested_at=asked_at, stop_detail="Owed.", **more,
     )
+    # Launched ten minutes before its Stop was asked.
+    PentestScan.objects.filter(pk=scan.pk).update(created_at=asked_at - timedelta(minutes=10))
+    scan.refresh_from_db()
+    return scan
+
+
+def _polled(engine_id, *, since=60, until=0):
+    """``engine_id`` on record as polling from ``since`` to ``until`` days ago."""
+    now = timezone.now()
+    return PollingEngine.objects.create(
+        engine_id=engine_id, first_polled_at=now - timedelta(days=since), last_polled_at=now - timedelta(days=until))
 
 
 def _settled(scan, within=20.0):
@@ -223,42 +236,109 @@ def test_a_run_the_engine_does_not_know_stays_owed(owner, keeper, word):
 WEEK = 7 * 24 * 3600
 
 
+def _until(true, within=20.0):
+    ends = time.monotonic() + within
+    while not (landed := true()) and time.monotonic() < ends:
+        time.sleep(0.05)
+    return landed
+
+
+def _named(engine_id="engine-a"):
+    answer = _poll(engine_id)
+    return _read(answer[LIST], engine_id) if LIST in answer else []
+
+
+def _reads(owner, scan):
+    client = APIClient()
+    client.force_authenticate(user=owner)
+    return client.get(f"/api/pentest/scans/{scan.uuid}/").json()["stop"]
+
+
+def _said_of(scan, engine_id):
+    """Say that ``engine_id`` knows no run of ``scan``, and wait until it is written."""
+    _poll(engine_id, answer=_says({scan.engine_run_id: "not-known"}, engine_id))
+    return _until(lambda: engine_id in (PentestScan.objects.get(pk=scan.pk).stop_not_known_to or {}))
+
+
+def _told(caplog):
+    return [record.getMessage() for record in caplog.records if "given up on the engines' polls" in record.getMessage()]
+
+
 def test_a_run_no_engine_knows_for_a_week_is_given_up_on_the_poll_and_a_person_is_told(
     owner, keeper, caplog, monkeypatch
 ):
     """Or the runs no engine ever knew would fill the list for good. It stays owed, and the
     direct way goes on."""
+    _polled("engine-a")
     young, old = _owed(owner, asked=WEEK - 600), _owed(owner, asked=WEEK + 60)
-    silent = _owed(owner, asked=WEEK * 4)  # no engine has said that it does not know it
-    _poll(answer=_says({scan.engine_run_id: "not-known" for scan in (young, old)}))
-    ends = time.monotonic() + 20
-    while time.monotonic() < ends and old.engine_run_id in _read(_poll()[LIST], "engine-a"):
-        time.sleep(0.05)
-    assert sorted(_read(_poll()[LIST], "engine-a")) == sorted([young.engine_run_id, silent.engine_run_id])
+    assert _said_of(young, "engine-a") and _said_of(old, "engine-a")
+    assert _until(lambda: _named() == [young.engine_run_id])
 
-    client = APIClient()
-    client.force_authenticate(user=owner)
-    said = client.get(f"/api/pentest/scans/{old.uuid}/").json()["stop"]
-    assert said["state"] == "owed" and "none of them knew this run" in said["detail"], said
-    assert "none of them knew this run" not in client.get(f"/api/pentest/scans/{young.uuid}/").json()["stop"]["detail"]
-    told = [record for record in caplog.records if "given up on the engines' polls" in record.getMessage()]
-    assert len(told) == 1 and old.engine_run_id in told[0].getMessage()
+    said = _reads(owner, old)
+    assert said["state"] == "owed" and "every one that polled since this scan was launched" in said["detail"], said
+    assert _reads(owner, young)["detail"] == "Owed."  # the one engine there is has answered, and a week has not passed
+    [told] = _told(caplog)
+    assert old.engine_run_id in told and "engine-a" in told
     assert list(owed_stops._owed().filter(pk=old.pk))  # the direct way still has it
-
-    # Said again, it is not told again; and a Stop pressed again is named again.
-    _poll(answer=_says({old.engine_run_id: "not-known"}))
-    settled = _owed(owner)
-    _poll(answer=_says({settled.engine_run_id: "ended"}))
-    assert _settled(settled)
-    assert len([record for record in caplog.records if "given up on the engines' polls" in record.getMessage()]) == 1
 
     def nowhere(*_args):
         raise RuntimeError("the direct way does not work here")
 
     monkeypatch.setattr(CyberEngineClient, "from_settings", nowhere)
+    client = APIClient()
+    client.force_authenticate(user=owner)
     assert client.post(f"/api/pentest/scans/{old.uuid}/stop/", {}, format="json").status_code == 202
     old.refresh_from_db()
-    assert old.stop_known_by_no_engine_at is None and old.engine_run_id in _read(_poll()[LIST], "engine-a")
+    assert (old.stop_known_by_no_engine_at, old.stop_not_known_to) == (None, None)
+    assert old.engine_run_id in _named()
+
+
+def test_a_run_is_named_for_as_long_as_one_engine_has_not_answered_and_the_scan_says_which(owner, keeper, caplog):
+    """It may be running it, behind a link that was cut all that time."""
+    _polled("engine-a"), _polled("engine-b", until=6)
+    _polled("engine-gone", until=30)  # it polled last before the scan was launched
+    scan = _owed(owner, asked=WEEK + 60)
+    assert _said_of(scan, "engine-a")
+    detail = _reads(owner, scan)["detail"]
+    assert "know no such run: engine-a. Not answered yet: engine-b (last polled " in detail and "gone" not in detail
+    assert _named() == [scan.engine_run_id] and _told(caplog) == []
+
+    # It is back, and does not know the run either.
+    assert _named("engine-b") == [scan.engine_run_id]
+    assert _said_of(scan, "engine-b")
+    assert _until(lambda: _named() == [])
+    [told] = _told(caplog)
+    assert "(engine-a, engine-b)" in told
+
+
+def test_what_an_engine_said_on_the_first_day_counts_after_a_week(owner, keeper):
+    """It may be gone by then."""
+    _polled("engine-a"), _polled("engine-b")
+    scan = _owed(owner, asked=60)
+    assert _said_of(scan, "engine-b")
+    week_ago = timezone.now() - timedelta(days=8)
+    PentestScan.objects.filter(pk=scan.pk).update(created_at=week_ago, stop_requested_at=week_ago)
+    assert _said_of(scan, "engine-a")
+    assert _until(lambda: _named() == [])
+
+
+def test_a_scan_launched_before_any_engine_was_on_record_is_not_given_up(owner, keeper):
+    """Which engines polled when it was launched is not known."""
+    scan = _owed(owner, asked=WEEK + 60)
+    assert _said_of(scan, "engine-a")
+    assert PollingEngine.objects.filter(engine_id="engine-a").exists()
+    assert _named() == [scan.engine_run_id]
+    scan.refresh_from_db()
+    assert scan.stop_known_by_no_engine_at is None
+
+
+def test_an_engine_is_on_record_as_polling_from_its_first_poll_to_its_last(owner, keeper, monkeypatch):
+    monkeypatch.setattr(owed_stops, "NOTED_EVERY_SECONDS", 0.0)
+    _poll("engine-a")
+    assert _until(lambda: PollingEngine.objects.filter(engine_id="engine-a").exists(), within=30)
+    first = PollingEngine.objects.get()
+    assert _until(lambda: _poll("engine-a") and PollingEngine.objects.get().last_polled_at > first.last_polled_at, within=30)
+    assert PollingEngine.objects.get().first_polled_at == first.first_polled_at
 
 
 def test_one_run_of_a_launch_that_started_several_does_not_settle_its_stop(owner, keeper):
@@ -376,7 +456,7 @@ def test_nothing_of_the_token_or_the_key_reaches_the_log(owner, caplog):
 VECTOR = json.loads((Path(__file__).parent / "vectors" / "owed-stops-v1.json").read_text(encoding="utf-8"))
 
 
-def _named(cases):
+def _each(cases):
     return pytest.mark.parametrize("case", cases, ids=[case["name"] for case in cases])
 
 
@@ -387,7 +467,7 @@ def test_the_vector_and_this_backend_name_the_wire_alike():
     assert set(VECTOR["words"]) == {owed_on_the_poll.IN_FORCE, owed_on_the_poll.ENDED, owed_on_the_poll.NOT_KNOWN}
 
 
-@_named(VECTOR["lists"])
+@_each(VECTOR["lists"])
 def test_a_list_is_written_as_the_vector_has_it(settings, monkeypatch, case):
     settings.FAILSAFE_POLL_TOKEN = case["token"]
     monkeypatch.setattr(owed_on_the_poll, "_owed_runs", lambda: case["ids"])
@@ -397,12 +477,12 @@ def test_a_list_is_written_as_the_vector_has_it(settings, monkeypatch, case):
     assert owed_on_the_poll.list_for(case["engine_id"]) == {LIST: case["header"]}
 
 
-@_named(VECTOR["answers"])
+@_each(VECTOR["answers"])
 def test_an_answer_is_read_as_the_vector_has_it(settings, monkeypatch, case):
     settings.FAILSAFE_POLL_TOKEN = case["token"]
     said = []
-    monkeypatch.setattr(owed_stops, "said_on_a_poll", said.append)
+    monkeypatch.setattr(owed_stops, "said_on_a_poll", lambda engine_id, words: said.append((engine_id, words)))
     owed_on_the_poll.take_the_answer(case["engine_id"], case["header"])
-    assert said == [case["words"]]
+    assert said == [(case["engine_id"], case["words"])]
     owed_on_the_poll.take_the_answer(case["engine_id"] + "x", case["header"])
-    assert said == [case["words"]]
+    assert said == [(case["engine_id"], case["words"])]
