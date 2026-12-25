@@ -1468,3 +1468,26 @@ def test_no_stop_reaches_the_scope_or_the_recovery_record(django_capture_on_comm
     # The removal nulled who declared and who recorded, through the base manager.
     assert IncidentScopeRevision._base_manager.get(pk=revision.pk).declared_by_id is None
     assert RecoveryRecord._base_manager.get(pk=step.pk).recorded_by_id is None
+
+
+@pytest.mark.parametrize(
+    "taken, head, standing",
+    [
+        (None, None, "current"),  # no scope then and none now: the scope has not moved
+        (2, 2, "current"),
+        (None, 1, "scope_moved"),
+        (1, 2, "scope_moved"),
+        (2, 1, "unknown"),  # a head behind the step is not the head
+        (1, None, "unknown"),
+    ],
+)
+def test_a_step_stands_by_the_revision_it_was_taken_under(taken, head, standing):
+    """The latest step, its acceptance not ended: what is left is the scope's revision
+    then and now, and every pair of the two has one answer."""
+    at = datetime(2026, 10, 13, 9, 0, tzinfo=UTC)
+    step = SimpleNamespace(accepted_until=None, scope_revision=taken)
+    assert rr.standing_of(step, last=True, current_revision=head, at=at) == standing
+    # An ended acceptance, then a later step, come before any of it.
+    ended = SimpleNamespace(accepted_until=at, scope_revision=taken)
+    assert rr.standing_of(ended, last=True, current_revision=head, at=at) == "acceptance_ended"
+    assert rr.standing_of(ended, last=False, current_revision=head, at=at) == "superseded"
