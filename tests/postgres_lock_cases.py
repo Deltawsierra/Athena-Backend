@@ -460,6 +460,30 @@ def test_a_pause_answers_while_the_watches_of_a_deployment_saved_in_the_admin_ar
     assert dep.name == "renamed in the admin"
 
 
+def test_a_pause_answers_while_the_account_that_owns_its_deployment_is_being_removed(operator):
+    """An account's removal lets go of every row that names it, in one transaction: its
+    deployments first, then its every claim event, 1.2 to 2.3 s for fifty thousand."""
+    from django.db.models.signals import post_delete
+
+    dep = _deployment()
+    owner = dep.owner
+    reached, go_on = threading.Event(), threading.Event()
+
+    def removing(sender, instance, **kwargs):
+        reached.set()  # every row is let go of, and nothing is committed
+        go_on.wait(LANDS_WITHIN)
+
+    post_delete.connect(removing, sender=type(owner), weak=False, dispatch_uid="a-removal-held")
+    try:
+        _pauses_while(
+            operator, dep, "an account's removal",
+            lambda: operator.delete(f"/api/accounts/users/{owner.pk}/"), reached, go_on,
+        )
+    finally:
+        post_delete.disconnect(sender=type(owner), dispatch_uid="a-removal-held")
+    assert dep.owner_id is None and not type(owner).objects.filter(pk=owner.pk).exists()
+
+
 def _contradiction(dep, n):
     return AssuranceClaim.objects.create(
         deployment=dep, claim_type="ai_bom", statement=f"found {n}", fingerprint=f"{n:064x}",

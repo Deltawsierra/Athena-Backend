@@ -242,3 +242,43 @@ def test_the_removals_answer_is_bounded_by_a_count_of_statements_not_by_the_acco
         assert not User.objects.filter(pk=leaver.pk).exists()
     assert counts[0] == counts[300], counts
     assert counts[0] == _answer_statements(), counts
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_removal_first_lets_go_of_the_rows_a_stop_writes(monkeypatch):
+    """The removal takes the account off every row that names it in one transaction, and holds
+    each until it commits: a pause of a deployment it owned waited for the rest. The rows a
+    stop writes are let go of before it, each table by itself."""
+    from django.db import models
+
+    from assurance.models import Deployment
+    from failsafe.models import FailsafeCommand
+    from pentest.models import Engagement, PentestScan
+
+    admin, leaver = _admin(), _user("analyst")
+    dep = Deployment.objects.create(name="owned", owner=leaver)
+    scan = PentestScan.objects.create(user=leaver, target_url="https://client.example/", consent=True)
+    engagement = Engagement.objects.create(name="e", client_name="c", created_by=leaver)
+    command = FailsafeCommand.objects.create(
+        engine_id="e", action="pause", nonce="n", issued_at="now", expires_at="later", initiator=leaver
+    )
+    held = []
+    real = User.delete
+
+    def removing(self, *args, **kwargs):
+        held.extend([
+            Deployment.objects.get(pk=dep.pk).owner_id, PentestScan.objects.get(pk=scan.pk).user_id,
+            Engagement.objects.get(pk=engagement.pk).created_by_id, FailsafeCommand.objects.get(pk=command.pk).initiator_id,
+        ])
+        return real(self, *args, **kwargs)
+
+    monkeypatch.setattr(User, "delete", removing)
+    assert _remove(admin, leaver).status_code == 204
+    assert held == [None] * 4, held
+    assert not User.objects.filter(pk=leaver.pk).exists()
+    # Every model named is one that names an account so, or the list has gone stale.
+    named = {
+        relation.related_model._meta.label for relation in User._meta.related_objects
+        if relation.on_delete is models.SET_NULL
+    }
+    assert account_views._A_STOP_WRITES <= named
