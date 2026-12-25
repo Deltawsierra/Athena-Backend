@@ -449,6 +449,14 @@ with a busy timeout of 0 at connect time and closed after, so the stop's own
 connection makes no statement more than it did. A supersede, which only a draft
 past its account's limit makes, stays on the draft's own connection, with its
 busy timeout set to 0 for that write alone.
+**A stop the database does not let in says so within about two seconds**
+(`safety/limit.py`, on every stop route). On SQLite every write takes one lock,
+and while something else holds it, a stop waits two seconds at most for it. Past
+that it answers 503 with `Retry-After: 1` and
+`{"code": "stop_owed", "in_force": false, "owed": true, "detail": "NOT in force: ..."}`.
+Nothing was saved: send the same request again. Every stop answers in this one
+shape (a pause's `code` is `pause_owed`, an override's revoke `economics_busy`), so
+whoever sent it can read `owed` and send it again by itself.
 The stop's mark stays in its transaction, beside it. A process that ends
 between a stop's commit and its audit insert loses those rows without a count;
 the stop's row still holds its signers, their times and `ready_at`. The count

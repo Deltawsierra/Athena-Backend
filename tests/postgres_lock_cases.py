@@ -621,7 +621,7 @@ def test_a_pause_gives_up_on_a_row_somebody_holds_says_it_is_owed_and_lands_when
         assert pause.answer["Retry-After"] == "1"
         said = pause.answer.json()
         assert (said["code"], said["paused"], said["owed"]) == ("pause_owed", False, True), said
-        assert "Not paused" in said["detail"] and "send it again" in said["detail"], said
+        assert "NOT in force" in said["detail"] and "Send it again" in said["detail"], said
         # Said of the deployment as it stands: nothing was written.
         assert _log(dep) == before and said["decision"] == Deployment.objects.get(pk=dep.pk).decision
     print(f"a pause of a row held by hand: {pause.took:.2f} s")
