@@ -212,7 +212,10 @@ The athena-dashboard server sends it when a person's session ends: it signs each
 person in to this backend as themselves (T6), and so it holds their refresh tokens.
 A stop is recognised only in its canonical form: JSON or a URL-encoded form in
 UTF-8 or ASCII, at most 64 KiB, carrying only the stop's own fields and an
-optional `note` or `reason`. Anything else on those routes is not a stop. So the
+optional `note` or `reason`, under a `Content-Type` of at most 256 characters, which
+is read here and not by the framework. Anything else on those routes is not a stop. A
+stop is answered in JSON whatever its `Accept` says: the framework answered 406 to one
+that accepted nothing it writes, before anything was stopped. So the
 engine no longer sees stops, including stops that will fail authentication.
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
 all, and is allowed without a decision after that. A hostile engine can hold
@@ -2568,7 +2571,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned f52fe29, imported f52fe29 from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned b0b5b68, imported b0b5b68 from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.
@@ -2656,6 +2659,14 @@ differently). Pydantic AI is not a dependency of this service, directly or
 transitively; the same behaviours are tested on its own spans and on the
 scan-target guard (`tests/test_the_target_guard_decides_on_the_host_the_client_dials.py`).
 Nothing here says any deployment was affected.
+
+The register also holds PyJWT, which reads every token, Django and the REST framework. The
+versions of these pinned before had published flaws that reach this service before anybody is
+signed in, so an installation made from them should be updated. `requirements.txt` names an
+exact version of everything production installs, `cryptography` included, and
+`tests/test_every_library_is_at_or_above_the_version_that_cures.py` keeps each library that
+had a published flaw from going back below the release that cures it. A package that nothing
+here imports is not listed.
 
 The register reads every way a requirement can be declared -- `-r` and `-c`
 includes, `\` continuations and `--hash` options, setup.py through `ast` --

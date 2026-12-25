@@ -85,6 +85,8 @@ def _served(subject, row, reading) -> dict:
         "subject": subject,
         "state": reading.state,
         "reasons": list(reading.reasons),
+        # For a file that only a rule made stricter since it was signed refuses: what to do.
+        "way_out": reading.way_out,
         "evidence_no_longer_stands": list(reading.fallen),
         "version": None if row is None else row.version,
         "digest": None if row is None else row.digest,

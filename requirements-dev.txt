@@ -5,11 +5,13 @@
 # which any code in this repository imports, plus a spaCy model wheel served from
 # a GitHub URL that no air-gapped or proxied build could reach. They are gone from
 # it, and this file stays the quick path to run a unit test.
-Django==5.2.5
-djangorestframework==3.16.1
+Django==5.2.20
+djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
+# What SimpleJWT reads every token with: the version production runs (advisories.toml).
+PyJWT==2.15.1
 django-cors-headers==4.7.0
-requests==2.32.5
+requests==2.34.2
 reportlab==4.4.3
 # deployment/approved_deployment.yaml is read at scan launch, so the
 # checks and the tests need this too. It is in requirements.txt; the
@@ -44,13 +46,14 @@ pytest-django>=4.8
 # while a later pause is outstanding, which this plane's pause is held to (#92), and the
 # format wave whose observed-effect v6 the intake reads (#93), and the claims file the
 # claimsfile app records (#98), and observed-effect v7, which the intake reads, and the
-# planned expense, a ninth kind of measure (#99). This pin
+# planned expense, a ninth kind of measure (#99), and the reading of a claims file's
+# version before the one that replaces it (#101). This pin
 # and the one in requirements.txt must
 # name the SAME commit -- two files that can drift apart would install two different
 # foundations for the same service. The pin guard's roster (tests/conftest.py) names
 # both files, and its files-agree check refuses the run if they ever disagree.
-cryptography>=41.0
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@f52fe29b0f3c65d2d880122774fdcb901e1f2d6e
+cryptography==51.0.1
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@b0b5b68b81a2a2ab6318634c27a7af230416346a
 
 # Ruff is a CI gate (see .github/workflows/ci.yml), so it is a pinned dependency
 # rather than whatever version a contributor happens to have. Its default rule

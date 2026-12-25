@@ -29,7 +29,8 @@ a predicate that says whether one request is a stop.
 A stop is recognised only in its canonical form, and judging it is cheap and
 bounded, because it runs before authentication: a body of at most
 :data:`STOP_BODY_LIMIT` bytes, JSON or a URL-encoded form, in UTF-8 or ASCII,
-parsed strictly (no duplicate keys, no NaN), carrying only the fields its
+parsed strictly (no duplicate keys, no NaN), under a Content-Type of at most
+:data:`CONTENT_TYPE_LIMIT` characters read here and not by the framework, carrying only the fields its
 predicate names plus an optional text ``note`` or ``reason``. Anything else on
 a stop route is NOT a stop: it goes through the gateway and the throttles like
 any other request, which bound it (the gateway by its deadline, failing open).
@@ -55,7 +56,6 @@ import json
 from django.conf import settings
 from django.http import QueryDict
 from django.urls import Resolver404, resolve
-from django.utils.http import parse_header_parameters
 
 #: The largest body a stop is recognised in. Every stop body is a few hundred
 #: bytes; judging runs before authentication, so it reads no more than this.
@@ -69,6 +69,9 @@ _CANONICAL_TYPES = frozenset({"application/json", "application/x-www-form-urlenc
 #: than linear (audit.middleware._SLOW_CHARSETS); here nothing but these two is
 #: decoded at all.
 CANONICAL_CODECS = frozenset({"utf-8", "ascii"})
+
+#: The longest Content-Type a stop is recognised with. Clients send some thirty characters.
+CONTENT_TYPE_LIMIT = 256
 
 #: Free text a stop body may carry beside its fields. No view reads either as
 #: anything but text, and most ignore them.
@@ -1018,6 +1021,35 @@ def _no_constants(name):
     raise ValueError(f"{name} is not JSON")
 
 
+def _declared(content_type):
+    """The type a Content-Type names and the charset it gives, or None for either; both None
+    for one longer than :data:`CONTENT_TYPE_LIMIT`, or that could be read two ways.
+
+    It is read here and not by the library's reader of headers. This runs before anybody is
+    signed in, on a header anybody can send, so what that reader costs, or raises, for some
+    header would be cost or an error in judging a stop. Every header read here is one the view
+    reads the same way."""
+    if len(content_type) > CONTENT_TYPE_LIMIT:
+        return None, None
+    kind, *params = content_type.split(";")
+    charset = None
+    for param in params:
+        name, equals, value = param.partition("=")
+        name, value = name.strip().lower(), value.strip()
+        if not name and not equals:
+            continue
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        # A quote left over holds a separator or an escape; a starred name is a value in parts.
+        if not equals or "*" in name or '"' in value or "\\" in value:
+            return None, None
+        if name == "charset":
+            if charset is not None:
+                return None, None
+            charset = value
+    return kind.strip().lower(), charset
+
+
 def _body(request):
     """The body in canonical form, or NOT_CANONICAL.
 
@@ -1033,10 +1065,10 @@ def _body(request):
         return {}
     if length > STOP_BODY_LIMIT:
         return NOT_CANONICAL
-    content_type, params = parse_header_parameters(request.META.get("CONTENT_TYPE") or "")
-    if content_type.lower() not in _CANONICAL_TYPES:
+    content_type, charset = _declared(request.META.get("CONTENT_TYPE") or "")
+    if content_type not in _CANONICAL_TYPES:
         return NOT_CANONICAL
-    codec = _codec(params.get("charset") or settings.DEFAULT_CHARSET)
+    codec = _codec(charset or settings.DEFAULT_CHARSET)
     if codec not in CANONICAL_CODECS:
         return NOT_CANONICAL
     try:
@@ -1049,7 +1081,7 @@ def _body(request):
         text = raw.decode(codec)
     except UnicodeError:
         return NOT_CANONICAL
-    if content_type.lower() == "application/json":
+    if content_type == "application/json":
         try:
             data = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constants)
         except (ValueError, RecursionError):
@@ -1090,6 +1122,15 @@ def is_stop(request):
     except AttributeError:
         pass
     return verdict
+
+
+def answer_in_json(request):
+    """Have ``request``, a stop, answered in JSON whatever it says it accepts.
+
+    The framework reads that header before the view runs, and answers 406 where nothing it
+    writes is in it: a stop with ``Accept: text/plain`` stopped nothing."""
+    request.META["HTTP_ACCEPT"] = "application/json"
+    request.__dict__.pop("headers", None)  # what was read of the headers before
 
 
 def _judge(request):
