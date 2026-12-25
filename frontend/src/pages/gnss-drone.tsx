@@ -1,6 +1,7 @@
 import { useEffect, useMemo } from "react";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import { ExampleLabel, ExamplePageNotice } from "@/components/example-figure";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   RadarChart, PolarGrid, PolarAngleAxis, PolarRadiusAxis, Radar,
@@ -80,8 +81,8 @@ function GNSSWorldMap() {
           Global GNSS Threat Map
         </CardTitle>
         <div className="flex items-center gap-2">
+          <ExampleLabel />
           <Badge variant="secondary" className="text-[10px] no-default-hover-elevate no-default-active-elevate">
-            <span className="h-1.5 w-1.5 rounded-full bg-red-500 animate-pulse inline-block mr-1" />
             {gnssThreats.filter(t => t.status === "active").length} Active
           </Badge>
         </div>
@@ -105,6 +106,7 @@ function GNSSWorldMap() {
                 <Badge variant="secondary" className="text-[9px] px-1 py-0 no-default-hover-elevate no-default-active-elevate">{threat.constellation}</Badge>
                 <span className="text-muted-foreground w-28">{threat.location}</span>
                 <span className="text-muted-foreground">{threat.time}</span>
+                <ExampleLabel />
                 <Badge
                   className="text-[9px] px-1 py-0 no-default-hover-elevate no-default-active-elevate"
                   style={{
@@ -149,6 +151,7 @@ function GNSSIntegrityScores() {
                     <span className="text-[9px] text-muted-foreground">/100</span>
                   </div>
                 </div>
+                <ExampleLabel />
                 <div className="w-full h-1.5 bg-muted rounded-full mb-2">
                   <div className="h-full rounded-full transition-all duration-500" style={{ width: `${asset.integrityScore}%`, backgroundColor: scoreColor }} />
                 </div>
@@ -196,9 +199,12 @@ function DroneInventory() {
           <AlertTriangle className="h-4 w-4 text-primary" />
           UAS Fleet Inventory
         </CardTitle>
-        <Badge variant="secondary" className="text-[10px] no-default-hover-elevate no-default-active-elevate">
-          {droneInventory.length} Units
-        </Badge>
+        <div className="flex items-center gap-2">
+          <ExampleLabel />
+          <Badge variant="secondary" className="text-[10px] no-default-hover-elevate no-default-active-elevate">
+            {droneInventory.length} Units
+          </Badge>
+        </div>
       </CardHeader>
       <CardContent>
         <div className="space-y-2">
@@ -228,6 +234,7 @@ function DroneInventory() {
                   </span>
                   <span>Telemetry: {drone.telemetry}</span>
                 </div>
+                <ExampleLabel />
                 <div className="flex items-center gap-2">
                   <span className="text-[10px] text-muted-foreground w-16">Hardening</span>
                   <div className="flex-1 h-1.5 bg-muted rounded-full">
@@ -252,6 +259,7 @@ function DroneAttackSurfaceRadar() {
           <Shield className="h-4 w-4 text-primary" />
           Attack Surface
         </CardTitle>
+        <ExampleLabel />
       </CardHeader>
       <CardContent>
         <ResponsiveContainer width="100%" height={280}>
@@ -273,7 +281,7 @@ function DroneAttackSurfaceRadar() {
             const riskColor = item.risk >= 70 ? "#ff4757" : item.risk >= 50 ? "#ffa502" : "#2ed573";
             return (
               <div key={item.category} className="flex items-center justify-between gap-2 text-[10px]" data-testid={`attack-surface-${item.category.toLowerCase().replace(/\s+/g, "-")}`}>
-                <span className="text-muted-foreground">{item.category}</span>
+                <span className="text-muted-foreground">{item.category}<ExampleLabel /></span>
                 <span className="font-semibold" style={{ color: riskColor }}>{item.risk}%</span>
               </div>
             );
@@ -289,6 +297,7 @@ export default function GNSSDrone() {
 
   return (
     <div className="pb-8" data-testid="page-gnss-drone">
+      <ExamplePageNotice />
       <div className="px-4 pt-4 mb-4">
         <h1 className="text-xl font-bold tracking-tight dark:neon-text" data-testid="text-page-title">
           GNSS & Drone Operations

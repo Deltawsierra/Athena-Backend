@@ -2399,8 +2399,8 @@ overrides only the database, mail and throttling. The engine contract tests in
 
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
 `refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts`,
-`measured.test.ts`, `views.test.ts`, `scan-history.test.ts` and `cve-result.test.ts`, all in
-`frontend/src/lib/`.
+`measured.test.ts`, `views.test.ts`, `scan-history.test.ts`, `cve-result.test.ts` and
+`example-figures.test.ts`, all in `frontend/src/lib/`.
 `tests/fixtures/console/` holds what the routes the console reads really answer:
 `tests/test_the_console_reads_what_the_routes_answer.py` compares it with the routes, and
 the console's tests read it, so a changed serializer fails until the console reads it.
