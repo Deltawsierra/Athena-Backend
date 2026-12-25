@@ -247,7 +247,8 @@ NOT_STOP_REQUESTS = [
     ("routine recompute, application/*", "POST", RECOMPUTE, b"{}", "application/*", {}),
     ("routine recompute, charset=base64", "POST", RECOMPUTE, base64.b64encode(b"{}"), "application/json; charset=base64", {}),
     ("recompute padded past 64 KiB", "POST", RECOMPUTE, {"note": "a" * 70_000}, "application/json", {}),
-    ("pause with a field no predicate names", "POST", RECOMPUTE, {"paused": True, "halt": False}, "application/json", {}),
+    ("lift with a field nothing reads", "POST", RECOMPUTE, {"paused": False, "halt": True}, "application/json", {}),
+    ("a field nothing reads, alone", "POST", RECOMPUTE, {"halt": True}, "application/json", {}),
     ("claim verified", "POST", TRANSITION, {"to_status": "verified"}, "application/json", {}),
     ("claim verified, multipart", "POST", TRANSITION, _multipart("to_status", "verified"), MULTIPART, {}),
     ("poll without the token", "GET", "/api/failsafe/pending/", None, "application/json", {}),
@@ -261,7 +262,6 @@ NOT_STOP_REQUESTS = [
     ("engagement running and widened", "PATCH", ENGAGEMENT, {"status": "running", "scope_hosts": ["a.example", "b.example"]}, "application/json", {}),
     ("engagement paused and widened", "PATCH", ENGAGEMENT, {"status": "paused", "scope_hosts": ["b.example"]}, "application/json", {}),
     ("engagement window extended", "PATCH", ENGAGEMENT, {"testing_window_end": FUTURE}, "application/json", {}),
-    ("engagement read", "GET", ENGAGEMENT, None, "application/json", {}),
     ("engagement deleted", "DELETE", ENGAGEMENT, None, "application/json", {}),
     ("promotion to admin", "PATCH", SET_ROLE, {"role": "admin"}, "application/json", {}),
     ("refresh with a token that does not verify", "POST", "/api/token/refresh/", {"refresh": "x.y.z"}, "application/json", {}),
@@ -710,9 +710,11 @@ def _json(method, path, body, **extra):
         ("application/json", b'{"paused": "true", "note": "maintenance"}'),
         ("application/x-www-form-urlencoded", b"paused=true"),
         ("application/x-www-form-urlencoded; charset=utf-8", b"paused=on&reason=incident"),
+        ("application/x-www-form-urlencoded", b"paused=true&halt=1"),
+        ("application/json", b'{"paused": true, "reason": "' + b"a" * 60_000 + b'"}'),
     ],
     ids=["json", "json-compact", "escaped-key", "utf-8", "UTF-8", "us-ascii", "type-case",
-         "string-with-note", "form", "form-on-with-reason"],
+         "string-with-note", "form", "form-on-with-reason", "form-field-nothing-reads", "long-reason"],
 )
 def test_a_pause_in_canonical_form_is_a_stop(content_type, data):
     assert stops.is_stop(_raw("POST", RECOMPUTE, data, content_type))
@@ -760,12 +762,11 @@ def test_a_lift_is_not_a_stop(content_type, data):
         ("application/json", b"[" * 40_000),
         ("application/json", b'{"paused": true, "note": "' + b"a" * 70_000 + b'"}'),
         ("application/x-www-form-urlencoded", b"paused=true&paused=true"),
-        ("application/x-www-form-urlencoded", b"paused=true&halt=1"),
     ],
     ids=["multipart", "broken-json", "utf-16", "utf-8-sig", "punycode", "idna", "base64",
          "unknown-codec", "ascii-with-non-ascii", "star-star", "application-star", "vnd-json",
          "text-plain", "duplicate-key", "nan", "top-level-array", "deep-nesting", "over-64-KiB",
-         "form-duplicate", "form-extra-field"],
+         "form-duplicate"],
 )
 def test_a_body_not_in_canonical_form_is_not_a_stop(content_type, data):
     """Round 1 read these as UNREAD and so as stops: any non-stop could dress
@@ -790,19 +791,29 @@ DIRECTION = [
     ("POST", TRANSITION, {"to_status": "contradicted"}, True),
     ("POST", TRANSITION, {"to_status": "verified"}, False),
     ("POST", TRANSITION, {"to_status": "supported"}, False),
-    ("POST", TRANSITION, {"to_status": "revoked", "valid_to": None}, False),
+    # A field its view reads nowhere changes nothing it does: the stop is still that stop.
+    ("POST", RECOMPUTE, {"paused": True, "halt": False}, True),
+    ("POST", RECOMPUTE, {"paused": True, "note": 5}, True),
+    ("POST", RECOMPUTE, {"paused": False, "halt": True}, False),
+    ("POST", RECOMPUTE, {"halt": True}, False),
+    ("POST", TRANSITION, {"to_status": "revoked", "valid_to": None}, True),
+    ("POST", TRANSITION, {"to_status": "verified", "revoked": True}, False),
     ("POST", TRANSITION, {"to_status": ["revoked"]}, False),
     ("POST", "/api/failsafe/commands/", {"action": "pause", "engine_id": "e", "reason": "r"}, True),
     ("POST", "/api/failsafe/commands/", {"action": "stand_down", "engine_id": "e"}, True),
     ("POST", "/api/failsafe/commands/", {"action": "terminate", "engine_id": "e", "reason": ""}, True),
     ("POST", "/api/failsafe/commands/", {"action": "resume", "engine_id": "e"}, False),
     ("POST", "/api/failsafe/commands/", {"action": "release", "engine_id": "e"}, False),
-    ("POST", "/api/failsafe/commands/", {"action": "pause", "engine_id": "e", "nonce": "n"}, False),
+    ("POST", "/api/failsafe/commands/", {"action": "pause", "engine_id": "e", "nonce": "n"}, True),
+    ("POST", "/api/failsafe/commands/", {"action": "resume", "engine_id": "e", "pause": True}, False),
     ("PUT", DISPATCH, {"enabled": False}, True),
     ("PUT", DISPATCH, {"enabled": "false", "reason": "incident"}, True),
     ("PUT", DISPATCH, {"enabled": True}, False),
     ("PUT", DISPATCH, {"enabled": None}, False),
+    # A field its view does read, and that is more than the stop, makes it something else.
     ("PUT", DISPATCH, {"enabled": False, "on_blocking_decision": True}, False),
+    ("PUT", DISPATCH, {"enabled": False, "min_severity": "info"}, False),
+    ("PUT", DISPATCH, {"enabled": False, "operator": "me"}, True),
     ("PUT", DISPATCH, {"reason": "x"}, False),
     ("PATCH", ENGAGEMENT, {"status": "paused"}, True),
     ("PATCH", ENGAGEMENT, {"status": "cancelled"}, True),
@@ -819,11 +830,17 @@ DIRECTION = [
     ("PATCH", ENGAGEMENT, {"testing_window_end": "not a date"}, False),
     ("PATCH", ENGAGEMENT, {"testing_window_start": PAST}, False),
     ("PATCH", ENGAGEMENT, {"status": "paused", "name": "x"}, False),
+    ("PATCH", ENGAGEMENT, {"status": "paused", "client_name": "x"}, False),
+    ("PATCH", ENGAGEMENT, {"status": "paused", "scope_summary": "x"}, False),
+    ("PATCH", ENGAGEMENT, {"status": "paused", "ticket": 7}, True),
+    # Read-only in the serializer, so nothing the edit does.
+    ("PATCH", ENGAGEMENT, {"id": 7, "status": "paused", "updated_at": PAST}, True),
     ("PATCH", ENGAGEMENT, {}, False),
     ("PATCH", SET_ROLE, {"role": "viewer"}, True),
     ("PATCH", SET_ROLE, {"role": "admin"}, False),
     ("PATCH", SET_ROLE, {"role": "root"}, False),
-    ("PATCH", SET_ROLE, {"role": "viewer", "is_superuser": True}, False),
+    ("PATCH", SET_ROLE, {"role": "viewer", "is_superuser": True}, True),
+    ("PATCH", SET_ROLE, {"role": "admin", "viewer": True}, False),
     ("POST", OVERRIDE_REVOKE, {}, True),
     ("POST", OVERRIDE_REVOKE, {"reason": "approved in error"}, True),
     ("POST", OVERRIDE_REVOKE, {"note": "x", "reason": ""}, True),
@@ -840,6 +857,44 @@ DIRECTION = [
                          ids=[f"{m}-{p.split('/')[3]}-{i}" for i, (m, p, *_) in enumerate(DIRECTION)])
 def test_each_predicate_is_exactly_stop_direction(method, path, body, expected):
     assert stops.is_stop(_json(method, path, body)) is expected
+
+
+def test_what_each_stop_view_reads_of_a_body_is_what_the_stop_set_says_it_reads():
+    """A field no view reads leaves a stop a stop, so a view that learns to read one more has
+    to be named here first: a stop route's field that starts something would otherwise ride."""
+    import inspect
+
+    from accounts.views import UserViewSet
+    from assurance.views import ClaimViewSet, DeploymentViewSet
+    from failsafe.serializers import DraftCommandSerializer
+    from pentest.serializers import EngagementSerializer
+
+    def named_in(view):
+        source = inspect.getsource(view)
+        found = set(re.findall(r'(?:request\.data|\bdata)(?:\.get\(|\[)\s*"(\w+)"', source))
+        return found | set(re.findall(r'"(\w+)" (?:not )?in (?:request\.)?data\b', source))
+
+    def writable(serializer):
+        return {name for name, field in serializer().fields.items() if not field.read_only}
+
+    read = {
+        "deployment-recompute": named_in(DeploymentViewSet.recompute),
+        "claim-transition": named_in(ClaimViewSet.transition),
+        "failsafe:commands": writable(DraftCommandSerializer),
+        "deployment-dispatch-policy": named_in(DeploymentViewSet.dispatch_policy),
+        "pentest:engagement_detail": writable(EngagementSerializer),
+        "accounts:user-set-role": named_in(UserViewSet.set_role),
+    }
+    remarks = {"note", "reason"}
+    assert {name: fields - remarks for name, fields in read.items()} == {
+        name: set(stops.STOP_FIELDS[name] | stops.ALSO_READ.get(name, frozenset())) for name in stops.STOP_FIELDS
+    }
+    # Every other stop is one whatever its body says, or is read by its token.
+    assert set(stops.EXEMPT_ROUTES) - set(stops.STOP_FIELDS) == {
+        "failsafe:state", "failsafe:command-detail", "failsafe:submit-signature", "failsafe:cancel-command",
+        "failsafe:pending", "pentest:stop_pentest_scan", "accounts:user-detail",
+        "deployment-economics-override-revoke", "token_refresh", "token_revoke",
+    }
 
 
 def test_an_engagement_window_closed_as_the_serializer_reads_it():
@@ -2255,7 +2310,9 @@ def test_the_dashboards_stops_need_no_password_sign_in(rates, service, operator_
     """H1: the dashboard's server signed in with a password for every stop,
     hourly. Ten wrong guesses at its username from the shared address answered
     that sign-in 429, and a gateway answering block answered it 403: every
-    dashboard stop was 503. With the service token no stop signs in."""
+    dashboard stop was 503. With the service token no stop signs in. The gateway
+    refuses no sign-in now (stops.WAYS_TO_A_STOP); the guesses still hold that
+    name from that address."""
     guesses = [_sign_in(service.username, f"guess-{i}").status_code for i in range(10)]
     assert guesses == [401] * 10
     assert _sign_in(service.username, "svc-password").status_code == 429
@@ -2266,7 +2323,7 @@ def test_the_dashboards_stops_need_no_password_sign_in(rates, service, operator_
         "audit.middleware.outbound.post", _engine_answers({"allow": False, "action": "block", "reason": "x"})
     )
     cache.clear()
-    assert _sign_in(service.username, "svc-password").status_code == 403
+    assert _sign_in(service.username, "svc-password").status_code == 429
     # A stale bearer beside the token cannot refuse the stop: the token is tried first.
     client = _service_client(HTTP_AUTHORIZATION="Bearer stale.bearer.header")
     assert _every_stop(client, service, operator_key) == SERVICE_SERVED

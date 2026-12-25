@@ -573,7 +573,7 @@ REPORT_WORDS = "offline.invalid"
 PDF_WORDS = {
     "pentest:download_scan_pdf": REPORT_WORDS,
     "detection:cve-pdf": "CVE Classification Report",
-    "export_pdf": "Cybersecurity Audit Logs",
+    "export_pdf": "Stop trail",
 }
 
 
@@ -1407,14 +1407,15 @@ class World:
                 format="json",
             ).status_code
         # The assurance records (assurance.records): a list fixed and answered on evidence
-        # that carries a canary, through the API; read_everything reads both routes. The
-        # words are this file's: the code holds none yet.
+        # that carries a canary, and a line set aside for a reason that carries one, through
+        # the API; read_everything reads both routes. The words are this file's.
         from unittest import mock
 
         from assurance.models import Evidence, Finding
         from assurance.records import fixed_lists
 
-        words = {fixed_lists.CHECKLIST: fixed_lists.Template("v1", ({"id": "logs", "text": "The logs are kept."},))}
+        words = {fixed_lists.CHECKLIST: fixed_lists.Template("v1", (
+            {"id": "logs", "text": "The logs are kept."}, {"id": "owner", "text": "An owner is named."}))}
         lists = f"/api/assurance/deployments/{self.deployment.uuid}/fixed-lists/"
         with mock.patch.dict(fixed_lists.TEMPLATES, words):
             fixed = self.call(
@@ -1432,6 +1433,12 @@ class World:
                 docs, "api.answers", admin, "post", f"{lists}{fixed.json()['list']['uuid']}/answers/",
                 "deployment-fixed-list-answers",
                 data={"item": "logs", "answer": "yes", "evidence": [{"kind": "evidence", "ref": str(rests_on.uuid)}]},
+                format="json",
+            ).status_code
+            signals["fixed_list_set_aside"] = self.call(
+                docs, "api.answers", admin, "post", f"{lists}{fixed.json()['list']['uuid']}/answers/",
+                "deployment-fixed-list-answers",
+                data={"item": "owner", "answer": "not_applicable", "reason": f"retired, see {CANARY['tenant.evidence']}"},
                 format="json",
             ).status_code
         # A measured run whose counts rest on that same record, its header carrying a canary.
@@ -2609,6 +2616,7 @@ def test_every_path_ran(observed):
     assert s["records"]["claims"] > 0 and s["records"]["provider"] == 201, s["records"]
     assert (s["records"]["legal_obligation"], s["records"]["legal_supersede"]) == (201, 201), s["records"]
     assert (s["records"]["fixed_list"], s["records"]["fixed_list_answer"]) == (201, 201), s["records"]
+    assert s["records"]["fixed_list_set_aside"] == 201, s["records"]
     assert s["records"]["measured_run"] == 201, s["records"]
     assert (
         s["records"]["scenario_build_refused"],

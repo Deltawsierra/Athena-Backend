@@ -37,6 +37,7 @@ from rest_framework.response import Response
 
 from accounts.permissions import IsAdminOrAnalyst
 
+from . import trail
 from .models import LIFTED_ONLY_BY, FailsafeAuditEvent, FailsafeCommand, FailsafeStopMark
 from .serializers import (
     DraftCommandSerializer,
@@ -725,12 +726,20 @@ def _console_row(command):
     return row
 
 
+def _by(request):
+    """Who makes ``request``, as an audit row holds them: the account, and its name as it is
+    now, which stays when the account is removed. No statement is made for it."""
+    if not request.user.is_authenticated:
+        return {}
+    return {"actor": request.user, "actor_name": request.user.get_username()}
+
+
 def _event(command, event, request, **detail):
     """An audit event for ``command`` (a row, or its primary key), not yet written."""
     return FailsafeAuditEvent(
         **({"command": command} if isinstance(command, FailsafeCommand) else {"command_id": command}),
         event=event,
-        actor=request.user if request.user.is_authenticated else None,
+        **_by(request),
         detail={**getattr(request, "audit_metadata", {}), **detail},
     )
 
@@ -996,18 +1005,18 @@ def _stop_draft(request, action, engine_id, reason, ttl):
     # only by a draft past its account's limit, on the draft's connection
     # (_supersede_past_limit).
     superseded = _supersede_past_limit(command)
-    actor = request.user if request.user.is_authenticated else None
+    by = _by(request)
     metadata = getattr(request, "audit_metadata", {})
     events = [
         FailsafeAuditEvent(
-            command=command, event=FailsafeAuditEvent.EVENT_DRAFTED, actor=actor,
+            command=command, event=FailsafeAuditEvent.EVENT_DRAFTED, **by,
             detail={**metadata, "action": action, "engine_id": command.engine_id,
                     **({"superseded": len(superseded)} if superseded else {})},
         )
     ]
     events += [
         FailsafeAuditEvent(
-            command_id=pk, event=FailsafeAuditEvent.EVENT_SUPERSEDED, actor=actor,
+            command_id=pk, event=FailsafeAuditEvent.EVENT_SUPERSEDED, **by,
             detail={**metadata, "by": str(command.uuid), "limit": unsigned_stop_drafts_per_account()},
         )
         for pk in superseded
@@ -1266,6 +1275,10 @@ UNREADABLE_HEADER = "X-Failsafe-Unreadable"
 #: IN_FORCE_ORDER), held to it by
 #: tests/test_the_planes_polls_read_clean_through_the_core.py.
 IN_FORCE_HEADER = "X-Failsafe-In-Force"
+
+
+#: The header that says how many rows the audit trail has in all.
+TOTAL_HEADER = "X-Failsafe-Total"
 
 
 def _page_headers(more, following, too_large, unreadable=0):
@@ -1858,11 +1871,22 @@ def _in_flight(request, read):
 @api_view(["GET"])
 @permission_classes([IsAdminOrAnalyst])
 def audit(request):
-    qs = FailsafeAuditEvent.objects.all()
-    cmd_uuid = request.query_params.get("command")
-    if cmd_uuid:
-        qs = qs.filter(command__uuid=cmd_uuid)
-    return Response(FailsafeAuditEventSerializer(qs[:200], many=True).data)
+    """The trail, newest first, a page at a time (``failsafe.trail``): a list, as it always
+    was. The headers say how many rows there are (TOTAL_HEADER), whether any are left
+    (X-Failsafe-More) and the ``cursor`` that reads on from here (X-Failsafe-Next).
+    ``?command=`` is one command's trail."""
+    try:
+        page = trail.page(request.query_params)
+    except trail.Unread as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+    return Response(
+        FailsafeAuditEventSerializer(page.rows, many=True).data,
+        headers={
+            TOTAL_HEADER: str(page.total),
+            MORE_HEADER: "false" if page.next is None else "true",
+            **({} if page.next is None else {NEXT_HEADER: page.next}),
+        },
+    )
 
 
 def poll_token_ok(request):

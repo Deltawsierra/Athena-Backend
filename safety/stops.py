@@ -29,16 +29,22 @@ a predicate that says whether one request is a stop.
 A stop is recognised only in its canonical form, and judging it is cheap and
 bounded, because it runs before authentication: a body of at most
 :data:`STOP_BODY_LIMIT` bytes, JSON or a URL-encoded form, in UTF-8 or ASCII,
-parsed strictly (no duplicate keys, no NaN), carrying only the fields its
-predicate names plus an optional text ``note`` or ``reason``. Anything else on
-a stop route is NOT a stop: it goes through the gateway and the throttles like
-any other request, which bound it (the gateway by its deadline, failing open).
-Every client that makes stops sends the canonical form; the test module
-replays each one's exact request shape.
+parsed strictly (no duplicate keys, no NaN), under a Content-Type of at most
+:data:`CONTENT_TYPE_LIMIT` characters read here and not by the framework, saying the
+stop its predicate names.
+A field the view never reads changes nothing the request does, so a stop that
+carries one is still that stop, and so is one whose ``note`` or ``reason`` is
+long. A field the view does read, and that is more than the stop, makes it
+something else (:data:`ALSO_READ`). A body that cannot be read as either, too
+long or malformed, is NOT a stop, nor is anything else on a stop route: it goes
+through the gateway and the throttles like any other request, which bound it (the
+gateway by its deadline, failing open). Every client sends a body that is read.
+The test module replays each one's exact request shape.
 
 A predicate reads only what a request says. A field a stop route learns later
 that also stops something (say ``{"halt": true}`` on the recompute) is not a
-stop until a predicate here names it.
+stop until a predicate here names it, and one that starts something has to be in
+:data:`ALSO_READ`: a test holds both tables to what the views read.
 
 ``tests/test_no_control_holds_back_a_stop.py`` walks the URLconf, the admin
 site included, and fails on a route or a method that is in neither
@@ -55,7 +61,6 @@ import json
 from django.conf import settings
 from django.http import QueryDict
 from django.urls import Resolver404, resolve
-from django.utils.http import parse_header_parameters
 
 #: The largest body a stop is recognised in. Every stop body is a few hundred
 #: bytes; judging runs before authentication, so it reads no more than this.
@@ -70,9 +75,27 @@ _CANONICAL_TYPES = frozenset({"application/json", "application/x-www-form-urlenc
 #: decoded at all.
 CANONICAL_CODECS = frozenset({"utf-8", "ascii"})
 
-#: Free text a stop body may carry beside its fields. No view reads either as
-#: anything but text, and most ignore them.
-_REMARKS = frozenset({"note", "reason"})
+#: The longest Content-Type a stop is recognised with. Clients send some thirty characters.
+CONTENT_TYPE_LIMIT = 256
+
+#: The fields of a body that a stop is recognised by, by route. A ``note`` or a ``reason``
+#: is a remark on any of them, and no part of what the request does.
+STOP_FIELDS = {
+    "deployment-recompute": frozenset({"paused"}),
+    "claim-transition": frozenset({"to_status"}),
+    "failsafe:commands": frozenset({"action", "engine_id"}),
+    "deployment-dispatch-policy": frozenset({"enabled"}),
+    # What a scan's authority is re-read from (pentest.views.still_authorised:
+    # running, inside its window, host in scope).
+    "pentest:engagement_detail": frozenset({"status", "scope_hosts", "testing_window_end"}),
+    "accounts:user-set-role": frozenset({"role"}),
+}
+#: What the same views read of a body beside those. A request with one of these does more
+#: than stop, so it is no stop. A field in neither table is read by nobody.
+ALSO_READ = {
+    "deployment-dispatch-policy": frozenset({"min_severity", "on_blocking_decision"}),
+    "pentest:engagement_detail": frozenset({"name", "client_name", "scope_summary", "testing_window_start"}),
+}
 
 #: What the views parse as a boolean (assurance.views._parse_bool_field).
 _TRUE_STRINGS = frozenset({"true", "1", "yes", "on"})
@@ -92,18 +115,15 @@ def _as_bool(value):
     return None
 
 
-def _fields(data, fields):
-    """``data`` if it is an object carrying at least one of ``fields``, nothing
-    else but a text note or reason; otherwise None."""
+def _fields(data, route):
+    """``data`` if it is an object carrying at least one of the fields a stop on ``route``
+    is recognised by, and nothing else its view reads; otherwise None. A field the view
+    does not read is left out of account: a stop is not held back for carrying one."""
     if not isinstance(data, dict):
         return None
-    if not any(name in data for name in fields):
+    if not any(name in data for name in STOP_FIELDS[route]):
         return None
-    for name, value in data.items():
-        if name in fields:
-            continue
-        if name in _REMARKS and isinstance(value, str):
-            continue
+    if any(name in data for name in ALSO_READ.get(route, ())):
         return None
     return data
 
@@ -117,7 +137,7 @@ def _pause(request, read):
     # `paused` true pauses. False lifts a pause: that puts a deployment back to
     # work, as a resume does, so it is start-direction and not a stop. Absent is
     # a routine recompute, which keeps the paused state and is not a stop.
-    data = _fields(read(), {"paused"})
+    data = _fields(read(), "deployment-recompute")
     return data is not None and _as_bool(data["paused"]) is True
 
 
@@ -126,7 +146,7 @@ _TAKE_DOWN = frozenset({"revoked", "contradicted"})
 
 
 def _revoke_or_contradict(request, read):
-    data = _fields(read(), {"to_status"})
+    data = _fields(read(), "claim-transition")
     return data is not None and isinstance(data.get("to_status"), str) and data["to_status"] in _TAKE_DOWN
 
 
@@ -138,7 +158,7 @@ _START_ACTIONS = frozenset({"resume", "release"})
 
 
 def _stop_draft(request, read):
-    data = _fields(read(), {"action", "engine_id"})
+    data = _fields(read(), "failsafe:commands")
     return data is not None and isinstance(data.get("action"), str) and data["action"] in _STOP_ACTIONS
 
 
@@ -195,7 +215,7 @@ def _signature(request, read):
 def _dispatch_off(request, read):
     # The per-deployment kill switch for automated dispatch, switched OFF.
     # Switching it on, or changing what it dispatches, is not a stop.
-    data = _fields(read(), {"enabled"})
+    data = _fields(read(), "deployment-dispatch-policy")
     return data is not None and "enabled" in data and _as_bool(data["enabled"]) is False
 
 
@@ -207,7 +227,7 @@ def _demotion(request, read):
     target's current role is read (one indexed row); a read that fails is a
     stop, because a failed read must never hold back a demotion. A move to
     `admin` is never a stop."""
-    data = _fields(read(), {"role"})
+    data = _fields(read(), "accounts:user-set-role")
     if data is None or not isinstance(data.get("role"), str):
         return False
     from django.contrib.auth import get_user_model
@@ -227,17 +247,12 @@ def _demotion(request, read):
     return current != roles.VIEWER
 
 
-#: The engagement fields a scan's authority is re-read from
-#: (pentest.views.still_authorised: running, inside its window, host in scope).
-_AUTHORITY_FIELDS = frozenset({"status", "scope_hosts", "testing_window_end"})
-
-
 def _authority_withdrawn(request, read):
     """An edit that only withdraws a scan's authority: the status moved off
     running, the scope emptied or made smaller, the window closed now or earlier.
     A widening, or any other field, is not a stop. Each stops the scans it no
     longer authorises (:mod:`pentest.withdrawn`)."""
-    data = _fields(read(), _AUTHORITY_FIELDS)
+    data = _fields(read(), "pentest:engagement_detail")
     if data is None:
         return False
     if "status" in data:
@@ -436,6 +451,44 @@ STOP_ACCESS_ROUTES = {
     "token_refresh": {"POST": _valid_refresh},
 }
 
+#: The reads (GET) that show a person what each stop stops: the list it is picked from and
+#: its own page. ``()`` where none is needed: the failsafe's reads are in the stop set
+#: themselves, the poll is an engine's, and a sign-out names its own token. Every stop is
+#: named here, so one added without saying how a person comes to it fails
+#: tests/test_a_held_address_can_still_reach_a_stop.py.
+SHOWN_BY = {
+    "deployment-recompute": ("deployment-list", "deployment-detail"),
+    "claim-transition": ("claim-list", "claim-detail"),
+    "failsafe:state": (),
+    "failsafe:commands": (),
+    "failsafe:command-detail": (),
+    "failsafe:submit-signature": (),
+    "failsafe:cancel-command": (),
+    "failsafe:pending": (),
+    "deployment-dispatch-policy": ("deployment-list", "deployment-detail", "deployment-dispatch-policy"),
+    "pentest:engagement_detail": ("pentest:engagements", "pentest:engagement_detail"),
+    "pentest:stop_pentest_scan": (
+        "pentest:list_pentest_scans", "pentest:detail_pentest_scan", "pentest:pentest_scan_status",
+    ),
+    "accounts:user-set-role": ("accounts:user-list", "accounts:user-detail"),
+    "accounts:user-detail": ("accounts:user-list", "accounts:user-detail"),
+    "deployment-economics-override-revoke": (
+        "deployment-list", "deployment-economics-scenarios", "deployment-economics-scenario-overrides",
+    ),
+    "token_revoke": (),
+}
+
+#: URL name -> methods: what a person goes through to reach a stop. Signing in, being told
+#: who they are, and the reads above. None is a stop, so each is still put to the engine and
+#: counted, and each keeps its own sign-in, permission and throttle. But the gateway never
+#: refuses one, throttles one or makes one wait: a stop that is free is no use to a person
+#: who is signed out at an address the engine holds.
+WAYS_TO_A_STOP = {
+    "token_obtain_pair": frozenset({"POST"}),
+    "accounts:user-me": frozenset({"GET"}),
+    **{read: frozenset({"GET"}) for reads in SHOWN_BY.values() for read in reads},
+}
+
 _READ = "a read: it returns data and changes no running work and no authority"
 _CONFIG = "configures a deployment's settings: it starts and stops nothing"
 _EVIDENCE = "records evidence or a derived state: it starts and stops nothing"
@@ -459,9 +512,10 @@ NOT_STOPS = {
     },
     "token_obtain_pair": {
         "POST": (
-            "signs in with a password: it issues a token and stops nothing; no stop needs it "
-            "(the failsafe service token is presented on the stop itself), and failed attempts "
-            "are limited per address and username and per address (safety.sign_in)"
+            "signs in with a password: it issues a token and stops nothing. A person who is signed "
+            "out needs it to reach a stop, so the gateway counts it and never refuses it "
+            "(WAYS_TO_A_STOP); failed attempts are limited per address and username and per address "
+            "(safety.sign_in)"
         )
     },
     "api-root": _get(),
@@ -477,7 +531,7 @@ NOT_STOPS = {
         "PATCH": "edits an account, but every field of its serializer is read-only, so it changes nothing",
     },
     "audit_log_list": _get(),
-    "export_pdf": _get("renders the audit log as a PDF: a read that changes nothing"),
+    "export_pdf": _get("renders a page of the stop trail as a PDF: a read that changes nothing"),
     "asset-detail": _get(),
     "asset-list": _get(),
     "claim-list": _get(),
@@ -1038,6 +1092,35 @@ def _no_constants(name):
     raise ValueError(f"{name} is not JSON")
 
 
+def _declared(content_type):
+    """The type a Content-Type names and the charset it gives, or None for either; both None
+    for one longer than :data:`CONTENT_TYPE_LIMIT`, or that could be read two ways.
+
+    It is read here and not by the library's reader of headers. This runs before anybody is
+    signed in, on a header anybody can send, so what that reader costs, or raises, for some
+    header would be cost or an error in judging a stop. Every header read here is one the view
+    reads the same way."""
+    if len(content_type) > CONTENT_TYPE_LIMIT:
+        return None, None
+    kind, *params = content_type.split(";")
+    charset = None
+    for param in params:
+        name, equals, value = param.partition("=")
+        name, value = name.strip().lower(), value.strip()
+        if not name and not equals:
+            continue
+        if len(value) >= 2 and value[0] == value[-1] == '"':
+            value = value[1:-1]
+        # A quote left over holds a separator or an escape; a starred name is a value in parts.
+        if not equals or "*" in name or '"' in value or "\\" in value:
+            return None, None
+        if name == "charset":
+            if charset is not None:
+                return None, None
+            charset = value
+    return kind.strip().lower(), charset
+
+
 def _body(request):
     """The body in canonical form, or NOT_CANONICAL.
 
@@ -1053,10 +1136,10 @@ def _body(request):
         return {}
     if length > STOP_BODY_LIMIT:
         return NOT_CANONICAL
-    content_type, params = parse_header_parameters(request.META.get("CONTENT_TYPE") or "")
-    if content_type.lower() not in _CANONICAL_TYPES:
+    content_type, charset = _declared(request.META.get("CONTENT_TYPE") or "")
+    if content_type not in _CANONICAL_TYPES:
         return NOT_CANONICAL
-    codec = _codec(params.get("charset") or settings.DEFAULT_CHARSET)
+    codec = _codec(charset or settings.DEFAULT_CHARSET)
     if codec not in CANONICAL_CODECS:
         return NOT_CANONICAL
     try:
@@ -1069,7 +1152,7 @@ def _body(request):
         text = raw.decode(codec)
     except UnicodeError:
         return NOT_CANONICAL
-    if content_type.lower() == "application/json":
+    if content_type == "application/json":
         try:
             data = json.loads(text, object_pairs_hook=_no_duplicates, parse_constant=_no_constants)
         except (ValueError, RecursionError):
@@ -1110,6 +1193,31 @@ def is_stop(request):
     except AttributeError:
         pass
     return verdict
+
+
+def is_way_to_a_stop(request):
+    """Whether ``request`` is what a person goes through to reach a stop
+    (:data:`WAYS_TO_A_STOP`): judged by its route and method alone, whatever it carries."""
+    method = (request.method or "").upper()
+    return ("GET" if method == "HEAD" else method) in WAYS_TO_A_STOP.get(view_name(request), ())
+
+
+def stands_before(request):
+    """What a way to a stop stands before, in the word the engine is told: ``sign_in``, or
+    ``what_to_stop`` for being told who one is and for the reads that show what to stop.
+    None for any other request. (``stop`` is the engine's third word. No stop is put to it.)"""
+    if not is_way_to_a_stop(request):
+        return None
+    return "sign_in" if view_name(request) == "token_obtain_pair" else "what_to_stop"
+
+
+def answer_in_json(request):
+    """Have ``request``, a stop, answered in JSON whatever it says it accepts.
+
+    The framework reads that header before the view runs, and answers 406 where nothing it
+    writes is in it: a stop with ``Accept: text/plain`` stopped nothing."""
+    request.META["HTTP_ACCEPT"] = "application/json"
+    request.__dict__.pop("headers", None)  # what was read of the headers before
 
 
 def _judge(request):

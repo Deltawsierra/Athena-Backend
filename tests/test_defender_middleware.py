@@ -557,7 +557,7 @@ def test_every_spelling_of_no_is_a_refusal(factory, middleware, action):
     """
     post = engine_says({"allow": True, "action": action, "reason": "x"})
     with mock.patch("audit.middleware.outbound.post", post):
-        response = middleware(DEFENDER_MONITOR_ONLY=False)(factory.get("/api/pentest/scans/"))
+        response = middleware(DEFENDER_MONITOR_ONLY=False)(factory.get("/api/thing"))
 
     assert response.status_code == 403
 

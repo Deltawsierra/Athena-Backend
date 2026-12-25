@@ -57,6 +57,14 @@ def phrase(id="forbid.loses", text="never loses a request") -> dict:
     }
 
 
+def pattern(id="forbid.loses-none", pattern="loses (no|any) request") -> dict:
+    return {
+        "id": id, "match": "pattern", "text": "a claim that nothing is lost", "pattern": pattern,
+        "catches": ["it loses any request", "it loses no request"], "passes": ["it keeps a request", "it loses a key"],
+        "why": "overstated", "disclosure": "public",
+    }
+
+
 def file(**fields) -> dict:
     """Version 1 of the product's file, or what ``fields`` make of it."""
     return {

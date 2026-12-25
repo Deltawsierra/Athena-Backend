@@ -42,6 +42,12 @@ npm install
 npm run dev                              # http://localhost:3000, proxying to :8000
 ```
 
+`npm run build` writes the site to `dist/`. The site routes its addresses in the browser, so
+a host that serves `dist/` answers each of them with `index.html`, but for the ones that were
+retired (`frontend/src/lib/views.ts`): `/mission-view`, `/gnss-drone`, `/compliance`,
+`/attack-paths` and `/investigations` answer 410 with one sentence that says so, as
+`npm run dev` and `npm run preview` do (`frontend/retired-addresses.ts`).
+
 On Windows (PowerShell, Python 3.12) the same steps, with the environment's own
 interpreter so no script policy is involved (these forms have not yet been run on a
 Windows host). `.env` is read into the session by the loop, which skips blank lines and
@@ -107,9 +113,16 @@ of settings line as the economics signer key.
 but not enforced. Turning enforcement on is a deliberate go-live step.
 
 The gateway sends the engine the first `DEFENDER_MAX_BODY_BYTES` (64 KiB) of a body.
-A longer body is "truncated for inspection", and that is a failure: it counts toward
-the gateway's one alert, the ERROR an engine outage raises ("Defender engine
-unavailable for N of the last 60s"). Six routes take signed records larger than that
+At most 80 Ki characters are sent whatever the setting says, and a higher setting is
+logged as an error: the engine refuses a request past 1 MiB whole, and a character can
+take twelve bytes there. A longer body is "truncated for inspection", and that is a
+failure: it counts toward the gateway's one alert, the ERROR an engine outage raises
+("Defender engine unavailable for N of the last 60s"). The engine is told of every body
+whether it was cut (`body_cut`), how long it was (`body_bytes`, null where not known) and
+how much of it was sent (`body_bytes_sent`); it does not read these fields yet. A request
+let through on part of its body is logged as `inspected in part` with both lengths, never
+as allowed alone, and with blocking on as a warning each time. It is let through: no
+record says yet that such a body should be held. Six routes take signed records larger than that
 as their normal traffic: the observed effect (560,355 bytes, read from Mythos-Core),
 the signed-outcome batch, the reconciliation receipt, the Achilles scan result, and the
 sign-in and delegation records. The gateway holds each one's bound in a table built
@@ -208,11 +221,38 @@ A token that does not verify is answered 401, writes nothing, and is not exempt.
 The athena-dashboard server sends it when a person's session ends: it signs each
 person in to this backend as themselves (T6), and so it holds their refresh tokens.
 A stop is recognised only in its canonical form: JSON or a URL-encoded form in
-UTF-8 or ASCII, at most 64 KiB, carrying only the stop's own fields and an
-optional `note` or `reason`. Anything else on those routes is not a stop. So the
+UTF-8 or ASCII, at most 64 KiB, under a `Content-Type` of at most 256 characters, which
+is read here and not by the framework. It is told by what the request does. An empty body
+is a stop where the route needs none, and a field the view never reads, or a `note`
+or `reason` of any length within that bound, changes nothing. A field the view does
+read and that is more than the stop makes it something else (`ALSO_READ` in
+`safety/stops.py`): an engagement paused and widened is no stop. A body that cannot
+be read as either, too long or malformed, is judged like any other request. A stop is
+answered in JSON whatever its `Accept` says: the framework answered 406 to one that
+accepted nothing it writes, before anything was stopped. So the
 engine no longer sees stops, including stops that will fail authentication.
+
+What a person goes through to reach a stop is not held either (`WAYS_TO_A_STOP`):
+signing in, `GET /api/accounts/users/me/`, and the reads that show what each stop
+stops (the scans, the engagements, the deployments, the claims and the accounts,
+each as a list and on its own page). They are put to the engine and counted, with
+what it would have done in the log. The gateway never refuses one, throttles one or
+makes one wait, whatever the address and also with none (a server behind a Unix
+socket passes no address, and the engine refuses that). Each keeps its own sign-in,
+permission and limits.
+
+The engine is told with every request whether the gateway blocks (`"mode"`: `ENFORCING`, or
+`SHADOW` while it only watches) and what the request stands before (`"stands_before"`:
+`sign_in`, `what_to_stop`, or `null`). An engine that does not know the two fields ignores
+them. While the gateway watches, an engine that knows them allows a request and says
+`would_block` beside it, and the log then says "would have blocked", never allowed.
+
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
-all, and is allowed without a decision after that. A hostile engine can hold
+all, and is allowed without a decision after that. An answer is read for what it says: one
+that carries a decision (a true or false `allow`) is that decision whatever its status,
+but for a 401 or 403, which refuse the gateway's key. One that carries none, or that says
+the engine read nothing of the request (`"inspected": false`), is recorded as a failure and
+the request goes on, with blocking on too: no record says yet that such a request is held. A hostile engine can hold
 all `DEFENDER_MAX_IN_FLIGHT` call slots; every other request then waits out its
 deadline and is allowed, and stops are unaffected.
 
@@ -231,8 +271,8 @@ hold let go while it is busy is counted by the next caller
 
 ### The failsafe service token
 
-A stop client should not need a password sign-in to stop: sign-in is not a
-stop, so the gateway judges it and failed guesses can lock it. Set
+A stop client should not need a password sign-in to stop: failed guesses can lock
+one ("Sign-in and the stop lane", below). Set
 `FAILSAFE_SERVICE_TOKEN` (at least 32 characters, e.g. `openssl rand -hex 32`, or in PowerShell
 `python -c "import secrets; print(secrets.token_hex(32))"`;
 shorter is treated as unset) and `FAILSAFE_SERVICE_USER` (the username of the
@@ -276,8 +316,16 @@ that fail stay counted: a successful sign-in gives its attempt back and clears
 its own address-and-username count. If the count cannot be written, the
 sign-in is answered 503 and nothing is hashed. `manage.py check --deploy` warns
 (`safety.W001`) if that database exists only inside one process (an in-memory
-SQLite database). A sign-in from an address under a guessing flood can be
-refused, the operator's own included if they share the attacker's address.
+SQLite database).
+
+Neither limit keeps everybody behind one address out. Past the address's limit, a
+name that has signed in from there in the last 30 days still has its own ten a
+minute (a digest and an end date are kept of it, no name and no address), so a flood
+costs the service its 60 hashes a minute and ten more for each such name. What is
+left: from that address, a name that never signed in there waits for the flood to
+end, and so does the very name it is guessing at. Both can sign in from another
+address, and a stop sent with the failsafe service token needs no sign-in. During a
+flood the answers tell somebody at that address which names use it.
 
 A stop draft is never refused and never throttled. Drafted again by the same
 account while its identical draft (same engine, same action, same reason) is
@@ -356,6 +404,16 @@ Draft a new one after the stop. `X-Failsafe-More` says whether anything was left
 with the stops. Commands past their window are passed over and marked expired,
 at most 200 per poll in one write that never waits for the database's write
 lock, and a write that fails never fails the poll.
+
+The audit trail (`GET /api/failsafe/audit/`, and `?command=<uuid>` for one command) is a
+list of what was done and by whom, the newest first, 200 rows to a page.
+`X-Failsafe-Total` says how many rows there are in all, `X-Failsafe-More` whether any are
+left, and `X-Failsafe-Next` carries the cursor for the next page. Each row keeps the name
+its person had when it was written, also when the account is renamed or removed later.
+*Deploy day (failsafe migration 0008).* Rows already on record get the name of their
+account where it still exists. For an account removed before that, the name is not known any
+more and the row says none. `GET /api/audit/export-pdf/` prints one page of the same trail,
+with the same `?command=` and `?cursor=`, and says which rows of how many it holds.
 
 **A stop in force keeps being served. A stop now ends only by a signed start.**
 A pause, a stand-down or a terminate that was signed into force is *in force*
@@ -1129,16 +1187,18 @@ next version, which is answered from nothing, and the version before it keeps it
 
 - `GET /api/assurance/deployments/<uuid>/fixed-lists/`: the deployment's lists, every
   version, the newest first, 20 to a page (`?offset=`, and `?purpose=` and `?key=` to
-  narrow it). Each has `in_force` and its `reading`: the counts `yes`, `no` and
-  `not_checked`, every item by name with the records its answer rests on, and `release`,
+  narrow it). Each has `in_force` and its `reading`: the counts `yes`, `no`,
+  `not_checked` and `not_applicable`, every item by name with the records its answer rests on, and `release`,
   the core's word for it. `templates` holds the words of each kind of list that has them.
 - `POST` on the same route fixes the next version (201). The body is `purpose`, `key`,
   `template_version`, and for a `fraud_follow_through` list the incident's `finding`;
   after version 1 it is also `supersedes`, the `content_digest` of the version in force.
 - `GET .../fixed-lists/<list uuid>/answers/`: one version's reading, and every answer
   recorded to it, the newest first.
-- `POST` on the same route records an answer (201): `item`, `answer` (`yes`, `no` or
-  `not_checked`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`. A kind is
+- `POST` on the same route records an answer (201): `item`, `answer` (`yes`, `no`,
+  `not_checked` or `not_applicable`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`.
+  `not_applicable` needs a `reason`, one line of at most 500 characters, and may name no
+  record; no other answer takes a reason. A kind is
   `evidence`, `finding`, `unknown`, `chain_outcome` or `effect_receipt`, and each must be a
   record of this deployment that stands now; another deployment's is refused as one that
   does not exist. A `not_checked` names the record that says why.
@@ -1148,17 +1208,24 @@ next version, which is answered from nothing, and the version before it keeps it
 | no answer | `NOT_RUN` |
 | any `no` | `FAIL` |
 | no `no`, and any item not checked or not answered | `AUDIT_INCOMPLETE` |
-| every item `yes` | `PASS` |
+| every item `yes` or `not_applicable`, and at least one `yes` | `PASS` |
+| every item `not_applicable` | `AUDIT_INCOMPLETE` |
 
 An item nobody answered reads `not_checked` and says that no answer is recorded. An answer
 that names a record which no longer stands reads `not_checked`, beside what was answered. A
 list whose row is not as it was fixed is unreadable: its counts are `null`, never 0, and it
 is never `PASS`. These are machine words; show a person the counts.
 
-The words of the checklist and of the fraud follow-through are not set. Until they are, a
-list of either is refused (409 `template_not_set`), and `templates` says so.
-`assurance/records/DRAFT_WORDS.md` holds a draft of both that nobody has agreed to, and no
-code reads it. A `running_copies` list cannot be fixed yet, and nobody types an answer to
+The words of the checklist and of the fraud follow-through are version `v1`, in
+`docs/fixed-lists/v1.md` and in `templates`. A changed word is a new version. It changes no
+list on record: a list keeps the words it was fixed under and is still answered in them.
+
+An incident with a fraud follow-through is accepted only once every line of it is answered.
+Until then the owner's acceptance is refused (409 `follow_through_open`), nothing is
+recorded, and the refusal names each line that has no answer. A line answered `no`,
+`not_checked` or `not_applicable` refuses nothing. The incident's `recovery-record` shows
+its lists under `follow_through` with their counts, and where there is none says that no
+follow-through was declared. A `running_copies` list cannot be fixed yet, and nobody types an answer to
 one, nor to `acceptance_criteria`, which the measured runs answer (below). Every role that sees the deployment reads; only an admin writes. A refusal
 has a `code` and `"recorded": false`.
 
@@ -2612,7 +2679,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned f52fe29, imported f52fe29 from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned b0b5b68, imported b0b5b68 from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.
@@ -2625,8 +2692,8 @@ overrides only the database, mail and throttling. The engine contract tests in
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
 `refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts`,
 `measured.test.ts`, `views.test.ts`, `scan-history.test.ts`, `cve-result.test.ts`,
-`example-figures.test.ts`, `controls.test.ts`, `scan-actions.test.ts` and
-`fixed-words.test.ts`, all in `frontend/src/lib/`.
+`controls.test.ts`, `scan-actions.test.ts` and `fixed-words.test.ts`, all in
+`frontend/src/lib/`.
 `tests/fixtures/console/` holds what the routes the console reads really answer:
 `tests/test_the_console_reads_what_the_routes_answer.py` compares it with the routes, and
 the console's tests read it, so a changed serializer fails until the console reads it.
@@ -2700,6 +2767,14 @@ differently). Pydantic AI is not a dependency of this service, directly or
 transitively; the same behaviours are tested on its own spans and on the
 scan-target guard (`tests/test_the_target_guard_decides_on_the_host_the_client_dials.py`).
 Nothing here says any deployment was affected.
+
+The register also holds PyJWT, which reads every token, Django and the REST framework. The
+versions of these pinned before had published flaws that reach this service before anybody is
+signed in, so an installation made from them should be updated. `requirements.txt` names an
+exact version of everything production installs, `cryptography` included, and
+`tests/test_every_library_is_at_or_above_the_version_that_cures.py` keeps each library that
+had a published flaw from going back below the release that cures it. A package that nothing
+here imports is not listed.
 
 The register reads every way a requirement can be declared -- `-r` and `-c`
 includes, `\` continuations and `--hash` options, setup.py through `ast` --

@@ -127,14 +127,31 @@ def fix(deployment, body: object, *, by) -> FixedList:
 # ----------------------------------------------------------------- an answer recorded
 
 
-_ANSWER_FIELDS = frozenset({"item", "answer", "evidence"})
+_ANSWER_FIELDS = frozenset({"item", "answer", "evidence", "reason"})
+
+
+def _reason(said: str, given: object) -> str:
+    """Why an item does not apply: one printable line, asked of that answer and of no other."""
+    if said != fl.NOT_APPLICABLE:
+        if given not in (None, ""):
+            raise RecordRefused("reason_not_taken", "a reason is of an item that does not apply; this answer names records")
+        return ""
+    if not isinstance(given, str) or not given.strip():
+        raise RecordRefused("reason_required", "an item that does not apply says why, in one line")
+    if not given.isprintable() or len(given) > fl.MAX_REASON:
+        raise RecordRefused("reason_malformed", f"a reason is one printable line of 1 to {fl.MAX_REASON} characters")
+    return given
 
 
 def _rests_on(deployment, fixed_list: FixedList, said: str, named: object) -> list[dict]:
     """The evidence an answer names, each a record of this deployment that stands."""
     if named in (None, []):
+        if said == fl.NOT_APPLICABLE:
+            return []
         raise RecordRefused(
-            "evidence_required", "every answer names at least one record, not_checked included: the one that says why"
+            "evidence_required",
+            "an answer names at least one record, not_checked included: the one that says why. Only an item that does "
+            "not apply is answered by a reason alone",
         )
     refused = ev.malformed(named)
     if refused is not None:
@@ -169,6 +186,7 @@ def answer(deployment, fixed_list: FixedList, body: object, *, by) -> ListAnswer
         raise RecordRefused("answer_unknown", f"an answer is one of {', '.join(fl.ANSWERS)}")
     row = ListAnswer(
         list=fixed_list, item_id=body["item"], answer=body["answer"], answered_by_ref=person_ref(by.pk),
+        reason=_reason(body["answer"], body.get("reason")),
         evidence=_rests_on(deployment, fixed_list, body["answer"], body.get("evidence")),
     )
     with transaction.atomic():
@@ -209,7 +227,7 @@ def readings(deployment, rows: list[FixedList]) -> dict[int, dict]:
         named = ev.pairs(one.evidence)
         answers.setdefault(one.list_id, []).append(
             fl.Answer(
-                item=one.item_id, answer=one.answer, evidence=one.evidence if named else [],
+                item=one.item_id, answer=one.answer, evidence=one.evidence if named else [], reason=one.reason,
                 stands=bool(named) and all(pair in stands for pair in named),
                 by=one.answered_by_ref, at=one.answered_at.isoformat(),
             )
@@ -260,6 +278,7 @@ def answers_page(deployment, fixed_list: FixedList, *, offset: int, page_size: i
         "answers": [
             {
                 "uuid": str(row.uuid), "item": row.item_id, "answer": row.answer, "evidence": row.evidence,
+                "reason": row.reason or None,
                 "answered_at": row.answered_at.isoformat(), "answered_by": row.answered_by_ref,
             }
             for row in shown
@@ -267,3 +286,43 @@ def answers_page(deployment, fixed_list: FixedList, *, offset: int, page_size: i
         "answer_count": total, "returned": len(shown), "truncated": offset + len(shown) < total,
         "page_size": page_size, "offset": offset,
     }
+
+
+NONE_DECLARED = "no follow-through was declared for this incident"
+
+
+def follow_through(deployment, findings) -> dict[str, dict]:
+    """The follow-through of each incident of ``findings`` (their uuids), by uuid: the version
+    in force of every list fixed for it, each with its counts and the lines nobody has
+    answered. An incident with no list says that none was declared, which is not "done"."""
+    refs = [str(ref) for ref in findings]
+    heads: dict[str, FixedList] = {}
+    for row in FixedList.objects.filter(
+        deployment_id=deployment.pk, purpose=fl.FRAUD_FOLLOW_THROUGH, finding_ref__in=refs
+    ).order_by("key", "-version"):
+        heads.setdefault(row.key, row)
+    read = readings(deployment, list(heads.values())) if heads else {}
+    out = {ref: {"declared": False, "reads": NONE_DECLARED, "lists": []} for ref in refs}
+    for row in heads.values():
+        reading = read[row.pk]
+        told = out[row.finding_ref]
+        told["declared"], told["reads"] = True, None
+        told["lists"].append({
+            "uuid": str(row.uuid), "key": row.key, "version": row.version, "readable": reading["readable"],
+            "reads": reading["reads"], **{answer: reading[answer] for answer in fl.ANSWERS},
+            "unanswered": fl.unanswered(reading),
+        })
+    return out
+
+
+def open_lines(told: dict) -> str | None:
+    """What of an incident's :func:`follow_through` keeps it from being accepted, in words
+    that name each line; None when nothing does. A list that cannot be read is not answered."""
+    said = []
+    for one in told["lists"]:
+        if one["unanswered"] is None:
+            said.append(f"the list {one['key']} cannot be read")
+        elif one["unanswered"]:
+            lines = "; ".join(f"{line['id']} ({line['text']})" for line in one["unanswered"])
+            said.append(f"the list {one['key']} has {len(one['unanswered'])} with no answer: {lines}")
+    return ". ".join(said) or None

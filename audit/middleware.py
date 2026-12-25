@@ -30,7 +30,7 @@ from assurance.observed_outcomes import MAX_BODY_BYTES as _OUTCOME_BATCH_BOUND
 from assurance.oplog import log_later
 from safety import collection, outbound
 from safety.ready import load_what_a_request_needs
-from safety.stops import is_stop, view_name as stops_view_name
+from safety.stops import answer_in_json, is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
 
 logger = logging.getLogger(__name__)
 
@@ -1164,6 +1164,12 @@ def _launch_fields(request):
 # and a larger call under the same deadline in front of a request allowed today.
 INSPECTED_IN_PART = "inspected in part: within the route's declared bound"
 
+#: The most characters of a body the engine is ever sent, whatever the setting says. The
+#: engine reads a request of at most 1 MiB and refuses a longer one whole, and one character
+#: can take twelve bytes there: past about 85 Ki characters a caller could write a body that
+#: nothing of is inspected. This leaves 64 KiB for the rest of the request.
+MAX_BODY_SENT = 80 * 1024
+
 #: The routes that take bodies longer than the engine is sent as their own traffic, by
 #: URL name and method, each to the bound its own 413 compares the declared length
 #: against: the route's constant itself, imported by name above (a test holds that each
@@ -1314,6 +1320,80 @@ def _decoded(raw, encoding):
         return None
 
 
+#: What the engine is told of this gateway with every request, in the core's words
+#: (``mythos_core.action_assurance.gate``; a test holds the two together): whether it acts on
+#: the answer or only watches. An engine that is not told takes a gateway as watching, and
+#: holds no address for it.
+SHADOW = "SHADOW"
+ENFORCING = "ENFORCING"
+
+_BLOCKED = "blocked"
+_THROTTLED = "throttled"
+
+
+def _action(decision):
+    return str(decision.get("action", "allow")).strip().lower()
+
+
+def _refuses(decision):
+    """Whether the answer refuses its request."""
+    # The engine sends an explicit boolean. Reading only the action string
+    # meant any spelling it did not recognise, including "deny" or "BLOCK",
+    # was treated as permission.
+    return decision.get("allow") is False or _action(decision) in _BLOCKING_ACTIONS
+
+
+def _would_be(decision):
+    """What the engine's ``decision`` does to its request, or would do from a gateway that
+    blocks: ``blocked``, ``throttled``, or "" for nothing. While a gateway watches, the engine
+    allows a request and says ``would_block`` beside it: it is that, and never plain allowed."""
+    action = _action(decision)
+    if _refuses(decision) or decision.get("would_block") is True:
+        return _BLOCKED
+    if action == "throttle":
+        return _THROTTLED
+    if action not in ("allow", ""):
+        logger.warning("Defender returned an unrecognised action %r; allowing", action)
+    return ""
+
+
+def _decision_in(raw):
+    """The decision an answer that is not a 200 carries, or None: an object that says in so
+    many words whether the request is allowed."""
+    try:
+        decision = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    return decision if isinstance(decision, dict) and isinstance(decision.get("allow"), bool) else None
+
+
+def _judged(decision):
+    """``decision``, or the failure it is where the engine says it read nothing of the request
+    (``inspected`` is false: one too large for it). Its ``allow`` is then no judgement, so the
+    request goes on, as after every other failure, and is recorded as not inspected."""
+    if decision.get("inspected") is False:
+        return None, f"engine inspected nothing of the request: {str(decision.get('reason'))[:100]}"
+    return decision, None
+
+
+def _lengths(request, body, cut, read):
+    """What the engine is told of the length of a body: whether it was ``cut``, how many bytes
+    there were (``read``; the declared length where none could be read; None where neither is
+    known, as for a form with files), and how many it is sent, after redaction."""
+    if read is None and (cut or not request.META.get("CONTENT_LENGTH")):
+        multipart = (request.META.get("CONTENT_TYPE") or "").lower().startswith("multipart/form-data")
+        declared = str(request.META.get("CONTENT_LENGTH") or "0")
+        read = int(declared) if declared.isascii() and declared.isdigit() and not multipart else None
+    return {"body_cut": bool(cut), "body_bytes": read, "body_bytes_sent": len(body.encode("utf-8", "replace"))}
+
+
+def _why(decision):
+    """The engine's reason, and until when it would hold the address."""
+    until = decision.get("would_be_held_until")
+    held = f"; the address would be held until {until[:40]}" if isinstance(until, str) and until.isprintable() else ""
+    return f"{decision.get('reason')}{held}"
+
+
 class DefenderMiddleware:
     """
     Thin enforcement layer.
@@ -1321,7 +1401,11 @@ class DefenderMiddleware:
     Calls the Cybersecurity AI Engine and enforces its decision.
 
     A stop (safety.stops) is never sent to the engine and never refused: it
-    goes straight to its view. Every other request is put to the engine under a
+    goes straight to its view. What a person goes through to reach one, the
+    sign-in and the reads that show what to stop, is put to the engine and
+    counted, and is never refused, throttled or made to wait for the answer: an
+    address the engine holds, or a request with none, can still reach a stop.
+    Every other request is put to the engine under a
     total deadline of DEFENDER_TIMEOUT_SECONDS. Without an answer by then, or
     with no usable answer, the request is allowed and the failure is recorded:
     this gateway FAILS OPEN, as it always has.
@@ -1336,6 +1420,12 @@ class DefenderMiddleware:
         self.failure_alert_threshold = getattr(settings, "DEFENDER_FAILURE_ALERT_AFTER", 10)
         self.failure_window = getattr(settings, "DEFENDER_FAILURE_WINDOW_SECONDS", 60)
         self.max_body_bytes = getattr(settings, "DEFENDER_MAX_BODY_BYTES", 64 * 1024)
+        if self.max_body_bytes > MAX_BODY_SENT:
+            logger.error(
+                "DEFENDER_MAX_BODY_BYTES is %s and at most %s is sent: the engine refuses a longer request "
+                "whole, and nothing of it would be inspected.", self.max_body_bytes, MAX_BODY_SENT,
+            )
+            self.max_body_bytes = MAX_BODY_SENT
         # Each engine call runs on its own thread, so the request can stop
         # waiting at its deadline whatever the engine does -- including sending
         # its status line and headers a byte at a time, which no read of the
@@ -1389,6 +1479,7 @@ class DefenderMiddleware:
         # attached, it is let go at once; and if letting go fails, the stop is
         # still answered (HOLD_LIMIT bounds a hold nobody let go).
         if is_stop(request):
+            answer_in_json(request)
             try:
                 hold = collection.hold_for_a_stop()
             except Exception:  # noqa: BLE001 - a stop is served without the hold rather than not at all
@@ -1409,11 +1500,61 @@ class DefenderMiddleware:
             return response
 
         collection.withdraw_if_held_too_long()
+        if is_way_to_a_stop(request):
+            self._count_a_way(request)
+            return self.get_response(request)
+
+        ctx, unexpected = self._context(request)
+        decision = self._ask_engine(ctx)
+        if not decision:
+            self._say_in_part(ctx, unexpected)
+            return self.get_response(request)
+
+        held = _would_be(decision)
+        if not held:
+            # "allow" is about the part the engine was sent, so it is never said alone.
+            self._say_in_part(ctx, unexpected)
+        if held == _BLOCKED:
+            if self.monitor_only or not _refuses(decision):
+                logger.warning(
+                    "Defender would have blocked %s %s from %s (%s); %s",
+                    ctx["method"], ctx["path"], ctx["ip"], _why(decision),
+                    "monitor mode is on" if self.monitor_only else "its answer lets this one through",
+                )
+                return self.get_response(request)
+            return JsonResponse(
+                {
+                    "detail": "Request blocked by AI Defender",
+                    "reason": decision.get("reason"),
+                },
+                status=403,
+            )
+
+        if held == _THROTTLED:
+            if self.monitor_only:
+                logger.info(
+                    "Defender would have throttled %s %s from %s; monitor mode is on",
+                    ctx["method"], ctx["path"], ctx["ip"],
+                )
+                return self.get_response(request)
+            # Sleeping here spent a worker on the caller's behalf, which turns
+            # a rate-limit signal into a self-inflicted denial of service.
+            response = JsonResponse({"detail": "Rate limited"}, status=429)
+            response["Retry-After"] = str(int(decision.get("block_seconds") or 1))
+            return response
+
+        return self.get_response(request)
+
+    def _context(self, request):
+        """What the engine is sent of ``request``, and whether it is an unexpected part of
+        it: a body that could not be read, or that is longer than its route declares. That is
+        recorded as a failure here."""
         meta = getattr(request, "audit_metadata", {})
         # A scan launch's target, wherever it is said, reaches the engine as it is
         # shown: no login, no query, `;param` or fragment value (_LAUNCH_TARGETS).
         launch, targets = _launch_fields(request), []
         body, before, trimmed, after, read = self._read_body(request, launch, targets)
+        whole_cut = trimmed
         if trimmed:
             # Longer than the engine is sent. Within the bound its route declares,
             # that is the route's own traffic: counted and logged as inspected in
@@ -1439,57 +1580,74 @@ class DefenderMiddleware:
             "user_agent": request.META.get("HTTP_USER_AGENT", ""),
             "query": query,
             "body": body,
+            "mode": SHADOW if self.monitor_only else ENFORCING,
+            # What an address hold must never stand before, or null: the engine then takes
+            # this gateway's word, and does not go by a list of its paths of its own.
+            "stands_before": stands_before(request),
+            **_lengths(request, body, before or whole_cut, read),
         }
 
         if body_problem:
             # A body we could not read is not an empty body. Saying so is the
             # difference between "nothing suspicious" and "not inspected".
             self._record_failure(body_problem)
+        return ctx, bool(before or trimmed)
 
-        decision = self._ask_engine(ctx)
-        if not decision:
-            return self.get_response(request)
+    def _say_in_part(self, ctx, unexpected):
+        """Say of a request let through that the engine was sent only a part of its body: how
+        much, of how much. Loudly where blocking is on, unless the route takes such bodies as
+        its own traffic. Nothing is held for it: whether one is belongs to the people who turn
+        blocking on, and no record of theirs says so yet."""
+        if not ctx["body_cut"]:
+            return
+        there = "an unknown number of" if ctx["body_bytes"] is None else ctx["body_bytes"]
+        logger.log(
+            logging.WARNING if unexpected and not self.monitor_only else logging.INFO,
+            "Defender let through %s %s from %s, inspected in part: %s of %s bytes of its body were sent to the engine",
+            ctx["method"], ctx["path"], ctx["ip"], ctx["body_bytes_sent"], there,
+        )
 
-        action = str(decision.get("action", "allow")).strip().lower()
+    def _count_a_way(self, request):
+        """Put a way to a stop (safety.stops.WAYS_TO_A_STOP) to the engine, and log what it
+        would have done to it.
 
-        # The engine sends an explicit boolean. Reading only the action string
-        # meant any spelling it did not recognise, including "deny" or "BLOCK",
-        # was treated as permission.
-        refused = decision.get("allow") is False or action in _BLOCKING_ACTIONS
-        throttled = action == "throttle"
+        The request waits for no answer and nothing here reaches it: not a refusal, not an
+        engine that hangs, not a fault of this gateway's own. The call takes one of the same
+        slots as any other, and with none free it is not made, which is recorded."""
+        try:
+            ctx, _unexpected = self._context(request)
+            deadline = time.monotonic() + self.timeout
+            if not self._slots.acquire(blocking=False):
+                self._record_failure(f"all {self.max_in_flight} engine call slots are in use; not asking")
+                return
+            try:
+                threading.Thread(
+                    target=self._ask_about_a_way, args=(ctx, deadline), name="defender-engine-call", daemon=True,
+                ).start()
+            except BaseException:
+                self._slots.release()
+                raise
+        except Exception as exc:  # noqa: BLE001 - nothing the gateway does holds back the way to a stop
+            self._record_failure(f"a way to a stop could not be put to the engine: {exc.__class__.__name__}")
 
-        if refused:
-            if self.monitor_only:
+    def _ask_about_a_way(self, ctx, deadline):
+        """The engine's answer about a way to a stop, on a thread of its own, and only logged."""
+        try:
+            decision, problem = self._call_engine(ctx, deadline)
+            if problem:
+                self._record_failure(problem)
+                return
+            self._note_success()
+            held = _would_be(decision)
+            if held:
                 logger.warning(
-                    "Defender would have blocked %s %s from %s (%s); monitor mode is on",
-                    ctx["method"], ctx["path"], ctx["ip"], decision.get("reason"),
+                    "Defender would have %s %s %s from %s (%s); it is the way to a stop, which is never held",
+                    held, ctx["method"], ctx["path"], ctx["ip"], _why(decision),
                 )
-                return self.get_response(request)
-            return JsonResponse(
-                {
-                    "detail": "Request blocked by AI Defender",
-                    "reason": decision.get("reason"),
-                },
-                status=403,
-            )
-
-        if throttled:
-            if self.monitor_only:
-                logger.info(
-                    "Defender would have throttled %s %s from %s; monitor mode is on",
-                    ctx["method"], ctx["path"], ctx["ip"],
-                )
-                return self.get_response(request)
-            # Sleeping here spent a worker on the caller's behalf, which turns
-            # a rate-limit signal into a self-inflicted denial of service.
-            response = JsonResponse({"detail": "Rate limited"}, status=429)
-            response["Retry-After"] = str(int(decision.get("block_seconds") or 1))
-            return response
-
-        if action not in ("allow", ""):
-            logger.warning("Defender returned an unrecognised action %r; allowing", action)
-
-        return self.get_response(request)
+        except Exception as exc:  # noqa: BLE001 - the request it is about is answered already
+            self._record_failure(f"an answer about a way to a stop could not be read: {exc.__class__.__name__}")
+        finally:
+            self._slots.release()
 
     def _ask_engine(self, ctx):
         """
@@ -1575,9 +1733,16 @@ class DefenderMiddleware:
         with response:
             if response.status_code in (401, 403):
                 return None, "engine refused the operator key (check CYBERENGINE_OPERATOR_KEY)"
-            if response.status_code != 200:
-                return None, f"engine returned HTTP {response.status_code}"
             raw, problem = self._read_answer(response, deadline)
+        status = response.status_code
+        if status != 200:
+            # A decision is one whatever status it comes with. Anything else is none, and the
+            # request goes on, as after every other failure.
+            decision = None if problem else _decision_in(raw)
+            if decision is not None:
+                return _judged(decision)
+            return None, f"engine returned HTTP {status}" + (
+                ": the request was too long for the engine, so nothing of it was inspected" if status == 413 else "")
         if problem:
             return None, problem
 
@@ -1590,7 +1755,7 @@ class DefenderMiddleware:
         # raise, turning a bad engine response into a 500 on every request.
         if not isinstance(decision, dict):
             return None, "engine returned a decision that is not an object"
-        return decision, None
+        return _judged(decision)
 
     def _read_answer(self, response, deadline):
         """The answer's body, read as it arrives and no longer than the deadline.

@@ -164,7 +164,7 @@ class StrictJSONParser(SafeJSONParser):
             return json.loads(raw.decode(encoding), object_pairs_hook=_no_duplicate_keys, parse_constant=_no_constant)
         except RecursionError:
             raise ParseError("JSON parse error - the body is nested too deeply") from None
-        except (UnicodeDecodeError, ValueError) as exc:
+        except (LookupError, ValueError) as exc:  # LookupError: a charset that is none of text
             raise ParseError(f"JSON parse error - {exc}") from None
 
 

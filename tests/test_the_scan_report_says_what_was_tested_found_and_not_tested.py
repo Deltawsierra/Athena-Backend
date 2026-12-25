@@ -7,6 +7,9 @@
   confidence today" (both editions), the print edition's "Reduced risk ... a more trusted
   system" outcome, and the print edition's other mottos ("A safer tomorrow builds human
   potential", "Due diligence builds trust", "Same higher ground. A safer tomorrow.").
+- The print edition's evidence page was headed "Verified. Documented. Trusted.", whatever
+  its table held, and also when it said that no evidence was recorded. Its heading now names
+  what the page shows.
 
 weasyprint is stubbed through ``sys.modules`` as the other report tests do: both editions
 are assembled without rendering a PDF.
@@ -18,7 +21,7 @@ import re
 
 import pytest
 
-from tests.test_the_scan_report_prints_what_it_knows import _doc, _scan, report  # noqa: F401 (fixture)
+from tests.test_the_scan_report_prints_what_it_knows import FINDINGS, _doc, _scan, report  # noqa: F401 (fixture)
 
 COVER_MOTTO = "What was tested, what was found, what was not tested"
 OUTCOME = "A finding is closed when its retest fails and ordinary work still succeeds."
@@ -29,7 +32,7 @@ GONE = (
     "due diligence builds trust",
     "build a safer tomorrow",
 )
-PRINT_ONLY_GONE = ("same higher ground. a safer tomorrow.",)
+PRINT_ONLY_GONE = ("same higher ground. a safer tomorrow.", "verified. documented. trusted.")
 
 
 def _words(doc: str) -> str:
@@ -65,3 +68,14 @@ def test_the_print_edition_carries_no_motto_but_the_cover_s(report):  # noqa: F8
     for kept_out in ('class="pc-vert"', 'class="outcome-motto"', 'class="seal-txt"', 'class="cl-words"'):
         assert kept_out not in doc, kept_out
     assert doc.count(COVER_MOTTO) == 1
+
+
+@pytest.mark.parametrize("findings", [FINDINGS, []])
+def test_the_evidence_page_is_headed_by_what_it_shows(report, findings):  # noqa: F811
+    doc = _doc(report, _scan(findings), {"variant": "print"})
+    start = doc.index("Evidence &amp; Approvals")
+    page = doc[start:doc.index("ev-table", start)]
+
+    assert re.findall(r'class="sec-title">([^<]*)<', page) == ["Evidence on Record"]
+    assert not re.search(r"trusted|verified", page, re.IGNORECASE)
+    assert "print_evidence" not in report.CITED, "a sentence no page prints is still cited"

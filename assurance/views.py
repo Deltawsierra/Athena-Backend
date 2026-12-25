@@ -196,7 +196,8 @@ def _require_admin(request) -> None:
 #: stands; an acceptance by someone who may not give it is forbidden.
 _RECOVERY_REFUSED = {
     **dict.fromkeys(
-        ("nothing_moved", "terminal", "raced", "transition_not_allowed", "reopen_must_name_earlier", "same_record"),
+        ("nothing_moved", "terminal", "raced", "transition_not_allowed", "reopen_must_name_earlier", "same_record",
+         "follow_through_open"),
         status.HTTP_409_CONFLICT,
     ),
     **dict.fromkeys(("not_the_owner", "no_owner"), status.HTTP_403_FORBIDDEN),
