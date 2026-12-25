@@ -207,7 +207,7 @@ def _scan_page(report, edition):
 SERVED = {"standards_note", "owasp_top_ten", "owasp_asvs", "cvss", "cwe", "injection", "access", "transport",
           "exposure", "automatic", "closes"}
 PRINTED = {"standards_note", "owasp_top_ten", "owasp_asvs", "cvss", "cwe", "headers", "print_injection",
-           "print_access", "print_transport", "print_exposure", "print_automatic", "print_closes", "print_evidence"}
+           "print_access", "print_transport", "print_exposure", "print_automatic", "print_closes"}
 
 
 @pytest.mark.django_db
