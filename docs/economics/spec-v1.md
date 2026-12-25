@@ -639,7 +639,8 @@ The routes are mounted under `/api/assurance/` with the parameter set's, from
 - `POST economics/trust-raises/<uuid>/approve/` (`economics-trust-raise-approve`):
   200, `done`;
 - `POST economics/trust-raises/<uuid>/withdraw/` (`economics-trust-raise-withdraw`):
-  200, `withdrawn`.
+  200, `withdrawn`; 409, nothing recorded and still pending, where the withdrawing
+  account was removed meanwhile and cannot be named.
 
 An approval or a withdrawal takes no body: none, or `{}`; a body that says anything
 is 400, never ignored. A refusal answers its code: 403 for `admin_required` and

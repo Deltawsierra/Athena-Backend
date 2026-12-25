@@ -1074,6 +1074,27 @@ def test_r1_nits_messages_name_versions_and_what_the_route_takes(people):
     assert _client(people["bea"]).post(_approve_url(fresh)).status_code == 200
 
 
+@pytest.mark.django_db(transaction=True)
+def test_a_withdrawal_whose_admin_is_removed_meanwhile_is_a_409_and_the_request_stands(people):
+    """The withdrawing admin's account removed after the request was authenticated: the
+    row cannot name them, and the write is refused as it commits. The request and approve
+    routes answer that as a conflict; this one answered a server error. It says what
+    happened, in words of its own (no version is recorded by a withdrawal), and the
+    request stays pending for any other admin."""
+    pending = _pending(people, _source())
+    client = _client(people["bea"])
+    client.raise_request_exception = False
+    User.objects.filter(pk=people["bea"].pk).delete()
+
+    withdrawn = _post(client, _withdraw_url(pending))
+    assert withdrawn.status_code == 409, withdrawn.content
+    assert "nothing was recorded" in withdrawn.json()["detail"]
+    assert "version" not in withdrawn.json()["detail"]
+    record = _raises().objects.get(uuid=pending["uuid"])
+    assert (record.state, record.withdrawn_by_username, record.withdrawn_at) == ("pending", "", None)
+    assert _post(_client(people["cid"]), _withdraw_url(pending)).json()["withdrawn_by"] == "cid"
+
+
 # ============================================================ a pending raise expires (owner, 13 Oct)
 #
 # The owner adopted the lead's recommendation on review round 1's open point: a
