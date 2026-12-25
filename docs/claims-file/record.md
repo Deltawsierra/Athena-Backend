@@ -11,6 +11,7 @@ Its tests are `tests/test_no_stop_waits_on_a_claims_file.py`,
 `tests/test_the_claims_file_format_loads_when_it_is_used.py`,
 `tests/test_a_deployment_line_stands_only_while_its_assurance_claim_does.py`,
 `tests/test_a_report_says_only_what_its_claim_line_holds.py`,
+`tests/test_a_reverse_that_would_drop_a_recorded_claims_file_is_refused.py`,
 `tests/test_a_claims_keyring_is_read_by_the_claims_app_alone.py` and
 `tests/test_the_claims_files_table_comes_back_after_a_restore.py`.
 
@@ -26,6 +27,11 @@ deployment with recorded versions cannot be deleted, so its history outlives its
 
 A row is bounded by the format: at most 1 MiB of canonical bytes, and the envelope that
 carries them, which is at most about 1.4 MiB because it spells the same bytes in base64.
+
+A reverse of the app's first migration drops the table. While one version is recorded,
+`migrate` refuses any plan that holds that step, before anything is unapplied, whether the
+app is named or goes back with the `assurance` migration it depends on. With no version
+recorded the reverse is allowed.
 
 ## 2. What the record cannot check yet
 
