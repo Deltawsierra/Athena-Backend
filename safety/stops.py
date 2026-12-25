@@ -695,6 +695,19 @@ NOT_STOPS = {
         "every bound deployment's current claims for a materiality review, one deployment per short transaction, "
         "judging none: legal records, append-only; it starts and stops nothing",
     },
+    # The assurance records (assurance.records.api): lists fixed before they are answered,
+    # and their answers. Read by any role, written by an admin. No stop reads, writes or
+    # waits for one (tests/test_no_stop_waits_on_an_assurance_record.py).
+    "deployment-fixed-lists": {
+        "GET": _READ,
+        "POST": "fixes the next version of one of a deployment's lists: an append-only record, checked first and "
+        "written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-fixed-list-answers": {
+        "GET": _READ,
+        "POST": "records an answer to one item of a fixed list: an append-only record, checked first and written by "
+        "one insert; it starts and stops nothing, and the release decision does not read it",
+    },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).

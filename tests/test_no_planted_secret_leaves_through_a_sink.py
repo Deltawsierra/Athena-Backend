@@ -1406,6 +1406,34 @@ class World:
                       "notes": f"per the DPA {CANARY['tenant.evidence']}"},
                 format="json",
             ).status_code
+        # The assurance records (assurance.records): a list fixed and answered on evidence
+        # that carries a canary, through the API; read_everything reads both routes. The
+        # words are this file's: the code holds none yet.
+        from unittest import mock
+
+        from assurance.models import Evidence, Finding
+        from assurance.records import fixed_lists
+
+        words = {fixed_lists.CHECKLIST: fixed_lists.Template("v1", ({"id": "logs", "text": "The logs are kept."},))}
+        lists = f"/api/assurance/deployments/{self.deployment.uuid}/fixed-lists/"
+        with mock.patch.dict(fixed_lists.TEMPLATES, words):
+            fixed = self.call(
+                docs, "api.answers", admin, "post", lists, "deployment-fixed-lists",
+                data={"purpose": "checklist", "key": "release", "template_version": "v1"}, format="json",
+            )
+        signals["fixed_list"] = fixed.status_code
+        rests_on = Evidence.objects.create(
+            finding=Finding.objects.create(
+                deployment=self.deployment, fingerprint="canary-list", finding_type="x", title="x", severity="low"),
+            classification="technically_verified", summary=f"read under {CANARY['tenant.evidence']}",
+        )
+        if fixed.status_code == 201:
+            signals["fixed_list_answer"] = self.call(
+                docs, "api.answers", admin, "post", f"{lists}{fixed.json()['list']['uuid']}/answers/",
+                "deployment-fixed-list-answers",
+                data={"item": "logs", "answer": "yes", "evidence": [{"kind": "evidence", "ref": str(rests_on.uuid)}]},
+                format="json",
+            ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2016,6 +2044,9 @@ ROUTES.update(
         "deployment-legal-obligations": _READ,
         "deployment-legal-obligation": _READ,
         "deployment-legal-obligation-supersede": _READ,
+        # The assurance records: a deployment's lists read and fixed, and one's answers.
+        "deployment-fixed-lists": _READ,
+        "deployment-fixed-list-answers": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2098,6 +2129,14 @@ def _readable_urls(world):
 
                 keys = sorted(set(CustomerParameterSet.objects.values_list("set_key", flat=True))) or ["canary-set"]
                 options = [{**o, "set_key": key} for o in options for key in keys[:2]]
+            if name == "deployment-fixed-list-answers":
+                from assurance.records.models import FixedList
+
+                options = [
+                    {**o, "fixed_list": str(row.uuid)}
+                    for o in options
+                    for row in FixedList.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
             if name == "deployment-legal-obligation":
                 options = [
                     {**o, "obligation": str(obligation.uuid)}
@@ -2554,6 +2593,7 @@ def test_every_path_ran(observed):
     assert s["route_raises"]["raised"] == 500 and s["route_raises"]["missing"] == 404, s["route_raises"]
     assert s["records"]["claims"] > 0 and s["records"]["provider"] == 201, s["records"]
     assert (s["records"]["legal_obligation"], s["records"]["legal_supersede"]) == (201, 201), s["records"]
+    assert (s["records"]["fixed_list"], s["records"]["fixed_list_answer"]) == (201, 201), s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

@@ -193,6 +193,8 @@ ROUTES = {
     "deployment-legal-obligations": {"GET": _R, "POST": _E},
     "deployment-legal-obligation": {"GET": _R},
     "deployment-legal-obligation-supersede": {"POST": _E},
+    "deployment-fixed-lists": {"GET": _R, "POST": _E},
+    "deployment-fixed-list-answers": {"GET": _R, "POST": _E},
     "claims-file-versions": {"POST": _E},
     "claims-file-version": {"GET": _R},
     "claims-file-current": {"GET": _R},

@@ -103,6 +103,8 @@ from assurance.models import (
 )
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
+from assurance.records import fixed_lists
+from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -137,6 +139,8 @@ APPEND_ONLY = {
     IncidentScopeRevision: IncidentScopeRewriteRefused,
     RecoveryReceipt: RecoveryReceiptRewriteRefused,
     ClaimsFileVersion: ClaimsFileRewriteRefused,
+    FixedList: AssuranceRecordRewriteRefused,
+    ListAnswer: AssuranceRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -235,6 +239,9 @@ class World:
         # asset and this evidence, resolved here once so that its build reads nothing.
         self.scoped = {n: self._finding(f"fp-scoped-{n}") for n in range(1, 10)}
         self.scope = self._scope(self.finding, self.asset)
+        # A list for the answers built, so that their build reads nothing.
+        self.fixed_list = _fixed_list(self, 900)
+        self.fixed_list.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         self.rows = {}
@@ -296,6 +303,10 @@ class World:
             return self._finding(f"fp-{n}")
         if model is Asset:
             return Asset.objects.create(deployment=self.dep, kind=Asset.Kind.MCP_SERVER, name=f"a{n}", identifier=f"a{n}")
+        if model is FixedList:
+            row = _fixed_list(self, 1000 + n)
+            row.save()
+            return row
         if model is econ.FinancialSource:
             return _source(source_key=f"source-{n}")
         if model is econ.FinancialScenario:
@@ -410,6 +421,20 @@ def _scope_revision(w, n, finding=None, scope=None):
     )
 
 
+def _fixed_list(w, n):
+    return FixedList(
+        deployment=w.dep, purpose=fixed_lists.CHECKLIST, key=f"list-{n}", version=1, template_version="v1",
+        items=[{"id": "logs", "text": "The logs are kept."}], content_digest="sha256:" + f"{n:064x}", fixed_by_ref="user:1",
+    )
+
+
+def _list_answer(w, n):
+    return ListAnswer(
+        list=w.fixed_list, item_id="logs", answer="yes", answered_by_ref=f"user:{n}",
+        evidence=[{"kind": "evidence", "ref": "00000000-0000-4000-8000-000000000000"}],
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -431,6 +456,8 @@ RECORDS = {
     # without an acceptance.
     RecoveryRecord: (_recovery_record, "accepted_until", NOW + timedelta(days=1)),
     IncidentScopeRevision: (_scope_revision, "reason", "nothing else was in scope"),
+    FixedList: (_fixed_list, "items", [{"id": "logs", "text": "No log is needed."}]),
+    ListAnswer: (_list_answer, "answer", "no"),
 }
 
 ECONOMICS_ROWS = (
@@ -745,6 +772,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             theirs = world._finding("fp-scoped-elsewhere", deployment=world.other)
             asset = Asset.objects.create(deployment=world.other, kind=Asset.Kind.MCP_SERVER, name="crm", identifier="s")
             row = _scope_revision(world, 6, theirs, world._scope(theirs, asset))
+        elif model is ListAnswer:
+            row.list = _fixed_list(world, 901)
+            row.list.deployment = world.other
+            row.list.save()
         elif hasattr(row, "deployment_id"):
             row.deployment = world.other
         if model is ToolContract:
@@ -756,6 +787,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RepairVerification] = world.rows[RepairVerification].pk
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
+    gone[ListAnswer] = world.rows[ListAnswer].pk
     assert set(gone) >= set(RECORDS) - {RoleGrant}
 
     world.dep.delete()

@@ -1010,6 +1010,54 @@ assurance policy pins the table's order of the classes, so a change to that orde
 moves the policy pin. The order is the one this service kept before, so the pin
 did not move.
 
+## Assurance records: lists fixed before they are answered
+
+Some of what an assessment rests on is not a finding: a checklist, what must follow an
+incident, the criteria a run is judged by. Each is a list whose items are fixed before any
+is answered (`assurance/records/`). A list is versioned and append-only: a change is its
+next version, which is answered from nothing, and the version before it keeps its answers.
+
+- `GET /api/assurance/deployments/<uuid>/fixed-lists/`: the deployment's lists, every
+  version, the newest first, 20 to a page (`?offset=`, and `?purpose=` and `?key=` to
+  narrow it). Each has `in_force` and its `reading`: the counts `yes`, `no` and
+  `not_checked`, every item by name with the records its answer rests on, and `release`,
+  the core's word for it. `templates` holds the words of each kind of list that has them.
+- `POST` on the same route fixes the next version (201). The body is `purpose`, `key`,
+  `template_version`, and for a `fraud_follow_through` list the incident's `finding`;
+  after version 1 it is also `supersedes`, the `content_digest` of the version in force.
+- `GET .../fixed-lists/<list uuid>/answers/`: one version's reading, and every answer
+  recorded to it, the newest first.
+- `POST` on the same route records an answer (201): `item`, `answer` (`yes`, `no` or
+  `not_checked`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`. A kind is
+  `evidence`, `finding`, `unknown`, `chain_outcome` or `effect_receipt`, and each must be a
+  record of this deployment that stands now; another deployment's is refused as one that
+  does not exist. A `not_checked` names the record that says why.
+
+| What is on record | `release` |
+|---|---|
+| no answer | `NOT_RUN` |
+| any `no` | `FAIL` |
+| no `no`, and any item not checked or not answered | `AUDIT_INCOMPLETE` |
+| every item `yes` | `PASS` |
+
+An item nobody answered reads `not_checked` and says that no answer is recorded. An answer
+that names a record which no longer stands reads `not_checked`, beside what was answered. A
+list whose row is not as it was fixed is unreadable: its counts are `null`, never 0, and it
+is never `PASS`. These are machine words; show a person the counts.
+
+The words of the checklist and of the fraud follow-through are not set. Until they are, a
+list of either is refused (409 `template_not_set`), and `templates` says so.
+`acceptance_criteria` and `running_copies` lists cannot be fixed yet, and nobody types an
+answer to one. Every role that sees the deployment reads; only an admin writes. A refusal
+has a `code` and `"recorded": false`.
+
+Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
+waits for it. Each write is checked first and is then one insert, and a row's deployment
+key has no database constraint, so an insert takes no lock on the row a pause locks
+(`tests/test_no_stop_waits_on_an_assurance_record.py`; its PostgreSQL cases run where
+`ATHENA_TEST_POSTGRES_URL` names a server). A migration that would drop a recorded row is
+refused before it unapplies anything.
+
 ## Legal staleness and the legal-obligations routes
 
 A claim carries two axes: its technical `status`, and its `legal_status` against
