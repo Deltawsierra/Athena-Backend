@@ -401,6 +401,15 @@ with the stops. Commands past their window are passed over and marked expired,
 at most 200 per poll in one write that never waits for the database's write
 lock, and a write that fails never fails the poll.
 
+The audit trail (`GET /api/failsafe/audit/`, and `?command=<uuid>` for one command) is a
+list of what was done and by whom, the newest first, 200 rows to a page.
+`X-Failsafe-Total` says how many rows there are in all, `X-Failsafe-More` whether any are
+left, and `X-Failsafe-Next` carries the cursor for the next page. Each row keeps the name
+its person had when it was written, also when the account is renamed or removed later.
+*Deploy day (failsafe migration 0008).* Rows already on record get the name of their
+account where it still exists. For an account removed before that, the name is not known any
+more and the row says none.
+
 **A stop in force keeps being served. A stop now ends only by a signed start.**
 A pause, a stand-down or a terminate that was signed into force is *in force*
 from that moment (the same write that makes it ready says so, with when:

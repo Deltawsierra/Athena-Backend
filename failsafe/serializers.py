@@ -77,4 +77,4 @@ class FailsafeAuditEventSerializer(serializers.ModelSerializer):
         return str(obj.command.uuid) if obj.command_id else None
 
     def get_actor_username(self, obj):
-        return obj.actor.username if obj.actor_id else None
+        return obj.actor_name or None

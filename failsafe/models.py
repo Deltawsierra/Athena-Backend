@@ -317,6 +317,10 @@ class FailsafeAuditEvent(models.Model):
         blank=True,
         related_name="failsafe_audit_events",
     )
+    #: The person's username as it was when the row was written. The key above is let go when
+    #: the account is removed, and the name stays. "" for a row nobody made, and for one whose
+    #: account was removed before names were kept.
+    actor_name = models.CharField(max_length=150, blank=True, default="", editable=False)
     # Free-form context: the action/engine_id, the signer key_id, a rejection
     # reason, request metadata (ip, request_id) from RequestMetadataMiddleware.
     detail = models.JSONField(default=dict, blank=True)
