@@ -2668,7 +2668,8 @@ fails on any declaration it cannot read rather than passing over it.
 
 Neither loads Django, opens a file or a connection, or is on a stop path.
 
-No real file of any of these formats has been read with it yet: only files its tests make.
+Real lists printed by pip, npm and dpkg, and real CycloneDX and SPDX 2 bills, have been read
+with it. No real OSV file and no real rpm list has been read yet: only files its tests make.
 
 ## Where a secret cannot go
 

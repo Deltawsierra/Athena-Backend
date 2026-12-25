@@ -30,9 +30,9 @@ from assurance.advisories import lists, product_ids
 INDEX = "https://registry.npmjs.org/"
 
 
-def _row(product, version, name=None, basis="exact", version_basis="installed"):
+def _row(product, version, name=None, basis="exact", version_basis="installed", packages=()):
     name = product.rpartition("/")[2] if name is None else name
-    return lists.Component(product, basis, name, version, version_basis)
+    return lists.Component(product, basis, name, version, version_basis, packages)
 
 
 def _read(document, form, **more):
@@ -57,11 +57,18 @@ NPM = {
     "version": "9.9.9",
     "dependencies": {
         "orrery": _npm("orrery", "1.4.2", dependencies={"@tessel/loom": _npm("@tessel/loom", "0.3.0")}),
-        "sextant": _npm("sextant", "2.0.0", dependencies={"orrery": _npm("orrery", "1.4.2")}),
+        # What it already listed npm writes again without its address, and what is optional
+        # and was not installed it writes as nothing at all.
+        "sextant": _npm("sextant", "2.0.0", dependencies={"orrery": {"version": "1.4.2"}, "optional": {}}),
         "absent": {"required": "^1.0.0", "missing": True},
     },
 }
-DPKG = b"libtide6\t1.10.2-5+b1\tii \norrery\t2:3.0~rc1-1\tii \nleft-behind\t1.0\trc \n"
+DPKG = (
+    b"libtide6\t1.10.2-5+b1\ttide\t1.10.2-5\tii \n"
+    b"tide-tools\t2:9.0-1\ttide\t1.10.2-5\tii \n"
+    b"orrery\t2:3.0~rc1-1\torrery\t2:3.0~rc1-1\tii \n"
+    b"left-behind\t1.0\tleft-behind\t1.0\trc \n"
+)
 RPM = b"orrery\t0\t1.4.2\t7.nw9\nkelp\t2\t5.1\t1.nw9\ngpg-pubkey\t0\tabc\tdef\n"
 CYCLONE = {
     "bomFormat": "CycloneDX",
@@ -78,8 +85,12 @@ CYCLONE = {
 SPDX = {
     "spdxVersion": "SPDX-2.3",
     "creationInfo": {"created": "2026-12-20T08:00:00Z"},
+    "documentDescribes": ["SPDXRef-own"],
     "packages": [
-        {"name": "orrery", "versionInfo": "1.4.2", "externalRefs": [
+        {"name": "the-customers-own", "SPDXID": "SPDXRef-own", "versionInfo": "9.9.9", "externalRefs": [
+            {"referenceType": "purl", "referenceLocator": "pkg:npm/the-customers-own@9.9.9"},
+        ]},
+        {"name": "orrery", "SPDXID": "SPDXRef-1", "versionInfo": "1.4.2", "externalRefs": [
             {"referenceCategory": "SECURITY", "referenceType": "cpe23Type", "referenceLocator": "cpe:2.3:a:x"},
             {"referenceCategory": "PACKAGE-MANAGER", "referenceType": "purl", "referenceLocator": "pkg:npm/orrery@1.4.2"},
         ]},
@@ -94,9 +105,10 @@ ORDINARY = [
         _row("pkg:npm/orrery", "1.4.2"),
         _row("pkg:npm/%40tessel/loom", "0.3.0", "@tessel/loom"),
         _row("pkg:npm/sextant", "2.0.0"),
-    ], 1),
+    ], 2),
     ("dpkg", DPKG, {"distribution": "debian"}, None, [
-        _row("pkg:deb/debian/libtide6", "1.10.2-5+b1"), _row("pkg:deb/debian/orrery", "2:3.0~rc1-1"),
+        _row("pkg:deb/debian/tide", "1.10.2-5", packages=("libtide6 1.10.2-5+b1", "tide-tools 2:9.0-1")),
+        _row("pkg:deb/debian/orrery", "2:3.0~rc1-1", packages=("orrery 2:3.0~rc1-1",)),
     ], 1),
     ("rpm", RPM, {"distribution": "northwind"}, None, [
         _row("pkg:rpm/northwind/orrery", "1.4.2-7.nw9"), _row("pkg:rpm/northwind/kelp", "2:5.1-1.nw9"),
@@ -109,7 +121,7 @@ ORDINARY = [
     ("spdx", SPDX, {}, "2026-12-20T08:00:00.000000Z", [
         _row("pkg:npm/orrery", "1.4.2", version_basis="locked"),
         _row(OTHER, None, basis="guessed", version_basis="none"),
-    ], 0),
+    ], 1),
 ]
 
 
@@ -132,20 +144,75 @@ def test_every_format_has_an_ordinary_list_here():
     ("pip", [{"name": "orrery", "version": "1.0", "editable_project_location": "/srv/orrery"}], "guessed"),
     ("npm", {"dependencies": {"orrery": {"version": "1.0.0", "resolved": "file:../orrery"}}}, "guessed"),
     ("npm", {"dependencies": {"orrery": {"version": "1.0.0", "resolved": "git+ssh://git@h.example/o.git#a1"}}}, "guessed"),
-    ("npm", {"dependencies": {"orrery": _npm("another", "1.0.0")}}, "guessed"),
+    ("npm", {"dependencies": {"orrery": {"version": "1.0.0", "resolved": f"{INDEX}orrery"}}}, "guessed"),
     ("npm", {"dependencies": {"orrery": {"version": "1.0.0", "resolved": 7}}}, "guessed"),
     ("npm", {"dependencies": {"orrery": {"version": "1.0.0"}}}, "exact"),
     ("cyclonedx", {**CYCLONE, "components": [{"name": "orrery", "version": "1.0"}]}, "guessed"),
-], ids=["from a folder", "npm, a folder", "npm, a repository", "npm, another package", "npm, no address", "npm", "no address"])
+    ("cyclonedx", {**CYCLONE, "components": [
+        {"name": "orrery", "purl": "pkg:npm/orrery@1.0.0?vcs_url=git%2Bssh://git@h.example/o.git"}]}, "guessed"),
+    ("cyclonedx", {**CYCLONE, "components": [
+        {"name": "orrery", "purl": "pkg:cargo/orrery@1.0.0?download_url=file:///srv/orrery"}]}, "guessed"),
+    ("cyclonedx", {**CYCLONE, "components": [{"name": "orrery", "purl": "pkg:deb/x/orrery@1?arch=amd64"}]}, "exact"),
+], ids=["from a folder", "npm, a folder", "npm, a repository", "npm, half an address", "npm, no text", "npm, none given",
+        "no address", "a repository", "a download", "an architecture"])
 def test_a_package_that_may_not_be_the_index_s_is_guessed(form, document, basis):
     [found] = _read(document, form).components
     assert found.id_basis == basis
 
 
-def test_an_npm_entry_under_another_name_is_the_package_it_says_it_is():
-    entry = {"name": "orrery", **_npm("orrery", "1.0.0")}
-    [found] = _read({"dependencies": {"stars": entry}}, "npm").components
-    assert (found.product_id, found.id_basis) == ("pkg:npm/orrery", "exact")
+def test_an_npm_package_under_another_name_is_the_one_its_address_names():
+    """Two packages of one project ask for two versions, and one is installed under a name
+    of its own. The rows that repeat it carry that name and no address."""
+    tree = {"dependencies": {
+        "orrery-old": {"version": "1.0.0", "resolved": f"{INDEX}orrery/-/orrery-1.0.0.tgz"},
+        "loom-old": {"version": "0.1.0", "resolved": f"{INDEX}@tessel%2floom/-/loom-0.1.0.tgz"},
+        "sextant": _npm("sextant", dependencies={"orrery-old": {"version": "1.0.0"}}),
+    }}
+    read = _read(tree, "npm")
+    assert [(c.product_id, c.name, c.id_basis) for c in read.components] == [
+        ("pkg:npm/orrery", "orrery", "exact"),
+        ("pkg:npm/%40tessel/loom", "@tessel/loom", "exact"),
+        ("pkg:npm/sextant", "sextant", "exact"),
+    ]
+
+
+def test_a_repeated_row_never_makes_a_package_better_known_than_the_row_it_repeats():
+    tree = {"dependencies": {
+        "a": _npm("a", dependencies={"orrery": {"version": "1.0.0"}}),
+        "orrery": {"version": "1.0.0", "resolved": "git+ssh://git@h.example/o.git#a1"},
+    }}
+    [found] = [c for c in _read(tree, "npm").components if c.name == "orrery"]
+    assert found.id_basis == "guessed"
+
+
+def test_a_bill_is_of_its_subject_and_does_not_list_it_unless_everything_is_its_subject():
+    said = {"relationships": [
+        {"spdxElementId": "SPDXRef-DOCUMENT", "relationshipType": "DESCRIBES", "relatedSpdxElement": "SPDXRef-own"},
+        {"spdxElementId": "SPDXRef-own", "relationshipType": "CONTAINS", "relatedSpdxElement": "SPDXRef-1"},
+    ], "documentDescribes": ...}
+    document = {name: value for name, value in {**SPDX, **said}.items() if value is not ...}
+    assert _read(document, "spdx") == _read(SPDX, "spdx")
+    packages = [{"name": f"a{at}", "SPDXID": f"S{at}"} for at in range(3)]
+    every = _read({**SPDX, "packages": packages, "documentDescribes": ["S0", "S1", "S2"]}, "spdx")
+    assert len(every.components) == 3 and every.passed_over == 0
+
+
+def test_a_distribution_s_package_is_known_by_the_source_it_was_built_from():
+    """The installed package and its source have versions of their own, and an advisory of a
+    distribution speaks of the source."""
+    lines = b"".join(b"libtide-%d\t5:%d\ttide\t1.0-1\tii \n" % (at, at) for at in range(3))
+    [found] = _read(lines, "dpkg", distribution="ubuntu").components
+    assert (found.product_id, found.version) == ("pkg:deb/ubuntu/tide", "1.0-1")
+    assert found.packages == ("libtide-0 5:0", "libtide-1 5:1", "libtide-2 5:2")
+    assert _code(b"tide\t1.0-1\tii \n", "dpkg", distribution="ubuntu") == "not_readable", "without its source"
+
+
+def test_the_commands_a_customer_is_given_print_the_fields_that_are_read():
+    assert re.findall(r"\$\{([^}]*)\}", lists.DPKG_COMMAND) == [
+        "Package", "Version", "source:Package", "source:Version", "db:Status-Abbrev"]
+    assert re.findall(r"%\{([^}]*)\}", lists.RPM_COMMAND) == ["NAME", "EPOCHNUM", "VERSION", "RELEASE"]
+    for command in (lists.DPKG_COMMAND, lists.RPM_COMMAND):
+        assert "\n" not in command and command.count("\\t") + 1 == len(re.findall(r"\{", command))
 
 
 def test_one_product_at_one_version_is_one_component_known_as_well_as_its_best_row():
@@ -175,8 +242,9 @@ def test_the_version_beside_a_name_is_taken_before_the_one_inside_its_address():
 
 @pytest.mark.parametrize("form, document, more, places", [
     ("pip", [7, {"name": ""}, *PIP, {"name": "a\nb", "version": "1"}, {"name": "../x", "version": "1"}], {}, (1, 2, 5, 6)),
-    ("npm", {"dependencies": {"a": 7, "b": _npm("b"), "../c": _npm("c")}}, {}, (1, 3)),
-    ("dpkg", b"orrery\nkelp\t1.0\tii \na\tb\tc\td\nodd\t1.0\t??\n", {"distribution": "debian"}, (1, 3, 4)),
+    ("npm", {"dependencies": {"a": 7, "b": _npm("b"), "../c": {"version": "1.0.0"}, "d": _npm("../d")}}, {}, (1, 3, 4)),
+    ("dpkg", b"orrery\nkelp\t1.0\tkelp\t1.0\tii \na\tb\tc\td\te\tf\nodd\t1.0\todd\t1.0\t??\nx\t\tx\t1\tii \nx\t1\tx\t\tii \n",
+     {"distribution": "debian"}, (1, 3, 4, 5, 6)),
     ("rpm", b"orrery\t0\t1.0\t1\nkelp\t0\t\t1\nkelp\n", {"distribution": "northwind"}, (2, 3)),
     ("cyclonedx", {**CYCLONE, "components": [
         7, {"name": "ok"}, {"name": "x", "purl": "npm/x"}, {"name": "lib/x"}, {"version": "1"},
@@ -195,7 +263,7 @@ def test_every_unread_row_is_counted_and_the_first_places_are_named():
 
 
 def test_a_debian_package_that_is_unpacked_and_not_set_up_is_there():
-    read = _read(b"a\t1\tiU \nb\t1\tiF \nc\t1\tun \n", "dpkg", distribution="debian")
+    read = _read(b"a\t1\ta\t1\tiU \nb\t1\tb\t1\tiF \nc\t1\tc\t1\tun \n", "dpkg", distribution="debian")
     assert [c.name for c in read.components] == ["a", "b"] and read.passed_over == 1
 
 
@@ -251,7 +319,7 @@ def test_a_refusal_says_nothing_of_what_the_list_holds():
     (RPM, "rpm", {"distribution": "a/b"}, "distribution_needed"),
     (b"{", "pip", {}, "not_readable"),
     (b"\xff", "npm", {}, "not_readable"),
-    (b"\xff\t1\tii ", "dpkg", {"distribution": "debian"}, "not_readable"),
+    (b"\xff\t1\tx\t1\tii ", "dpkg", {"distribution": "debian"}, "not_readable"),
     (b'[{"name": "a", "name": "b", "version": "1"}]', "pip", {}, "not_readable"),
     (b"{}", "pip", {}, "not_readable"),
     (b"[]", "npm", {}, "not_readable"),
@@ -294,7 +362,7 @@ def test_a_list_at_a_bound_is_read_and_one_past_it_is_refused_whole(monkeypatch)
     assert _code(json.dumps(entries).encode(), "pip") == "too_many"
     monkeypatch.setattr(lists, "MAX_NODES", 4)
     for form, build in (
-        ("npm", lambda n: {"dependencies": {f"r{at}": _npm("orrery") | {"name": "orrery"} for at in range(n)}}),
+        ("npm", lambda n: {"dependencies": {f"r{at}": _npm("orrery") for at in range(n)}}),
         ("cyclonedx", lambda n: {**CYCLONE, "components": [{"name": "orrery"}] * n}),
     ):
         assert len(_read(build(4), form).components) == 1
@@ -305,7 +373,7 @@ def test_a_tree_as_deep_as_its_reader_goes_is_walked_without_a_call_for_each_lev
     depth = 400
     tree = _npm("leaf")
     for at in range(depth):
-        tree = _npm(f"n{at}", dependencies={f"x{at}": tree | {"name": f"x{at}"}})
+        tree = _npm(f"n{at}", dependencies={f"x{at}": tree})
     assert len(_read({"dependencies": {"root": tree}}, "npm").components) == depth + 1
     deep = {"name": "leaf"}
     for at in range(depth):
@@ -331,19 +399,19 @@ def test_anything_shaped_like_a_list_is_read_or_refused_and_raises_nothing_else(
 
 
 @pytest.mark.parametrize("address, read", [
-    ("pkg:pypi/Orrery_Core@1.4.2", ("pkg:pypi/orrery-core", "1.4.2")),
-    ("pkg:npm/@tessel/loom@0.3.0", ("pkg:npm/%40tessel/loom", "0.3.0")),
-    ("pkg:npm/%40tessel/loom", ("pkg:npm/%40tessel/loom", None)),
-    ("PKG:NPM/orrery@1.0.0", ("pkg:npm/orrery", "1.0.0")),
-    ("pkg:golang/example.org/kelp/v2@v2.6.4", ("pkg:golang/example.org/kelp/v2", "v2.6.4")),
-    ("pkg:deb/debian/libtide%2B%2B6@1.0?arch=amd64", ("pkg:deb/debian/libtide++6", "1.0")),
+    ("pkg:pypi/Orrery_Core@1.4.2", ("pkg:pypi/orrery-core", "1.4.2", True)),
+    ("pkg:npm/@tessel/loom@0.3.0", ("pkg:npm/%40tessel/loom", "0.3.0", True)),
+    ("pkg:npm/%40tessel/loom", ("pkg:npm/%40tessel/loom", None, True)),
+    ("PKG:NPM/orrery@1.0.0", ("pkg:npm/orrery", "1.0.0", True)),
+    ("pkg:golang/example.org/kelp/v2@v2.6.4", ("pkg:golang/example.org/kelp/v2", "v2.6.4", True)),
+    ("pkg:deb/debian/libtide%2B%2B6@1.0?arch=amd64", ("pkg:deb/debian/libtide++6", "1.0", True)),
     ("pkg:npm/../x@1", None),
     ("pkg:npm/%2e%2e/x@1", None),
     ("pkg:npm", None),
     ("npm/orrery", None),
     ("pkg:deb/%2e%2e/x@1", None),
     ("pkg:npm/" + "x" * 3_000, None),
-    ("pkg:npm/orrery@1.0.0?download_url=" + "x" * 3_000, ("pkg:npm/orrery", "1.0.0")),
+    ("pkg:npm/orrery@1.0.0?download_url=" + "x" * 3_000, ("pkg:npm/orrery", "1.0.0", False)),
     (7, None),
 ])
 def test_two_spellings_of_one_address_are_one_product(address, read):
@@ -392,13 +460,15 @@ def _refusing(raw, form):
 COSTS = {
     "pip": lambda n: _reading([{"name": f"a{at}", "version": "1"} for at in range(n)], "pip"),
     "npm, side by side": lambda n: _reading({"dependencies": {f"a{at}": _npm(f"a{at}") for at in range(n)}}, "npm"),
-    "dpkg": lambda n: _reading(b"".join(b"a%d\t1\tii \n" % at for at in range(n)), "dpkg", distribution="debian"),
+    "dpkg": lambda n: _reading(b"".join(b"a%d\t1\ta%d\t1\tii \n" % (at, at) for at in range(n)), "dpkg", distribution="debian"),
+    "dpkg, one source": lambda n: _reading(
+        b"".join(b"a%d\t1\ta\t1\tii \n" % at for at in range(n)), "dpkg", distribution="debian"),
     "rpm": lambda n: _reading(b"".join(b"a%d\t0\t1\t1\n" % at for at in range(n)), "rpm", distribution="northwind"),
     "cyclonedx": lambda n: _reading({**CYCLONE, "components": [{"name": f"a{at}"} for at in range(n)]}, "cyclonedx"),
     "spdx": lambda n: _reading({**SPDX, "packages": [{"name": f"a{at}"} for at in range(n)]}, "spdx"),
     "references of one package": lambda n: _reading(
         {**SPDX, "packages": [{"name": "a", "externalRefs": [{"referenceType": "x"}] * n}]}, "spdx"),
-    "one long line": lambda n: _reading(b"a\t1\tii \n" + b"x\t" * (10 * n), "dpkg", distribution="debian"),
+    "one long line": lambda n: _reading(b"a\t1\ta\t1\tii \n" + b"x\t" * (10 * n), "dpkg", distribution="debian"),
     "nesting": lambda n: _refusing(b"[" * (100 * n), "npm"),
 }
 
