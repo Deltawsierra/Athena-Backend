@@ -492,7 +492,7 @@ def test_a_failed_mailing_quoting_the_target_shows_no_key(world, monkeypatch):
     ))
     assert [payload["target"] for payload in _engine_payloads(engine, "/api/scan")] == [target]
     scan = PentestScan.objects.get(uuid=launched.json()["scan_id"])
-    assert scan.error_message.startswith("Email failed: the relay refused"), scan.error_message
+    assert scan.error_message.startswith("Email failed: the report could not be mailed (RuntimeError)"), scan.error_message
     _assert_shown_nowhere({"api.launch": launched.content, **_shown_sites(world, scan), **_everything_else(world)}, keys)
 
 
