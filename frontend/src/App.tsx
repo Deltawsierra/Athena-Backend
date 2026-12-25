@@ -6,19 +6,18 @@ import { Toaster } from "@/components/ui/toaster";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, useAuth } from "@/lib/auth";
 import { DashboardHeader } from "@/components/dashboard-header";
-import { NewsTicker } from "@/components/news-ticker";
 import { AnimatedBackground } from "@/components/animated-background";
 import { ErrorBoundary } from "@/components/error-boundary";
-import Dashboard from "@/pages/dashboard";
-import AttackPaths from "@/pages/attack-paths";
-import Investigations from "@/pages/investigations";
 import Pentest from "@/pages/pentest";
+import LogAnalysis from "@/pages/log-analysis";
 import CVEClassifier from "@/pages/cve-classifier";
 import MissionView from "@/pages/mission-view";
 import GNSSDrone from "@/pages/gnss-drone";
 import Compliance from "@/pages/compliance";
 import Login from "@/pages/login";
+import Retired from "@/pages/retired";
 import NotFound from "@/pages/not-found";
+import { RETIRED } from "@/lib/views";
 
 function ProtectedRoute({ component: Component }: { component: () => JSX.Element }) {
   const { isAuthenticated, isLoading } = useAuth();
@@ -49,14 +48,15 @@ function Router() {
   return (
     <Switch>
       <Route path="/login" component={Login} />
-      <Route path="/">{() => <ProtectedRoute component={Dashboard} />}</Route>
-      <Route path="/attack-paths">{() => <ProtectedRoute component={AttackPaths} />}</Route>
       <Route path="/pentest">{() => <ProtectedRoute component={Pentest} />}</Route>
-      <Route path="/investigations">{() => <ProtectedRoute component={Investigations} />}</Route>
+      <Route path="/log-analysis">{() => <ProtectedRoute component={LogAnalysis} />}</Route>
       <Route path="/cve-classifier">{() => <ProtectedRoute component={CVEClassifier} />}</Route>
       <Route path="/mission-view">{() => <ProtectedRoute component={MissionView} />}</Route>
       <Route path="/gnss-drone">{() => <ProtectedRoute component={GNSSDrone} />}</Route>
       <Route path="/compliance">{() => <ProtectedRoute component={Compliance} />}</Route>
+      {Object.keys(RETIRED).map((path) => (
+        <Route key={path} path={path}>{() => <ProtectedRoute component={Retired} />}</Route>
+      ))}
       <Route component={NotFound} />
     </Switch>
   );
@@ -76,7 +76,6 @@ function AuthenticatedLayout() {
         {showChrome && (
           <ErrorBoundary resetKey={location}>
             <DashboardHeader />
-            <NewsTicker />
           </ErrorBoundary>
         )}
         <main className="flex-1">

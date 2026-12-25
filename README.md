@@ -493,7 +493,7 @@ over 1 MiB is refused 413 by its size, and the read is bounded at one byte past 
 cap whatever size the file says; a file of a type that is not a log's (image, PDF,
 archive) or whose first 8 KiB holds a NUL byte (a UTF-16 file, a binary) is refused
 415. A browser sends a `.log` file as `application/octet-stream` and `text/*` is
-accepted, so the Investigations page's file input is unchanged. A refused file is not
+accepted, so the Log Analysis page's file input is unchanged. A refused file is not
 sent to the engine, not recorded, and not quoted in the answer or the log. Django
 still receives and parses a multipart body before the view runs (above its in-memory
 upload limit that goes to a temporary file, not to memory); a web server in front that
@@ -2395,7 +2395,7 @@ overrides only the database, mail and throttling. The engine contract tests in
 
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
 `refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts`,
-`page-data.test.ts` and `measured.test.ts`, all in `frontend/src/lib/`.
+`measured.test.ts` and `views.test.ts`, all in `frontend/src/lib/`.
 
 ### SPINE's query paths: the golden output and the database-size guard
 

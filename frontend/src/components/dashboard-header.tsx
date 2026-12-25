@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { useState, useCallback } from "react";
-import { LayoutDashboard, FileText, Shield, UserCog, LogOut, Bell, AlertTriangle, CheckCircle2, Target, Satellite, ClipboardCheck } from "lucide-react";
+import { FileText, Shield, LogOut, Bell, AlertTriangle, CheckCircle2, Target, Satellite, ClipboardCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "./theme-toggle";
@@ -15,12 +15,13 @@ import {
 } from "@/components/ui/navigation-menu";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/lib/auth";
+import { HOME } from "@/lib/views";
 import mythosLogo from "@/assets/mythos-icon-color_1771007289183.png";
 
 interface NavDropdownItem {
   label: string;
   href: string;
-  icon: typeof LayoutDashboard;
+  icon: typeof Shield;
   description: string;
 }
 
@@ -34,13 +35,12 @@ const navGroups: NavGroup[] = [
     groupLabel: "Intelligence",
     items: [
       { label: "Mission View", href: "/mission-view", icon: Target, description: "Executive risk heatmaps and ROI analysis" },
-      { label: "Investigations", href: "/investigations", icon: UserCog, description: "AI-assisted threat case management" },
+      { label: "Log Analysis", href: "/log-analysis", icon: FileText, description: "What the engine finds in a log you give it" },
     ],
   },
   {
     groupLabel: "Attack Surface",
     items: [
-      { label: "Attack Paths", href: "/attack-paths", icon: FileText, description: "Visualize attack vectors and exploitation chains" },
       { label: "Pentest", href: "/pentest", icon: Shield, description: "Penetration testing and scan management" },
       { label: "CVE Classifier", href: "/cve-classifier", icon: Shield, description: "CVSS scoring and vulnerability classification" },
     ],
@@ -90,7 +90,6 @@ const roleBadgeColors: Record<string, string> = {
 export function DashboardHeader() {
   const [location, setLocation] = useLocation();
   const [unreadCount, setUnreadCount] = useState(notifications.filter(n => n.unread).length);
-  const isDashboardActive = location === "/";
   const { user, logout } = useAuth();
 
   const navigate = useCallback((href: string) => {
@@ -110,7 +109,7 @@ export function DashboardHeader() {
     <header className="sticky top-0 z-50 w-full bg-card dark:bg-[rgba(2,8,25,0.95)] border-b dark:border-b-[rgba(0,230,255,0.25)] dark:shadow-[0_2px_20px_rgba(0,230,255,0.08)]" data-testid="dashboard-header">
       <div className="flex items-center justify-between gap-4 px-4 py-2">
         <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2" data-testid="link-home">
+          <Link href={HOME} className="flex items-center gap-2" data-testid="link-home">
             <img src={mythosLogo} alt="Mythos AI" className="h-8 w-8 rounded-md" />
             <span className="text-lg font-semibold tracking-tight dark:neon-text">
               Athena <span className="text-primary">AI</span>
@@ -120,20 +119,6 @@ export function DashboardHeader() {
           <nav className="hidden md:flex items-center gap-1">
             <NavigationMenu>
               <NavigationMenuList>
-                <NavigationMenuItem>
-                  <Link href="/">
-                    <Button
-                      variant={isDashboardActive ? "secondary" : "ghost"}
-                      size="sm"
-                      className={`gap-1.5 text-xs font-medium ${isDashboardActive ? "text-primary" : ""}`}
-                      data-testid="nav-dashboard"
-                    >
-                      <LayoutDashboard className="h-3.5 w-3.5" />
-                      Dashboard
-                    </Button>
-                  </Link>
-                </NavigationMenuItem>
-
                 {navGroups.map((group) => {
                   const groupActive = isGroupActive(group, location);
                   return (

@@ -2,6 +2,7 @@ import { useState, useEffect, type FormEvent } from "react";
 import { useLocation } from "wouter";
 import { Shield, Loader2, Eye, EyeOff } from "lucide-react";
 import { useAuth } from "@/lib/auth";
+import { HOME } from "@/lib/views";
 import { Button } from "@/components/ui/button";
 import { AnimatedBackground } from "@/components/animated-background";
 
@@ -16,7 +17,7 @@ export default function LoginPage() {
 
   useEffect(() => {
     if (!isLoading && isAuthenticated) {
-      setLocation("/");
+      setLocation(HOME);
     }
   }, [isAuthenticated, isLoading, setLocation]);
 
@@ -26,7 +27,7 @@ export default function LoginPage() {
     setIsPending(true);
     try {
       await login(username, password);
-      setLocation("/");
+      setLocation(HOME);
     } catch (err: unknown) {
       const isNetworkError = err instanceof TypeError;
       setError(
@@ -44,7 +45,7 @@ export default function LoginPage() {
   function handleDemoLogin() {
     setError("");
     loginDemo();
-    setLocation("/");
+    setLocation(HOME);
   }
 
   if (isLoading) {
