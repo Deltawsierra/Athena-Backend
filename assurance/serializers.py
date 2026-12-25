@@ -30,6 +30,7 @@ from .models import (
     Deployment,
     Evidence,
     Finding,
+    FindingStatusChange,
     Provider,
     ProviderAssertion,
     RemediationEvent,
@@ -127,6 +128,15 @@ class RetestCheckSerializer(serializers.ModelSerializer):
             "collected_at",
             "collected_by",
         ]
+        read_only_fields = fields
+
+
+class FindingStatusChangeSerializer(serializers.ModelSerializer):
+    """One recorded move of a finding's status (:mod:`assurance.finding_history`)."""
+
+    class Meta:
+        model = FindingStatusChange
+        fields = ["uuid", "from_status", "to_status", "changed_by_ref", "rule", "changed_at"]
         read_only_fields = fields
 
 

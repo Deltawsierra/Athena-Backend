@@ -188,3 +188,66 @@ class MeasuredRun(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"{self.family} run {self.uuid}"
+
+
+class FindingBeginning(AssuranceRecord):
+    """What a named person states of one finding that no record here can: when the weakness
+    began, as a span with its evidence, and who found it first. Append-only: the latest
+    statement of a finding is the one read, and the ones before it are kept."""
+
+    KINDS = (("stated", "Stated"), ("exercise", "The start of an exercise"))
+    FOUND_FIRST_BY = (
+        ("us", "Us"), ("customer", "The customer"), ("somebody_else", "Somebody else"), ("not_known", "Not known"))
+
+    deployment = deployment_key()
+    #: The finding, by its uuid.
+    finding_ref = models.CharField(max_length=36)
+    #: "" for a statement that says only who found it first.
+    kind = models.CharField(max_length=16, choices=KINDS, blank=True, default="")
+    earliest_at = models.DateTimeField(null=True, blank=True)
+    latest_at = models.DateTimeField(null=True, blank=True)
+    found_first_by = models.CharField(max_length=16, choices=FOUND_FIRST_BY)
+    #: ``[{"kind": ..., "ref": ...}, ...]``; empty only where no beginning is stated.
+    evidence = models.JSONField()
+    stated_at = models.DateTimeField(default=timezone.now)
+    stated_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "finding_ref"], name="finding_beginning_finding")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind="", earliest_at__isnull=True, latest_at__isnull=True)
+                | (~Q(kind="") & Q(earliest_at__isnull=False, latest_at__isnull=False)),
+                name="finding_beginning_is_a_whole_span",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"beginning of {self.finding_ref}"
+
+
+class PairedRun(AssuranceRecord):
+    """One fixed list of cases, each run on the version before a change and on the version
+    after it (``inputs``, ``mythos.paired-run/v1``). What it shows is made from the inputs on
+    every read and never stored, so no figure is typed. ``basis`` is ``simulated`` for a run
+    in a lab and ``reported`` for any other: nobody signs one."""
+
+    BASES = (("reported", "Reported"), ("simulated", "Simulated"))
+
+    deployment = deployment_key()
+    case_set = models.CharField(max_length=64)
+    inputs = models.JSONField()
+    inputs_digest = models.CharField(max_length=71)
+    basis = models.CharField(max_length=16, choices=BASES)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "inputs_digest"], name="uq_paired_run_inputs"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.case_set} before and after"

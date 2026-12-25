@@ -86,6 +86,8 @@ from assurance.models import (
     EffectReconciliationRewriteRefused,
     Evidence,
     Finding,
+    FindingStatusChange,
+    FindingStatusChangeRewriteRefused,
     IdentityEvidence,
     IdentityEvidenceRewriteRefused,
     IncidentScopeRevision,
@@ -104,10 +106,18 @@ from assurance.models import (
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.records import fixed_lists, run_inputs, runs
-from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun
+from assurance.records.models import (
+    AssuranceRecordRewriteRefused,
+    FindingBeginning,
+    FixedList,
+    ListAnswer,
+    MeasuredRun,
+    PairedRun,
+)
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
+from tests import assurance_record_rows as record_rows
 from tests import repair_contracts
 from tests.test_an_observed_effect_proves_the_produces_hop import TOKEN
 from tests.test_economics_records import _fx, _index, _scenario, _source
@@ -142,6 +152,9 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    FindingBeginning: AssuranceRecordRewriteRefused,
+    PairedRun: AssuranceRecordRewriteRefused,
+    FindingStatusChange: FindingStatusChangeRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -173,6 +186,7 @@ GUARDED = {
     (ApprovalVersion, "declared_by"): "declared_approval_versions",
     (RepairContract, "finding"): "repair_contracts",
     (RepairVerification, "finding"): "repair_verifications",
+    (FindingStatusChange, "finding"): "status_changes",
     (AchillesScanResult, "deployment"): "achilles_scan_results",
     (AchillesScanRefusal, "deployment"): "achilles_scan_refusals",
     (econ.FinancialScenario, "supersedes"): "superseded_by",
@@ -452,6 +466,24 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _finding_beginning(w, n):
+    return FindingBeginning(
+        deployment=w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", found_first_by="customer", evidence=[],
+        stated_by_ref=f"user:{n}")
+
+
+def _paired_run(w, n):
+    inputs = record_rows.pairs(w.dep, f"run-{n}", [record_rows.case("one", "ordinary", (1, 1), (1, 0))])
+    return PairedRun(
+        deployment=w.dep, case_set="ordinary-requests", inputs=inputs, inputs_digest=runs.digest(inputs),
+        basis="reported", recorded_by_ref=f"user:{n}")
+
+
+def _status_change(w, n):
+    return FindingStatusChange(
+        finding=w.finding, from_status="open", to_status="false_positive", changed_by_ref=f"user:{n}")
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -477,6 +509,9 @@ RECORDS = {
     ListAnswer: (_list_answer, "answer", "no"),
     # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
     MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
+    FindingBeginning: (_finding_beginning, "found_first_by", "us"),
+    PairedRun: (_paired_run, "recorded_by_ref", "user:99"),
+    FindingStatusChange: (_status_change, "to_status", "open"),
 }
 
 ECONOMICS_ROWS = (
@@ -797,6 +832,8 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             row.list.save()
         elif model is MeasuredRun:
             row = _measured_run(world, 6, world.other)
+        elif model is FindingStatusChange:
+            row.finding = world._finding("fp-moved-elsewhere", deployment=world.other)
         elif hasattr(row, "deployment_id"):
             row.deployment = world.other
         if model is ToolContract:
@@ -809,6 +846,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     gone[ListAnswer] = world.rows[ListAnswer].pk
+    gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
     assert set(gone) >= set(RECORDS) - {RoleGrant}
 
     world.dep.delete()

@@ -1448,6 +1448,27 @@ class World:
             }},
             format="json",
         ).status_code
+        # When a person says a finding's weakness began, and a list run on two versions whose
+        # change carries a canary; read_everything reads both, and the measures made of them.
+        signals["finding_beginning"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/finding-beginnings/",
+            "deployment-finding-beginnings",
+            data={"finding": str(rests_on.finding.uuid), "found_first_by": "customer"}, format="json",
+        ).status_code
+        signals["paired_run"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/paired-runs/",
+            "deployment-paired-runs",
+            data={"inputs": {
+                "schema": "mythos.paired-run/v1", "deployment": str(self.deployment.uuid), "run": "canary-pairs",
+                "case_set": {"name": "ordinary-requests", "version": "1"}, "setting": "deployment",
+                "before": {"name": "build 1", "digest": "sha256:" + "a" * 64},
+                "after": {"name": "build 2", "digest": "sha256:" + "b" * 64},
+                "change": f"a rule {CANARY['tenant.evidence']}", "other_differences": [],
+                "cases": [{"id": "one", "kind": "ordinary", "used_for_the_change": False,
+                           "before": {"runs": 1, "alarms": 1}, "after": {"runs": 1, "alarms": 0}}],
+            }},
+            format="json",
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -1936,6 +1957,8 @@ ROUTES: dict[str, str] = {
     # -- the engine's detail, the target's login withheld -- and the finding's unchanged
     # closure standing; the list answers every check of the finding.
     "finding-retest-checks": _READ,
+    # Each recorded move of a finding's status: two words, an instant, and who by reference.
+    "finding-status-changes": _READ,
     "finding-retest-checks-collect": _READ,
     "finding-vendor-packet": "api.packs",
     "provider-assertion-detail": _READ,
@@ -2062,6 +2085,9 @@ ROUTES.update(
         "deployment-fixed-lists": _READ,
         "deployment-fixed-list-answers": _READ,
         "deployment-measured-runs": _READ,
+        "deployment-outcome-measures": _READ,
+        "deployment-finding-beginnings": _READ,
+        "deployment-paired-runs": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2610,6 +2636,7 @@ def test_every_path_ran(observed):
     assert (s["records"]["legal_obligation"], s["records"]["legal_supersede"]) == (201, 201), s["records"]
     assert (s["records"]["fixed_list"], s["records"]["fixed_list_answer"]) == (201, 201), s["records"]
     assert s["records"]["measured_run"] == 201, s["records"]
+    assert (s["records"]["finding_beginning"], s["records"]["paired_run"]) == (201, 201), s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

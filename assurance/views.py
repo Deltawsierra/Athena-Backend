@@ -106,6 +106,7 @@ from .models import (
     WorkflowChainOutcome,
 )
 from .chain_registry import ChainBirthRefused, register_birth, registry_posture
+from .finding_history import changed_by
 from ai_engine.services.cyberengine_client import CyberEngineClient, EngineError
 from idempotency.layer import idempotent
 
@@ -149,6 +150,7 @@ from .serializers import (
     DeclaredComponentSerializer,
     DeploymentSerializer,
     FindingSerializer,
+    FindingStatusChangeSerializer,
     ProviderAssertionSerializer,
     ProviderSerializer,
     RemediationEventSerializer,
@@ -3761,7 +3763,7 @@ class FindingViewSet(
         # refused by the save itself (assurance.retest_closure); the row is left as
         # it was and the caller is told which fixture class or pattern is missing.
         try:
-            with transaction.atomic():
+            with transaction.atomic(), changed_by(self.request.user):
                 finding = serializer.save()
                 _refresh_stored_decision(finding.deployment)
         except ClosureRefused as exc:
@@ -3858,6 +3860,18 @@ class FindingViewSet(
         if page is not None:
             return self.get_paginated_response(RetestCheckSerializer(page, many=True).data)
         return Response(RetestCheckSerializer(checks, many=True).data)
+
+    @action(detail=True, methods=["get"], url_path="status-changes")
+    def status_changes(self, request, uuid=None):
+        """Every recorded change of this finding's status (:mod:`assurance.finding_history`),
+        newest first, paginated as the API's lists are: from what, to what, when, and who or
+        which machine rule made it, each empty where the change did not say. A read, open to
+        whoever can see the finding. A change made before these were kept is not here."""
+        changes = self.get_object().status_changes.order_by("-id")
+        page = self.paginate_queryset(changes)
+        if page is not None:
+            return self.get_paginated_response(FindingStatusChangeSerializer(page, many=True).data)
+        return Response(FindingStatusChangeSerializer(changes, many=True).data)
 
     @action(
         detail=True,

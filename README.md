@@ -1141,6 +1141,51 @@ engine signs one yet. A run a stop ended is recorded too, and must count the cas
 not reach as unknown, so it reads `INCOMPLETE`. A correction is a new row, from whoever
 measured the run, of the same family, setting and criteria; both rows stay.
 
+### Time to find, time to answer, and wrong alarms
+
+`GET /api/assurance/deployments/<uuid>/outcome-measures/` reads three measures from what is
+recorded, for the findings first recorded from the day `?from=` up to, and not on, the day
+`?to=` (the last 90 days where neither is named, 366 at most). Every role that sees the
+deployment reads them. Every figure has its count, and what was not measured reads
+`not known`, never 0.
+
+- **Time to find** ends when this service first recorded the finding. When a weakness began
+  is in no record, so there are three beginnings, each with its own figure: the last full
+  scan of the same target that did not report it (with the time between the two scans beside
+  it, since scanning more often shortens it by itself), a beginning a person stated, and the
+  start of an exercise. Every other finding is counted in `beginning_not_known`. That scan
+  ran every check it could, and it may still have missed the place: it does not say that the
+  weakness began in between.
+- **Time to answer** begins there and has three ends, never averaged into one: `answered`
+  (the first step a person took), `held_back` (a person marked it contained) and
+  `not_seen_on_retest`, which is an absence on a retest that looked and never a fix. At 1, 7
+  and 30 days only findings that are old enough are judged. One not answered by then counts
+  against the figure. One too new is counted in `too_new_to_judge`.
+- **Wrong alarms**: of the findings a named person has decided, how many were called a false
+  positive, with the undecided beside it. `before_and_after` is the newest list of cases run
+  on two versions (below), or null.
+
+A share has an interval from 20 cases on. Every end of it holds at 95 percent, so the two
+together are a 90 percent interval.
+
+Three records feed them, each append-only:
+
+- Every change of a finding's status: from what, to what, when, and who or which machine
+  rule made it. `GET /api/assurance/findings/<uuid>/status-changes/`. One made before these
+  were kept is counted as not recorded, and given to nobody.
+- `POST /api/assurance/deployments/<uuid>/finding-beginnings/` (an admin): `finding`,
+  `found_first_by` (`us`, `customer`, `somebody_else`, `not_known`), and where a beginning is
+  stated `kind` (`stated` or `exercise`), `earliest_at`, `latest_at` and its `evidence`. The
+  latest statement of a finding is the one read.
+- `POST /api/assurance/deployments/<uuid>/paired-runs/` (an admin): one list of cases, each
+  run on the version before a change and the version after it
+  (`assurance/records/paired_inputs.py` names every field). "Fewer wrong alarms" is said only
+  where the cases that changed show it, which takes six of them all one way, and no fewer
+  attacks are caught. A case the people who made the change had used is shown apart.
+
+A live share of wrong alarms moves without any change of ours, since new alarms come from new
+places, so nothing here compares two windows.
+
 Acceptance criteria are written before the run they judge, by one admin, and agreed to by
 another. The same routes take them:
 

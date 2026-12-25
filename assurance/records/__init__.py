@@ -10,6 +10,11 @@ answered, and what a run measured.
 - :mod:`~assurance.records.run_inputs`: a run's counts, and the metric-set document they
   make. Pure.
 - :mod:`~assurance.records.runs`: a measured run recorded, signed or reported, and read.
+- :mod:`~assurance.records.outcome_measures`: what time to find, time to answer and wrong
+  alarms read as, and what a list of cases run on two versions shows. Pure.
+- :mod:`~assurance.records.paired_inputs`: such a list as it is posted. Pure.
+- :mod:`~assurance.records.outcomes`: the three read from a deployment's records, and a
+  finding's stated beginning and a list run on two versions recorded.
 - :mod:`~assurance.records.acceptance`: acceptance criteria, and what the runs made under
   them say of each. Pure.
 - :mod:`~assurance.records.gate`: criteria agreed to by another administrator, and read.

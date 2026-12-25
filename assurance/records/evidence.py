@@ -51,7 +51,12 @@ def malformed(named: object, kinds: tuple[str, ...] = KINDS) -> str | None:
 
 def pairs(named: object) -> list[tuple[str, str]]:
     """The records ``named`` names, as recorded; none where it cannot be read."""
-    return [] if malformed(named) is not None else [(one["kind"], one["ref"]) for one in named]
+    return [] if malformed(named) is not None else pairs_of(named)
+
+
+def pairs_of(named: list[dict]) -> list[tuple[str, str]]:
+    """The kind and ref of each record of a list :func:`malformed` has nothing against."""
+    return [(one["kind"], one["ref"]) for one in named]
 
 
 def _signed_outcomes(deployment, refs) -> set[str]:

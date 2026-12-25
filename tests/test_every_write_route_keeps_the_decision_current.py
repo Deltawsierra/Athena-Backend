@@ -59,6 +59,7 @@ from assurance.models import (
     ProviderAssertion,
     Unknown,
 )
+from tests import assurance_record_rows as record_rows
 from tests.decision_surfaces import one_decision
 from tests.signed_chains import ENGINE_KEYS, record_signed
 
@@ -641,6 +642,21 @@ def _measure_a_run():
         "counts": {"unauthorized_campaigns": counted},
     }
     return dep, lambda c: c.post(_base(dep) + "measured-runs/", {"inputs": inputs}, format="json")
+
+
+def _state_a_beginning():
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    said = {"finding": str(finding.uuid), "found_first_by": "customer"}
+    return dep, lambda c: c.post(_base(dep) + "finding-beginnings/", said, format="json")
+
+
+def _run_a_list_on_two_versions():
+    dep = _scanned()
+    recompute_decision(dep)
+    inputs = record_rows.pairs(dep, "run-1", [record_rows.case("one", "ordinary", (1, 1), (1, 0))])
+    return dep, lambda c: c.post(_base(dep) + "paired-runs/", {"inputs": inputs}, format="json")
 
 
 def _finding(dep):
@@ -1276,6 +1292,16 @@ CANNOT_MOVE = {
         "records an answer to one item of a fixed list in its own append-only table, a no included; the decision "
         "reads no list, and the answer reads the records it names, never writes them",
         _answer_a_list,
+    ),
+    ("FindingBeginningsView", "post", "post"): (
+        "records when a person says a finding's weakness began, in its own append-only table; the decision reads no "
+        "statement, and the statement reads the finding, never writes it",
+        _state_a_beginning,
+    ),
+    ("PairedRunsView", "post", "post"): (
+        "records a list of cases run on two versions in its own append-only table; the decision reads none, and the "
+        "run reads no other record",
+        _run_a_list_on_two_versions,
     ),
     ("MeasuredRunsView", "post", "post"): (
         "records what a run measured in its own append-only table, a failure included; the decision reads no measured "
