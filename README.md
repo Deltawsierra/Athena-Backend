@@ -113,9 +113,16 @@ of settings line as the economics signer key.
 but not enforced. Turning enforcement on is a deliberate go-live step.
 
 The gateway sends the engine the first `DEFENDER_MAX_BODY_BYTES` (64 KiB) of a body.
-A longer body is "truncated for inspection", and that is a failure: it counts toward
-the gateway's one alert, the ERROR an engine outage raises ("Defender engine
-unavailable for N of the last 60s"). Six routes take signed records larger than that
+At most 80 Ki characters are sent whatever the setting says, and a higher setting is
+logged as an error: the engine refuses a request past 1 MiB whole, and a character can
+take twelve bytes there. A longer body is "truncated for inspection", and that is a
+failure: it counts toward the gateway's one alert, the ERROR an engine outage raises
+("Defender engine unavailable for N of the last 60s"). The engine is told of every body
+whether it was cut (`body_cut`), how long it was (`body_bytes`, null where not known) and
+how much of it was sent (`body_bytes_sent`); it does not read these fields yet. A request
+let through on part of its body is logged as `inspected in part` with both lengths, never
+as allowed alone, and with blocking on as a warning each time. It is let through: no
+record says yet that such a body should be held. Six routes take signed records larger than that
 as their normal traffic: the observed effect (560,355 bytes, read from Mythos-Core),
 the signed-outcome batch, the reconciliation receipt, the Achilles scan result, and the
 sign-in and delegation records. The gateway holds each one's bound in a table built
@@ -238,7 +245,10 @@ them. While the gateway watches, an engine that knows them allows a request and 
 `would_block` beside it, and the log then says "would have blocked", never allowed.
 
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
-all, and is allowed without a decision after that. A hostile engine can hold
+all, and is allowed without a decision after that. An answer is read for what it says: one
+that carries a decision (a true or false `allow`) is that decision whatever its status,
+but for a 401 or 403, which refuse the gateway's key. One that carries none is recorded as
+a failure and the request goes on. A hostile engine can hold
 all `DEFENDER_MAX_IN_FLIGHT` call slots; every other request then waits out its
 deadline and is allowed, and stops are unaffected.
 

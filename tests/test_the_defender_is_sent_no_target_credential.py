@@ -285,7 +285,8 @@ def test_neither_authorization_nor_cookie_is_ever_sent_to_the_defender(gateway, 
     assert PLANTED not in wire
     for asked in engine.asked:
         assert set(json.loads(asked["body"])) == {
-            "ip", "path", "method", "user_agent", "query", "body", "mode", "stands_before"}
+            "ip", "path", "method", "user_agent", "query", "body", "mode", "stands_before",
+            "body_cut", "body_bytes", "body_bytes_sent"}
 
 
 # ---------------------------------------------------------------------------

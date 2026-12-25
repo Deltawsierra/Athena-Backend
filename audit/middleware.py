@@ -1161,6 +1161,12 @@ def _launch_fields(request):
 # and a larger call under the same deadline in front of a request allowed today.
 INSPECTED_IN_PART = "inspected in part: within the route's declared bound"
 
+#: The most characters of a body the engine is ever sent, whatever the setting says. The
+#: engine reads a request of at most 1 MiB and refuses a longer one whole, and one character
+#: can take twelve bytes there: past about 85 Ki characters a caller could write a body that
+#: nothing of is inspected. This leaves 64 KiB for the rest of the request.
+MAX_BODY_SENT = 80 * 1024
+
 #: The routes that take bodies longer than the engine is sent as their own traffic, by
 #: URL name and method, each to the bound its own 413 compares the declared length
 #: against: the route's constant itself, imported by name above (a test holds that each
@@ -1348,6 +1354,27 @@ def _would_be(decision):
     return ""
 
 
+def _decision_in(raw):
+    """The decision an answer that is not a 200 carries, or None: an object that says in so
+    many words whether the request is allowed."""
+    try:
+        decision = json.loads(raw)
+    except (ValueError, RecursionError):
+        return None
+    return decision if isinstance(decision, dict) and isinstance(decision.get("allow"), bool) else None
+
+
+def _lengths(request, body, cut, read):
+    """What the engine is told of the length of a body: whether it was ``cut``, how many bytes
+    there were (``read``; the declared length where none could be read; None where neither is
+    known, as for a form with files), and how many it is sent, after redaction."""
+    if read is None and (cut or not request.META.get("CONTENT_LENGTH")):
+        multipart = (request.META.get("CONTENT_TYPE") or "").lower().startswith("multipart/form-data")
+        declared = str(request.META.get("CONTENT_LENGTH") or "0")
+        read = int(declared) if declared.isascii() and declared.isdigit() and not multipart else None
+    return {"body_cut": bool(cut), "body_bytes": read, "body_bytes_sent": len(body.encode("utf-8", "replace"))}
+
+
 def _why(decision):
     """The engine's reason, and until when it would hold the address."""
     until = decision.get("would_be_held_until")
@@ -1381,6 +1408,12 @@ class DefenderMiddleware:
         self.failure_alert_threshold = getattr(settings, "DEFENDER_FAILURE_ALERT_AFTER", 10)
         self.failure_window = getattr(settings, "DEFENDER_FAILURE_WINDOW_SECONDS", 60)
         self.max_body_bytes = getattr(settings, "DEFENDER_MAX_BODY_BYTES", 64 * 1024)
+        if self.max_body_bytes > MAX_BODY_SENT:
+            logger.error(
+                "DEFENDER_MAX_BODY_BYTES is %s and at most %s is sent: the engine refuses a longer request "
+                "whole, and nothing of it would be inspected.", self.max_body_bytes, MAX_BODY_SENT,
+            )
+            self.max_body_bytes = MAX_BODY_SENT
         # Each engine call runs on its own thread, so the request can stop
         # waiting at its deadline whatever the engine does -- including sending
         # its status line and headers a byte at a time, which no read of the
@@ -1458,12 +1491,16 @@ class DefenderMiddleware:
             self._count_a_way(request)
             return self.get_response(request)
 
-        ctx = self._context(request)
+        ctx, unexpected = self._context(request)
         decision = self._ask_engine(ctx)
         if not decision:
+            self._say_in_part(ctx, unexpected)
             return self.get_response(request)
 
         held = _would_be(decision)
+        if not held:
+            # "allow" is about the part the engine was sent, so it is never said alone.
+            self._say_in_part(ctx, unexpected)
         if held == _BLOCKED:
             if self.monitor_only or not _refuses(decision):
                 logger.warning(
@@ -1496,13 +1533,15 @@ class DefenderMiddleware:
         return self.get_response(request)
 
     def _context(self, request):
-        """What the engine is sent of ``request``. A body it could not read, or was sent in
-        part, is recorded as that."""
+        """What the engine is sent of ``request``, and whether it is an unexpected part of
+        it: a body that could not be read, or that is longer than its route declares. That is
+        recorded as a failure here."""
         meta = getattr(request, "audit_metadata", {})
         # A scan launch's target, wherever it is said, reaches the engine as it is
         # shown: no login, no query, `;param` or fragment value (_LAUNCH_TARGETS).
         launch, targets = _launch_fields(request), []
         body, before, trimmed, after, read = self._read_body(request, launch, targets)
+        whole_cut = trimmed
         if trimmed:
             # Longer than the engine is sent. Within the bound its route declares,
             # that is the route's own traffic: counted and logged as inspected in
@@ -1532,13 +1571,28 @@ class DefenderMiddleware:
             # What an address hold must never stand before, or null: the engine then takes
             # this gateway's word, and does not go by a list of its paths of its own.
             "stands_before": stands_before(request),
+            **_lengths(request, body, before or whole_cut, read),
         }
 
         if body_problem:
             # A body we could not read is not an empty body. Saying so is the
             # difference between "nothing suspicious" and "not inspected".
             self._record_failure(body_problem)
-        return ctx
+        return ctx, bool(before or trimmed)
+
+    def _say_in_part(self, ctx, unexpected):
+        """Say of a request let through that the engine was sent only a part of its body: how
+        much, of how much. Loudly where blocking is on, unless the route takes such bodies as
+        its own traffic. Nothing is held for it: whether one is belongs to the people who turn
+        blocking on, and no record of theirs says so yet."""
+        if not ctx["body_cut"]:
+            return
+        there = "an unknown number of" if ctx["body_bytes"] is None else ctx["body_bytes"]
+        logger.log(
+            logging.WARNING if unexpected and not self.monitor_only else logging.INFO,
+            "Defender let through %s %s from %s, inspected in part: %s of %s bytes of its body were sent to the engine",
+            ctx["method"], ctx["path"], ctx["ip"], ctx["body_bytes_sent"], there,
+        )
 
     def _count_a_way(self, request):
         """Put a way to a stop (safety.stops.WAYS_TO_A_STOP) to the engine, and log what it
@@ -1548,7 +1602,7 @@ class DefenderMiddleware:
         engine that hangs, not a fault of this gateway's own. The call takes one of the same
         slots as any other, and with none free it is not made, which is recorded."""
         try:
-            ctx = self._context(request)
+            ctx, _unexpected = self._context(request)
             deadline = time.monotonic() + self.timeout
             if not self._slots.acquire(blocking=False):
                 self._record_failure(f"all {self.max_in_flight} engine call slots are in use; not asking")
@@ -1666,9 +1720,16 @@ class DefenderMiddleware:
         with response:
             if response.status_code in (401, 403):
                 return None, "engine refused the operator key (check CYBERENGINE_OPERATOR_KEY)"
-            if response.status_code != 200:
-                return None, f"engine returned HTTP {response.status_code}"
             raw, problem = self._read_answer(response, deadline)
+        status = response.status_code
+        if status != 200:
+            # A decision is one whatever status it comes with. Anything else is none, and the
+            # request goes on, as after every other failure.
+            decision = None if problem else _decision_in(raw)
+            if decision is not None:
+                return decision, None
+            return None, f"engine returned HTTP {status}" + (
+                ": the request was too long for the engine, so nothing of it was inspected" if status == 413 else "")
         if problem:
             return None, problem
 
