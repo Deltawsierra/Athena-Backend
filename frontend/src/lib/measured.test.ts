@@ -33,3 +33,13 @@ test("no page tells a compromise nobody found", () => {
     assert.doesNotMatch(readFileSync(path, "utf8"), /customer PII and financial records/, path);
   }
 });
+
+test("the header shows no notification nobody recorded", () => {
+  // Five events were written into the header, with ages that never changed. No route of the
+  // backend serves notifications, so the header says that none are recorded.
+  const header = readFileSync(new URL("../components/dashboard-header.tsx", import.meta.url), "utf8");
+  assert.match(header, /No notifications are recorded here/);
+  for (const invented of [/\bago"/, /unread/i, /Critical CVE/, /notifications\s*=/, /button-mark-all-read/]) {
+    assert.doesNotMatch(header, invented);
+  }
+});

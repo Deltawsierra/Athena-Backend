@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
-import { useState, useCallback } from "react";
-import { FileText, Shield, LogOut, Bell, AlertTriangle, CheckCircle2, Target, Satellite, ClipboardCheck } from "lucide-react";
+import { useCallback } from "react";
+import { FileText, Shield, LogOut, Bell, Target, Satellite, ClipboardCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "./theme-toggle";
@@ -54,27 +54,6 @@ const navGroups: NavGroup[] = [
   },
 ];
 
-const notifications = [
-  { icon: "alert", message: "Critical CVE detected in production", time: "2 min ago", unread: true },
-  { icon: "shield", message: "Pentest scan completed successfully", time: "15 min ago", unread: true },
-  { icon: "alert", message: "Unauthorized access attempt blocked", time: "1 hour ago", unread: false },
-  { icon: "success", message: "Security policies updated", time: "2 hours ago", unread: false },
-  { icon: "shield", message: "New threat signatures loaded", time: "3 hours ago", unread: false },
-];
-
-function NotificationIcon({ type }: { type: string }) {
-  switch (type) {
-    case "alert":
-      return <AlertTriangle className="h-4 w-4 text-destructive shrink-0" />;
-    case "shield":
-      return <Shield className="h-4 w-4 text-primary shrink-0" />;
-    case "success":
-      return <CheckCircle2 className="h-4 w-4 text-green-500 shrink-0" />;
-    default:
-      return <Bell className="h-4 w-4 shrink-0" />;
-  }
-}
-
 function isGroupActive(group: NavGroup, location: string): boolean {
   return group.items.some(
     (item) => location === item.href || (item.href !== "/" && location.startsWith(item.href))
@@ -89,7 +68,6 @@ const roleBadgeColors: Record<string, string> = {
 
 export function DashboardHeader() {
   const [location, setLocation] = useLocation();
-  const [unreadCount, setUnreadCount] = useState(notifications.filter(n => n.unread).length);
   const { user, logout } = useAuth();
 
   const navigate = useCallback((href: string) => {
@@ -175,43 +153,15 @@ export function DashboardHeader() {
 
           <Popover>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="icon" className="relative" data-testid="button-notifications">
+              <Button variant="ghost" size="icon" aria-label="Notifications" data-testid="button-notifications">
                 <Bell className="h-4 w-4" />
-                {unreadCount > 0 && (
-                  <span className="absolute top-1.5 right-1.5 h-2 w-2 rounded-full bg-destructive" />
-                )}
               </Button>
             </PopoverTrigger>
             <PopoverContent className="w-80 p-0" align="end" data-testid="popover-notifications">
-              <div className="flex items-center justify-between gap-2 px-4 py-3 border-b">
-                <span className="text-sm font-semibold">Notifications</span>
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  className="text-xs text-muted-foreground"
-                  onClick={() => setUnreadCount(0)}
-                  data-testid="button-mark-all-read"
-                >
-                  Mark all read
-                </Button>
-              </div>
-              <div className="max-h-80 overflow-y-auto">
-                {notifications.map((n, index) => (
-                  <div
-                    key={index}
-                    className={`flex items-start gap-3 px-4 py-3 border-b last:border-b-0 ${
-                      n.unread && unreadCount > 0 ? "bg-muted/50" : ""
-                    }`}
-                    data-testid={`notification-item-${index}`}
-                  >
-                    <NotificationIcon type={n.icon} />
-                    <div className="flex-1 min-w-0">
-                      <p className="text-sm leading-snug">{n.message}</p>
-                      <p className="text-xs text-muted-foreground mt-0.5">{n.time}</p>
-                    </div>
-                  </div>
-                ))}
-              </div>
+              {/* No route serves notifications: what is not recorded is not shown. */}
+              <p className="px-4 py-3 text-sm text-muted-foreground" data-testid="text-no-notifications">
+                No notifications are recorded here.
+              </p>
             </PopoverContent>
           </Popover>
 
