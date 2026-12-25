@@ -55,5 +55,6 @@ def test_every_field_the_scan_launch_sends_is_one_the_route_reads():
     built = (SOURCE / "lib" / "scan-request.ts").read_text(encoding="utf-8")
     sent = set(re.findall(r"^      (\w+):", built[built.index("    request: {"):], flags=re.MULTILINE))
     assert {"url", "consent", "engagement_id"} <= sent, sent
-    route = inspect.getsource(views.run_pentest_scan)
+    # Read from the module: the view itself is the decorator's wrapper.
+    route = inspect.getsource(views).split("\ndef run_pentest_scan(", 1)[1].split("\n@api_view", 1)[0]
     assert {field for field in sent if f'request.data.get("{field}"' not in route} == set()
