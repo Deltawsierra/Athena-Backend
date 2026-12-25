@@ -49,12 +49,7 @@ PASSES = 3
 WAITS_AT_MOST_SECONDS = 0.5
 
 SCAN, SYSTEM, CHANGES = "pentest.PentestScan", "assurance.Deployment", "assurance.DecisionTransition"
-
-#: What a scan that was asked to stop keeps: its row, its run, its times and its Stop.
-SCAN_WITHOUT_CONTENT = {
-    "target_url": "", "engine_response": None, "target_config": None, "recipient_email": None, "error_message": None,
-    "assurance": None, "verdict": None, "pdf_file": None,
-}
+CLAIMS_FILES = "claimsfile.ClaimsFileVersion"
 
 
 def _ref(account) -> str:
@@ -134,18 +129,20 @@ def _signed_papers(customer: Customer) -> list[dict]:
     return found
 
 
+def _is_paused(system: int) -> bool:
+    """Whether a pause is in force on this system: read from its row and its log together."""
+    from assurance.models import Deployment
+    from assurance.revision import published_decision
+
+    in_force = published_decision(system)
+    return in_force is not None and in_force[0] == Deployment.Decision.PAUSED
+
+
 def _whose_row_stays(customer: Customer) -> tuple[int, ...]:
     """The systems whose row stays without its content: a paused one, whose pause is read
     from it, and one with a signed claims file, which the database keeps it for."""
-    from assurance.models import Deployment
-    from assurance.revision import decision_in_force
-    from claimsfile.models import ClaimsFileVersion
-
-    paused = {
-        row.pk for row in Deployment._base_manager.filter(pk__in=customer.systems)
-        if Deployment.Decision.PAUSED in (row.decision, decision_in_force(row).decision)
-    }
-    signed = ClaimsFileVersion._base_manager.filter(deployment_id__in=customer.systems)
+    paused = {pk for pk in customer.systems if _is_paused(pk)}
+    signed = rows_of(BY_LABEL[CLAIMS_FILES], customer)
     return tuple(sorted(paused | set(signed.values_list("deployment_id", flat=True))))
 
 
@@ -238,7 +235,11 @@ def _scans(customer: Customer, unread: list[int]) -> None:
     # A Stop asked for since that list was read keeps its row, by the statement itself.
     in_short_writes(others, lambda keys: _remove(model, keys, stop_requested_at__isnull=True))
     asked = list(rows.exclude(target_url="").values_list("pk", flat=True))
-    in_short_writes(asked, lambda keys: model._base_manager.filter(pk__in=keys).update(**SCAN_WITHOUT_CONTENT))
+    # What stays of it: its row, its run, its times and its Stop.
+    in_short_writes(asked, lambda keys: model._base_manager.filter(pk__in=keys).update(
+        target_url="", engine_response=None, target_config=None, recipient_email=None, error_message=None,
+        assurance=None, verdict=None, pdf_file=None,
+    ))
 
 
 def _records(customer: Customer) -> None:
@@ -248,10 +249,12 @@ def _records(customer: Customer) -> None:
         for kind, column in emptied:
             model = model_of(kind)
             keys = list(rows_of(kind, customer).filter(**{f"{column}__isnull": False}).values_list("pk", flat=True))
-            in_short_writes(
-                keys, lambda some, model=model, column=column: model._base_manager.filter(pk__in=some)
-                .update(**{column: None})
-            )
+
+            def let_go(some, model=model, column=column):
+                rows = model._base_manager.filter(pk__in=some)
+                rows.update(**{column: None})  # not-a-decision-writer: a link of a record, never of a system
+
+            in_short_writes(keys, let_go)
         met = 0
         for kind in kinds:
             keys = list(rows_of(kind, customer).values_list("pk", flat=True))
@@ -264,7 +267,6 @@ def _records(customer: Customer) -> None:
 def _systems(customer: Customer, order) -> None:
     from assurance.decision import recompute_decision
     from assurance.models import Deployment
-    from assurance.revision import decision_in_force
 
     changes = model_of(BY_LABEL[CHANGES])
     stays = _whose_row_stays(customer)
@@ -274,7 +276,7 @@ def _systems(customer: Customer, order) -> None:
         def write(some, system=system):
             # The row and its log go together, and neither where it was paused meanwhile.
             held = Deployment._base_manager.select_for_update(no_key=True).filter(pk=system).first()
-            if held is None or Deployment.Decision.PAUSED in (held.decision, decision_in_force(held).decision):
+            if held is None or _is_paused(system):
                 return
             _remove(changes, some)
             if not changes._base_manager.filter(deployment_id=system).exists():
