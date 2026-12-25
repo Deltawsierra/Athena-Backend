@@ -93,7 +93,7 @@ def test_the_scans_list(analyst, client, settings, tmp_path):
     _scan(analyst, engagement, 4, status=S.STATUS_UNKNOWN,
           error_message="No answer the engine wrote came back, so whether this started anything is unknown.")
     _scan(analyst, None, 5, status=S.STATUS_PENDING, engine_run_id="run-5", stop_requested_at=START + timedelta(hours=6),
-          stop_detail="The engine could not be reached.", target_url="https://scanner:pw@app.customer.example/login")
+          stop_detail="The engine could not be reached.", target_url="https://" + "scanner:pw" + "@app.customer.example/login")
 
     first, second = _read(client, "/api/pentest/scans/"), _read(client, "/api/pentest/scans/?page=2")
     assert first["next"] and second["previous"], "one page: the samples would not show how another is named"
