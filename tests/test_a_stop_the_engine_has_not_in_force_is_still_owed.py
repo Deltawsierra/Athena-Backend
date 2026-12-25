@@ -57,8 +57,8 @@ def _unrecorded(state, **more):
     return {"state": state, "reason": "r", "recorded": False, "flushed": True, "detail": PENDING, **more}
 
 
-def _answering(engine, *answers):
-    """The engine answers each stop with the next of ``answers`` (status, body, headers),
+def _answering(served, *answers):
+    """The engine ``served`` answers each stop with the next of ``answers`` (status, body, headers),
     and the last one from then on."""
     left = list(answers)
 
@@ -67,7 +67,7 @@ def _answering(engine, *answers):
         run_id = h.path.removeprefix("/api/scans/").removesuffix("/abort")
         return h.answer(status, {"run_id": run_id, **said}, headers=headers)
 
-    engine.abort = abort
+    served.abort = abort
 
 
 IN_FORCE = {

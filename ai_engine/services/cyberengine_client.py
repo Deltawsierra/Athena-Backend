@@ -242,7 +242,7 @@ class StopNotInForceYet(EngineError):
     where it gave none."""
 
     def __init__(self, run_id: str, why: str | None, *, status: int | None = None) -> None:
-        said = (f"and says it is not in force yet: {why}" if why
+        said = (f"and does not say it is in force: {why}" if why
                 else "and does not say it is in force, so it is read as not in force yet")
         super().__init__(
             f"The engine has the stop for run {run_id} {said}. The run may still be going.",
