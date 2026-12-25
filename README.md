@@ -1823,7 +1823,8 @@ included) is a stop -- the override revoke, which is, is served from a module of
 own -- and a fault in this module leaves only these routes unserved. A residual run under a remediation option (below) is never the
 scenario's exposure: `results/`, the scenario list and the scenario document serve only
 its own runs. The list and the receipt read their query strictly (an unknown key is
-400), answer `Cache-Control: no-store` (as `results/` and the ROI route now do too),
+400), answer `Cache-Control: no-store` (as `results/`, the ROI route, the scenario
+document, `simulate/` and `refresh/` do too),
 and hold no lock or transaction, so a Stop is
 answered while one is held open.
 

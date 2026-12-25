@@ -4302,7 +4302,8 @@ most 64 KiB: a declared length above it is 413 and the parser never reads past i
 a duplicated key is 400, a form is 415. While economics cannot read its currency
 table every route answers 503 and records nothing. The report is served as its
 canonical bytes (`application/json`), never re-encoded, with `Cache-Control:
-no-store` (section 30). A route answers no other
+no-store` (section 30), which every answer of the scenario document and of simulate
+carries too, refusals included. A route answers no other
 method (405).
 
 **The simulate request.** `{"seed": <0 to 2^64 - 1>, "policy": <name>, "receipt":
