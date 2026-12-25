@@ -145,3 +145,55 @@ export function historyOf(scans: ListedScan[], reports: KeptReport[]): HistoryEn
   const place = (entry: HistoryEntry) => (entry.unreadable ? Infinity : time(entry.when) || 0);
   return entries.sort((a, b) => (place(a) === place(b) ? 0 : place(b) - place(a)));
 }
+
+/** The state the backend gives a scan, and since when it says so. A pending scan has been
+ * pending since it was launched; the list says when another state was recorded only for a
+ * scan collected after its launch had answered. */
+export function stateOf(scan: ListedScan, shown: (value: string) => string): string {
+  if (scan.status === "pending") return `pending since ${shown(scan.createdAt)}`;
+  if (scan.collectedAt) return `${scan.status}, recorded ${shown(scan.collectedAt)}`;
+  return `${scan.status}; launched ${shown(scan.createdAt)}`;
+}
+
+/** What a launch answered 202 says: its scan has not ended, or whether it started is not
+ * known. In the backend's words, with what to do next. */
+export function launchTold(answer: unknown): { id: string | null; notice: string } {
+  const row = isRow(answer) ? answer : {};
+  const id = text(row.scan_id);
+  const status = text(row.status) ?? "in a state it does not name";
+  const detail = text(row.detail);
+  const reconcile = text(row.reconcile);
+  const next =
+    status === "unknown"
+      ? ` Do not start it again: reconcile it first${reconcile ? ` (POST ${reconcile})` : ""}.`
+      : " Look for it in the scans list (History) before you start it again.";
+  return {
+    id,
+    notice:
+      `${id ? `Scan ${id}` : "The backend took this scan and does not name the scan it made: it"} is ${status}` +
+      `${detail ? `: ${detail}` : "."} No findings are in, so no report is shown.${next}`,
+  };
+}
+
+/** Which scans the list held, and when the newest of them was launched. */
+export interface ListedBefore {
+  ids: ReadonlySet<string>;
+  newest: number;
+}
+
+export function listedNow(scans: ListedScan[]): ListedBefore {
+  const readable = scans.filter((scan) => !scan.unreadable);
+  return {
+    ids: new Set(readable.flatMap((scan) => scan.uuid ?? [])),
+    newest: Math.max(-Infinity, ...readable.map((scan) => time(scan.createdAt))),
+  };
+}
+
+/** The scans launched since the list held `before`, by the backend's own times; none
+ * where it had not been read, since nothing in it can then be called new. */
+export function appearedSince(before: ListedBefore | null, scans: ListedScan[]): ListedScan[] {
+  if (before === null) return [];
+  return scans.filter(
+    (scan) => !scan.unreadable && !before.ids.has(scan.uuid ?? "") && time(scan.createdAt) >= before.newest,
+  );
+}

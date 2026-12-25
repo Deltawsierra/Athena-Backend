@@ -2803,8 +2803,9 @@ What the launch's answer records on the scan:
 
 `unknown` is never `failed`: the engine may have started a run, and a failure would
 license launching it again. The launch answers it 202 with `status: "unknown"` and
-the reason. (The Penetration Testing page shows any 202 as still running; it does not
-read `status` yet.) An unknown scan is not ingested and has no report.
+the reason. The Penetration Testing page tells any 202 by its `status` and `detail`, and
+shows the state the scans list gives, never a stage or a percentage. An unknown scan is
+not ingested and has no report.
 
 A failure is told by its KIND, in this service's words, wherever it is told: a failed
 launch's 502 (`error`, `kind`, `engine_status`) and its scan's `error_message`, the

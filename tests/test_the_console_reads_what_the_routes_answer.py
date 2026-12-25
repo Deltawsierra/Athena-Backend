@@ -108,3 +108,36 @@ def test_the_engagements_list(analyst, client, tmp_path):
     rows = _read(client, "/api/pentest/engagements/")
     assert {row.pop("created_by") for row in rows} == {analyst.pk}  # this database's own number
     _the_samples_are(tmp_path, engagements=rows)
+
+
+def _launched(client, engagement, monkeypatch, outcome):
+    """What the scan launch answers when the engine client says ``outcome``."""
+    def run_scan(self, *args, **kwargs):
+        raise outcome
+
+    monkeypatch.setattr("pentest.views.target_is_out_of_bounds", lambda url: None)
+    monkeypatch.setattr("pentest.views.preflight.check", lambda *args, **kwargs: {"verdict": "ok"})
+    monkeypatch.setattr("pentest.views.deliver_owed_stop", lambda *args, **kwargs: None)
+    monkeypatch.setattr("ai_engine.services.cyberengine_client.CyberEngineClient.run_scan", run_scan)
+    answer = client.post("/api/pentest/scan/", {
+        "url": "https://app.customer.example/login", "consent": True, "engagement_id": engagement.pk,
+    }, format="json")
+    assert answer.status_code == 202, answer.content
+    # The id is made by the launch: the one value that differs from run to run.
+    scan_id = answer.json()["scan_id"]
+    return json.loads(answer.content.decode().replace(scan_id, str(uuid.UUID(int=6))))
+
+
+def test_a_launch_that_answers_before_the_scan_has_ended(analyst, client, monkeypatch, tmp_path):
+    from ai_engine.services.cyberengine_client import LaunchOutcomeUnknown, ScanStillRunning
+
+    engagement = Engagement.objects.create(
+        created_by=analyst, name="Spring test", status="running", scope_hosts=["customer.example"],
+        testing_window_start=START, testing_window_end=datetime.now(UTC) + timedelta(days=1))
+    said = "The run had not ended when this answer was written."
+    lost = "No answer the engine wrote came back, so whether this started anything is unknown."
+    _the_samples_are(
+        tmp_path,
+        launch_202_pending=_launched(client, engagement, monkeypatch, ScanStillRunning(said, "run-6", told=said)),
+        launch_202_unknown=_launched(client, engagement, monkeypatch, LaunchOutcomeUnknown(lost, told=lost)),
+    )

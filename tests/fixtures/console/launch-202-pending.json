@@ -1,0 +1,8 @@
+{
+  "scan_id": "00000000-0000-0000-0000-000000000006",
+  "status": "pending",
+  "engine_run_id": "run-6",
+  "detail": "The run had not ended when this answer was written.",
+  "status_url": "/api/pentest/scans/00000000-0000-0000-0000-000000000006/",
+  "collect_url": "/api/pentest/scans/00000000-0000-0000-0000-000000000006/collect/"
+}

@@ -1,0 +1,6 @@
+{
+  "scan_id": "00000000-0000-0000-0000-000000000006",
+  "status": "unknown",
+  "detail": "No answer the engine wrote came back, so whether this started anything is unknown.",
+  "reconcile": "/api/pentest/scans/00000000-0000-0000-0000-000000000006/reconcile/"
+}

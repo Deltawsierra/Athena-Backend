@@ -9,7 +9,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-import { historyOf, scansPage } from "./scan-history.ts";
+import { appearedSince, historyOf, launchTold, listedNow, scansPage, stateOf } from "./scan-history.ts";
 import { engagementsFrom } from "./scan-request.ts";
 
 const sample = (name: string) =>
@@ -100,4 +100,55 @@ test("the engagements the route answers are the ones a scan can be launched unde
     { id: 42, label: "Test 42 (running)" },
     { id: 43, label: "Test 43 (planned)" },
   ]);
+});
+
+// ---- the state of a scan just launched ----
+
+const at = (value: string) => `<${value}>`;
+
+test("a scan's state is the backend's word for it, and since when it says so", () => {
+  const listed = historyOf([...scansPage(FIRST, 1).scans, ...scansPage(SECOND, 2).scans], []);
+  assert.deepEqual(listed.map((entry) => stateOf(entry.scan!, at)), [
+    "pending since <2026-01-05T14:00:00Z>",
+    "unknown; launched <2026-01-05T13:00:00Z>",
+    "stopped, recorded <2026-01-05T13:00:00Z>",
+    "failed, recorded <2026-01-05T12:00:00Z>",
+    // The launch collected it itself: the list does not say when it ended.
+    "completed; launched <2026-01-05T10:00:00Z>",
+  ]);
+});
+
+test("a launch that answers before the scan has ended is told as the backend tells it", () => {
+  const pending = launchTold(sample("launch-202-pending"));
+  assert.equal(pending.id, id(6));
+  assert.match(pending.notice, /is pending: The run had not ended when this answer was written\./);
+  const unknown = launchTold(sample("launch-202-unknown"));
+  assert.match(unknown.notice, /is unknown: No answer the engine wrote came back/);
+  assert.match(unknown.notice, /Do not start it again: reconcile it first \(POST \/api\/pentest\/scans\/.*\/reconcile\/\)/);
+  assert.doesNotMatch(unknown.notice, /running/, "a launch whose outcome is unknown reads as running");
+  for (const told of [pending, unknown]) assert.match(told.notice, /no report is shown/);
+  // An answer that names neither is told as one, not given a made-up id or state.
+  const bare = launchTold({});
+  assert.equal(bare.id, null);
+  assert.match(bare.notice, /does not name the scan/);
+});
+
+test("a scan that appears after a launch was sent is told apart from those listed before it", () => {
+  const { scans } = scansPage(FIRST, 1);
+  const before = listedNow(scans.slice(1));
+  assert.deepEqual(appearedSince(before, scans).map((scan) => scan.uuid), [id(5)]);
+  // An older page read since brings older scans, which are not new.
+  assert.deepEqual(appearedSince(before, [...scans, ...scansPage(SECOND, 2).scans]).map((scan) => scan.uuid), [id(5)]);
+  // The list was not read before the launch: nothing in it can be called new.
+  assert.deepEqual(appearedSince(null, scans), []);
+  // It was read and held none: everything in it is.
+  assert.equal(appearedSince(listedNow([]), scans).length, 3);
+});
+
+test("the page shows no stage and no percentage of a scan", () => {
+  const page = readFileSync(new URL("../pages/pentest.tsx", import.meta.url), "utf8");
+  for (const gone of ["scanStages", "Crawling", "Exploiting", "setProgress", "<Progress", "SCAN-"]) {
+    assert.ok(!page.includes(gone), `the page still has ${gone}`);
+  }
+  for (const used of ["stateOf(", "launchTold(", "appearedSince("]) assert.ok(page.includes(used), used);
 });
