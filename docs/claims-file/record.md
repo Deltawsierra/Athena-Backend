@@ -103,7 +103,7 @@ This service's own:
 | `version_not_next` | 409 | The version is not one more than the newest on record (1 for the first). |
 | `supersedes_not_head` | 409 | `supersedes` is not the digest of the newest version on record. |
 | `head_moved` | 409 | Another version was recorded while this one was being checked. |
-| `previous_not_readable` | 409 | The newest version on record does not verify now, or is not as it was signed. One that holds a pattern the format no longer takes (`bad_pattern`, `too_much_matching`) is among them: no version can follow it, one that takes the pattern out included, because Mythos-Core holds the version before to the same rules. |
+| `previous_not_readable` | 409 | The newest version on record does not verify now, or is not as it was signed. A rule about wording, patterns or the work of matching that was made stricter since it was signed is no such reason: the version that puts it right is recorded. |
 | `removed_id_reused` | 409 | A line enters under an id that an earlier version held and a later one took out. |
 | `product_file_required` | 400 | A deployment's file names no product file. |
 | `product_file_not_recorded` | 409 | No version of the product's file is recorded. |
@@ -165,8 +165,11 @@ state is to be read before the envelope is.
 
 A version that was fine when it was signed can stop reading `current` without being
 touched. When the core's word list comes to forbid a word that one of its lines uses, it
-reads `unreadable` with the reason `line_text_forbidden`. The next version, which takes
-the word out, can still be recorded.
+reads `unreadable` with the reason `line_text_forbidden`, and so it does, with that rule's
+code, when a rule about patterns, their examples or the work of matching is made stricter.
+The routes then say in `way_out` what the next version has to do, and are `null` there
+otherwise. The next version can still be recorded: the version before it is held to its
+signature and its shape, and the new one to every rule.
 
 ## 6. How a report cites a line
 

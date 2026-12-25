@@ -253,6 +253,43 @@ def test_a_word_forbidden_since_never_freezes_the_file_that_used_it(admin, monke
     assert recording.record("product", drops, by=admin).version == 2
 
 
+#: Rules of the format that can be made stricter after a file was signed, each by the bound it
+#: turns on, and the code a file that breaks it is then refused with.
+STRICTER = [("MAX_PATTERN", 3, "pattern_too_long"), ("MIN_EXAMPLES", 9, "too_few_examples")]
+
+
+@pytest.mark.parametrize(("bound", "now", "code"), STRICTER, ids=[code for *_, code in STRICTER])
+def test_a_rule_made_stricter_since_never_freezes_the_file_that_broke_it(admin, client, monkeypatch, bound, now, code):
+    """The version on record holds a pattern the format no longer takes. It is not read as
+    current, and says what to do. The version that takes the pattern out is recorded, and one
+    that keeps it is refused for its own pattern, not for the one before it."""
+    from mythos_core import claims_file as cf
+
+    first = given.file(forbidden=[given.pattern()])
+    _record(first, admin)
+    keeps, drops = given.signed(given.after(first)), given.signed(given.after(first, forbidden=[]))
+    monkeypatch.setattr(cf, bound, now)
+    served = client.get("/api/claims-files/product/current").json()
+    assert (served["state"], served["reasons"]) == ("unreadable", [code])
+    assert served["way_out"] == cf.WAYS_OUT[code]
+    assert _refused(keeps, admin).code == code
+    assert recording.record("product", drops, by=admin).version == 2
+    served = client.get("/api/claims-files/product/current").json()
+    assert (served["state"], served["way_out"]) == ("current", None)
+
+
+def test_a_rule_made_stricter_does_not_let_a_changed_row_stand_for_what_was_signed(admin, monkeypatch):
+    """The version before still has to be the one that was signed, digest and row alike."""
+    from mythos_core import claims_file as cf
+
+    first = given.file(forbidden=[given.pattern()])
+    _record(first, admin)
+    drops = given.signed(given.after(first, forbidden=[]))
+    monkeypatch.setattr(cf, "MAX_PATTERN", 3)
+    monkeypatch.setattr(recording, "stored_as_recorded", lambda row, digest: False)
+    assert _refused(drops, admin).code == "previous_not_readable"
+
+
 def _forbid(monkeypatch, word):
     """The core's own word list as it would read with ``word`` added to it."""
     from mythos_core.persona import lint

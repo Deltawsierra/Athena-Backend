@@ -105,16 +105,19 @@ def head_of(subject: str) -> ClaimsFileVersion | None:
     return ClaimsFileVersion.objects.filter(subject=subject).order_by("-version").first()
 
 
+def _envelope_of(row: ClaimsFileVersion):
+    """``row``'s envelope. One that cannot be parsed is read as no envelope at all."""
+    try:
+        return strict.loads(row.envelope)
+    except strict.StrictRefused:
+        return None
+
+
 def verdict_of(row: ClaimsFileVersion, keyring):
-    """The core's ``ClaimsFileVerdict`` on ``row``'s envelope now. One that cannot be
-    parsed is read as no envelope at all."""
+    """The core's ``ClaimsFileVerdict`` on ``row``'s envelope now."""
     from mythos_core import claims_file as cf
 
-    try:
-        envelope = strict.loads(row.envelope)
-    except strict.StrictRefused:
-        envelope = None
-    return cf.verify_claims_file(envelope, keyring)
+    return cf.verify_claims_file(_envelope_of(row), keyring)
 
 
 def stored_as_recorded(row: ClaimsFileVersion, digest: str | None) -> bool:
@@ -153,19 +156,17 @@ def _opened(raw: bytes, keyring):
 
 def _previous(head: ClaimsFileVersion, keyring) -> dict:
     """The version before, as :func:`check_moves` reads it. Its signature must still hold
-    and its row must be as recorded. Wording that today's list forbids in it does not hold
-    back the version that takes it out."""
-    verdict = verdict_of(head, keyring)
-    if verdict.authentic:
-        digest = verdict.digest
-    elif verdict.code == "line_text_forbidden":
-        # Read from the payload, which is read only once its signature held.
-        digest = head.digest
-    else:
+    and its row must be as recorded. A rule about wording, patterns or the work of matching
+    that was made stricter since it was signed does not hold back the version that puts it
+    right (``claims_file.WAYS_OUT``)."""
+    from mythos_core import claims_file as cf
+
+    verdict = cf.verify_previous_version(_envelope_of(head), keyring)
+    if not verdict.authentic:
         raise ClaimsFileRefused(
             "previous_not_readable", f"version {head.version} on record does not verify now ({verdict.code})"
         )
-    if not stored_as_recorded(head, digest):
+    if not stored_as_recorded(head, verdict.digest):
         raise ClaimsFileRefused("previous_not_readable", f"version {head.version} on record is not as it was signed")
     return strict.loads(bytes(head.payload))
 

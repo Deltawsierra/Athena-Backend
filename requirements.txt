@@ -565,8 +565,7 @@ zopfli==0.2.3.post1
 # A target URL's login no longer reaches an engine's scan row, its ledger or its log.
 # (6) approval_statement, gate_refusal, scan_verdict, witness_admission, on_time_work,
 # restore_plan, data_policy, userinfo and the stages of action_assurance.containment are
-# new. This service uses none of them: it checks no approval, reads no gate's refusal and
-# says no scan word.
+# new. This service checks no approval and reads no gate's refusal.
 # (7) The diff of src/ touches also authority/ledger.py, db.py, evidence.py,
 # failsafe/channel.py, failsafe/sign.py, failsafe/wire.py, http/safe_http.py, incident.py,
 # log.py, provenance.py, status.py, stopline/lane.py, stopline/supervise.py and tenancy.py:
@@ -585,10 +584,30 @@ zopfli==0.2.3.post1
 # patterns could need more steps together than a reader will do is refused before any is
 # run (too_much_matching). The claimsfile app reads through it and keeps no rule of its own;
 # docs/claims-file/record.md names the new code.
-# (2) A version recorded before with a pattern the core no longer takes reads unreadable,
-# and no version can follow it: the core holds the version before to the same rules.
+# (2) A version recorded before with a pattern the core no longer takes reads unreadable.
+# At this pin no version could follow it. The next pin lifts that.
 # (3) The diff of src/ touches claims_file.py alone. pinguard.py, templates/pin_bootstrap.py
 # and the vector files carried here are byte for byte what they were at 593c7ca (the core's
 # claims-file-v1.json is not carried here), so tests/pin_bootstrap.py is unchanged. The pin
 # guard stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@f52fe29b0f3c65d2d880122774fdcb901e1f2d6e
+#
+# What the pin since f52fe29 (Mythos-Core#100) adds:
+#
+# Mythos-Core#101 and #102 -- the b0b5b68 pin, the head of the core's main on 25 Dec 2026
+# (the merge of #102, a backstop for the stop line).
+# (1) mythos_core.claims_file.verify_previous_version reads the version a later one
+# replaces, held to its signature and its shape and to no rule made stricter since it was
+# signed. The claimsfile app takes the version before through it and keeps no exception of
+# its own, so no such rule can freeze a file, and an unreadable version is served with what
+# the next one has to do (WAYS_OUT).
+# (2) The core asks for requests>=2.33.0 and cryptography>=50.0.0, which the versions named
+# above meet.
+# (3) mythos_core.advisories, standards_tags, served_output, request_lanes,
+# served_connections and slow_callers are new, with two standards' data. This service uses
+# none of them at this pin.
+# (4) The diff of src/ touches also failsafe/wire.py, http/safe_http.py and stopline/: the
+# engines' paths, or words of a docstring. This service makes no safe_http request.
+# pinguard.py, templates/pin_bootstrap.py and the vector files carried here are byte for
+# byte what they were at f52fe29, so tests/pin_bootstrap.py is unchanged. The pin guard
+# stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@b0b5b68b81a2a2ab6318634c27a7af230416346a

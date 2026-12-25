@@ -46,13 +46,14 @@ pytest-django>=4.8
 # while a later pause is outstanding, which this plane's pause is held to (#92), and the
 # format wave whose observed-effect v6 the intake reads (#93), and the claims file the
 # claimsfile app records (#98), and observed-effect v7, which the intake reads, and the
-# planned expense, a ninth kind of measure (#99). This pin
+# planned expense, a ninth kind of measure (#99), and the reading of a claims file's
+# version before the one that replaces it (#101). This pin
 # and the one in requirements.txt must
 # name the SAME commit -- two files that can drift apart would install two different
 # foundations for the same service. The pin guard's roster (tests/conftest.py) names
 # both files, and its files-agree check refuses the run if they ever disagree.
 cryptography==51.0.1
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@f52fe29b0f3c65d2d880122774fdcb901e1f2d6e
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@b0b5b68b81a2a2ab6318634c27a7af230416346a
 
 # Ruff is a CI gate (see .github/workflows/ci.yml), so it is a pinned dependency
 # rather than whatever version a contributor happens to have. Its default rule
