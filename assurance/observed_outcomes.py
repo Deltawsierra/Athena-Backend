@@ -133,11 +133,26 @@ class Keyring(dict):
     binding is absent from :attr:`issuers`; what that means is the identity intake's
     to say (:mod:`assurance.identity_evidence`): today's reading for a Mythos-run
     signer, nothing at all for an issuer-bound one. A plain ``dict`` keyring binds
-    no key."""
+    no key.
 
-    def __init__(self, keys=(), issuers: Mapping[str, frozenset[str]] | None = None):
+    :attr:`withdrawn` and :attr:`retired` hold how a key stands, for the keys whose
+    entry says so (:func:`_standing`). A withdrawn key is not among the trusted ones,
+    for any reader; it is kept here so that what it signed is refused as that, and not
+    as a stranger's. A retired one is trusted, and its reader asks it for the date
+    (:mod:`assurance.achilles_results`)."""
+
+    def __init__(
+        self,
+        keys=(),
+        issuers: Mapping[str, frozenset[str]] | None = None,
+        *,
+        retired: Mapping[str, datetime] | None = None,
+        withdrawn: Mapping[str, datetime | None] | None = None,
+    ):
         super().__init__(keys)
         self.issuers: Mapping[str, frozenset[str]] = MappingProxyType(dict(issuers or {}))
+        self.retired: Mapping[str, datetime] = MappingProxyType(dict(retired or {}))
+        self.withdrawn: Mapping[str, datetime | None] = MappingProxyType(dict(withdrawn or {}))
 
 
 def issuers_of(keyring: Any, key_id: str | None) -> frozenset[str] | None:
@@ -165,6 +180,42 @@ def _binding(value: Any) -> frozenset[str]:
     if len(set(value)) != len(value):
         raise ValueError("each issuer is named once")
     return frozenset(value)
+
+
+#: How a key stands, in the words of Achilles' own list of its scan-result keys.
+KEY_ACTIVE, KEY_RETIRED, KEY_REVOKED = "active", "retired", "revoked"
+#: The signers whose reader asks a retired key for the date. A retired key of any other
+#: signer would vouch for what it signs after its date too, so it vouches for nothing.
+_READ_BY_DATE = frozenset({"achilles-scan"})
+
+
+def _standing(entry: Mapping[str, Any], engine: str) -> tuple[str, datetime | None]:
+    """How a keyring entry says its key stands, and since when: ``status`` and
+    ``retired_at``, as Achilles' list of its keys has them. An entry with neither is an
+    active key. Raises ``ValueError`` naming what is wrong. A withdrawn key needs no
+    date: nothing it signed counts, whatever date it carries."""
+    status, since = entry.get("status", KEY_ACTIVE), entry.get("retired_at")
+    if status not in (KEY_ACTIVE, KEY_RETIRED, KEY_REVOKED):
+        raise ValueError("status is active, retired or revoked")
+    if status == KEY_ACTIVE:
+        if since is not None:
+            raise ValueError("an active key has no retired_at")
+        return KEY_ACTIVE, None
+    try:
+        at = datetime.fromisoformat(since)
+    except (TypeError, ValueError):
+        at = None
+    if at is not None and at.tzinfo is None:
+        at = None
+    if status == KEY_RETIRED:
+        if at is None:
+            raise ValueError("a retired key has a retired_at, a time with its offset")
+        if engine not in _READ_BY_DATE:
+            raise ValueError(
+                "a retired key is read by its date for Achilles' scan results only; for this engine, leave "
+                "status out to go on trusting the key, or take the entry out to stop"
+            )
+    return status, at
 
 
 def load_keyring(path: str | None = None) -> dict[str, oc.TrustedKey]:
@@ -203,6 +254,7 @@ def _parse_keyring(content: bytes) -> dict[str, oc.TrustedKey]:
     engines: dict[str, str] = {}
     bindings: dict[str, frozenset[str] | None] = {}
     unusable: set[str] = set()
+    standings: dict[str, tuple[str, datetime | None]] = {}
     for position, entry in enumerate(entries):
         try:
             engine = entry["engine"]
@@ -217,6 +269,19 @@ def _parse_keyring(content: bytes) -> dict[str, oc.TrustedKey]:
                 f"{engines[key_id]!r} to {engine!r}; one key has one engine"
             )
         engines[key_id] = engine
+        # How the key stands. As with a binding, an entry that cannot be read makes THIS
+        # key vouch for nothing, and never the whole keyring unavailable.
+        try:
+            standing = _standing(entry, engine)
+            if standings.setdefault(key_id, standing) != standing:
+                raise ValueError("this key is already listed with another status")
+        except ValueError as exc:
+            logger.error(
+                "keyring entry %s (%r): %s; this key vouches for nothing until its entry is put right",
+                position, engine, exc,
+            )
+            unusable.add(key_id)
+            continue
         # The issuer binding. A malformed one makes THIS key vouch for nothing -- it
         # is left out of the keyring, logged -- and never the whole keyring
         # unavailable: a typo in one identity provider's binding must not refuse every
@@ -242,10 +307,16 @@ def _parse_keyring(content: bytes) -> dict[str, oc.TrustedKey]:
             continue
         bindings[key_id] = binding
         keys[key_id] = key
-    for key_id in unusable:
+    withdrawn = {key_id: at for key_id, (status, at) in standings.items() if status == KEY_REVOKED}
+    for key_id in unusable | set(withdrawn):
         keys.pop(key_id, None)
         bindings.pop(key_id, None)
-    keyring = Keyring(keys, {key_id: b for key_id, b in bindings.items() if b is not None})
+    keyring = Keyring(
+        keys,
+        {key_id: b for key_id, b in bindings.items() if b is not None},
+        retired={k: at for k, (_, at) in standings.items() if k in keys and at is not None},
+        withdrawn=withdrawn,
+    )
     unbound = sorted(
         {
             key.engine

@@ -2393,7 +2393,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
     def achilles_scan_results(self, request, uuid=None):
         """Take in one Achilles scan result as findings (:mod:`assurance.achilles_results`).
 
-        ``{"envelope": <DSSE envelope>, "result": <mythos.achilles-scan-result/v1>}``.
+        ``{"envelope": <DSSE envelope>, "result": <mythos.achilles-scan-result/v1 or v2>}``.
         The envelope must be signed by Achilles' scan-result key for THIS deployment and
         name the result by its digest. Every refusal (unsigned, tampered, wrong signer,
         wrong tenant, replayed, malformed, no keyring) is recorded with why and answered
@@ -2403,7 +2403,9 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         commit together. Admin-only, like the signed-outcome route: what makes a finding
         here is Achilles' signature, not who posted it. Evidence: it stops nothing.
 
-        GET: the results recorded and the refusals, newest first, a page of each."""
+        GET: the results recorded and the refusals, newest first, a page of each. Each
+        result is read again against the keyring as it is now, and says how its signature
+        stands, what it comes to, and what was not checked."""
         # Imported here, not with this module: the URLconf loads on whatever request
         # comes first, a stop included, and nothing of this route is loaded before it.
         from . import achilles_results
@@ -2471,6 +2473,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
                     g for g in row.grading if g["disposition"] == achilles_results.DISPOSITION_INFORMATIONAL
                 ],
                 "grading": row.grading,
+                **achilles_results.reading(row, keyring),
             },
             status=status.HTTP_201_CREATED,
         )

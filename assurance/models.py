@@ -4481,12 +4481,13 @@ class AchillesScanResult(models.Model):
     observer_engine = models.CharField(max_length=64)
     observer_key_id = models.CharField(max_length=64)
     evidence_digest = models.CharField(max_length=71)
-    # completed / aborted / failed, as the signed document says.
+    # completed / aborted / failed, as the signed document says (version 2's ran_to_end,
+    # stopped and failed).
     scan_status = models.CharField(max_length=16)
     observed_at = models.DateTimeField()
     recorded_at = models.DateTimeField(default=timezone.now)
     envelope = models.JSONField()
-    # The mythos.achilles-scan-result/v1 document whose digest the signed outcome names.
+    # The mythos.achilles-scan-result/v1 or v2 document whose digest the signed outcome names.
     document = models.JSONField()
     grading = models.JSONField(default=list)
 
