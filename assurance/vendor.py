@@ -137,6 +137,19 @@ def _is_independently_evidenced(evidence_class: str, source: str) -> bool:
     return evidence_strength(evidence_class) < _VENDOR_ASSERTED_RANK
 
 
+def finding_is_independently_evidenced(finding) -> bool:
+    """The same rule, of a finding. What it stands on
+    (``Finding.standing_evidence_class``) has a class and no source this app knows, so it
+    is read as coming from the least source that can carry that class
+    (``ProviderAssertion.SOURCE_CEILING``): a contractually stated finding rests on a
+    contract, a document-supported one on a document, and only a measurement carries a
+    verified one."""
+    stands_on = finding.standing_evidence_class
+    ceilings = {s: evidence_strength(c) for s, c in ProviderAssertion.SOURCE_CEILING.items()}
+    carriers = [s for s, rank in ceilings.items() if rank <= evidence_strength(stands_on)]
+    return _is_independently_evidenced(stands_on, max(carriers, key=ceilings.__getitem__))
+
+
 def _posture_from_evidence(weakest_evidence: str | None) -> str:
     """The base posture band from a vendor's *weakest* declared evidence. A vendor
     with nothing declared is the most concerning (``high``): silence is not

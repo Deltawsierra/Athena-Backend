@@ -2,8 +2,8 @@
 
 A pause by the failsafe service token and by an operator, a scan's Stop, a demotion and
 the removal of an operator, each with every function of the Unknowns register, the vendor
-and training assessments, the posture reads and the recovery gates made to fail: each is
-answered as before, and none reaches any of them.
+and training assessments, the executive summary, the posture reads and the recovery gates
+made to fail: each is answered as before, and none reaches any of them.
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import pytest
 from django.contrib.auth import get_user_model
 from rest_framework.test import APIClient
 
-from assurance import recovery_gates, training_reuse, unknowns, vendor
+from assurance import recovery_gates, roi, training_reuse, unknowns, vendor
 from assurance.models import Deployment, Evidence, Finding, Provider, ProviderAssertion
 from assurance.posture import base as posture_base
 from assurance.posture import pages
@@ -55,13 +55,15 @@ def test_every_stop_is_served_with_all_of_them_failing(django_capture_on_commit_
 
     for module, some in (
         (unknowns, "derive_unknowns"), (vendor, "assess_vendors"), (training_reuse, "assess_training_reuse"),
-        (pages, "said"), (recovery_gates, "gates_of"),
+        (pages, "said"), (recovery_gates, "gates_of"), (roi, "build_executive_summary"),
     ):
         functions = [n for n, v in vars(module).items() if inspect.isfunction(v) and v.__module__ == module.__name__]
         assert some in functions
         for name in functions:
             monkeypatch.setattr(module, name, tripwire)
     monkeypatch.setattr(posture_base.PostureAssessment, "assess", tripwire)
+    monkeypatch.setattr(posture_base.RequestsFetcher, "fetch", tripwire)
+    monkeypatch.setattr(Finding, "standing_evidence_class", property(tripwire))
 
     pause = f"/api/assurance/deployments/{dep.uuid}/recompute/"
     by_token = APIClient()
