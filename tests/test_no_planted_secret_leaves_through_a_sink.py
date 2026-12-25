@@ -2062,6 +2062,9 @@ ROUTES.update(
         "deployment-fixed-lists": _READ,
         "deployment-fixed-list-answers": _READ,
         "deployment-measured-runs": _READ,
+        # The rule map: a file a person put on this installation, and no record of a run.
+        "rule-map": _READ,
+        "rule-map-export": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2428,6 +2431,10 @@ COMMANDS: dict[str, str] = {
     # sentences, which repeat no text of the file.
     "record_claims_file": "commands: records a signed claims file; prints its subject, version and digest, or why not",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
+    # Reads a rule map a person made, before it is switched on: prints each rule's name and
+    # state, counts of rows and two digests, or the field at fault. It reads no record.
+    "check_rule_map": "commands: reads a rule map file; prints its rules' names and states, counts and digests, "
+    "or the field it would be refused for",
     # Review round 1 of #169 (spec, section 35.9): binds rows recorded before the row
     # key; prints counts only.
     "bind_economics_rows": "commands",

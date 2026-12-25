@@ -101,6 +101,14 @@ try:
 except Exception:
     logger.exception("The assurance records' routes could not be loaded; they are not served, and nothing else is")
     record_urlpatterns = []
+# The rule map (assurance.rule_map): which records could be evidence for a part of a published
+# rule, for administrators, switched off as delivered. Not a stop, and GUARDED like the rest,
+# in a guard of its own.
+try:
+    from .rule_map_api import urlpatterns as rule_map_urlpatterns
+except Exception:
+    logger.exception("The rule map's routes could not be loaded; they are not served, and nothing else is")
+    rule_map_urlpatterns = []
 
 router = DefaultRouter()
 router.register(r"deployments", DeploymentViewSet, basename="deployment")
@@ -144,4 +152,5 @@ urlpatterns = (
     + economics_portfolio_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
+    + rule_map_urlpatterns
 )
