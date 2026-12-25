@@ -85,6 +85,7 @@ def _served(subject, row, reading) -> dict:
         "subject": subject,
         "state": reading.state,
         "reasons": list(reading.reasons),
+        "evidence_no_longer_stands": list(reading.fallen),
         "version": None if row is None else row.version,
         "digest": None if row is None else row.digest,
         "supersedes": None if row is None else row.supersedes,

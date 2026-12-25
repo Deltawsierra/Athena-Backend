@@ -9,6 +9,7 @@ Its tests are `tests/test_no_stop_waits_on_a_claims_file.py`,
 `tests/test_a_claims_file_version_is_recorded_whole_or_refused.py`,
 `tests/test_a_claims_file_reads_in_one_named_state.py`,
 `tests/test_the_claims_file_format_loads_when_it_is_used.py`,
+`tests/test_a_deployment_line_stands_only_while_its_assurance_claim_does.py`,
 `tests/test_a_claims_keyring_is_read_by_the_claims_app_alone.py` and
 `tests/test_the_claims_files_table_comes_back_after_a_restore.py`.
 
@@ -32,14 +33,21 @@ carries them, which is at most about 1.4 MiB because it spells the same bytes in
   that it cannot tell, so a version that brings a new one is refused
   (`evidence_unverifiable`), whoever signed it. A line can be recorded at `planned`, and
   no line can be recorded at `built`, `tested` or `audited`.
-- **That a deployment's own assurance claim stands.** An `assurance-claim` id is refused
-  in the same way.
 - **That a signed record supports a line.** A `record` id is read through the core's
   verifiers, and no record format states everything the core asks of one yet. The route
   and the command take the file alone, so an `audit` or a `record` id in it is refused
   unless code in this service hands in the signed document beside it.
 
 A `plan` id is held to its shape only. Nobody checks that the plan exists.
+
+What it can check is a deployment's own assurance claim. An `assurance-claim` id names one
+version of a claim of that deployment. It is found when that version is the claim's current
+one, reads `verified`, is not past its evidence's age and has a `current` footing, as the
+assurance app reads them. Otherwise it is not found, and a version that brings it is
+refused (`evidence_unresolved`). A claim version that a later one replaced is not found,
+even when the later one is verified: the next version of the file names the later one. When
+the claims cannot be read, nobody can tell, and the version is refused
+(`evidence_unverifiable`).
 
 ## 3. Who writes, and how
 
@@ -137,6 +145,11 @@ Each answer names one state, and its reasons:
 | `not_verified` | The signature does not hold, or its key is not held here in the signer's role. |
 | `behind` | A newer version is recorded, or the version is older than the one the caller asked for at least. |
 | `product_file_moved` | A deployment's file names a product file that is no longer the newest on record. |
+
+In a file that is `current`, a line that rests on an assurance claim is asked about again at
+every read. When the claim it names no longer stands, or cannot be read, the core's check
+refuses a citation of that line as `evidence_no_longer_stands`. The other lines of the file
+are not touched. The routes list those lines under `evidence_no_longer_stands`.
 
 Only `current` hands the file over to code in this service. No other state means that
 nothing stands in the way: the core's check refuses every sentence that cites a line of a

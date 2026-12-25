@@ -295,11 +295,32 @@ def test_an_import_written_into_a_stops_path_is_caught():
     for module, planted in (
         ("assurance.decision", "\nimport claimsfile\n"),
         ("assurance.models", "\nfrom mythos_core import claims_file\n"),
+        # What the resolver reads never reads it back.
+        ("assurance.claims", "\nfrom claimsfile.resolvers import assurance_claim_resolver\n"),
         ("failsafe.views", "\ndef later():\n    from claimsfile.reading import read_subject\n"),
     ):
         package, source = sources[module]
         paths = _fenced_paths({**sources, module: (package, source + planted)}, _stop_modules(sources))
         assert any(path[-2] == module for path in paths), module
+
+
+#: The modules outside the app that name it, each inside a function only.
+READERS: set[str] = set()
+
+
+def test_the_app_is_named_outside_itself_by_no_module_but_its_readers():
+    """At any depth, inside a function too: neither the claims a take-down moves, nor their
+    footing, nor anything else reads a claims file or asks its resolver."""
+    named, at_load = set(), set()
+    for module, (package, source) in _sources().items():
+        if module.split(".")[0] == "claimsfile":
+            continue
+        tree = ast.parse(source)
+        for inside, into in ((True, named), (False, at_load)):
+            if any(target.split(".")[0] == "claimsfile" for target in _imports(tree, package, inside=inside)):
+                into.add(module)
+    assert named == READERS
+    assert at_load == set()
 
 
 def test_no_take_down_code_names_a_claims_file():

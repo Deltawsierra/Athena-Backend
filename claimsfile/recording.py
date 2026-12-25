@@ -31,6 +31,7 @@ from assurance.models import Deployment
 
 from .keyring import KeyringUnreadable, configured_keyring
 from .models import ClaimsFileVersion
+from .resolvers import KIND, assurance_claim_resolver
 
 logger = logging.getLogger(__name__)
 
@@ -202,9 +203,10 @@ def _no_id_returns(file, head: ClaimsFileVersion, previous: dict) -> None:
         raise ClaimsFileRefused("removed_id_reused", refusals[0]["reason"], refusals=refusals)
 
 
-def _resolver(keyring, audits: Iterable, records: Iterable):
+def _resolver(file, keyring, audits: Iterable, records: Iterable):
     """What this service can say of an evidence id. An ``audit`` and a ``record`` are
-    signed, so the core reads them from what was handed in. This service has no checkout
+    signed, so the core reads them from what was handed in. An ``assurance-claim`` is this
+    service's own, and is read here, before the check begins. This service has no checkout
     and no test report, so of a ``change`` and a ``test`` it cannot tell, and the core
     refuses a version that brings a new one."""
     from mythos_core import claims_file as cf
@@ -213,6 +215,7 @@ def _resolver(keyring, audits: Iterable, records: Iterable):
     return cf.resolver_by_kind(
         {
             "audit": cf.audit_resolver(keyring, audits),
+            KIND: assurance_claim_resolver(file),
             "record": cf.record_resolver({} if outcomes is None else {OUTCOME_SCHEMA: outcomes}, records),
         }
     )
@@ -276,7 +279,7 @@ def record(subject: str | None, raw: bytes, *, by, audits: Iterable = (), record
     previous = None if head is None else _previous(head, keyring)
     if previous is not None:
         _no_id_returns(file, head, previous)
-    _refused_by_core(cf.check_moves(previous, file, _resolver(keyring, audits, records)).refusals)
+    _refused_by_core(cf.check_moves(previous, file, _resolver(file, keyring, audits, records)).refusals)
     if deployment is not None:
         _beside_the_product(file, keyring)
 
