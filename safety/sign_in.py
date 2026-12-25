@@ -22,6 +22,11 @@ attempt is refused, unhashed, once the count is over the limit. Two limits:
   so trimmed exactly as it trims it -- then NFKC-normalised and case-folded, so
   every spelling that can authenticate as one account shares one budget;
 * per address, across every username: ``sign_in_address``, default 60 a minute.
+  Past it, a name that has signed in from that address in the last
+  :data:`REMEMBERED_FOR` still has its own budget there, and nothing more: sixty
+  wrong passwords a minute at other names would otherwise keep everybody behind
+  one address out, and a person who is signed out there from a stop. So a flooded
+  address costs at most its limit, plus ten a minute for each such name.
 
 A window is a sliding estimate over two fixed windows (the current count, plus
 the previous window's weighted by how much of it still overlaps), so a burst
@@ -37,12 +42,16 @@ past the limit adds nothing for a stop's own database writes to wait behind. If
 the count cannot be written the sign-in is answered 503 and no password is
 hashed.
 
-What this gives up: a sign-in from an address under a guessing flood can be
-refused -- the operator's own, if they share the attacker's address (a proxy
-with ``DEFENDER_TRUSTED_PROXY_COUNT`` unset is everyone's address). A stop does
-not need a password sign-in when its client presents the failsafe service token
-(safety.service_token); an operator already signed in keeps their session by
-refreshing (safety.refresh). The gateway still sees every sign-in.
+What this gives up: from an address under a guessing flood, a sign-in can be
+refused for a name that has not signed in there before, and for the very name the
+flood is guessing at (a proxy with ``DEFENDER_TRUSTED_PROXY_COUNT`` unset is
+everyone's address). Past the address's limit, a guess at a name that has signed
+in there is answered 401 and one at any other 429, so a flood can learn which
+names use that address. A stop does not need a password sign-in when its client
+presents the failsafe service token (safety.service_token); an operator already
+signed in keeps their session by refreshing (safety.refresh). The gateway sees
+every sign-in and refuses none (safety.stops.WAYS_TO_A_STOP): these limits are
+what bounds one.
 
 A successful sign-in is also emitted, once it commits, as a signed sign-in record an
 authority chain's ``authenticated_as`` hop is proven by (assurance.identity_emitter,
@@ -150,6 +159,42 @@ class AttemptWindow:
             SignInCount.objects.filter(key=self.key).delete()
 
 
+#: How long a name is remembered at an address it signed in from, in seconds.
+REMEMBERED_FOR = 30 * 24 * 3600
+
+
+class SignedInHere:
+    """That one name has signed in from one address. A row of the same table as the
+    counts, in a window of its own that nothing counts, and removed with them once it is
+    past: it holds a digest and an instant, and no name and no address."""
+
+    def __init__(self, ident, name):
+        self.key = hashlib.sha256(f"signed_in_here\x00{ident}\x00{name}".encode("utf-8", "surrogatepass")).hexdigest()
+
+    def holds(self):
+        """Whether it has. A read that fails is a no: the address's limit then decides."""
+        from .models import SignInCount
+
+        try:
+            return SignInCount.objects.filter(key=self.key, window=0, until__gt=int(time.time())).exists()
+        except Exception:  # noqa: BLE001 - an unread memory widens nothing
+            logger.exception("whether a name has signed in from an address could not be read")
+            return False
+
+    def remember(self):
+        """Written once a day at most: a person signing in again and again writes nothing."""
+        from .models import SignInCount
+
+        now = int(time.time())
+        rows = SignInCount.objects.filter(key=self.key, window=0)
+        if rows.filter(until__gt=now + REMEMBERED_FOR - 24 * 3600).exists():
+            return
+        SignInCount.objects.bulk_create(
+            [SignInCount(key=self.key, window=0, until=now + REMEMBERED_FOR)],
+            update_conflicts=True, unique_fields=["key", "window"], update_fields=["until"],
+        )
+
+
 def normalised_username(serializer_class, request):
     """The username ``authenticate()`` will be given, as one budget's name, or
     None when the serializer refuses it (the view then answers 400 and never
@@ -192,9 +237,10 @@ class SignInView(TokenObtainPairView):
         ident = BaseThrottle().get_ident(request)
         address = AttemptWindow("sign_in_address", ident)
         account = AttemptWindow("sign_in", f"{ident}\x00{name}")
+        here = SignedInHere(ident, name)
         try:
             wait = address.take()
-            if wait is not None:
+            if wait is not None and not here.holds():
                 return _refused("Too many failed sign-ins from this address.", wait)
             wait = account.take()
             if wait is not None:
@@ -211,6 +257,7 @@ class SignInView(TokenObtainPairView):
             try:
                 account.clear()
                 address.give_back()
+                here.remember()
             except Exception:  # noqa: BLE001 - the sign-in succeeded; a count left over only expires
                 logger.exception("a successful sign-in's attempt could not be given back")
             emit_sign_in_record(response)

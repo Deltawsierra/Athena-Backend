@@ -214,9 +214,23 @@ A token that does not verify is answered 401, writes nothing, and is not exempt.
 The athena-dashboard server sends it when a person's session ends: it signs each
 person in to this backend as themselves (T6), and so it holds their refresh tokens.
 A stop is recognised only in its canonical form: JSON or a URL-encoded form in
-UTF-8 or ASCII, at most 64 KiB, carrying only the stop's own fields and an
-optional `note` or `reason`. Anything else on those routes is not a stop. So the
+UTF-8 or ASCII, at most 64 KiB. It is told by what the request does. An empty body
+is a stop where the route needs none, and a field the view never reads, or a `note`
+or `reason` of any length within that bound, changes nothing. A field the view does
+read and that is more than the stop makes it something else (`ALSO_READ` in
+`safety/stops.py`): an engagement paused and widened is no stop. A body that cannot
+be read as either, too long or malformed, is judged like any other request. So the
 engine no longer sees stops, including stops that will fail authentication.
+
+What a person goes through to reach a stop is not held either (`WAYS_TO_A_STOP`):
+signing in, `GET /api/accounts/users/me/`, and the reads that show what each stop
+stops (the scans, the engagements, the deployments, the claims and the accounts,
+each as a list and on its own page). They are put to the engine and counted, with
+what it would have done in the log. The gateway never refuses one, throttles one or
+makes one wait, whatever the address and also with none (a server behind a Unix
+socket passes no address, and the engine refuses that). Each keeps its own sign-in,
+permission and limits.
+
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
 all, and is allowed without a decision after that. A hostile engine can hold
 all `DEFENDER_MAX_IN_FLIGHT` call slots; every other request then waits out its
@@ -237,8 +251,8 @@ hold let go while it is busy is counted by the next caller
 
 ### The failsafe service token
 
-A stop client should not need a password sign-in to stop: sign-in is not a
-stop, so the gateway judges it and failed guesses can lock it. Set
+A stop client should not need a password sign-in to stop: failed guesses can lock
+one ("Sign-in and the stop lane", below). Set
 `FAILSAFE_SERVICE_TOKEN` (at least 32 characters, e.g. `openssl rand -hex 32`, or in PowerShell
 `python -c "import secrets; print(secrets.token_hex(32))"`;
 shorter is treated as unset) and `FAILSAFE_SERVICE_USER` (the username of the
@@ -282,8 +296,16 @@ that fail stay counted: a successful sign-in gives its attempt back and clears
 its own address-and-username count. If the count cannot be written, the
 sign-in is answered 503 and nothing is hashed. `manage.py check --deploy` warns
 (`safety.W001`) if that database exists only inside one process (an in-memory
-SQLite database). A sign-in from an address under a guessing flood can be
-refused, the operator's own included if they share the attacker's address.
+SQLite database).
+
+Neither limit keeps everybody behind one address out. Past the address's limit, a
+name that has signed in from there in the last 30 days still has its own ten a
+minute (a digest and an end date are kept of it, no name and no address), so a flood
+costs the service its 60 hashes a minute and ten more for each such name. What is
+left: from that address, a name that never signed in there waits for the flood to
+end, and so does the very name it is guessing at. Both can sign in from another
+address, and a stop sent with the failsafe service token needs no sign-in. During a
+flood the answers tell somebody at that address which names use it.
 
 A stop draft is never refused and never throttled. Drafted again by the same
 account while its identical draft (same engine, same action, same reason) is
