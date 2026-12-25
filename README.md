@@ -2659,6 +2659,17 @@ includes, `\` continuations and `--hash` options, setup.py through `ast` --
 probes both ranges' edges so an exact pin inside an affected range is seen, and
 fails on any declaration it cannot read rather than passing over it.
 
+## Reading advisories and component lists
+
+`assurance/advisories/` reads the two inputs of a check that is not wired to anything yet: which published advisories name something a deployment is built from.
+
+- `osv.py` reads one downloaded OSV file, record by record, and keeps the records that name an owned product, as documents in the core's advisory format. No request ever names a component. Each bound (file, directory, record, total, count, time) is asked before what it bounds is read, and a copy that meets one is refused whole.
+- `lists.py` reads a customer's own list: `pip list --format=json`, `npm ls --all --json`, the `dpkg-query` and `rpm` commands in its first lines, and CycloneDX or SPDX 2 bills of materials in JSON. It keeps no path of the customer's machine and no address with a login in it.
+
+Neither loads Django, opens a file or a connection, or is on a stop path.
+
+No real file of any of these formats has been read with it yet: only files its tests make.
+
 ## Where a secret cannot go
 
 A credential this service holds or is sent reaches no answer, record, export,
