@@ -2827,8 +2827,16 @@ stops the scan's run on the engine: `POST /api/scans/{run_id}/abort` for exactly
 run, never `abort-all`. It is a stop (`safety/stops.py`): no gateway or throttle holds
 it back, the failsafe service token is accepted on it, and it is processed every time
 it is sent. It is recorded on the scan before anything is sent to the engine, and
-answered 200 once the engine has answered it for the run (it stopped the run, the run
-had already ended, or it has no such run), or 202 while it is owed.
+answered 200 once the engine says the stop is in force for the run, that the run had
+already ended, or that it has no such run, or 202 while it is owed. In force is not
+ended: the run's work ends at its next check, and `stop.detail` says which the engine
+said.
+
+The engine can have a Stop and not have it in force yet: the process that answered does
+not hold the run, and the registry write that stops it has not completed. The run goes
+on, so that Stop stays owed, saying so with the engine's reason, and is sent again by
+the next Stop and by `deliver_owed_stops`. The engine tries that write again from the
+one process's memory and does not say how it ended, and a stop sent twice is one stop.
 
 A Stop is owed while the scan names no run -- its launch's answer was lost, or the
 launch is still waiting for the engine's answer -- and while the engine cannot be

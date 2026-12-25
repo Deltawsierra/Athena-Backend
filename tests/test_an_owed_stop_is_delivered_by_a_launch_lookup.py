@@ -411,6 +411,29 @@ def test_a_run_that_does_not_answer_holds_back_no_other_and_keeps_the_stop_owed(
     assert len(engine.launches) == 1
 
 
+def test_a_run_whose_stop_is_not_in_force_yet_keeps_the_stop_owed(engine, monkeypatch):  # noqa: F811
+    """The engine has the stop for one of the launch's runs and does not have it in force:
+    that run goes on, so the Stop is not delivered to every run."""
+    _client_, scan = _owed_on_a_lost_launch(engine)
+    first = _several_runs(engine, "run-older")
+    real = LookupEngine.abort
+
+    def abort(self, h, body):
+        if "/run-older/abort" not in h.path:
+            return real(self, h, body)
+        return h.answer(202, {"run_id": "run-older", "state": None, "reason": "r", "recorded": False},
+                        headers={"X-Stop-Acceptance-Unavailable": "the stop is not in force yet"})
+
+    monkeypatch.setattr(LookupEngine, "abort", abort)
+    _said_, exited_zero = _deliver()
+
+    assert engine.aborts() == _abort_of(first, "run-older")
+    assert not exited_zero
+    scan.refresh_from_db()
+    assert scan.stop_owed and f"Answered for: {first}." in scan.stop_detail
+    assert "Not known to be stopped: run-older." in scan.stop_detail
+
+
 def test_an_abort_that_raises_anything_holds_back_no_other_run(engine, monkeypatch):  # noqa: F811
     _client_, scan = _owed_on_a_lost_launch(engine)
     first = _several_runs(engine, "run-older")
