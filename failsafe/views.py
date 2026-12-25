@@ -36,6 +36,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from accounts.permissions import IsAdminOrAnalyst
+from pentest import owed_on_the_poll
 
 from . import trail
 from .models import LIFTED_ONLY_BY, FailsafeAuditEvent, FailsafeCommand, FailsafeStopMark
@@ -1976,7 +1977,9 @@ def pending(request):
     200.
 
     None of this adds a statement to the poll: the same index reads, the
-    same row read, and no write for a stop in force."""
+    same row read, and no write for a stop in force. The runs still owed a
+    Stop add one read, made last (pentest.owed_on_the_poll): they go in a
+    header of their own and are never among the commands."""
     if not poll_token_ok(request):
         return Response({"detail": "poll token required"}, status=status.HTTP_401_UNAUTHORIZED)
 
@@ -2000,6 +2003,11 @@ def pending(request):
     in_force = [action for action in POLL_STOP_ORDER if action in read.in_force]
     if in_force:
         headers[IN_FORCE_HEADER] = ", ".join(in_force)
+    # Last, and nothing above waits for it or is changed by it: what the engine says of the
+    # Stops it was told of, and the runs of its scans still owed one (pentest.owed_on_the_poll).
+    engine_id = request.query_params.get("engine_id") or ""
+    owed_on_the_poll.take_the_answer(engine_id, request.headers.get(owed_on_the_poll.ANSWER_HEADER))
+    headers.update(owed_on_the_poll.list_for(engine_id))
     if page.unreadable:
         logger.error(
             "the engine poll left out %d command rows it could not read: %s",

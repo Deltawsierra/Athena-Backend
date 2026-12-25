@@ -203,8 +203,8 @@ on a resume or release), a resume or release cancelled (cancelling a pause,
 stand-down or terminate withdraws a stop, so it is not one), the three
 stop-lane reads (the failsafe state, the command list, and a command's detail),
 the engines' poll with its token, a deployment's automated dispatch switched
-off, an engagement's authority withdrawn (moved off running, scope emptied, or
-window closed -- deleting an engagement destroys its record and is not a stop),
+off, an engagement's authority withdrawn (moved off running, scope emptied or made
+smaller, or window closed -- deleting an engagement destroys its record and is not a stop),
 a scan's Stop (`POST /api/pentest/scans/<uuid>/stop/`, below), and an operator
 demoted (never promoted) or removed. A token refresh whose
 refresh token verifies, for an account that exists and is active, and has not
@@ -3211,6 +3211,21 @@ before anything is collected; by this backend itself (below); by the next Stop; 
 run, then looks up each launch whose answer was lost (below), and exits non-zero while
 any is owed. A Stop never sends a launch again to learn the run: a stop starts nothing.
 
+**Withdrawing an engagement's authority stops its scans** (`pentest/withdrawn.py`). `PATCH
+/api/pentest/engagements/<id>/` saves the engagement first, and then every open scan whose
+target it no longer authorises gets a Stop, on the same road as a pressed one: owed until the
+engine confirms. That is every open scan when it is moved off running, its scope emptied or
+its window closed, and only the scans of the hosts taken out when its scope got smaller. The
+answer names them in `scans`, each `stopped` (the engine confirmed), `owed` (asked, not
+confirmed) or `not-known` (the launch's answer was lost), and does not wait for the engine. A
+testing window that runs out by the clock, or a change made in the admin, is found by the
+thread below: at the moment the window ends, or up to five seconds later for a scan it has not
+seen yet. A launch that is on its way asks once more before it is sent, and is not sent under
+an authority that was withdrawn. Giving the authority back takes no Stop back. `DELETE` of an
+engagement is refused with 409 while a scan of it is open. Two things it does not reach:
+retests, which are started at the engine and not known to this service, and a scan of a model
+endpoint, whose run the engine does not name; that one's result is not kept.
+
 **An owed Stop is sent again by itself** (`pentest/owed_stops.py`). Each process that
 serves this backend keeps one thread for it, from its start and whether or not it gets a
 request; a worker forked from it keeps its own. It sends an owed Stop a second after it
@@ -3222,6 +3237,22 @@ processes run, one of them takes each try. No schedule is needed: the command is
 person who wants everything owed sent now, or for a backend that is not running.
 `ATHENA_OWED_STOP_KEEPER=off` in the environment starts none, and is logged; the tests
 set it.
+
+**An owed Stop also rides on the engine's own poll** (`pentest/owed_on_the_poll.py`). An
+engine behind a link that lets it out and nobody in never gets the request above, and its scan
+goes on. So an answered poll names the runs owed a Stop at that moment, in the header
+`X-Failsafe-Owed-Stops`, and the engine's next poll says of each `aborting`, `ended` or
+`not-known`, in `X-Failsafe-Owed-Stops-Answer`. The first two settle the Stop. `not-known`
+settles nothing: which engine holds a run is not known here, so each that polls is told of
+every run. Both headers carry a MAC under a key derived from the poll token, bound to the
+engine's name. The list can stop a run this backend started and nothing else, and it is never
+among the signed commands. At most 32 runs are named at once: the newest sixteen, and sixteen
+drawn from the rest. A run is named to none any more once it has been owed a Stop for more than
+seven days and every engine that polled since the launch has said `not-known`: the scan and an
+ERROR in the log say so, the direct way goes on, and pressing Stop again names it again. While
+one of them has not answered, the run stays on the list and the scan says which one. **The poll needs TLS**: without it, somebody on the way can take
+the header away or read run ids, though not make one up. An engine from before this ignores
+the header.
 
 A Stop owed on an `unknown` launch names no run. It is delivered by asking the engine what
 came of the launch, by the launch's own key: this backend asks by itself,
