@@ -14,6 +14,18 @@ unserved and nothing else.
   newest first, each with its document and what it rests on. ``?family=`` narrows it.
 - ``POST deployments/<uuid>/measured-runs/``: record a run, signed or reported (201).
 
+- ``GET  deployments/<uuid>/outside-reports/``: the reports of tools the customer already
+  uses, the newest first, each with how many of its lines our own tests confirmed, did not
+  confirm, and never examined.
+- ``POST deployments/<uuid>/outside-reports/``: record one, or a trace an agent's own tracing
+  wrote (201): a form with its ``format`` and its ``file``, of at most
+  :data:`~assurance.records.outside_formats.MAX_BYTES`, and ``texts=keep`` where what people
+  wrote in a trace is to be kept.
+- ``GET  deployments/<uuid>/outside-reports/<report uuid>/``: its lines. ``?standing=``,
+  ``?claim=`` and ``?offset=`` narrow them.
+- ``POST deployments/<uuid>/outside-reports/<report uuid>/``: name the test of ours that has
+  something to say of one line (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -31,7 +43,7 @@ from django.urls import path
 from mythos_core import strict
 from rest_framework import permissions, status
 from rest_framework.exceptions import PermissionDenied, UnsupportedMediaType, ValidationError
-from rest_framework.parsers import BaseParser
+from rest_framework.parsers import BaseParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
@@ -39,13 +51,17 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import gate, lists, runs
-from .models import FixedList
+from . import gate, lists, outside_reports, runs
+from . import outside_formats as of
+from .models import FixedList, OutsideReport
 from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
 MAX_BODY_BYTES = 64 * 1024
 PAGE_SIZE = 20
+LINES_PAGE_SIZE = 50
+#: What a form around a report may add to it: its boundaries, its part headers, its format.
+FORM_BYTES = 16 * 1024
 MAX_OFFSET = 100_000
 
 _DIGITS = re.compile(r"[0-9]{1,6}")
@@ -93,12 +109,14 @@ class RecordsView(APIView):
             raise PermissionDenied("Changing the assurance record requires an admin role.")
         return self.request.user
 
-    def body(self) -> object:
+    def declared(self) -> int:
         try:
-            declared = int(self.request.META.get("CONTENT_LENGTH") or 0)
+            return int(self.request.META.get("CONTENT_LENGTH") or 0)
         except ValueError:
-            declared = 0
-        if declared > MAX_BODY_BYTES:
+            return 0
+
+    def body(self) -> object:
+        if self.declared() > MAX_BODY_BYTES:
             raise _too_large()
         raw = self.request.data or b""  # no body at all is handed over as nothing, and refused as not JSON
         if isinstance(raw, QueryDict):
@@ -175,6 +193,55 @@ class MeasuredRunsView(RecordsView):
             {"recorded": True, "measured_run": runs.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
 
 
+class OutsideReportsView(RecordsView):
+    #: A file part is never copied to the gateway (``audit.middleware``), and is on disk, not
+    #: in memory, above Django's own limit.
+    parser_classes = [MultiPartParser]
+
+    def get(self, request, uuid):
+        return Response(outside_reports.page(self.deployment(uuid), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        # Before the form is parsed, and again as it is read: the first is what was said.
+        if self.declared() > of.MAX_BYTES + FORM_BYTES:
+            raise RecordRefused("report_too_large", of.REFUSALS["report_too_large"])
+        posted, form = request.FILES.getlist("file"), request.data.getlist("format")
+        texts = request.data.getlist("texts")
+        if len(posted) != 1 or len(form) != 1 or set(request.data) - {"texts"} != {"file", "format"}:
+            raise RecordRefused("malformed", "a report is posted as a form with one file and its format, and nothing else")
+        if texts not in ([], ["keep"]):
+            raise RecordRefused("malformed", "texts is keep, or is not sent: what people wrote in a trace is then left out")
+        row = outside_reports.record(deployment, posted[0].read(of.MAX_BYTES + 1), form[0], by=by, texts=bool(texts))
+        return Response(
+            {"recorded": True, "outside_report": outside_reports.head(deployment, row)}, status=status.HTTP_201_CREATED)
+
+
+class OutsideReportView(RecordsView):
+    def _report(self, deployment, report, rows=OutsideReport.objects) -> OutsideReport:
+        return get_object_or_404(rows.filter(deployment_id=deployment.pk).select_related("deployment"), uuid=report)
+
+    def _one_of(self, name: str, allowed: tuple[str, ...]) -> str | None:
+        asked = self.request.query_params.get(name)
+        if asked is not None and asked not in allowed:
+            raise ValidationError({name: f"must be one of {', '.join(allowed)}."})
+        return asked
+
+    def get(self, request, uuid, report):
+        deployment = self.deployment(uuid)
+        return Response(outside_reports.lines_page(
+            deployment, self._report(deployment, report), offset=self.offset(), page_size=LINES_PAGE_SIZE,
+            standing=self._one_of("standing", outside_reports.STANDINGS), claim=self._one_of("claim", of.CLAIMS)))
+
+    def post(self, request, uuid, report):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = self._report(deployment, report, OutsideReport.objects.defer("lines"))
+        examination = outside_reports.examine(deployment, row, self.body(), by=by)
+        return Response(
+            {"recorded": True, "examination": str(examination.uuid), "outside_report": outside_reports.head(deployment, row)},
+            status=status.HTTP_201_CREATED)
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -183,4 +250,10 @@ urlpatterns = [
         name="deployment-fixed-list-answers",
     ),
     path("deployments/<uuid:uuid>/measured-runs/", MeasuredRunsView.as_view(), name="deployment-measured-runs"),
+    path("deployments/<uuid:uuid>/outside-reports/", OutsideReportsView.as_view(), name="deployment-outside-reports"),
+    path(
+        "deployments/<uuid:uuid>/outside-reports/<uuid:report>/",
+        OutsideReportView.as_view(),
+        name="deployment-outside-report",
+    ),
 ]

@@ -5,11 +5,19 @@ to one rule. A table with no writer here fails
 from __future__ import annotations
 
 import itertools
+import json
 
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, run_inputs, runs
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
+from assurance.records import lists, outside_formats, outside_reports, run_inputs, runs
+from assurance.records.models import (
+    AssuranceRecord,
+    FixedList,
+    LineExamination,
+    ListAnswer,
+    MeasuredRun,
+    OutsideReport,
+)
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -33,8 +41,10 @@ class Rows:
         finding = Finding.objects.create(
             deployment=deployment, fingerprint="assurance-records", finding_type="x", title="x", severity="low")
         self.evidence = [{"kind": "evidence", "ref": str(
-            Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
+            Evidence.objects.create(finding=finding, classification="technically_verified", source="engine_scan").uuid)}]
+        self.finding = [{"kind": "finding", "ref": str(finding.uuid)}]
         self.answered = self.fixed_list()
+        self.examined = None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -57,8 +67,26 @@ class Rows:
         }
         return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
 
+    def outside_report(self) -> OutsideReport:
+        """A report with about as many lines, and as much text in them, as one may hold."""
+        says = "x" * (outside_formats.MAX_KEPT // outside_formats.MAX_LINES - 30)
+        raw = json.dumps({"version": "2.1.0", "runs": [{
+            "tool": {"driver": {"name": f"scanner {next(_numbers)}"}},
+            "results": [{"ruleId": "r", "message": {"text": says}}] * outside_formats.MAX_LINES}]}).encode()
+        return outside_reports.record(self.deployment, raw, outside_formats.SARIF, by=self.by)
+
+    def line_examination(self) -> LineExamination:
+        line = next(_numbers) % self.examined.line_count + 1
+        return outside_reports.examine(
+            self.deployment, self.examined, {"line": line, "result": "confirmed", "evidence": self.finding}, by=self.by)
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
+        if table is LineExamination and self.examined is None:
+            self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
+        return {
+            FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
+            OutsideReport: self.outside_report, LineExamination: self.line_examination,
+        }[table]
 
 
 def words(monkeypatch) -> None:

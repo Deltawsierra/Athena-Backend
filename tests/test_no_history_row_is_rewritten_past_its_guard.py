@@ -104,7 +104,14 @@ from assurance.models import (
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.records import fixed_lists, run_inputs, runs
-from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun
+from assurance.records.models import (
+    AssuranceRecordRewriteRefused,
+    FixedList,
+    LineExamination,
+    ListAnswer,
+    MeasuredRun,
+    OutsideReport,
+)
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -142,6 +149,8 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    OutsideReport: AssuranceRecordRewriteRefused,
+    LineExamination: AssuranceRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -243,6 +252,9 @@ class World:
         # A list for the answers built, so that their build reads nothing.
         self.fixed_list = _fixed_list(self, 900)
         self.fixed_list.save()
+        # A report for the examinations built, for the same reason.
+        self.outside_report = _outside_report(self, 900)
+        self.outside_report.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         self.rows = {}
@@ -306,6 +318,10 @@ class World:
             return Asset.objects.create(deployment=self.dep, kind=Asset.Kind.MCP_SERVER, name=f"a{n}", identifier=f"a{n}")
         if model is FixedList:
             row = _fixed_list(self, 1000 + n)
+            row.save()
+            return row
+        if model is OutsideReport:
+            row = _outside_report(self, 1000 + n)
             row.save()
             return row
         if model is econ.FinancialSource:
@@ -452,6 +468,20 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _outside_report(w, n):
+    return OutsideReport(
+        deployment=w.dep, form="sarif", tools=[], summary={}, line_count=1, lines=[{"says": "x"}], line_claims="f",
+        content_digest="sha256:" + f"{n:064x}", file_digest="sha256:" + f"{n:064x}", file_bytes=1, recorded_by_ref="user:1",
+    )
+
+
+def _line_examination(w, n):
+    return LineExamination(
+        report=w.outside_report, line=1, result="confirmed", examined_by_ref=f"user:{n}",
+        evidence=[{"kind": "finding", "ref": "00000000-0000-4000-8000-000000000000"}],
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -477,6 +507,8 @@ RECORDS = {
     ListAnswer: (_list_answer, "answer", "no"),
     # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
     MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
+    OutsideReport: (_outside_report, "lines", []),
+    LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 
 ECONOMICS_ROWS = (
@@ -795,6 +827,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             row.list = _fixed_list(world, 901)
             row.list.deployment = world.other
             row.list.save()
+        elif model is LineExamination:
+            row.report = _outside_report(world, 902)
+            row.report.deployment = world.other
+            row.report.save()
         elif model is MeasuredRun:
             row = _measured_run(world, 6, world.other)
         elif hasattr(row, "deployment_id"):
@@ -809,6 +845,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     gone[ListAnswer] = world.rows[ListAnswer].pk
+    gone[LineExamination] = world.rows[LineExamination].pk
     assert set(gone) >= set(RECORDS) - {RoleGrant}
 
     world.dep.delete()

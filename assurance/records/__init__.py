@@ -1,5 +1,5 @@
 """Records an assessment is read from beside its findings: lists fixed before they are
-answered, and what a run measured.
+answered, what a run measured, and what a tool of the customer's own said.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -13,6 +13,12 @@ answered, and what a run measured.
 - :mod:`~assurance.records.acceptance`: acceptance criteria, and what the runs made under
   them say of each. Pure.
 - :mod:`~assurance.records.gate`: criteria agreed to by another administrator, and read.
+- :mod:`~assurance.records.outside_formats`: a report of a tool the customer already uses,
+  read to plain lines. Pure.
+- :mod:`~assurance.records.outside_traces`: a trace an agent's own tracing wrote, read to
+  its steps. Pure.
+- :mod:`~assurance.records.outside_reports`: such a report recorded, and what our own tests
+  have to say of each line of it.
 - :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).
