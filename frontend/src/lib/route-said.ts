@@ -2,8 +2,9 @@
 
 const textOf = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
 
-/** The reason in an answer: its `error` and its `detail`. An answer that holds neither is
- * said to give none, never quoted: it may be a page from something in between. */
+/** What an answer says: its `error`, its `detail` and what became of a Stop. One that holds
+ * none of them is said to give no reason, never quoted: it may be a page from something in
+ * between. */
 export function routeSaid(status: number, text: string): string {
   let body: Record<string, unknown> = {};
   try {
@@ -12,6 +13,8 @@ export function routeSaid(status: number, text: string): string {
   } catch {
     // Not the route's own answer: it answers JSON.
   }
-  const words = Array.from(new Set([textOf(body.error), textOf(body.detail)].filter(Boolean)));
+  const stop = (body.stop ?? {}) as Record<string, unknown>;
+  const stopped = textOf(stop.detail) && `Stop ${textOf(stop.state)}: ${textOf(stop.detail)}`;
+  const words = Array.from(new Set([textOf(body.error), textOf(body.detail), stopped].filter(Boolean)));
   return words.length > 0 ? words.join(" ") : `The backend answered ${status} and gave no reason.`;
 }

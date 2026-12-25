@@ -177,3 +177,20 @@ def test_a_cve_classification_and_the_list_of_them(client, monkeypatch, tmp_path
         made.update(id=number, classified_at=START + timedelta(hours=number))
         answers.append({**answer.json(), "id": number, "classified_at": "2026-01-05T10:00:00Z"})
     _the_samples_are(tmp_path, cve_classify=answers[0], cve_list=_read(client, "/api/detection/cve/"))
+
+
+def _unknown_scan(analyst):
+    """A scan whose launch's answer was lost, under an engagement that still authorises it."""
+    engagement = Engagement.objects.create(
+        created_by=analyst, name="Spring test", status="running", scope_hosts=["customer.example"],
+        testing_window_start=START, testing_window_end=datetime.now(UTC) + timedelta(days=1))
+    return _scan(analyst, engagement, 4, status=PentestScan.STATUS_UNKNOWN)
+
+
+def test_a_stop_of_a_scan_whose_outcome_is_unknown(analyst, client, tmp_path):
+    answer = client.post(f"/api/pentest/scans/{_unknown_scan(analyst).uuid}/stop/")
+    assert answer.status_code == 202, answer.content
+    said = answer.json()
+    assert said["stop"]["requested_at"]
+    said["stop"]["requested_at"] = "2026-01-05T14:00:00Z"  # when this ran
+    _the_samples_are(tmp_path, scan_stop_202=said)
