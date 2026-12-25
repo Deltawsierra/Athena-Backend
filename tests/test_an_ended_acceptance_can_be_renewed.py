@@ -609,8 +609,8 @@ def test_the_verified_field_set_is_the_cores_public_one_and_never_its_alias(monk
 
 #: The first-party packages, every module of which is read below (settings files never).
 _PACKAGES = (
-    "accounts", "ai_engine", "assurance", "audit", "config", "deployment", "detection", "failsafe", "idempotency",
-    "pentest", "safety", "tools",
+    "accounts", "ai_engine", "assurance", "audit", "claimsfile", "config", "deployment", "detection", "failsafe",
+    "idempotency", "pentest", "safety", "tools",
 )
 
 

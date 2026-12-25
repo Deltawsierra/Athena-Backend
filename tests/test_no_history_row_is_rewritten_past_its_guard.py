@@ -104,6 +104,7 @@ from assurance.models import (
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.repair_states import VerificationIsAppendOnly
+from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
 from tests import repair_contracts
 from tests.test_an_observed_effect_proves_the_produces_hop import TOKEN
@@ -135,6 +136,7 @@ APPEND_ONLY = {
     RecoveryRecord: RecoveryRecordRewriteRefused,
     IncidentScopeRevision: IncidentScopeRewriteRefused,
     RecoveryReceipt: RecoveryReceiptRewriteRefused,
+    ClaimsFileVersion: ClaimsFileRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (

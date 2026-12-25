@@ -245,8 +245,8 @@ EXPORTS = {
 #: or a mail.
 _MARKS = ("Content-Disposition", "application/pdf", "text/html", "text/csv", "spreadsheet")
 _CALLS = ("writer", "DictWriter", "EmailMessage", "EmailMultiAlternatives", "send_mail")
-_PACKAGES = ("accounts", "ai_engine", "assurance", "audit", "detection", "failsafe", "idempotency", "pentest", "safety",
-             "tools")
+_PACKAGES = ("accounts", "ai_engine", "assurance", "audit", "claimsfile", "detection", "failsafe", "idempotency",
+             "pentest", "safety", "tools")
 
 
 def _sites(tree: ast.AST, path: str) -> set[str]:
