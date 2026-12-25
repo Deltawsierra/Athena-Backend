@@ -720,6 +720,9 @@ NOT_STOPS = {
         "POST": "records the next signed version of a claims file, which says what may be said outward: "
         "an append-only record, checked first and written by one insert; it starts and stops nothing",
     },
+    # What is on record of a deployment's AI parts and of the secrets found in what was
+    # handed in; reads.
+    "deployment-ai-stack": _get(),
     "claims-file-version": _get(),
     "claims-file-current": _get(),
     "deployment-ai-bom": _get(),

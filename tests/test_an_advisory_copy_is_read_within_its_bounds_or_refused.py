@@ -524,7 +524,7 @@ def test_the_readers_load_no_django_and_the_app_loads_only_the_tables():
                     loaded.setdefault(path.stem, []).append(sorted(set(named)))
     assert loaded.pop("models") == [["advisories", "models"]]
     assert loaded.pop("apps") == [["advisories", "signals"]]
-    assert set(loaded) == {"import_owned_list", "load_advisory_copy", "read_owned_lists"}
+    assert set(loaded) == {"import_owned_list", "load_advisory_copy", "read_owned_lists", "import_secrets_found", "urls"}
 
 
 @pytest.mark.parametrize("text, read", [

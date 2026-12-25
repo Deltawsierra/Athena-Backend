@@ -2062,6 +2062,8 @@ ROUTES.update(
         "deployment-fixed-lists": _READ,
         "deployment-fixed-list-answers": _READ,
         "deployment-measured-runs": _READ,
+        # A deployment's AI parts, and the secrets found in what was handed in, by place.
+        "deployment-ai-stack": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2434,6 +2436,10 @@ COMMANDS: dict[str, str] = {
     "load_advisory_copy": "commands: takes in a public advisory file; prints its uuid, count, day and digest, or why not",
     "read_owned_lists": "commands: reads the recorded lists against the advisory copies; prints uuids and counts, and "
     "names no component",
+    # Achilles' own document of a file a customer handed in, held to kinds, keyed names and
+    # places before it is recorded (tests/test_an_ai_stack_is_told_from_what_is_on_record.py).
+    "import_secrets_found": "commands: records "  # pragma: allowlist secret
+    "which kinds of secret a file holds and where; prints a uuid and counts, or why not",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
     # Review round 1 of #169 (spec, section 35.9): binds rows recorded before the row
     # key; prints counts only.

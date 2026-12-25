@@ -7,11 +7,14 @@
   :mod:`.packing`: the bounded form a row holds them in.
 - :mod:`.intake`: a list, read and recorded. :mod:`.holdings`: the copies, on disk and on
   record. :mod:`.readings`: each newest list read against the copies in force.
+- :mod:`.secrets_found`: which secrets a handed-in file holds, by kind and place, as Achilles
+  wrote it. :mod:`.ai_products`: which components are part of an AI stack.
+  :mod:`.ai_stack`: the two together, for the one route (:mod:`.api`).
 
-The first three are pure readers: no Django, no database, no network. Three commands call the
-rest (``import_owned_list``, ``load_advisory_copy``, ``read_owned_lists``), and nothing here
-sends a request. A reading changes no finding, claim or decision. The table for the secrets
-Achilles finds in a file a customer hands in is here, and nothing writes it yet.
+The first three are pure readers: no Django, no database, no network. Four commands call the
+rest (``import_owned_list``, ``load_advisory_copy``, ``read_owned_lists``,
+``import_secrets_found``), and nothing here sends a request. A reading
+changes no finding, claim or decision.
 
 Nothing here is on a stop path. :mod:`assurance.models` loads :mod:`.models`, which
 holds columns and the append-only guard, and no module a stop runs through loads the readers.
