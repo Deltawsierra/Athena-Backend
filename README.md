@@ -486,6 +486,12 @@ Nothing was saved: send the same request again. Every stop answers in this one
 shape (a pause's `code` is `pause_owed`, an override's revoke `economics_busy`), so
 whoever sent it can read `owed` and send it again by itself.
 
+**A worker's first stop waits for no import** (`safety/ready.py`). A process imported the
+URL configuration, and every view with it, at its first request: 1.0 to 4.3 s on a busy
+machine, for a stop that happened to be that request. It is loaded where the server builds
+its request handler now, before the worker takes one, and that first stop took 0.07 to
+0.19 s. A route module that cannot be loaded ends the worker's start and says why.
+
 **A scan of a deployment with more than a hundred findings is ingested in parts**
 (`assurance/ingest.py`). On SQLite one transaction for all of it held every stop of every
 deployment back: 8.6 s for a thousand findings, and past twenty seconds, for three
