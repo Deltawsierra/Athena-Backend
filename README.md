@@ -284,6 +284,23 @@ ever taken if it is free. A stop that finds it busy is served without a hold, an
 hold let go while it is busy is counted by the next caller
 (`tests/test_no_stop_waits_on_its_own_collector_hold.py`).
 
+### An allowance for costly work
+
+A scan, a simulation or a printed report costs far more than a page, and the throttles
+count them alike. The operator can say what such work costs and how much of it may be
+done in a span of time, for everybody together and for each account, in the JSON file
+`ATHENA_LIMITS_FILE` names (`safety/work_limits.py` has the form and the routes it may
+name). The price is taken before the work starts, from every limit that covers it or from
+none, over all processes, and is not given back. The request never sets it.
+
+It watches first: work over its allowance is served, logged and counted, and
+`python manage.py work_limits` shows what was taken and what went over. With
+`ATHENA_LIMITS_ENFORCE=1` such a request is answered 429 with the limit's name, what was
+used and when to ask again, and costly work whose count cannot be read is answered 503:
+an unknown count is never read as zero. No stop is counted, refused or asked about, and
+a file that names a stop's route is refused whole. Work that is running is never ended,
+and what no limit names is not counted.
+
 ### The failsafe service token
 
 A stop client should not need a password sign-in to stop: failed guesses can lock

@@ -31,6 +31,7 @@ from __future__ import annotations
 
 from rest_framework.throttling import AnonRateThrottle, UserRateThrottle
 
+from . import work_limits
 from .stops import is_stop
 
 
@@ -47,5 +48,21 @@ class StopExemptAnonRateThrottle(StopsPass, AnonRateThrottle):
     pass
 
 
-class StopExemptUserRateThrottle(StopsPass, UserRateThrottle):
+class CountsCostlyWork:
+    """Mixin for the per-user throttle: a request that may go on takes the price of its work
+    from the operator's allowance, if the operator set one (:mod:`safety.work_limits`). It is
+    asked after :class:`StopsPass`, so of no stop, and after the rate, so of nothing the rate
+    refused; and a view's throttles run once its caller is known and may ask it."""
+
+    def allow_request(self, request, view):
+        if not super().allow_request(request, view):
+            return False
+        user = getattr(request, "user", None)
+        if user is not None and user.is_authenticated:
+            plain = getattr(request, "_request", request)
+            work_limits.take(request, work_limits.action_of(plain), user)
+        return True
+
+
+class StopExemptUserRateThrottle(StopsPass, CountsCostlyWork, UserRateThrottle):
     pass
