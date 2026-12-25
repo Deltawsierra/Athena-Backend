@@ -507,7 +507,7 @@ NOT_STOPS = {
         "PATCH": "edits an account, but every field of its serializer is read-only, so it changes nothing",
     },
     "audit_log_list": _get(),
-    "export_pdf": _get("renders the audit log as a PDF: a read that changes nothing"),
+    "export_pdf": _get("renders a page of the stop trail as a PDF: a read that changes nothing"),
     "asset-detail": _get(),
     "asset-list": _get(),
     "claim-list": _get(),

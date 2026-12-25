@@ -408,7 +408,8 @@ left, and `X-Failsafe-Next` carries the cursor for the next page. Each row keeps
 its person had when it was written, also when the account is renamed or removed later.
 *Deploy day (failsafe migration 0008).* Rows already on record get the name of their
 account where it still exists. For an account removed before that, the name is not known any
-more and the row says none.
+more and the row says none. `GET /api/audit/export-pdf/` prints one page of the same trail,
+with the same `?command=` and `?cursor=`, and says which rows of how many it holds.
 
 **A stop in force keeps being served. A stop now ends only by a signed start.**
 A pause, a stand-down or a terminate that was signed into force is *in force*

@@ -12,6 +12,7 @@ as on the other failsafe reads.
 
 from __future__ import annotations
 
+import re
 import uuid
 from importlib import import_module
 
@@ -182,3 +183,76 @@ def test_the_rows_written_before_get_the_name_of_an_account_that_is_still_there(
     migration.keep_the_names(apps, None)
     with_one.refresh_from_db(), without.refresh_from_db()
     assert (with_one.actor_name, without.actor_name) == ("still-here", "")
+
+
+# --- The report of it -------------------------------------------------------------
+
+REPORT = "/api/audit/export-pdf/"
+
+
+@pytest.fixture
+def drawn(monkeypatch):
+    """The report's page as text, instead of drawn: what it says is what is asked here."""
+    from audit import views
+
+    class Page:
+        def __init__(self, string):
+            self.string = string
+
+        def write_pdf(self):
+            return self.string.encode()
+
+    monkeypatch.setattr(views, "HTML", Page)
+
+    def ask(person, **query):
+        answer = _client(person).get(REPORT, query)
+        return answer, " ".join(re.sub(r"<[^>]+>", " ", answer.content.decode().split("</style>")[-1]).split())
+
+    return ask
+
+
+def test_the_report_prints_what_is_recorded_under_its_true_name(drawn):
+    person = _person("the-operator")
+    _made_by(person)
+    answer, page = drawn(person)
+    assert answer.status_code == 200 and answer["Content-Type"] == "application/pdf"
+    assert "Stop trail" in page and "Cybersecurity Audit Logs" not in page
+    for said in ("the-operator", "Drafted", "Canceled", "Signature rejected", "Pause", "Resume"):
+        assert said in page, said
+    total = FailsafeAuditEvent.objects.count()
+    assert f"Rows 1 to {total} of {total}." in page and "It does not show that an engine received" in page
+
+
+def test_the_report_says_which_rows_of_how_many_it_prints(drawn):
+    person = _person()
+    _rows(450)
+    _answer, page = drawn(person)
+    assert "Rows 1 to 200 of 450." in page
+    cursor = re.search(r"cursor=(\d+)", page).group(1)
+    _answer, page = drawn(person, cursor=cursor)
+    assert "Rows 201 to 400 of 450." in page
+    _answer, page = drawn(person, cursor=re.search(r"cursor=(\d+)", page).group(1))
+    assert "Rows 401 to 450 of 450." in page and "cursor=" not in page
+
+
+def test_an_empty_trail_and_an_unknown_name_are_said_and_not_left_blank(drawn):
+    person = _person()
+    assert "Nothing is recorded." in drawn(person)[1]
+    _rows(1, command=_command())
+    assert "not recorded" in drawn(person)[1]
+    FailsafeAuditEvent.objects.update(detail={"by": "state read"}, command=None)
+    page = drawn(person)[1]
+    assert "state read" in page and "not on record any more" in page
+
+
+def test_a_report_that_cannot_be_drawn_or_read_is_refused_in_words(monkeypatch, drawn):
+    from audit import views
+
+    assert _client(_person()).get(REPORT, {"cursor": "nope"}).status_code == 400
+    monkeypatch.setattr(views, "HTML", None)
+    answer = _client(_person()).get(REPORT)
+    assert answer.status_code == 503 and "/api/failsafe/audit/" in answer.json()["detail"]
+
+
+def test_only_an_admin_or_an_analyst_reads_the_report(drawn):
+    assert [_client(_person(role=role)).get(REPORT).status_code for role in ("admin", "analyst", "viewer")] == [200, 200, 403]

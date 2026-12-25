@@ -20,7 +20,6 @@ import logging
 import re
 import secrets
 import threading
-import uuid
 from contextlib import contextmanager
 from datetime import datetime, timedelta
 from datetime import timezone as dt_timezone
@@ -38,6 +37,7 @@ from rest_framework.response import Response
 
 from accounts.permissions import IsAdminOrAnalyst
 
+from . import trail
 from .models import LIFTED_ONLY_BY, FailsafeAuditEvent, FailsafeCommand, FailsafeStopMark
 from .serializers import (
     DraftCommandSerializer,
@@ -1275,10 +1275,7 @@ UNREADABLE_HEADER = "X-Failsafe-Unreadable"
 IN_FORCE_HEADER = "X-Failsafe-In-Force"
 
 
-#: The rows of the audit trail one page holds, the last row a cursor can name (a BigAutoField's
-#: last), and the header that says how many rows the trail has in all.
-AUDIT_PAGE = 200
-_LAST_ROW = 2**63 - 1
+#: The header that says how many rows the audit trail has in all.
 TOTAL_HEADER = "X-Failsafe-Total"
 
 
@@ -1872,32 +1869,20 @@ def _in_flight(request, read):
 @api_view(["GET"])
 @permission_classes([IsAdminOrAnalyst])
 def audit(request):
-    """The trail, newest first, AUDIT_PAGE rows to a page: a list, as it always was. The
-    headers say how many rows there are (TOTAL_HEADER), whether any are left
-    (X-Failsafe-More) and the ``cursor`` that reads on from here (X-Failsafe-Next). A
-    cursor is a row's place in the order they were written, so a row written meanwhile moves
-    no page. ``?command=`` is one command's trail, counted on its own."""
-    rows = FailsafeAuditEvent.objects.all()
-    cmd_uuid = request.query_params.get("command")
-    if cmd_uuid:
-        try:
-            rows = rows.filter(command__uuid=uuid.UUID(cmd_uuid))
-        except ValueError:
-            return Response({"detail": "command is a command's uuid"}, status=status.HTTP_400_BAD_REQUEST)
-    total = rows.count()
-    cursor = request.query_params.get("cursor")
-    if cursor is not None:
-        if not (cursor.isascii() and cursor.isdigit() and len(cursor) <= 19 and int(cursor) <= _LAST_ROW):
-            return Response({"detail": "cursor is one a page of this trail gave"}, status=status.HTTP_400_BAD_REQUEST)
-        rows = rows.filter(pk__lt=int(cursor))
-    page = list(rows.select_related("command").order_by("-pk")[: AUDIT_PAGE + 1])
-    more, page = len(page) > AUDIT_PAGE, page[:AUDIT_PAGE]
+    """The trail, newest first, a page at a time (``failsafe.trail``): a list, as it always
+    was. The headers say how many rows there are (TOTAL_HEADER), whether any are left
+    (X-Failsafe-More) and the ``cursor`` that reads on from here (X-Failsafe-Next).
+    ``?command=`` is one command's trail."""
+    try:
+        page = trail.page(request.query_params)
+    except trail.Unread as exc:
+        return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
     return Response(
-        FailsafeAuditEventSerializer(page, many=True).data,
+        FailsafeAuditEventSerializer(page.rows, many=True).data,
         headers={
-            TOTAL_HEADER: str(total),
-            MORE_HEADER: "true" if more else "false",
-            **({NEXT_HEADER: str(page[-1].pk)} if more else {}),
+            TOTAL_HEADER: str(page.total),
+            MORE_HEADER: "false" if page.next is None else "true",
+            **({} if page.next is None else {NEXT_HEADER: page.next}),
         },
     )
 

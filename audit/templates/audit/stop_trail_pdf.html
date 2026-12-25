@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Stop trail</title>
+    <style>
+        @page { size: A4 landscape; margin: 14mm; }
+        body { font-family: Arial, sans-serif; font-size: 9px; }
+        h1 { font-size: 16px; margin: 0 0 4px; }
+        p { margin: 2px 0; }
+        table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+        th, td { border: 1px solid #333; padding: 4px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+        tr { break-inside: avoid; }
+    </style>
+</head>
+<body>
+    <h1>Stop trail</h1>
+    <p>What was done on this service to stop and start an engine, and by whom. The newest is first.</p>
+    <p>It does not show that an engine received a command. The engine reports nothing back.</p>
+    {% if one_command %}<p>This is the trail of the command {{ one_command }} alone.</p>{% endif %}
+    {% if lines %}<p>Rows {{ first }} to {{ last }} of {{ total }}.{% if next %} The rows after these are on the next page: ask for it with cursor={{ next }}.{% endif %}</p>
+    {% elif total %}<p>There are {{ total }} rows, and none of them is after this cursor.</p>
+    {% else %}<p>Nothing is recorded.</p>{% endif %}
+    <p>Printed {{ printed_at|date:"Y-m-d H:i:s" }} UTC.</p>
+    {% if lines %}<table>
+        <thead>
+            <tr><th>When (UTC)</th><th>What happened</th><th>Command</th><th>Engine</th><th>By</th><th>From address</th><th>Note</th></tr>
+        </thead>
+        <tbody>
+            {% for line in lines %}
+            <tr>
+                <td>{{ line.at|date:"Y-m-d H:i:s" }}</td>
+                <td>{{ line.event }}</td>
+                <td>{% if line.command %}{{ line.command.get_action_display }} {{ line.command.uuid }}{% else %}not on record any more{% endif %}</td>
+                <td>{{ line.command.engine_id|default:"" }}</td>
+                <td>{{ line.by }}</td>
+                <td>{{ line.from }}</td>
+                <td>{{ line.notes }}</td>
+            </tr>
+            {% endfor %}
+        </tbody>
+    </table>{% endif %}
+</body>
+</html>

@@ -573,7 +573,7 @@ REPORT_WORDS = "offline.invalid"
 PDF_WORDS = {
     "pentest:download_scan_pdf": REPORT_WORDS,
     "detection:cve-pdf": "CVE Classification Report",
-    "export_pdf": "Cybersecurity Audit Logs",
+    "export_pdf": "Stop trail",
 }
 
 

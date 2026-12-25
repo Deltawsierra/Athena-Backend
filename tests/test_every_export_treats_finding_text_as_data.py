@@ -136,9 +136,10 @@ def test_the_cve_pdf_is_named_by_its_id_and_draws_hostile_text_as_text():
 
 
 @pytest.mark.django_db
-def test_the_audit_log_document_escapes_every_value(monkeypatch):
+def test_the_stop_trail_document_escapes_every_value(monkeypatch):
     from audit import views as audit_views
-    from audit.models import AuditLog
+    from failsafe.models import FailsafeAuditEvent, FailsafeCommand
+    from failsafe.signing import make_draft
 
     class _Rendered:
         def __init__(self, string):
@@ -148,7 +149,10 @@ def test_the_audit_log_document_escapes_every_value(monkeypatch):
             return self.string.encode()
 
     monkeypatch.setattr(audit_views, "HTML", _Rendered)
-    AuditLog.objects.create(recipient=HOSTILE_TEXT, subject=HOSTILE_TEXT, message="m", error=HOSTILE_TEXT)
+    command = FailsafeCommand.objects.create(**make_draft("pause", HOSTILE_TEXT, HOSTILE_TEXT, 600), required_signatures=1)
+    FailsafeAuditEvent.objects.create(
+        command=command, event="signed", actor_name=HOSTILE_TEXT[:150],
+        detail={"key_id": HOSTILE_TEXT, "why": HOSTILE_TEXT, "reason": HOSTILE_TEXT, "ip_address": HOSTILE_TEXT})
     admin = User.objects.create_user(username="auditor", password="x", role=User.Roles.ADMIN)
     client = APIClient()
     client.force_authenticate(user=admin)
@@ -156,7 +160,7 @@ def test_the_audit_log_document_escapes_every_value(monkeypatch):
     assert response.status_code == 200, response.content[:200]
     page = response.content.decode()
     assert "<script" not in page and html.escape('<script>alert("x")</script>', quote=True) in page
-    assert response["Content-Disposition"] == 'inline; filename="audit_logs.pdf"'
+    assert response["Content-Disposition"] == 'inline; filename="stop_trail.pdf"'
 
 
 @pytest.mark.django_db
@@ -226,8 +230,8 @@ EXPORTS = {
         "tests.test_every_export_treats_finding_text_as_data",
         "test_the_cve_pdf_is_named_by_its_id_and_draws_hostile_text_as_text",
     ),
-    "audit/views.py::AuditLogPDFView.get": (
-        "tests.test_every_export_treats_finding_text_as_data", "test_the_audit_log_document_escapes_every_value",
+    "audit/views.py::StopTrailPDFView.get": (
+        "tests.test_every_export_treats_finding_text_as_data", "test_the_stop_trail_document_escapes_every_value",
     ),
     "assurance/economics/report_api.py::ReceiptView.get": (
         "tests.test_every_export_treats_finding_text_as_data",
