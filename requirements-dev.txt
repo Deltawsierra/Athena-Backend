@@ -5,11 +5,13 @@
 # which any code in this repository imports, plus a spaCy model wheel served from
 # a GitHub URL that no air-gapped or proxied build could reach. They are gone from
 # it, and this file stays the quick path to run a unit test.
-Django==5.2.5
-djangorestframework==3.16.1
+Django==5.2.20
+djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
+# What SimpleJWT reads every token with: the version production runs (advisories.toml).
+PyJWT==2.15.1
 django-cors-headers==4.7.0
-requests==2.32.5
+requests==2.34.2
 reportlab==4.4.3
 # deployment/approved_deployment.yaml is read at scan launch, so the
 # checks and the tests need this too. It is in requirements.txt; the

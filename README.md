@@ -2657,6 +2657,14 @@ transitively; the same behaviours are tested on its own spans and on the
 scan-target guard (`tests/test_the_target_guard_decides_on_the_host_the_client_dials.py`).
 Nothing here says any deployment was affected.
 
+The register also holds PyJWT, which reads every token, Django and the REST framework. The
+versions of these pinned before had published flaws that reach this service before anybody is
+signed in, so an installation made from them should be updated. `requirements.txt` names an
+exact version of everything production installs, `cryptography` included, and
+`tests/test_every_library_is_at_or_above_the_version_that_cures.py` keeps each library that
+had a published flaw from going back below the release that cures it. A package that nothing
+here imports is not listed.
+
 The register reads every way a requirement can be declared -- `-r` and `-c`
 includes, `\` continuations and `--hash` options, setup.py through `ast` --
 probes both ranges' edges so an exact pin inside an affected range is seen, and

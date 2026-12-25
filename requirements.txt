@@ -1,6 +1,6 @@
 asgiref==3.9.1
-Brotli==1.1.0
-certifi==2025.8.3
+Brotli==1.2.1
+certifi==2026.11.20
 cffi==2.1.1
 charset-normalizer==3.4.3
 # Only mythos-core asks for this one, with no upper bound, and it signs and checks what this
@@ -8,30 +8,30 @@ charset-normalizer==3.4.3
 # cffi held a new install to an old one.
 cryptography==51.0.1
 cssselect2==0.8.0
-Django==5.2.5
+Django==5.2.20
 django-cors-headers==4.7.0
-djangorestframework==3.16.1
+djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
-fonttools==4.59.1
-idna==3.10
+fonttools==4.63.0
+idna==3.22
 numpy==2.3.3
 packaging==25.0
-pillow==11.3.0
+pillow==13.0.0
 pycparser==2.22
 pydyf==0.11.0
-PyJWT==2.10.1
+PyJWT==2.15.1
 pyphen==0.17.2
 PyYAML==6.0.2
 redis==6.4.0
 reportlab==4.4.3
-requests==2.32.5
-sqlparse==0.5.3
-tinycss2==1.4.0
+requests==2.34.2
+sqlparse==0.6.1
+tinycss2==1.5.1
 tinyhtml5==2.0.0
 typing_extensions==4.15.0
 tzdata==2025.2
 urllib3==2.8.0
-weasyprint==66.0
+weasyprint==70.0
 webencodings==0.5.1
 zopfli==0.2.3.post1
 
@@ -186,8 +186,8 @@ zopfli==0.2.3.post1
 # proxy is quoted with its userinfo replaced; and tracing.span records an
 # exception that leaves it by its type alone and raises it on unchanged. The
 # core's advisories.toml registers the advisories against the HTTP client and
-# the span, and the core now requires requests>=2.32.4, which requests==2.32.5
-# here already meets. Carried, not reached: this service makes no safe_http
+# the span, and the core now requires requests>=2.32.4, which the version
+# here already met. Carried, not reached: this service makes no safe_http
 # request (pentest/views.py asks egress.check_target, which #50 does not
 # change), and assurance/observability.py records an exception by its type alone
 # itself, before it reaches the core's span. mythos_core.currency is byte for
