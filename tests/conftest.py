@@ -30,6 +30,9 @@ def pytest_terminal_summary(terminalreporter):
 # roster and the stub.
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "tests.settings_test")
+# No test process sends an owed Stop by itself (pentest.owed_stops), nor one it starts: a
+# test of that starts the keeper it means to.
+os.environ["ATHENA_OWED_STOP_KEEPER"] = "off"
 
 # Imports that a wrong pinned dependency can break, deliberately BELOW
 # the guard call above.

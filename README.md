@@ -2862,7 +2862,7 @@ said.
 The engine can have a Stop and not have it in force yet: the process that answered does
 not hold the run, and the registry write that stops it has not completed. The run goes
 on, so that Stop stays owed, saying so with the engine's reason, and is sent again by
-the next Stop and by `deliver_owed_stops`. The engine tries that write again from the
+this backend itself, by the next Stop and by `deliver_owed_stops`. The engine tries that write again from the
 one process's memory and does not say how it ended, and a stop sent twice is one stop.
 
 A Stop is owed while the scan names no run -- its launch's answer was lost, or the
@@ -2873,15 +2873,26 @@ and has not stopped the run (or, where the engine did not answer the abort, that
 run is not known to be stopped). `stop_saved` in the answer says only that the Stop
 is kept on the scan. It is sent to exactly the run the moment the run is named: by
 the launch -- a first one, or a reconcile already sending -- as the engine names it,
-before anything is collected; by the next Stop; and by
+before anything is collected; by this backend itself (below); by the next Stop; and by
 `python manage.py deliver_owed_stops`, which sends every owed Stop whose scan names a
 run, then looks up each launch whose answer was lost (below), and exits non-zero while
-any is owed. Run that on a schedule too, like `retry_blocking_dispatches`. A Stop never
-sends a launch again to learn the run: a stop starts nothing.
+any is owed. A Stop never sends a launch again to learn the run: a stop starts nothing.
+
+**An owed Stop is sent again by itself** (`pentest/owed_stops.py`). Each process that
+serves this backend keeps one thread for it, from its start and whether or not it gets a
+request; a worker forked from it keeps its own. It sends an owed Stop a second after it
+was asked, then after a wait that doubles to 30 seconds and stays there, until the engine
+says the stop is in force or that nothing is left to stop. An answer that it is not in
+force yet never settles it. The scan's read says when it was asked (`stop.requested_at`),
+last tried (`stop.last_tried_at`) and is tried next (`stop.next_try_at`). Where several
+processes run, one of them takes each try. No schedule is needed: the command is for a
+person who wants everything owed sent now, or for a backend that is not running.
+`ATHENA_OWED_STOP_KEEPER=off` in the environment starts none, and is logged; the tests
+set it.
 
 A Stop owed on an `unknown` launch names no run. It is delivered by asking the engine what
-came of the launch, by the launch's own key: `deliver_owed_stops` asks, a reconcile asks,
-and so does the launch that lost its answer when a Stop was asked while it waited. The
+came of the launch, by the launch's own key: this backend asks by itself,
+`deliver_owed_stops` asks, a reconcile asks, and so does the launch that lost its answer when a Stop was asked while it waited. The
 Stop's own answer does not: it is saved, answered 202 and never waits on a lookup. What
 the lookup answers:
 
