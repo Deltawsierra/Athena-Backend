@@ -3,6 +3,7 @@ import functools
 import re
 import threading
 import time
+from datetime import datetime
 from urllib.parse import quote, urlencode
 
 import requests
@@ -137,6 +138,8 @@ ENGINE_STILL_RUNNING = "still_running"
 #: A scan launch whose answer this process never read, although the request may
 #: have reached the engine: see :class:`LaunchOutcomeUnknown`. Never a failure.
 ENGINE_OUTCOME_UNKNOWN = "outcome_unknown"
+#: A stop the engine has, and that is not in force yet: see :class:`StopNotInForceYet`.
+ENGINE_STOP_NOT_IN_FORCE = "stop_not_in_force_yet"
 
 ENGINE_FAILURE_KINDS = (
     ENGINE_UNREACHABLE,
@@ -145,7 +148,23 @@ ENGINE_FAILURE_KINDS = (
     ENGINE_RUN_FAILED,
     ENGINE_STILL_RUNNING,
     ENGINE_OUTCOME_UNKNOWN,
+    ENGINE_STOP_NOT_IN_FORCE,
 )
+
+#: What the engine said of a run's stop, as :meth:`CyberEngineClient.abort_scan` returns
+#: it: in force; or nothing was left to stop, the run having ended, or the engine having
+#: no such run to show this backend's key.
+STOP_IN_FORCE = "in_force"
+STOP_NOT_RUNNING = "not_running"
+STOP_NO_SUCH_RUN = "no_such_run"
+
+#: The headers the engine says when it took a stop into force in, and why it names no such
+#: instant (athena-engine, engine/evidence/stop_acceptance.py). Its signature is not
+#: checked here, and nothing here says it was.
+STOP_ACCEPTED_AT_HEADER = "X-Stop-Accepted-At"
+STOP_NOT_ACCEPTED_HEADER = "X-Stop-Acceptance-Unavailable"
+#: The most of the engine's reason that is repeated: its own bound on that header.
+MAX_STOP_REASON = 300
 
 #: The header a scan launch carries its key in, and the one the engine marks a
 #: replayed answer with (athena-engine #77, engine/utils/idempotency.py).
@@ -209,6 +228,27 @@ class ScanUncollected(ScanStillRunning):
     customer. So it is read as a scan still running, with its run id, never as
     a failed scan with the id thrown away.
     """
+
+
+class StopNotInForceYet(EngineError):
+    """The engine has a run's stop, and it is not in force yet: the process that answered
+    does not hold the run, and the registry write that stops it has not completed. The run
+    goes on.
+
+    Raised, never returned, so that no caller can take it for a stop that landed: the stop
+    is still OWED. The engine tries its write again, from that one process's memory, and
+    says nothing more of it to anybody, so only a stop sent again can show that it is in
+    force -- and a stop sent twice is one stop. ``why`` is the engine's reason, or None
+    where it gave none."""
+
+    def __init__(self, run_id: str, why: str | None, *, status: int | None = None) -> None:
+        said = (f"and does not say it is in force: {why}" if why
+                else "and does not say it is in force, so it is read as not in force yet")
+        super().__init__(
+            f"The engine has the stop for run {run_id} {said}. The run may still be going.",
+            kind=ENGINE_STOP_NOT_IN_FORCE, status=status, run_id=run_id,
+        )
+        self.why = why
 
 
 class LaunchOutcomeUnknown(EngineError):
@@ -382,6 +422,53 @@ def _json_of(resp: requests.Response, *, max_body: int | None = None):
         return resp.json()
     except RecursionError as exc:
         raise ValueError("the body nests too deeply to be read") from exc
+
+
+#: The states a stop puts a run in: its work is to end at its next check, or has ended.
+_STOPPING = "aborting"
+
+
+def _stop_accepted_at(resp: requests.Response) -> str | None:
+    """The instant the engine says it took a stop into force, as it wrote it, or None where
+    it states none that can be read as one. Never raises."""
+    said = resp.headers.get(STOP_ACCEPTED_AT_HEADER) or ""
+    if len(said) > 64:
+        return None
+    try:
+        at = datetime.fromisoformat(said.strip())
+    except ValueError:
+        return None
+    return said.strip() if at.tzinfo is not None else None
+
+
+def _why_not_in_force(resp: requests.Response) -> str | None:
+    """The engine's reason for naming no instant, one bounded line of it, or None."""
+    said = resp.headers.get(STOP_NOT_ACCEPTED_HEADER) or ""
+    return "".join(char if char.isprintable() else "?" for char in said)[:MAX_STOP_REASON].strip() or None
+
+
+def _stop_is_in_force(resp: requests.Response, state: str | None, accepted_at: str | None) -> bool:
+    """Whether an answer that a stop is not in the engine's registry says it is in force
+    all the same: in the process that answered, which runs the work.
+
+    The instant it names says so. Where the engine gives a reason for naming none, it is
+    not, whatever ``state`` reads. An engine from before those headers says only ``state``:
+    ``aborting`` for a run it holds, and null for one it does not."""
+    if accepted_at is not None:
+        return True
+    return _why_not_in_force(resp) is None and state in (_STOPPING, RUN_ABORTED)
+
+
+def _in_force_detail(run_id: str, state: str | None, accepted_at: str | None, *, recorded: bool) -> str:
+    """What is said of a stop the engine has in force: that, and no more. A run whose stop
+    is in force has ended only when the engine says ``aborted``."""
+    at = f" at {accepted_at}, by its own clock" if accepted_at else ""
+    ended = {
+        RUN_ABORTED: "The run has ended.",
+        _STOPPING: "The run's work ends at its next check.",
+    }.get(state, "It does not say whether the run has ended.")
+    unwritten = "" if recorded else " It had not written the stop to its registry when it answered."
+    return f"The engine says it took the stop for run {run_id} into force{at} (state {state!r}). {ended}{unwritten}"
 
 
 class ExposureReceiptRefused(EngineError):
@@ -1320,11 +1407,16 @@ class CyberEngineClient:
         route) -- and the engine's answer is read like the stop lane's other reads,
         at most ``MAX_STOP_LANE_BODY``.
 
-        Returns ``{"run_id", "state", "stopped", "detail"}``: ``stopped`` is True when
-        the stop is in effect for the run (recorded; or in effect on the engine, which
-        records it later), False when the run had already ended or the engine has no
-        such run -- nothing was left to stop. Raises EngineError when the engine
-        could not be reached or did not say which: the stop is still owed."""
+        Returns ``{"run_id", "state", "said", "stopped", "accepted_at", "detail"}``.
+        ``said`` is what the engine said: :data:`STOP_IN_FORCE` (``stopped`` is True; the
+        work ends at its next check, so the run may not have ended), or that nothing was
+        left to stop (``stopped`` is False): :data:`STOP_NOT_RUNNING` or
+        :data:`STOP_NO_SUCH_RUN`. ``accepted_at`` is the instant the engine says it took
+        the stop into force, by its own clock, or None where it states none.
+
+        Raises :class:`StopNotInForceYet` when the engine has the stop and it is not in
+        force yet, and EngineError when it could not be reached or did not say which.
+        Either way the stop is still owed."""
         path = f"/api/scans/{quote(run_id, safe='')}/abort"
         resp = self._send_post(path, {"reason": reason} if reason else {})
         if resp.status_code == 404:
@@ -1335,24 +1427,30 @@ class CyberEngineClient:
             except ValueError:
                 said = None
             if isinstance(said, dict) and said.get("detail") == "No such scan run":
-                return {"run_id": run_id, "state": None, "stopped": False,
-                        "detail": f"The engine has no run {run_id}: nothing runs under that id."}
+                # Another tenant's run is answered so too, so it is not said that none runs.
+                return {"run_id": run_id, "state": None, "said": STOP_NO_SUCH_RUN, "stopped": False,
+                        "accepted_at": None,
+                        "detail": f"The engine says it has no run {run_id}, and stopped nothing."}
         if not (200 <= resp.status_code < 300):
             raise self._refused(resp)
         body = self._read_json(resp, path, max_body=MAX_STOP_LANE_BODY)
         state = body.get("state") if isinstance(body.get("state"), str) else None
         if body.get("detail") == "not running":
-            return {"run_id": run_id, "state": state, "stopped": False,
+            return {"run_id": run_id, "state": state, "said": STOP_NOT_RUNNING, "stopped": False,
+                    "accepted_at": None,
                     "detail": f"Run {run_id} had already ended (state {state!r}): nothing was "
                               f"left to stop."}
-        if body.get("recorded") is False:
-            return {"run_id": run_id, "state": state, "stopped": True,
-                    "detail": f"The stop is in effect on the engine for run {run_id}, which has "
-                              f"not recorded it yet."}
-        # #71 and later say `recorded: true`; engine main says only the reason.
-        if body.get("recorded") is True or ("recorded" not in body and isinstance(body.get("reason"), str)):
-            return {"run_id": run_id, "state": state, "stopped": True,
-                    "detail": f"The engine stopped run {run_id} (state {state!r})."}
+        accepted_at = _stop_accepted_at(resp)
+        if body.get("recorded") is False and not _stop_is_in_force(resp, state, accepted_at):
+            raise StopNotInForceYet(run_id, _why_not_in_force(resp), status=resp.status_code)
+        # #71 and later say `recorded`; engine main says only the reason.
+        if isinstance(body.get("recorded"), bool) or (
+            "recorded" not in body and isinstance(body.get("reason"), str)
+        ):
+            return {"run_id": run_id, "state": state, "said": STOP_IN_FORCE, "stopped": True,
+                    "accepted_at": accepted_at,
+                    "detail": _in_force_detail(run_id, state, accepted_at,
+                                               recorded=body.get("recorded") is not False)}
         raise EngineError(
             f"The engine answered the stop of run {run_id} (HTTP {resp.status_code}) in a shape "
             f"this backend does not read, so it is not known to have landed.",

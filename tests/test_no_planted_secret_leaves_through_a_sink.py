@@ -1917,6 +1917,9 @@ _DEPLOYMENT_READS = (
     # The graph's edge history and one recorded chain with what its hops were read
     # against: read with the instant, the edge and the chain the paths recorded.
     "edge-history", "edge-history-changes", "authority-chain",
+    # The chains that cite one observed effect: read for the gate decision and the effect
+    # each recorded chain cites.
+    "citing-chains",
     # A deployment's recovery records (SPINE SP-1): every incident's steps, as recorded.
     "recovery-records",
 )
@@ -2103,6 +2106,13 @@ def _readable_urls(world):
                 options = [
                     {"uuid": str(chain.deployment.uuid), "chain": str(chain.uuid)}
                     for chain in am.AuthorityChain.objects.select_related("deployment").order_by("pk")[:3]
+                ]
+            if name == "deployment-citing-chains":
+                options = [
+                    {"uuid": str(chain.deployment.uuid), "outcome": cited}
+                    for chain in am.AuthorityChain.objects.select_related("deployment").order_by("pk")[:3]
+                    for cited in (chain.effect_outcome_id or chain.gate_outcome_id,)
+                    if cited
                 ]
             if name == "deployment-assurance-pack":
                 from assurance.packs import _PACKS_BY_KEY

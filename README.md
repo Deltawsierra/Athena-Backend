@@ -745,6 +745,18 @@ with the same sign-in and scope as the reads above, writes and locks nothing, an
   empty for a reading that rests on none). A chain of another deployment, or none, is
   answered 404 alike.
 
+`GET .../chain-outcomes/<outcome_id>/citing-chains/` answers which recorded chains cite
+one observed effect, by the effect's `outcome_id`, with the same sign-in and scope and
+writing and locking nothing. `chains` holds each as the authority-chains read serves it,
+newest first, at most 100 (`returned`, `truncated`, `page_size`), beside `matching_count`
+and `standing_count` (those in force). With two or more in force the observation proves
+none of them. `effect_recorded` is false where this deployment holds no observed effect
+under that id: another deployment's id and one nobody recorded are answered alike, and a
+chain that cites such an id is still listed. An id that is not 32 lowercase hex digits
+(`bad_outcome_id`) and any parameter (`unknown_parameter`) is a 400, never "none". A read
+that fails is answered as unknown, never with an empty list. A chain that cites only the
+gate decision the effect came from is not listed.
+
 These history reads leave the gate's approval-in-force route as it was, and it stays
 the gate's alone.
 
@@ -2835,8 +2847,16 @@ stops the scan's run on the engine: `POST /api/scans/{run_id}/abort` for exactly
 run, never `abort-all`. It is a stop (`safety/stops.py`): no gateway or throttle holds
 it back, the failsafe service token is accepted on it, and it is processed every time
 it is sent. It is recorded on the scan before anything is sent to the engine, and
-answered 200 once the engine has answered it for the run (it stopped the run, the run
-had already ended, or it has no such run), or 202 while it is owed.
+answered 200 once the engine says the stop is in force for the run, that the run had
+already ended, or that it has no such run, or 202 while it is owed. In force is not
+ended: the run's work ends at its next check, and `stop.detail` says which the engine
+said.
+
+The engine can have a Stop and not have it in force yet: the process that answered does
+not hold the run, and the registry write that stops it has not completed. The run goes
+on, so that Stop stays owed, saying so with the engine's reason, and is sent again by
+the next Stop and by `deliver_owed_stops`. The engine tries that write again from the
+one process's memory and does not say how it ended, and a stop sent twice is one stop.
 
 A Stop is owed while the scan names no run -- its launch's answer was lost, or the
 launch is still waiting for the engine's answer -- and while the engine cannot be
