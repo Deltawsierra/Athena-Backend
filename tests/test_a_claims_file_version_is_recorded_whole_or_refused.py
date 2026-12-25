@@ -21,9 +21,9 @@ from mythos_core import claims_file as cf
 from mythos_core.outcome import canonical_bytes, key_id_for, pae, raw_public_key
 from rest_framework.test import APIClient
 
-from assurance.management.commands import raise_source_trust
 from assurance.models import Deployment
 from claimsfile import recording
+from claimsfile.management.commands import record_claims_file
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from tests import claims_files as given
 
@@ -410,7 +410,7 @@ def test_a_version_is_never_recorded_inside_a_callers_transaction(admin):
 
 def _command(monkeypatch, path, account):
     """The command run with ``account`` having typed its password."""
-    monkeypatch.setattr(raise_source_trust, "_typed_password", lambda username: "x")
+    monkeypatch.setattr(record_claims_file, "_typed_password", lambda username: "x")
     out = io.StringIO()
     call_command("record_claims_file", str(path), "--as", account.username, stdout=out)
     return out.getvalue()

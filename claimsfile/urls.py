@@ -2,7 +2,9 @@
 
 The import is guarded. The root configuration serves every stop, and an import that
 raised here would take it down with them: a fault in this app leaves these three routes
-unserved and nothing else (``tests/test_no_stop_waits_on_a_claims_file.py``).
+unserved and nothing else (``tests/test_no_stop_waits_on_a_claims_file.py``). The views load
+with the root configuration and the core's format does not: it loads when a route is asked
+(``tests/test_the_claims_file_format_loads_when_it_is_used.py``).
 """
 
 from __future__ import annotations

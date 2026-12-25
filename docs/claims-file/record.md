@@ -6,8 +6,11 @@ signature are Mythos-Core's (`mythos.claims-file/v1`, `docs/claims-file/v1.md` i
 repository). This page is about the record of them kept here: the `claimsfile` app.
 
 Its tests are `tests/test_no_stop_waits_on_a_claims_file.py`,
-`tests/test_a_claims_file_version_is_recorded_whole_or_refused.py` and
-`tests/test_a_claims_file_reads_in_one_named_state.py`.
+`tests/test_a_claims_file_version_is_recorded_whole_or_refused.py`,
+`tests/test_a_claims_file_reads_in_one_named_state.py`,
+`tests/test_the_claims_file_format_loads_when_it_is_used.py`,
+`tests/test_a_claims_keyring_is_read_by_the_claims_app_alone.py` and
+`tests/test_the_claims_files_table_comes_back_after_a_restore.py`.
 
 ## 1. What the record is
 
@@ -79,7 +82,8 @@ This service's own:
 | `deployment_unknown` | 404 | No deployment here has that uuid. |
 | `version_not_recorded` | 404 | The version asked for is not recorded. |
 | `subject_mismatch` | 400 | The file is about another subject than the address names. |
-| `keyring_unreadable` | 503 | The setting is there and no keys can be read from it. |
+| `format_unavailable` | 503 | Mythos-Core's `claims_file` could not be loaded. Any of the three routes and the command answer this, and the record cannot be read until it loads. The service's log says why. |
+| `keyring_unreadable` | 503 | The setting is there and no keys can be read from it. The reason names the key at fault and never repeats its text. |
 | `already_recorded` | 409 | This very version is on record. |
 | `version_not_next` | 409 | The version is not one more than the newest on record (1 for the first). |
 | `supersedes_not_head` | 409 | `supersedes` is not the digest of the newest version on record. |
@@ -128,7 +132,7 @@ Each answer names one state, and its reasons:
 |---|---|
 | `current` | The version verifies, it is the newest on record, and the row is as it was recorded. |
 | `missing` | Nothing is recorded for the subject. |
-| `unreadable` | The envelope cannot be read, or the file breaks a rule of the format as the core holds it now; or the row is not as it was recorded (`not_as_recorded`), the setting cannot be read (`keyring_unreadable`), or the read itself failed (`record_not_read`). |
+| `unreadable` | The envelope cannot be read, or the file breaks a rule of the format as the core holds it now; or the row is not as it was recorded (`not_as_recorded`), the setting cannot be read (`keyring_unreadable`), or the read itself failed, a format that could not be loaded included (`record_not_read`). |
 | `unsigned` | The envelope carries no signature. |
 | `not_verified` | The signature does not hold, or its key is not held here in the signer's role. |
 | `behind` | A newer version is recorded, or the version is older than the one the caller asked for at least. |
@@ -149,7 +153,10 @@ the word out, can still be recorded.
 A stop needs the database's one write lock, and so does recording a version. The lock is
 held for the one insert, after every check is done. No module a stop runs through imports
 this app or the core's `claims_file`. The root URL configuration names the app's routes, and
-a fault in them leaves those routes unserved and every other one standing. No stop reads
+a fault in them leaves those routes unserved and every other one standing. That
+configuration loads the routes and not `claims_file`, which loads when a claims file is
+first asked for: a fault in it is `format_unavailable` on these routes, `unreadable` to code
+in this service, and nothing to any other request. No stop reads
 its table, and removing the account that recorded a version, which is a stop, touches no
 row of it. A claims file that cannot be
 read is a state in its own answer and no other request's failure.

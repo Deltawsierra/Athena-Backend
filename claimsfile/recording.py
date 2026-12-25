@@ -17,12 +17,12 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import logging
 import re
 import uuid
 from collections.abc import Iterable
 
 from django.db import IntegrityError, transaction
-from mythos_core import claims_file as cf
 from mythos_core import strict
 from mythos_core.outcome import OUTCOME_SCHEMA
 
@@ -31,6 +31,8 @@ from assurance.models import Deployment
 
 from .keyring import KeyringUnreadable, configured_keyring
 from .models import ClaimsFileVersion
+
+logger = logging.getLogger(__name__)
 
 PRODUCT = "product"
 _DEPLOYMENT = re.compile(r"deployment:([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\Z")
@@ -43,6 +45,7 @@ CODES = {
     "version_not_recorded": 404,
     "deployment_unknown": 404,
     "subject_mismatch": 400,
+    "format_unavailable": 503,
     "keyring_unreadable": 503,
     "already_recorded": 409,
     "version_not_next": 409,
@@ -61,12 +64,25 @@ class ClaimsFileRefused(Exception):
     """A version was refused and nothing was recorded. ``code`` says why, and
     ``refusals`` holds each reason as its code, its field and a sentence."""
 
-    def __init__(self, code: str, reason: str, *, field: str = cf.DOCUMENT, refusals=None):
+    def __init__(self, code: str, reason: str, *, field: str = strict.DOCUMENT, refusals=None):
         super().__init__(f"{code}: {reason}")
         self.code = code
         self.reason = reason
         self.status = CODES.get(code, 400)
         self.refusals = refusals or [{"code": code, "field": field, "reason": reason}]
+
+
+def require_format() -> None:
+    """Refuse when the core's format cannot be loaded now. It loads when it is first used
+    and never with the URL configuration, which every stop is served from, so a fault in
+    it is met here."""
+    try:
+        from mythos_core import claims_file  # noqa: F401 - loaded, and used by what follows
+    except Exception:
+        logger.exception("the claims-file format could not be loaded")
+        raise ClaimsFileRefused(
+            "format_unavailable", "the record cannot be read now: the claims-file format could not be loaded"
+        ) from None
 
 
 def deployment_of(subject: str) -> Deployment | None:
@@ -88,9 +104,11 @@ def head_of(subject: str) -> ClaimsFileVersion | None:
     return ClaimsFileVersion.objects.filter(subject=subject).order_by("-version").first()
 
 
-def verdict_of(row: ClaimsFileVersion, keyring) -> cf.ClaimsFileVerdict:
-    """The core's verdict on ``row``'s envelope now. One that cannot be parsed is read as
-    no envelope at all."""
+def verdict_of(row: ClaimsFileVersion, keyring):
+    """The core's ``ClaimsFileVerdict`` on ``row``'s envelope now. One that cannot be
+    parsed is read as no envelope at all."""
+    from mythos_core import claims_file as cf
+
     try:
         envelope = strict.loads(row.envelope)
     except strict.StrictRefused:
@@ -116,8 +134,10 @@ def stored_as_recorded(row: ClaimsFileVersion, digest: str | None) -> bool:
     )
 
 
-def _opened(raw: bytes, keyring) -> tuple[dict, cf.ClaimsFileVerdict]:
+def _opened(raw: bytes, keyring):
     """The envelope in ``raw`` and its verdict, once it is authentic."""
+    from mythos_core import claims_file as cf
+
     if len(raw) > cf.MAX_ENVELOPE_BYTES:
         raise ClaimsFileRefused("envelope_too_large", f"an envelope is at most {cf.MAX_ENVELOPE_BYTES} bytes")
     try:
@@ -149,7 +169,7 @@ def _previous(head: ClaimsFileVersion, keyring) -> dict:
     return strict.loads(bytes(head.payload))
 
 
-def _in_its_place(file: cf.ClaimsFile, digest: str, head: ClaimsFileVersion | None) -> None:
+def _in_its_place(file, digest: str, head: ClaimsFileVersion | None) -> None:
     if ClaimsFileVersion.objects.filter(digest=digest).exists():
         raise ClaimsFileRefused("already_recorded", "this version is already recorded")
     following = 1 if head is None else head.version + 1
@@ -161,7 +181,7 @@ def _in_its_place(file: cf.ClaimsFile, digest: str, head: ClaimsFileVersion | No
         )
 
 
-def _no_id_returns(file: cf.ClaimsFile, head: ClaimsFileVersion, previous: dict) -> None:
+def _no_id_returns(file, head: ClaimsFileVersion, previous: dict) -> None:
     """A line's id, once taken out of a file, never comes back to mean another line."""
     entering = {line.id: index for index, line in enumerate(file.lines)}
     for line in previous["lines"]:
@@ -187,6 +207,8 @@ def _resolver(keyring, audits: Iterable, records: Iterable):
     signed, so the core reads them from what was handed in. This service has no checkout
     and no test report, so of a ``change`` and a ``test`` it cannot tell, and the core
     refuses a version that brings a new one."""
+    from mythos_core import claims_file as cf
+
     outcomes = observed_outcomes.trusted_keyring()
     return cf.resolver_by_kind(
         {
@@ -206,7 +228,9 @@ def _refused_by_core(problems) -> None:
         )
 
 
-def _beside_the_product(file: cf.ClaimsFile, keyring) -> None:
+def _beside_the_product(file, keyring) -> None:
+    from mythos_core import claims_file as cf
+
     if file.product_file is None:
         raise ClaimsFileRefused(
             "product_file_required", "a deployment's file names the product's by digest", field="product_file"
@@ -232,6 +256,9 @@ def record(subject: str | None, raw: bytes, *, by, audits: Iterable = (), record
     signed-in admin. ``audits`` and ``records`` are signed evidence the caller holds, for
     the ids the file names. Never called inside a transaction: the insert refuses one
     (``RuntimeError``), since the caller's would hold the write lock past it."""
+    require_format()
+    from mythos_core import claims_file as cf
+
     if subject is not None:
         deployment_of(subject)
     try:

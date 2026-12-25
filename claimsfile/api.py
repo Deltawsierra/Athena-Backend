@@ -9,12 +9,14 @@ Admins only, reads too: a file holds internal lines, the ids of the evidence beh
 and the names of who moved it. ``<subject>`` is ``product``, or ``deployment:`` and the
 deployment's uuid. Every answer carries ``Cache-Control: no-store``. No route here is a
 stop (``safety.stops.NOT_STOPS``).
+
+This module loads with the URL configuration, so it does not load the core's format: each
+use imports it, and a format that cannot be loaded is the refusal ``format_unavailable``.
 """
 
 from __future__ import annotations
 
 from django.http import QueryDict
-from mythos_core import claims_file as cf
 from mythos_core import strict
 from rest_framework import permissions, status
 from rest_framework.exceptions import UnsupportedMediaType
@@ -25,7 +27,7 @@ from rest_framework.views import APIView
 from assurance.views import _is_admin
 
 from .reading import newest, numbered
-from .recording import ClaimsFileRefused, deployment_of, record
+from .recording import ClaimsFileRefused, deployment_of, record, require_format
 
 
 class RawEnvelopeParser(BaseParser):
@@ -35,6 +37,8 @@ class RawEnvelopeParser(BaseParser):
     media_type = "application/json"
 
     def parse(self, stream, media_type=None, parser_context=None):
+        from mythos_core import claims_file as cf
+
         return stream.read(cf.MAX_ENVELOPE_BYTES + 1)
 
 
@@ -48,6 +52,11 @@ class IsAdmin(permissions.IsAuthenticated):
 class ClaimsFileView(APIView):
     permission_classes = [IsAdmin]
     parser_classes = [RawEnvelopeParser]
+
+    def initial(self, request, *args, **kwargs):
+        # Who may ask is decided first.
+        super().initial(request, *args, **kwargs)
+        require_format()
 
     def finalize_response(self, request, response, *args, **kwargs):
         response = super().finalize_response(request, response, *args, **kwargs)
@@ -87,6 +96,8 @@ def _served(subject, row, reading) -> dict:
 
 class VersionsView(ClaimsFileView):
     def post(self, request, subject):
+        from mythos_core import claims_file as cf
+
         try:
             declared = int(request.META.get("CONTENT_LENGTH") or 0)
         except ValueError:

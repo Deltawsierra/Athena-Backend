@@ -4,18 +4,19 @@
 ``product_file_moved``: the core decides which (``claims_file.reading_of``), and only
 ``current`` hands a file back. This module finds the row, holds it to what was recorded,
 and turns a failure of its own into ``unreadable``, so a reader is answered and never
-raised at. No state but ``current`` lets a sentence cite a line, so none of them reads as
+raised at, not even when the core's format cannot be loaded. No state but ``current`` lets a sentence cite a line, so none of them reads as
 "nothing stands in the way".
 """
 
 from __future__ import annotations
 
 import logging
+from collections.abc import Sequence
 from contextlib import nullcontext
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from django.db import connection, transaction
-from mythos_core import claims_file as cf
 
 from .keyring import KeyringUnreadable, configured_keyring
 from .models import ClaimsFileVersion
@@ -33,11 +34,33 @@ def _now() -> str:
     return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
 
 
-def _unreadable(reason: str, digest: str | None = None) -> cf.ClaimsFileReading:
-    return cf.ClaimsFileReading("unreadable", None, digest, (reason,), _now())
+@dataclass(frozen=True)
+class NotRead:
+    """The core's ``ClaimsFileReading``, field for field, for when the format that defines
+    it cannot be loaded. Its state is only ever ``unreadable``."""
+
+    state: str
+    file: None
+    digest: str | None
+    reasons: tuple[str, ...]
+    at: str | None = None
+    fallen: Sequence[str] = ()
+    projection_of: str | None = None
+    entries_withheld: int = 0
 
 
-def _reading(row: ClaimsFileVersion | None, at_least: int | None) -> cf.ClaimsFileReading:
+def _unreadable(reason: str, digest: str | None = None):
+    try:
+        from mythos_core.claims_file import ClaimsFileReading as Reading
+    except Exception:  # noqa: BLE001 - whatever keeps the format from loading, a reader is answered
+        Reading = NotRead
+    return Reading("unreadable", None, digest, (reason,), _now())
+
+
+def _reading(row: ClaimsFileVersion | None, at_least: int | None):
+    """``row``'s reading, a ``ClaimsFileReading``."""
+    from mythos_core import claims_file as cf
+
     if row is None:
         return cf.reading_of(None, None, at=_now())
     try:
@@ -90,5 +113,5 @@ def numbered(subject: str, version: int):
     return _guarded(find)
 
 
-def read_subject(subject: str, *, at_least: int | None = None) -> cf.ClaimsFileReading:
+def read_subject(subject: str, *, at_least: int | None = None):
     return newest(subject, at_least=at_least)[1]
