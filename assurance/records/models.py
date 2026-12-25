@@ -109,22 +109,32 @@ class FixedList(AssuranceRecord):
 
 class ListAnswer(AssuranceRecord):
     """One answer to one item of a :class:`FixedList`: yes, no or not checked, each with
-    the records it rests on. Append-only: the latest answer to an item is the one read, and
+    the records it rests on, or not applicable, with the reason. Append-only: the latest answer to an item is the one read, and
     the ones before it are kept."""
 
-    ANSWERS = (("yes", "Yes"), ("no", "No"), ("not_checked", "Not checked"))
+    ANSWERS = (
+        ("yes", "Yes"), ("no", "No"), ("not_checked", "Not checked"), ("not_applicable", "Not applicable"),
+    )
 
     list = models.ForeignKey(FixedList, on_delete=models.CASCADE, related_name="+")
     item_id = models.CharField(max_length=64)
     answer = models.CharField(max_length=16, choices=ANSWERS)
-    #: ``[{"kind": ..., "ref": ...}, ...]``, never empty.
+    #: ``[{"kind": ..., "ref": ...}, ...]``, empty only where the item does not apply.
     evidence = models.JSONField()
+    #: Why the item does not apply; "" for every other answer.
+    reason = models.CharField(max_length=500, blank=True, default="")
     answered_at = models.DateTimeField(default=timezone.now)
     answered_by_ref = models.CharField(max_length=40)
 
     class Meta:
         ordering = ["-id"]
         indexes = [models.Index(fields=["list", "item_id"], name="list_answer_item")]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(answer="not_applicable") & ~Q(reason="")) | (~Q(answer="not_applicable") & Q(reason="")),
+                name="list_answer_reason_where_it_does_not_apply",
+            ),
+        ]
 
     def __str__(self) -> str:
         return f"{self.item_id}: {self.answer}"

@@ -1135,7 +1135,9 @@ def draft(finding, *, version, links, coverage=None, accepted_by=None, accepted_
 def record(finding, *, by=None, body=None, accept_until=None) -> list:
     """Record the steps of ``finding``'s recovery that what ``body`` links now supports,
     one row per step, recorded by ``by``, and return them. ``accept_until`` is the owner's
-    acceptance, given by ``by``, which must be the deployment's owner. Refused, with nothing
+    acceptance, given by ``by``, which must be the deployment's owner. It is refused while a
+    line of the incident's follow-through has no answer (``follow_through_open``), naming each
+    line; one answered ``no`` or ``not_checked`` refuses nothing. Refused, with nothing
     recorded, when nobody records it (``recorded_by_required``), nothing moves, or a link
     or the acceptance is refused.
 
@@ -1146,6 +1148,7 @@ def record(finding, *, by=None, body=None, accept_until=None) -> list:
     the state before acceptance is recorded; the step itself is the core's to allow too.
     The ended acceptance stays in the history as it was."""
     from .models import RecoveryRecord
+    from .records.lists import follow_through, open_lines
 
     now = timezone.now()
     previous = RecoveryRecord.objects.filter(finding_id=finding.pk).order_by("-version").first()
@@ -1165,6 +1168,10 @@ def record(finding, *, by=None, body=None, accept_until=None) -> list:
             raise RecoveryRefused("not_the_owner", "only the deployment's owner accepts its recovery")
         if accept_until <= now:
             raise RecoveryRefused("acceptance_ended", "an acceptance names an end in the future")
+        still_open = open_lines(follow_through(finding.deployment, [finding.uuid])[str(finding.uuid)])
+        if still_open is not None:
+            raise RecoveryRefused(
+                "follow_through_open", f"an incident is accepted once every line of its follow-through is answered, and {still_open}")
     # A step names who recorded it (SPINE SP-4): that person vouches for every witness the
     # step links that no engine signed, at the step's time. The route always names the
     # signed-in person; nothing records a step for nobody.
@@ -1451,7 +1458,7 @@ def served_steps(steps: list, revisions: list, at=None) -> list[dict]:
     return out
 
 
-def _incident(finding, steps: list, revisions: list, at) -> dict:
+def _incident(finding, steps: list, revisions: list, at, follow_through: dict) -> dict:
     # Loaded by a read of a recovery and by nothing else.
     from .recovery_gates import gates_of
 
@@ -1476,6 +1483,9 @@ def _incident(finding, steps: list, revisions: list, at) -> dict:
         # The eight gates from incident to service, each as the last step and the scope show
         # it now (:mod:`assurance.recovery_gates`): worked out, never posted or stored.
         "gates": gates_of(finding, steps, read, revisions),
+        # What must follow a fraud, as its lists read now: a line answered "no" or "not
+        # checked" refuses no acceptance, so it is shown beside one.
+        "follow_through": follow_through,
         "steps": read,
     }
 
@@ -1483,11 +1493,14 @@ def _incident(finding, steps: list, revisions: list, at) -> dict:
 def finding_record(finding) -> dict:
     """One incident's recovery record: every step, oldest first, each with the scope
     revision it was derived under, and the incident's current one, read at the server's
-    clock now. Three queries."""
+    clock now. A fixed number of queries."""
+    from .records.lists import follow_through
+
     at = timezone.now()
     steps = _steps_of([finding.pk]).get(finding.pk, [])
     revisions = incident_scope.revisions_of([finding.pk]).get(finding.pk, [])
-    return {"deployment": str(finding.deployment.uuid), **_incident(finding, steps, revisions, at)}
+    told = follow_through(finding.deployment, [finding.uuid])[str(finding.uuid)]
+    return {"deployment": str(finding.deployment.uuid), **_incident(finding, steps, revisions, at, told)}
 
 
 def recorded_steps(finding, steps: list) -> list[dict]:
@@ -1500,11 +1513,12 @@ def deployment_records(deployment, *, offset: int, page_size: int) -> dict:
     """The deployment's incidents -- its findings that have a recovery record -- one page
     of them, each with every step oldest first and its current scope revision, and how
     many there are: the count and the page are of this deployment's incidents only, each
-    read at the same instant, the server's clock now. Four queries."""
+    read at the same instant, the server's clock now. A fixed number of queries."""
     from django.db.models import Exists, OuterRef
 
     from .history_reads import _envelope, _page
     from .models import Finding, RecoveryRecord
+    from .records.lists import follow_through
 
     incidents = Finding.objects.filter(
         Exists(RecoveryRecord.objects.filter(finding_id=OuterRef("pk"))), deployment_id=deployment.pk
@@ -1513,5 +1527,6 @@ def deployment_records(deployment, *, offset: int, page_size: int) -> dict:
     steps = _steps_of([finding.pk for finding in page])
     revisions = incident_scope.revisions_of([finding.pk for finding in page])
     at = timezone.now()
-    read = [_incident(f, steps.get(f.pk, []), revisions.get(f.pk, []), at) for f in page]
+    told = follow_through(deployment, [finding.uuid for finding in page])
+    read = [_incident(f, steps.get(f.pk, []), revisions.get(f.pk, []), at, told[str(f.uuid)]) for f in page]
     return _envelope(deployment, "incidents", read, total, offset, page_size)

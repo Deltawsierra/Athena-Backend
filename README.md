@@ -1057,16 +1057,18 @@ next version, which is answered from nothing, and the version before it keeps it
 
 - `GET /api/assurance/deployments/<uuid>/fixed-lists/`: the deployment's lists, every
   version, the newest first, 20 to a page (`?offset=`, and `?purpose=` and `?key=` to
-  narrow it). Each has `in_force` and its `reading`: the counts `yes`, `no` and
-  `not_checked`, every item by name with the records its answer rests on, and `release`,
+  narrow it). Each has `in_force` and its `reading`: the counts `yes`, `no`,
+  `not_checked` and `not_applicable`, every item by name with the records its answer rests on, and `release`,
   the core's word for it. `templates` holds the words of each kind of list that has them.
 - `POST` on the same route fixes the next version (201). The body is `purpose`, `key`,
   `template_version`, and for a `fraud_follow_through` list the incident's `finding`;
   after version 1 it is also `supersedes`, the `content_digest` of the version in force.
 - `GET .../fixed-lists/<list uuid>/answers/`: one version's reading, and every answer
   recorded to it, the newest first.
-- `POST` on the same route records an answer (201): `item`, `answer` (`yes`, `no` or
-  `not_checked`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`. A kind is
+- `POST` on the same route records an answer (201): `item`, `answer` (`yes`, `no`,
+  `not_checked` or `not_applicable`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`.
+  `not_applicable` needs a `reason`, one line of at most 500 characters, and may name no
+  record; no other answer takes a reason. A kind is
   `evidence`, `finding`, `unknown`, `chain_outcome` or `effect_receipt`, and each must be a
   record of this deployment that stands now; another deployment's is refused as one that
   does not exist. A `not_checked` names the record that says why.
@@ -1076,17 +1078,24 @@ next version, which is answered from nothing, and the version before it keeps it
 | no answer | `NOT_RUN` |
 | any `no` | `FAIL` |
 | no `no`, and any item not checked or not answered | `AUDIT_INCOMPLETE` |
-| every item `yes` | `PASS` |
+| every item `yes` or `not_applicable`, and at least one `yes` | `PASS` |
+| every item `not_applicable` | `AUDIT_INCOMPLETE` |
 
 An item nobody answered reads `not_checked` and says that no answer is recorded. An answer
 that names a record which no longer stands reads `not_checked`, beside what was answered. A
 list whose row is not as it was fixed is unreadable: its counts are `null`, never 0, and it
 is never `PASS`. These are machine words; show a person the counts.
 
-The words of the checklist and of the fraud follow-through are not set. Until they are, a
-list of either is refused (409 `template_not_set`), and `templates` says so.
-`assurance/records/DRAFT_WORDS.md` holds a draft of both that nobody has agreed to, and no
-code reads it. A `running_copies` list cannot be fixed yet, and nobody types an answer to
+The words of the checklist and of the fraud follow-through are version `v1`, in
+`docs/fixed-lists/v1.md` and in `templates`. A changed word is a new version. It changes no
+list on record: a list keeps the words it was fixed under and is still answered in them.
+
+An incident with a fraud follow-through is accepted only once every line of it is answered.
+Until then the owner's acceptance is refused (409 `follow_through_open`), nothing is
+recorded, and the refusal names each line that has no answer. A line answered `no`,
+`not_checked` or `not_applicable` refuses nothing. The incident's `recovery-record` shows
+its lists under `follow_through` with their counts, and where there is none says that no
+follow-through was declared. A `running_copies` list cannot be fixed yet, and nobody types an answer to
 one, nor to `acceptance_criteria`, which the measured runs answer (below). Every role that sees the deployment reads; only an admin writes. A refusal
 has a `code` and `"recorded": false`.
 

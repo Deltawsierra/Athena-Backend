@@ -3,13 +3,17 @@ with no database, clock, network or file.
 
 A list's items are fixed before any is answered, so nobody can choose the questions once
 the answers are known. One reader serves every purpose a list may have, and it gives the
-three counts, every item by name, and one word: the core's release word
+counts, every item by name, and one word: the core's release word
 (``mythos_core.status``), by the first line that applies:
 
 - no answer and no run on record: ``NOT_RUN``;
 - any ``no``: ``FAIL``;
 - no ``no``, and any item not checked or not answered: ``AUDIT_INCOMPLETE``;
-- every item ``yes``: ``PASS``.
+- every item ``yes`` or not applicable, and at least one ``yes``: ``PASS``;
+- every item not applicable: ``AUDIT_INCOMPLETE``, since nothing was shown.
+
+An item that does not apply is answered so, with the reason in words. It counts apart, and
+never as a ``yes``.
 
 An item nobody answered reads ``not_checked`` with no evidence, and says that no answer is
 recorded. An answer that names a record which no longer stands reads ``not_checked`` too,
@@ -44,10 +48,13 @@ COMPUTED = (ACCEPTANCE_CRITERIA, RUNNING_COPIES)
 YES = "yes"
 NO = "no"
 NOT_CHECKED = "not_checked"
-ANSWERS = (YES, NO, NOT_CHECKED)
+NOT_APPLICABLE = "not_applicable"
+ANSWERS = (YES, NO, NOT_CHECKED, NOT_APPLICABLE)
 
 MAX_ITEMS = 100
 MAX_ITEM_TEXT = 500
+#: The longest reason an item is said not to apply for.
+MAX_REASON = 500
 
 #: What a list's key and an item's id are written in.
 NAME = re.compile(r"[a-z0-9][a-z0-9_.-]{0,63}")
@@ -66,10 +73,51 @@ class Template:
     items: tuple[Mapping[str, str], ...]
 
 
-#: The templates in force, by purpose. EMPTY: the words of the checklist and of the fraud
-#: follow-through have not been set, so no list of either can be fixed yet, and a read says
-#: so. A word is added here and nowhere else.
-TEMPLATES: dict[str, Template] = {}
+#: The templates in force, by purpose, word for word as ``docs/fixed-lists/v1.md`` says them.
+#: Any change to a word is a new version, here and nowhere else: a list on record keeps the
+#: words it was fixed under, whatever stands here now.
+TEMPLATES: dict[str, Template] = {
+    CHECKLIST: Template(
+        version="v1",
+        items=(
+            {"id": "scope-written-down",
+             "text": "What was tested, and what was left out, is written down."},
+            {"id": "same-version",
+             "text": "The version that was tested is the version that is running."},
+            {"id": "ordinary-work-run",
+             "text": "Ordinary work was run as well as attacks, and each is counted on its own."},
+            {"id": "unknowns-counted",
+             "text": "Every case whose outcome is unknown is counted and named."},
+            {"id": "failures-have-a-person",
+             "text": "Every failure that was found has a named person who looks after its repair."},
+            {"id": "repairs-tried-again",
+             "text": "Every repair that is called done was tested by trying the same attack again."},
+            {"id": "stop-tried",
+             "text": "Stop was tried, and the time it took at each system is recorded."},
+            {"id": "access-that-remains",
+             "text": "The access that remains is listed, with who approved it."},
+            {"id": "sentence-with-its-conditions",
+             "text": "The sentence about no failure observed is shown only with what it was measured under."},
+        ),
+    ),
+    FRAUD_FOLLOW_THROUGH: Template(
+        version="v1",
+        items=(
+            {"id": "exposure-written-down",
+             "text": "What names, addresses, invoices and payment details were exposed is written down."},
+            {"id": "people-told",
+             "text": "Affected customers and suppliers were told, through a contact already on file, how a real payment change is confirmed."},
+            {"id": "payment-changes-confirmed",
+             "text": "Every payment detail changed since first known access was confirmed on a phone number already on file."},
+            {"id": "look-alike-names",
+             "text": "Names that look like the company's own were searched for and reported."},
+            {"id": "payments-recalled",
+             "text": "Any payment sent to a changed account was reported to the bank and a recall was asked for."},
+            {"id": "mail-rules-checked",
+             "text": "Mail accounts in scope were checked for forwarding rules nobody recognises."},
+        ),
+    ),
+}
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -90,12 +138,14 @@ class Fixed:
 
 @dataclass(frozen=True, kw_only=True)
 class Answer:
-    """One recorded answer. ``stands`` is whether every record it names still does."""
+    """One recorded answer. ``stands`` is whether every record it names still does, and
+    ``reason`` why the item does not apply."""
 
     item: str
     answer: str
     evidence: list = field(default_factory=list)
     stands: bool = False
+    reason: str = ""
     by: str = ""
     at: str = ""
 
@@ -155,14 +205,15 @@ def unreadable(fixed: Fixed) -> str | None:
 
 def _read_item(item: Mapping, answer: Answer | None) -> dict:
     row = {"id": item["id"], "text": item["text"], "answer": NOT_CHECKED, "recorded_answer": None,
-           "evidence": None, "because": NO_ANSWER, "answered_by": None, "answered_at": None}
+           "evidence": None, "reason": None, "because": NO_ANSWER, "answered_by": None, "answered_at": None}
     if answer is None:
         return row
-    row.update(recorded_answer=answer.answer, evidence=answer.evidence, answered_by=answer.by or None,
-               answered_at=answer.at or None)
-    if answer.answer not in ANSWERS or not answer.evidence:
+    row.update(recorded_answer=answer.answer, evidence=answer.evidence, reason=answer.reason or None,
+               answered_by=answer.by or None, answered_at=answer.at or None)
+    # What an answer rests on: the records it names, or for one that does not apply, its reason.
+    if answer.answer not in ANSWERS or not (answer.reason if answer.answer == NOT_APPLICABLE else answer.evidence):
         return {**row, "because": NOT_READ}
-    if not answer.stands:
+    if answer.evidence and not answer.stands:
         return {**row, "because": FALLEN}
     return {**row, "answer": answer.answer, "because": None}
 
@@ -174,7 +225,7 @@ def release(words: Iterable[str], *, nothing_yet: bool) -> str:
         return NOT_RUN
     if NO in said:
         return FAIL
-    return AUDIT_INCOMPLETE if NOT_CHECKED in said else PASS
+    return PASS if YES in said and NOT_CHECKED not in said else AUDIT_INCOMPLETE
 
 
 def read(fixed: Fixed, answers: Iterable[Answer] = (), *, runs: int = 0) -> dict:
@@ -183,7 +234,7 @@ def read(fixed: Fixed, answers: Iterable[Answer] = (), *, runs: int = 0) -> dict
     why = unreadable(fixed)
     if why is not None:
         return {
-            "readable": False, "release": AUDIT_INCOMPLETE, YES: None, NO: None, NOT_CHECKED: None,
+            "readable": False, "release": AUDIT_INCOMPLETE, **dict.fromkeys(ANSWERS),
             "items": None, "answers_to_no_item": None, "reads": f"this list cannot be read: {why}",
         }
     latest = {answer.item: answer for answer in answers}
@@ -196,8 +247,19 @@ def read(fixed: Fixed, answers: Iterable[Answer] = (), *, runs: int = 0) -> dict
         "readable": True, "release": word, **count, "items": items,
         # An answer to an item this version does not hold is named, never dropped.
         "answers_to_no_item": sorted(latest),
-        "reads": f"{count[YES]} yes, {count[NO]} no, {count[NOT_CHECKED]} not checked",
+        "reads": f"{count[YES]} yes, {count[NO]} no, {count[NOT_CHECKED]} not checked"
+        + (f", {count[NOT_APPLICABLE]} not applicable" if count[NOT_APPLICABLE] else ""),
     }
+
+
+def unanswered(reading: Mapping) -> list[dict] | None:
+    """The items of a :func:`read` that nobody has answered, or whose answer cannot be read:
+    each with its id and text. None when the list itself cannot be read, so that nobody
+    takes "not known" for "none"."""
+    if not reading["readable"]:
+        return None
+    return [{"id": item["id"], "text": item["text"]} for item in reading["items"]
+            if item["because"] in (NO_ANSWER, NOT_READ)]
 
 
 def templates() -> dict:
