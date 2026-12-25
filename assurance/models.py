@@ -3182,8 +3182,9 @@ class DispatchPolicy(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def finding_qualifies(self, finding) -> bool:
-        """Whether a finding meets the severity threshold. Info-severity findings
-        never qualify (they are not dispatched upstream)."""
+        """Whether a finding meets the severity threshold: at or above
+        ``min_severity``. An info-severity finding qualifies only where the policy's
+        threshold is info itself."""
         return severity_rank(finding.severity) >= severity_rank(self.min_severity)
 
     def __str__(self) -> str:
@@ -3405,7 +3406,7 @@ class AssuranceInstallation(models.Model):
     """This installation's identity in the systems it writes to: one row.
 
     ``installation_id`` names the installation in every marker it puts on an issue
-    (``ASSURANCE_INSTALLATION_ID``, when set, overrides it; every id used is kept in
+    (``ASSURANCE_INSTALLATION_ID``, when set, overrides it; every id used is recorded in
     :class:`AssuranceInstallationId`). ``marker_secret`` keys the tag that makes a marker verifiable
     (:mod:`assurance.markers`): only this backend holds it, so an issue someone
     else wrote cannot carry a tag that verifies. Both are random, generated once
@@ -3413,7 +3414,9 @@ class AssuranceInstallation(models.Model):
     from ``SECRET_KEY``, so rotating that key changes no marker. ``created_at`` is
     when this installation began writing verifiable markers: an issue in an older
     format that the provider says was created after it is not one this code wrote.
-    Never exposed by any API."""
+    Nothing this backend runs removes the row, and the model does not refuse it: once it
+    is deleted (the reset in the README), the next use makes a new identity, and a marker
+    made under the old one no longer verifies here. Never exposed by any API."""
 
     id = models.PositiveSmallIntegerField(primary_key=True, default=1)
     installation_id = models.CharField(max_length=64)
@@ -3427,8 +3430,10 @@ class AssuranceInstallation(models.Model):
 class AssuranceInstallationId(models.Model):
     """Every installation id this database has written markers under -- the
     persisted one, and each ``ASSURANCE_INSTALLATION_ID`` it has been given --
-    recorded the first time it is used and never removed. A marker made under any
-    of them is this installation's (:mod:`assurance.markers`), so setting or
+    recorded the first time it is used. Nothing this backend runs removes one, and the
+    model does not refuse it: the reset in the README deletes every row here and in
+    :class:`AssuranceInstallation`, to give a restored copy a new identity. A marker made
+    under any id recorded here is this installation's (:mod:`assurance.markers`), so setting or
     changing the id after go-live never files a second ticket. Never exposed by
     any API."""
 

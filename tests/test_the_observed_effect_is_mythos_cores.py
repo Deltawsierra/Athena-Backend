@@ -866,6 +866,20 @@ def test_the_core_is_not_loaded_with_the_url_conf():
     assert ran.returncode == 0, ran.stderr.decode(errors="replace")[-600:]
 
 
+def test_what_says_which_versions_are_taken_in_says_the_cores():
+    """The README, the route and the intake each say which versions of the record this
+    backend takes in: the core's first to its newest."""
+    from assurance.views import DeploymentViewSet
+
+    versions = [int(schema.rsplit("/v", 1)[1]) for schema in core.EVIDENCE_SCHEMAS]
+    said = f"(v{versions[0]} to v{versions[-1]})"
+    assert versions == list(range(1, len(versions) + 1))
+    assert said in (REPO / "README.md").read_text(encoding="utf-8")
+    assert said in DeploymentViewSet.observed_effects.__doc__
+    assert said in observed_outcomes.ingest.__doc__
+    assert f"version {versions[0]} to {versions[-1]}" in " ".join(observed_effects.__doc__.split())
+
+
 def test_the_two_routes_are_still_evidence_and_no_stop():
     """The SAFETY RULE: the intake is not a stop path and nothing here was added to one."""
     from safety import stops

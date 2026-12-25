@@ -43,6 +43,14 @@ fixtures and the tests all read the same codes:
 - :mod:`.sensitivity` and :mod:`.grade` (MVP step 8): which parameters drive a
   simulated scenario's uncertainty, on the run's own draws (numpy too), and the
   confidence grade its evidence mix gives, weighted by that importance;
+- :mod:`.charts` (MVP step 6): a stored run's chart-ready series, each line's
+  exceedance curve and histogram, on the run's own draws (numpy too);
+- :mod:`.remediation` (MVP step 13): a remediation option's form and digest, and its
+  economics from two stored runs;
+- :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
+  year, with their correlation groups and shared events (numpy too);
+- :mod:`.figure_normalization` (spec section 36): the stored normalization policy a
+  build names, and the record of each figure it normalizes, replayed on every read;
 - :mod:`.feeds` (MVP step 10): the four official publishers' adapters (ECB SDMX,
   the Fed's H.10, FRED/ALFRED, BLS), the feed registry, the normalised payload hash
   and the freshness table. It parses an answer; it never sends a request;

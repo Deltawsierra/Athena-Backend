@@ -3,9 +3,11 @@
 Findings, deployments, assets, and providers are exposed for the dashboard to
 query. Findings are read-only except for the human workflow fields (status,
 owner, business_impact) — the engine owns the rest and ingestion keeps it
-current. Access follows the project's existing per-user ownership model: a caller
-sees the deployments and findings tied to scans they can see (admins see all),
-matching how ``pentest`` already scopes visibility.
+current. Admins and analysts read everything (:func:`_is_privileged`). Anyone else
+reads the deployments they own and what hangs off them; a finding from a scan they
+launched, with the unknowns derived from it; and the provider registry, which is
+global. Writes are restricted separately, most of them to admins
+(:func:`_require_admin`).
 """
 
 from __future__ import annotations
@@ -754,7 +756,8 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         user = self.request.user
         if _is_privileged(user):
             return qs
-        # Own deployments, or deployments whose findings came from the user's scans.
+        # The deployments they own, and no other: a finding from a scan they launched
+        # on someone else's deployment shows them that finding, not the deployment.
         return qs.filter(owner=user).distinct()
 
     @action(detail=False, methods=["post"], url_path="check")
@@ -769,7 +772,9 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         separate routes is not just slow: an ingest between two of them yields a
         bundle where a claim has been invalidated by drift the drift stream does
         not carry, and the inconsistency is indistinguishable from an engine that
-        failed to invalidate.
+        failed to invalidate. This reads them in one request, which narrows that
+        window and does not close it: the queries run one after another, in no
+        transaction of their own (:mod:`assurance.bundle`).
 
         Read-only and computed: it creates nothing, recomputes nothing, and
         reports only what the owning modules already decided. Scoped exactly like
@@ -2268,7 +2273,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
     )
     def observed_effects(self, request, uuid=None):
         """Record one observed effect: the outcome Achilles signed with its
-        observed-effect key, and the ``mythos.observed-effect`` document (v1 to v5) its digest
+        observed-effect key, and the ``mythos.observed-effect`` document (v1 to v6) its digest
         names (:mod:`assurance.observed_effects`; the document's one definition is
         Mythos-Core's). The only writer of an ``observed_effect``, and the only route that
         takes one.
@@ -3076,7 +3081,8 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
 
         The person's read of what the gate's approval-in-force route answers Achilles
         with one version of. That route is unchanged and is still the gate's alone.
-        Who declared each version is not recorded on it, so it is not served."""
+        Who declared each version is served as recorded (``declared_by``; ``null`` where
+        nobody is on record)."""
         deployment = self.get_object()
         offset = self._history_offset(request)
         workflow = request.query_params.get("workflow")

@@ -862,17 +862,19 @@ def _stray_citations(deployment, parents) -> tuple[list[dict], bool]:
     return found[:UNKNOWNS_LIMIT], len(found) > UNKNOWNS_LIMIT
 
 
-#: What a source in each state does to the figures it feeds.
+#: What a source in each state does to a run that reads a figure it feeds.
 EFFECTS = {
     engine.FRESH: "none",
-    engine.STALE: "each figure it feeds lowers its grade one step (stale_source)",
+    engine.STALE: (
+        "a run that reads a figure it feeds has the grade of each of its lines lowered one step, once (stale_source)"
+    ),
     engine.BLOCKED: (
-        "each figure it feeds lowers its grade one step, the Validity Card says stale, and a receipt is refused "
-        "(source_stale)"
+        "a run that reads a figure it feeds has the grade of each of its lines lowered one step, once (stale_source); "
+        "the Validity Card says stale, and a receipt is refused (source_stale)"
     ),
     engine.MISSING: (
-        "each figure it feeds lowers its grade one step, the Validity Card says stale, and a receipt is refused "
-        "(source_missing)"
+        "a run that reads a figure it feeds has the grade of each of its lines lowered one step, once (stale_source); "
+        "the Validity Card says stale, and a receipt is refused (source_missing)"
     ),
 }
 
