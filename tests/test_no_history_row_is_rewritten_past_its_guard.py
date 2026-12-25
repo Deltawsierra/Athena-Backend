@@ -103,8 +103,8 @@ from assurance.models import (
 )
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
-from assurance.records import fixed_lists
-from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer
+from assurance.records import fixed_lists, run_inputs, runs
+from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -141,6 +141,7 @@ APPEND_ONLY = {
     ClaimsFileVersion: ClaimsFileRewriteRefused,
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
+    MeasuredRun: AssuranceRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -435,6 +436,22 @@ def _list_answer(w, n):
     )
 
 
+def _measured_run(w, n, dep=None):
+    dep = dep or w.dep
+    inputs = {
+        "schema": run_inputs.SCHEMA, "deployment": str(dep.uuid), "run": f"run-{n}", "family": "refunds",
+        "setting": "deployment", "ended": "completed", "criteria": "", "header": {},
+        "counts": {"unauthorized_campaigns": {
+            "numerator": 0, "denominator": 10, "unknown": 0,
+            "evidence": [{"kind": "artifact", "ref": "sha256:" + "ab" * 32}]}},
+    }
+    document = run_inputs.document_of(inputs)
+    return MeasuredRun(
+        deployment=dep, family="refunds", inputs=inputs, inputs_digest=runs.digest(inputs), document=document,
+        document_digest=runs.digest(document), basis="reported", recorded_by_ref=f"user:{n}",
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -458,6 +475,8 @@ RECORDS = {
     IncidentScopeRevision: (_scope_revision, "reason", "nothing else was in scope"),
     FixedList: (_fixed_list, "items", [{"id": "logs", "text": "No log is needed."}]),
     ListAnswer: (_list_answer, "answer", "no"),
+    # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
+    MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
 }
 
 ECONOMICS_ROWS = (
@@ -776,6 +795,8 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             row.list = _fixed_list(world, 901)
             row.list.deployment = world.other
             row.list.save()
+        elif model is MeasuredRun:
+            row = _measured_run(world, 6, world.other)
         elif hasattr(row, "deployment_id"):
             row.deployment = world.other
         if model is ToolContract:

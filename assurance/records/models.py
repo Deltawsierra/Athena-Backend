@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import uuid
 
-from django.db import models
+from django.db import models, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -128,3 +128,63 @@ class ListAnswer(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"{self.item_id}: {self.answer}"
+
+
+class MeasuredRun(AssuranceRecord):
+    """What one run measured of one case family: its counts as they were posted or signed
+    (``inputs``, ``mythos.measured-run/v1``) and the metric-set document they make.
+
+    ``save`` makes the document again from the inputs and refuses any other, before the
+    insert opens its transaction: no figure is ever typed. ``basis`` is ``simulated`` for a
+    run in a lab, whoever signed it; otherwise ``observed`` where an engine's measuring key
+    signed the inputs, and ``reported`` where an admin posted them. A correction is a new row
+    that names the one it supersedes. A run a stop ended is kept, and says so."""
+
+    BASES = (("observed", "Observed"), ("reported", "Reported"), ("simulated", "Simulated"))
+
+    #: What refuses a row that is not what its own inputs make. :mod:`assurance.records.runs`
+    #: sets it when it is loaded, and until then no row is written: this module is loaded
+    #: with the models, so it imports no other of the package.
+    check_row = None
+
+    deployment = deployment_key()
+    family = models.CharField(max_length=64)
+    inputs = models.JSONField()
+    inputs_digest = models.CharField(max_length=71)
+    document = models.JSONField()
+    document_digest = models.CharField(max_length=71)
+    #: The ``content_digest`` of the criteria the run names; "" where it names none.
+    criteria_digest = models.CharField(max_length=71, blank=True, default="")
+    basis = models.CharField(max_length=16, choices=BASES)
+    #: The signed envelope that names ``inputs_digest``, and whose key signed it.
+    envelope = models.JSONField(null=True, blank=True)
+    signer = models.CharField(max_length=64, blank=True, default="")
+    key_id = models.CharField(max_length=80, blank=True, default="")
+    #: The run's own window; null where it is not recorded.
+    window_start = models.DateTimeField(null=True, blank=True)
+    window_end = models.DateTimeField(null=True, blank=True)
+    #: The ``inputs_digest`` of the run this one corrects; null for one that corrects none.
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "inputs_digest"], name="uq_measured_run_inputs"),
+            models.UniqueConstraint(fields=["deployment", "supersedes"], name="uq_measured_run_supersedes"),
+            models.CheckConstraint(
+                condition=~Q(basis="observed") | (~Q(signer="") & ~Q(key_id="")), name="measured_run_observed_is_signed"
+            ),
+        ]
+
+    def save(self, *args, **kwargs):
+        insert_only(self, kwargs, AssuranceRecordRewriteRefused(REWRITTEN))
+        if self.check_row is None:
+            raise AssuranceRecordRewriteRefused("a measured run is written by assurance.records.runs, which checks it")
+        self.check_row()
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.family} run {self.uuid}"

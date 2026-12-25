@@ -1083,6 +1083,32 @@ list of either is refused (409 `template_not_set`), and `templates` says so.
 answer to one. Every role that sees the deployment reads; only an admin writes. A refusal
 has a `code` and `"recorded": false`.
 
+What a run measured is recorded beside them, as its counts and never as a figure:
+
+- `GET /api/assurance/deployments/<uuid>/measured-runs/`: the runs, the newest first, 20 to
+  a page (`?offset=`, and `?family=` to narrow it). Each has the metric-set document its
+  counts make (`docs/metric-spec/v1.md`), what those counts rest on (`basis`, and the
+  sentence `rests_on`), and the run that corrected it, if one did.
+- `POST` on the same route records a run (201). The body is `inputs`, a
+  `mythos.measured-run/v1` object (`assurance/records/run_inputs.py` names every field);
+  `envelope` where an engine signed it; and `supersedes`, the `inputs_digest` of the run it
+  corrects. Each count names its evidence: records of this deployment that stand now, or
+  `{"kind": "artifact", "ref": "sha256:..."}` for one the measurer holds, which nothing
+  here has read.
+
+| `basis` | What it rests on |
+|---|---|
+| `observed` | an engine's measuring key signed the counts, and the signature verifies now |
+| `reported` | an admin posted them, or their signature does not verify now |
+| `simulated` | the run was made in a lab, whoever signed it: not a figure of this deployment |
+
+The envelope is the platform's signed outcome, whose evidence digest names the inputs, with
+the workflow `measured-run`. Its key is filed in `ASSURANCE_OUTCOME_KEYRING` under
+`achilles-measure`, `athena-measure` or `minotaur-measure`, names that sign nothing else. No
+engine signs one yet. A run a stop ended is recorded too, and must count the cases it did
+not reach as unknown, so it reads `INCOMPLETE`. A correction is a new row, from whoever
+measured the run, of the same family, setting and criteria; both rows stay.
+
 Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
 waits for it. Each write is checked first and is then one insert, and a row's deployment
 key has no database constraint, so an insert takes no lock on the row a pause locks

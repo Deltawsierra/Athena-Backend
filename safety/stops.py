@@ -696,7 +696,7 @@ NOT_STOPS = {
         "judging none: legal records, append-only; it starts and stops nothing",
     },
     # The assurance records (assurance.records.api): lists fixed before they are answered,
-    # and their answers. Read by any role, written by an admin. No stop reads, writes or
+    # their answers, and what a run measured. Read by any role, written by an admin. No stop reads, writes or
     # waits for one (tests/test_no_stop_waits_on_an_assurance_record.py).
     "deployment-fixed-lists": {
         "GET": _READ,
@@ -707,6 +707,11 @@ NOT_STOPS = {
         "GET": _READ,
         "POST": "records an answer to one item of a fixed list: an append-only record, checked first and written by "
         "one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-measured-runs": {
+        "GET": _READ,
+        "POST": "records what a run measured, as its counts: an append-only record, checked first and written by one "
+        "insert; it starts and stops no run, and the release decision does not read it",
     },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one

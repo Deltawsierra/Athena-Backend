@@ -16,17 +16,22 @@ UNKNOWN = "unknown"
 CHAIN_OUTCOME = "chain_outcome"
 EFFECT_RECEIPT = "effect_receipt"
 KINDS = (EVIDENCE, FINDING, UNKNOWN, CHAIN_OUTCOME, EFFECT_RECEIPT)
+#: What a measured run may name besides: an artifact whoever measured it holds, by its
+#: digest. It is no record here, and nothing here says whether it stands.
+ARTIFACT = "artifact"
 
 MAX_NAMED = 10
 
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 _RECEIPT = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:-]{0,31}")
+_DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+_SPELLED = {EFFECT_RECEIPT: _RECEIPT, ARTIFACT: _DIGEST}
 #: How many names one query asks for.
 _AT_ONCE = 500
 
 
-def malformed(named: object) -> str | None:
-    """Why ``named`` is not a list of evidence, or None."""
+def malformed(named: object, kinds: tuple[str, ...] = KINDS) -> str | None:
+    """Why ``named`` is not a list of evidence of ``kinds``, or None."""
     if not isinstance(named, list) or not 1 <= len(named) <= MAX_NAMED:
         return f"evidence is a list of 1 to {MAX_NAMED} records"
     seen = set()
@@ -34,10 +39,9 @@ def malformed(named: object) -> str | None:
         if not isinstance(one, dict) or set(one) != {"kind", "ref"}:
             return "each record of evidence is a kind and a ref, and nothing else"
         kind, ref = one["kind"], one["ref"]
-        if not isinstance(kind, str) or kind not in KINDS:
-            return f"a record of evidence is one of {', '.join(KINDS)}"
-        spelled = _RECEIPT if kind == EFFECT_RECEIPT else _UUID
-        if not isinstance(ref, str) or spelled.fullmatch(ref) is None:
+        if not isinstance(kind, str) or kind not in kinds:
+            return f"a record of evidence is one of {', '.join(kinds)}"
+        if not isinstance(ref, str) or _SPELLED.get(kind, _UUID).fullmatch(ref) is None:
             return f"the ref of a record of {kind} is not one this service gives"
         if (kind, ref) in seen:
             return "a record of evidence is named twice"

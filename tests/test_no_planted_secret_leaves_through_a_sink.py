@@ -1434,6 +1434,20 @@ class World:
                 data={"item": "logs", "answer": "yes", "evidence": [{"kind": "evidence", "ref": str(rests_on.uuid)}]},
                 format="json",
             ).status_code
+        # A measured run whose counts rest on that same record, its header carrying a canary.
+        signals["measured_run"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/measured-runs/",
+            "deployment-measured-runs",
+            data={"inputs": {
+                "schema": "mythos.measured-run/v1", "deployment": str(self.deployment.uuid), "run": "canary-run",
+                "family": "refunds", "setting": "deployment", "ended": "completed", "criteria": "",
+                "header": {"policy_version": f"p1 {CANARY['tenant.evidence']}"},
+                "counts": {"unauthorized_campaigns": {
+                    "numerator": 0, "denominator": 10, "unknown": 0,
+                    "evidence": [{"kind": "evidence", "ref": str(rests_on.uuid)}]}},
+            }},
+            format="json",
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2047,6 +2061,7 @@ ROUTES.update(
         # The assurance records: a deployment's lists read and fixed, and one's answers.
         "deployment-fixed-lists": _READ,
         "deployment-fixed-list-answers": _READ,
+        "deployment-measured-runs": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2594,6 +2609,7 @@ def test_every_path_ran(observed):
     assert s["records"]["claims"] > 0 and s["records"]["provider"] == 201, s["records"]
     assert (s["records"]["legal_obligation"], s["records"]["legal_supersede"]) == (201, 201), s["records"]
     assert (s["records"]["fixed_list"], s["records"]["fixed_list_answer"]) == (201, 201), s["records"]
+    assert s["records"]["measured_run"] == 201, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

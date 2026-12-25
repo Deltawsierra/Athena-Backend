@@ -7,6 +7,10 @@ answered, and what a run measured.
 - :mod:`~assurance.records.evidence`: which records of a deployment an answer may name,
   and which of them still stand.
 - :mod:`~assurance.records.lists`: a list fixed, an answer recorded, and both read.
+- :mod:`~assurance.records.run_inputs`: a run's counts, and the metric-set document they
+  make. Pure.
+- :mod:`~assurance.records.runs`: a measured run recorded, signed or reported, and read.
+- :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).
 

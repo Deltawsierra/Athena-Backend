@@ -78,6 +78,8 @@ def test_the_refusal_reads_the_plan_for_a_backwards_step_of_these_migrations_alo
     loader = MigrationLoader(None, ignore_no_migrations=True)
     receiver = signals.refuse_a_reverse_that_drops_an_assurance_record
     assurance, another = apps.get_app_config("assurance"), loader.get_migration("assurance", BEFORE)
+    for table in given.tables():
+        rows.writer(table)()
     for name in signals.RECORD_TABLES:
         step = loader.get_migration("assurance", name)
         with pytest.raises(IrreversibleError, match="recorded row"):

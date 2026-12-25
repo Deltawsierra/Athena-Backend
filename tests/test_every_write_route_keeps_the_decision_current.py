@@ -629,6 +629,20 @@ def _answer_a_list():
     return dep, write
 
 
+def _measure_a_run():
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    counted = {
+        "numerator": 3, "denominator": 10, "unknown": 0, "evidence": [{"kind": "finding", "ref": str(finding.uuid)}]}
+    inputs = {
+        "schema": "mythos.measured-run/v1", "deployment": str(dep.uuid), "run": "run-1", "family": "refunds",
+        "setting": "deployment", "ended": "completed", "criteria": "", "header": {},
+        "counts": {"unauthorized_campaigns": counted},
+    }
+    return dep, lambda c: c.post(_base(dep) + "measured-runs/", {"inputs": inputs}, format="json")
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1262,6 +1276,11 @@ CANNOT_MOVE = {
         "records an answer to one item of a fixed list in its own append-only table, a no included; the decision "
         "reads no list, and the answer reads the records it names, never writes them",
         _answer_a_list,
+    ),
+    ("MeasuredRunsView", "post", "post"): (
+        "records what a run measured in its own append-only table, a failure included; the decision reads no measured "
+        "run, and the run reads the records it names, never writes them",
+        _measure_a_run,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

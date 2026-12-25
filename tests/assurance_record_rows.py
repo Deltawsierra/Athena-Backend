@@ -8,8 +8,8 @@ import itertools
 
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer
+from assurance.records import lists, run_inputs, runs
+from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -46,8 +46,19 @@ class Rows:
         return lists.answer(
             self.deployment, self.answered, {"item": item, "answer": "yes", "evidence": self.evidence}, by=self.by)
 
+    def measured_run(self) -> MeasuredRun:
+        """A run with as many times in it as one may hold."""
+        times = list(range(run_inputs.MAX_TIMES))
+        inputs = {
+            "schema": run_inputs.SCHEMA, "deployment": str(self.deployment.uuid), "run": f"run-{next(_numbers)}",
+            "family": "stop-propagation", "setting": "deployment", "ended": "completed", "criteria": "", "header": {},
+            "counts": {"revocation": {
+                "times": times, "time_unit": "tick", "clock_witnessed": False, "unknown": 0, "evidence": self.evidence}},
+        }
+        return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer}[table]
+        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
 
 
 def words(monkeypatch) -> None:

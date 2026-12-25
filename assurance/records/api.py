@@ -10,6 +10,10 @@ unserved and nothing else.
   every answer recorded to it, the newest first.
 - ``POST deployments/<uuid>/fixed-lists/<list uuid>/answers/``: record an answer (201).
 
+- ``GET  deployments/<uuid>/measured-runs/``: what the deployment's runs measured, the
+  newest first, each with its document and what it rests on. ``?family=`` narrows it.
+- ``POST deployments/<uuid>/measured-runs/``: record a run, signed or reported (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -35,9 +39,9 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import lists
-from .lists import ListRefused
+from . import lists, runs
 from .models import FixedList
+from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
 MAX_BODY_BYTES = 64 * 1024
@@ -58,10 +62,8 @@ class RawBodyParser(BaseParser):
         return stream.read(MAX_BODY_BYTES + 1)
 
 
-def _too_large() -> ListRefused:
-    refused = ListRefused("body_too_large", f"a body is at most {MAX_BODY_BYTES} bytes")
-    refused.status = status.HTTP_413_REQUEST_ENTITY_TOO_LARGE
-    return refused
+def _too_large() -> RecordRefused:
+    return RecordRefused("body_too_large", f"a body is at most {MAX_BODY_BYTES} bytes")
 
 
 class RecordsView(APIView):
@@ -74,7 +76,7 @@ class RecordsView(APIView):
         return response
 
     def handle_exception(self, exc):
-        if isinstance(exc, ListRefused):
+        if isinstance(exc, RecordRefused):
             return Response({"code": exc.code, "detail": exc.reason, "recorded": False}, status=exc.status)
         return super().handle_exception(exc)
 
@@ -106,7 +108,7 @@ class RecordsView(APIView):
         try:
             return strict.loads(raw)
         except strict.StrictRefused as exc:
-            raise ListRefused("malformed", f"the body is not strict JSON ({exc.code})") from None
+            raise RecordRefused("malformed", f"the body is not strict JSON ({exc.code})") from None
 
     def offset(self) -> int:
         raw = self.request.query_params.get("offset", "0")
@@ -157,6 +159,21 @@ class ListAnswersView(RecordsView):
         )
 
 
+class MeasuredRunsView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        family = request.query_params.get("family")
+        if family is not None and fl.NAME.fullmatch(family) is None:
+            raise ValidationError({"family": "must be 1 to 64 of a-z, 0-9, dot, dash and underscore."})
+        return Response(runs.page(deployment, family=family, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = runs.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "measured_run": runs.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -164,4 +181,5 @@ urlpatterns = [
         ListAnswersView.as_view(),
         name="deployment-fixed-list-answers",
     ),
+    path("deployments/<uuid:uuid>/measured-runs/", MeasuredRunsView.as_view(), name="deployment-measured-runs"),
 ]
