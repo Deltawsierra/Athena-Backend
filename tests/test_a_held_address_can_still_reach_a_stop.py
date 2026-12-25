@@ -327,6 +327,85 @@ def test_what_the_engine_would_have_done_to_a_way_is_logged(configure, engine, c
     assert [asked["path"] for asked in engine.asked] == ["/api/token/"]
 
 
+# --- What the engine is told, and what it answers while the gateway only watches ---
+
+
+def _asked(engine, count=1):
+    assert _until(lambda: len(engine.asked) >= count), "the engine was not asked"
+    return engine.asked
+
+
+def test_the_words_sent_are_the_core_s():
+    from mythos_core.action_assurance import gate
+
+    from audit import middleware
+
+    assert (middleware.SHADOW, middleware.ENFORCING) == (gate.SHADOW, gate.ENFORCING)
+
+
+@pytest.mark.parametrize(("blocking", "mode"), [(True, "ENFORCING"), (False, "SHADOW")])
+def test_the_engine_is_told_with_every_request_whether_the_gateway_blocks(configure, engine, blocking, mode):  # noqa: F811
+    """An engine that is not told takes a gateway as watching, and then holds no address."""
+    app = _gateway(configure, blocking)
+    app(_request("GET", "/api/audit/logs/", None, {"REMOTE_ADDR": FREE}))
+    app(_request(*SIGN_IN[1:4], {"REMOTE_ADDR": FREE}))
+    assert [asked["mode"] for asked in _asked(engine, 2)] == [mode, mode]
+
+
+@pytest.mark.django_db
+def test_the_engine_is_told_what_a_request_stands_before(configure, engine):  # noqa: F811
+    """``sign_in`` or ``what_to_stop`` for a way to a stop, and null for any other request, so
+    that the engine takes this gateway's word. A stop is not put to it at all."""
+    app = _gateway(configure, True)
+    for sample in WAYS:
+        app(_request(*sample[1:4], {"REMOTE_ADDR": FREE}))
+    told = {(asked["path"], asked["stands_before"]) for asked in _asked(engine, len(WAYS))}
+    assert told == {(path, "sign_in" if name == "token_obtain_pair" else "what_to_stop") for name, _m, path, *_ in WAYS}
+    engine.asked.clear()
+    app(_request("POST", "/api/pentest/scan/", {"url": "https://x.test"}, {"REMOTE_ADDR": FREE}))
+    app(_request("GET", "/no/such/route/", None, {"REMOTE_ADDR": FREE}))
+    assert [asked["stands_before"] for asked in engine.asked] == [None, None]
+    engine.asked.clear()
+    app(_request("POST", f"/api/pentest/scans/{U}/stop/", {}, {"REMOTE_ADDR": FREE}))
+    assert engine.asked == []
+
+
+WOULD = {"allow": True, "action": "allow", "reason": "ok", "mode": "SHADOW", "would_block": True,
+         "prevents_dispatch": False, "would_be_held_until": "2027-01-04T10:05:00+00:00"}
+
+
+@pytest.mark.parametrize("path", ["/api/audit/logs/", "/api/pentest/scans/"], ids=["any request", "a way to a stop"])
+def test_what_an_engine_would_have_refused_is_logged_as_that(configure, engine, caplog, path):  # noqa: F811
+    """While it is only watched the engine answers ``allow`` and says beside it that a gateway
+    that blocks would have refused. That is what the log says, never "allowed" alone."""
+    engine.answers = WOULD
+    app = _gateway(configure, False)
+    with caplog.at_level(logging.WARNING, logger="audit.middleware"):
+        assert app(_request("GET", path, None, {"REMOTE_ADDR": HELD})).status_code == 200
+        assert _until(lambda: any("would have blocked" in row.getMessage() for row in caplog.records))
+    [row] = [row.getMessage() for row in caplog.records]
+    assert HELD in row and path in row and "held until 2027-01-04T10:05:00+00:00" in row
+
+
+@pytest.mark.parametrize("odd", ["yes", 1, None, [True]])
+def test_a_would_block_that_is_no_boolean_is_not_taken_as_one(configure, engine, caplog, odd):  # noqa: F811
+    engine.answers = {**WOULD, "would_block": odd}
+    with caplog.at_level(logging.WARNING, logger="audit.middleware"):
+        app = _gateway(configure, True)
+        assert app(_request("GET", "/api/audit/logs/", None, {"REMOTE_ADDR": FREE})).status_code == 200
+    assert not caplog.records
+
+
+def test_with_blocking_on_it_is_still_the_answer_that_refuses_and_not_would_block(configure, engine):  # noqa: F811
+    """``would_block`` alone refuses nothing: the engine says ``allow`` beside it for a request
+    it lets through."""
+    engine.answers = WOULD
+    app = _gateway(configure, True)
+    assert app(_request("GET", "/api/audit/logs/", None, {"REMOTE_ADDR": FREE})).status_code == 200
+    engine.answers = {**WOULD, "allow": False, "action": "block", "mode": "ENFORCING"}
+    assert app(_request("GET", "/api/audit/logs/", None, {"REMOTE_ADDR": FREE})).status_code == 403
+
+
 def test_a_way_does_not_wait_for_an_engine_that_does_not_answer(configure, engine):  # noqa: F811
     release = threading.Event()
     engine.wait = lambda: release.wait(10)

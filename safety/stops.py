@@ -1131,6 +1131,15 @@ def is_way_to_a_stop(request):
     return ("GET" if method == "HEAD" else method) in WAYS_TO_A_STOP.get(view_name(request), ())
 
 
+def stands_before(request):
+    """What a way to a stop stands before, in the word the engine is told: ``sign_in``, or
+    ``what_to_stop`` for being told who one is and for the reads that show what to stop.
+    None for any other request. (``stop`` is the engine's third word. No stop is put to it.)"""
+    if not is_way_to_a_stop(request):
+        return None
+    return "sign_in" if view_name(request) == "token_obtain_pair" else "what_to_stop"
+
+
 def _judge(request):
     methods = EXEMPT_ROUTES.get(view_name(request))
     if not methods:

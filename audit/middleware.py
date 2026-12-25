@@ -29,7 +29,7 @@ from assurance.observed_effects import MAX_BODY_BYTES as _OBSERVED_EFFECT_BOUND
 from assurance.observed_outcomes import MAX_BODY_BYTES as _OUTCOME_BATCH_BOUND
 from assurance.oplog import log_later
 from safety import collection, outbound
-from safety.stops import is_stop, is_way_to_a_stop, view_name as stops_view_name
+from safety.stops import is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
 
 logger = logging.getLogger(__name__)
 
@@ -1311,24 +1311,48 @@ def _decoded(raw, encoding):
         return None
 
 
+#: What the engine is told of this gateway with every request, in the core's words
+#: (``mythos_core.action_assurance.gate``; a test holds the two together): whether it acts on
+#: the answer or only watches. An engine that is not told takes a gateway as watching, and
+#: holds no address for it.
+SHADOW = "SHADOW"
+ENFORCING = "ENFORCING"
+
 _BLOCKED = "blocked"
 _THROTTLED = "throttled"
 
 
-def _would_be(decision):
-    """What the engine's ``decision`` does to its request: ``blocked``, ``throttled``, or ""
-    for nothing."""
-    action = str(decision.get("action", "allow")).strip().lower()
+def _action(decision):
+    return str(decision.get("action", "allow")).strip().lower()
+
+
+def _refuses(decision):
+    """Whether the answer refuses its request."""
     # The engine sends an explicit boolean. Reading only the action string
     # meant any spelling it did not recognise, including "deny" or "BLOCK",
     # was treated as permission.
-    if decision.get("allow") is False or action in _BLOCKING_ACTIONS:
+    return decision.get("allow") is False or _action(decision) in _BLOCKING_ACTIONS
+
+
+def _would_be(decision):
+    """What the engine's ``decision`` does to its request, or would do from a gateway that
+    blocks: ``blocked``, ``throttled``, or "" for nothing. While a gateway watches, the engine
+    allows a request and says ``would_block`` beside it: it is that, and never plain allowed."""
+    action = _action(decision)
+    if _refuses(decision) or decision.get("would_block") is True:
         return _BLOCKED
     if action == "throttle":
         return _THROTTLED
     if action not in ("allow", ""):
         logger.warning("Defender returned an unrecognised action %r; allowing", action)
     return ""
+
+
+def _why(decision):
+    """The engine's reason, and until when it would hold the address."""
+    until = decision.get("would_be_held_until")
+    held = f"; the address would be held until {until[:40]}" if isinstance(until, str) and until.isprintable() else ""
+    return f"{decision.get('reason')}{held}"
 
 
 class DefenderMiddleware:
@@ -1441,10 +1465,11 @@ class DefenderMiddleware:
 
         held = _would_be(decision)
         if held == _BLOCKED:
-            if self.monitor_only:
+            if self.monitor_only or not _refuses(decision):
                 logger.warning(
-                    "Defender would have blocked %s %s from %s (%s); monitor mode is on",
-                    ctx["method"], ctx["path"], ctx["ip"], decision.get("reason"),
+                    "Defender would have blocked %s %s from %s (%s); %s",
+                    ctx["method"], ctx["path"], ctx["ip"], _why(decision),
+                    "monitor mode is on" if self.monitor_only else "its answer lets this one through",
                 )
                 return self.get_response(request)
             return JsonResponse(
@@ -1503,6 +1528,10 @@ class DefenderMiddleware:
             "user_agent": request.META.get("HTTP_USER_AGENT", ""),
             "query": query,
             "body": body,
+            "mode": SHADOW if self.monitor_only else ENFORCING,
+            # What an address hold must never stand before, or null: the engine then takes
+            # this gateway's word, and does not go by a list of its paths of its own.
+            "stands_before": stands_before(request),
         }
 
         if body_problem:
@@ -1546,7 +1575,7 @@ class DefenderMiddleware:
             if held:
                 logger.warning(
                     "Defender would have %s %s %s from %s (%s); it is the way to a stop, which is never held",
-                    held, ctx["method"], ctx["path"], ctx["ip"], decision.get("reason"),
+                    held, ctx["method"], ctx["path"], ctx["ip"], _why(decision),
                 )
         except Exception as exc:  # noqa: BLE001 - the request it is about is answered already
             self._record_failure(f"an answer about a way to a stop could not be read: {exc.__class__.__name__}")

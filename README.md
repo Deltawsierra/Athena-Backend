@@ -231,6 +231,12 @@ makes one wait, whatever the address and also with none (a server behind a Unix
 socket passes no address, and the engine refuses that). Each keeps its own sign-in,
 permission and limits.
 
+The engine is told with every request whether the gateway blocks (`"mode"`: `ENFORCING`, or
+`SHADOW` while it only watches) and what the request stands before (`"stands_before"`:
+`sign_in`, `what_to_stop`, or `null`). An engine that does not know the two fields ignores
+them. While the gateway watches, an engine that knows them allows a request and says
+`would_block` beside it, and the log then says "would have blocked", never allowed.
+
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
 all, and is allowed without a decision after that. A hostile engine can hold
 all `DEFENDER_MAX_IN_FLIGHT` call slots; every other request then waits out its
