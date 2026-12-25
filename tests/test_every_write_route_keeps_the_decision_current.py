@@ -591,6 +591,58 @@ def _chain_birth():
     )
 
 
+def _with_a_list():
+    """A deployment, one of its lists fixed, and the call that fixes another: its words
+    are this file's, since the code holds none yet."""
+    from unittest import mock
+
+    from assurance.records import fixed_lists as fl
+
+    dep = _scanned()
+    words = {fl.CHECKLIST: fl.Template(version="v1", items=({"id": "logs", "text": "The logs are kept."},))}
+
+    def fix(client, key):
+        with mock.patch.dict(fl.TEMPLATES, words):
+            return client.post(
+                _base(dep) + "fixed-lists/", {"purpose": "checklist", "key": key, "template_version": "v1"},
+                format="json")
+
+    return dep, fix
+
+
+def _fix_a_list():
+    dep, fix = _with_a_list()
+    return dep, lambda c: fix(c, "release")
+
+
+def _answer_a_list():
+    dep, fix = _with_a_list()
+    finding = _finding(dep)
+    recompute_decision(dep)
+
+    def write(client):
+        fixed = fix(client, "release").json()["list"]["uuid"]
+        return client.post(
+            _base(dep) + f"fixed-lists/{fixed}/answers/",
+            {"item": "logs", "answer": "no", "evidence": [{"kind": "finding", "ref": str(finding.uuid)}]}, format="json")
+
+    return dep, write
+
+
+def _measure_a_run():
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    counted = {
+        "numerator": 3, "denominator": 10, "unknown": 0, "evidence": [{"kind": "finding", "ref": str(finding.uuid)}]}
+    inputs = {
+        "schema": "mythos.measured-run/v1", "deployment": str(dep.uuid), "run": "run-1", "family": "refunds",
+        "setting": "deployment", "ended": "completed", "criteria": "", "header": {},
+        "counts": {"unauthorized_campaigns": counted},
+    }
+    return dep, lambda c: c.post(_base(dep) + "measured-runs/", {"inputs": inputs}, format="json")
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1215,6 +1267,20 @@ CANNOT_MOVE = {
     ("UnknownViewSet", "partial_update", "patch"): (
         "the Unknowns register is reported beside the decision, never computed into it",
         _unknown_patch,
+    ),
+    ("FixedListsView", "post", "post"): (
+        "fixes a version of one of a deployment's lists in its own append-only table; the decision reads no list",
+        _fix_a_list,
+    ),
+    ("ListAnswersView", "post", "post"): (
+        "records an answer to one item of a fixed list in its own append-only table, a no included; the decision "
+        "reads no list, and the answer reads the records it names, never writes them",
+        _answer_a_list,
+    ),
+    ("MeasuredRunsView", "post", "post"): (
+        "records what a run measured in its own append-only table, a failure included; the decision reads no measured "
+        "run, and the run reads the records it names, never writes them",
+        _measure_a_run,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

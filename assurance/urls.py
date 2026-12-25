@@ -94,6 +94,13 @@ try:
 except Exception:
     logger.exception("The legal-obligations routes could not be loaded; they are not served, and nothing else is")
     legal_obligation_urlpatterns = []
+# The assurance records' routes (assurance.records): lists fixed before they are answered.
+# Not a stop, and GUARDED like the rest, in a guard of its own.
+try:
+    from .records.api import urlpatterns as record_urlpatterns
+except Exception:
+    logger.exception("The assurance records' routes could not be loaded; they are not served, and nothing else is")
+    record_urlpatterns = []
 
 router = DefaultRouter()
 router.register(r"deployments", DeploymentViewSet, basename="deployment")
@@ -136,4 +143,5 @@ urlpatterns = (
     + economics_health_urlpatterns
     + economics_portfolio_urlpatterns
     + legal_obligation_urlpatterns
+    + record_urlpatterns
 )

@@ -1067,6 +1067,111 @@ assurance policy pins the table's order of the classes, so a change to that orde
 moves the policy pin. The order is the one this service kept before, so the pin
 did not move.
 
+## Assurance records: lists fixed before they are answered
+
+Some of what an assessment rests on is not a finding: a checklist, what must follow an
+incident, the criteria a run is judged by. Each is a list whose items are fixed before any
+is answered (`assurance/records/`). A list is versioned and append-only: a change is its
+next version, which is answered from nothing, and the version before it keeps its answers.
+
+- `GET /api/assurance/deployments/<uuid>/fixed-lists/`: the deployment's lists, every
+  version, the newest first, 20 to a page (`?offset=`, and `?purpose=` and `?key=` to
+  narrow it). Each has `in_force` and its `reading`: the counts `yes`, `no` and
+  `not_checked`, every item by name with the records its answer rests on, and `release`,
+  the core's word for it. `templates` holds the words of each kind of list that has them.
+- `POST` on the same route fixes the next version (201). The body is `purpose`, `key`,
+  `template_version`, and for a `fraud_follow_through` list the incident's `finding`;
+  after version 1 it is also `supersedes`, the `content_digest` of the version in force.
+- `GET .../fixed-lists/<list uuid>/answers/`: one version's reading, and every answer
+  recorded to it, the newest first.
+- `POST` on the same route records an answer (201): `item`, `answer` (`yes`, `no` or
+  `not_checked`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`. A kind is
+  `evidence`, `finding`, `unknown`, `chain_outcome` or `effect_receipt`, and each must be a
+  record of this deployment that stands now; another deployment's is refused as one that
+  does not exist. A `not_checked` names the record that says why.
+
+| What is on record | `release` |
+|---|---|
+| no answer | `NOT_RUN` |
+| any `no` | `FAIL` |
+| no `no`, and any item not checked or not answered | `AUDIT_INCOMPLETE` |
+| every item `yes` | `PASS` |
+
+An item nobody answered reads `not_checked` and says that no answer is recorded. An answer
+that names a record which no longer stands reads `not_checked`, beside what was answered. A
+list whose row is not as it was fixed is unreadable: its counts are `null`, never 0, and it
+is never `PASS`. These are machine words; show a person the counts.
+
+The words of the checklist and of the fraud follow-through are not set. Until they are, a
+list of either is refused (409 `template_not_set`), and `templates` says so.
+`assurance/records/DRAFT_WORDS.md` holds a draft of both that nobody has agreed to, and no
+code reads it. A `running_copies` list cannot be fixed yet, and nobody types an answer to
+one, nor to `acceptance_criteria`, which the measured runs answer (below). Every role that sees the deployment reads; only an admin writes. A refusal
+has a `code` and `"recorded": false`.
+
+What a run measured is recorded beside them, as its counts and never as a figure:
+
+- `GET /api/assurance/deployments/<uuid>/measured-runs/`: the runs, the newest first, 20 to
+  a page (`?offset=`, and `?family=` to narrow it). Each has the metric-set document its
+  counts make (`docs/metric-spec/v1.md`), what those counts rest on (`basis`, and the
+  sentence `rests_on`), and the run that corrected it, if one did.
+- `POST` on the same route records a run (201). The body is `inputs`, a
+  `mythos.measured-run/v1` object (`assurance/records/run_inputs.py` names every field);
+  `envelope` where an engine signed it; and `supersedes`, the `inputs_digest` of the run it
+  corrects. Each count names its evidence: records of this deployment that stand now, or
+  `{"kind": "artifact", "ref": "sha256:..."}` for one the measurer holds, which nothing
+  here has read.
+
+| `basis` | What it rests on |
+|---|---|
+| `observed` | an engine's measuring key signed the counts, and the signature verifies now |
+| `reported` | an admin posted them, or their signature does not verify now |
+| `simulated` | the run was made in a lab, whoever signed it: not a figure of this deployment |
+
+The envelope is the platform's signed outcome, whose evidence digest names the inputs, with
+the workflow `measured-run`. Its key is filed in `ASSURANCE_OUTCOME_KEYRING` under
+`achilles-measure`, `athena-measure` or `minotaur-measure`, names that sign nothing else. No
+engine signs one yet. A run a stop ended is recorded too, and must count the cases it did
+not reach as unknown, so it reads `INCOMPLETE`. A correction is a new row, from whoever
+measured the run, of the same family, setting and criteria; both rows stay.
+
+Acceptance criteria are written before the run they judge, by one admin, and agreed to by
+another. The same routes take them:
+
+- `POST .../fixed-lists/` with `purpose` `acceptance_criteria`, a `key` and `items`, the one
+  that matters most first. An item is `id`, `text`, `family`, `figure`, `on`, `unit`,
+  `min_items`, `evidence` (`observed`, `reported` or `simulated`), and its limit as text,
+  `at_most` or `at_least`. `assurance/records/acceptance.py` (`FIGURES`) names each figure
+  and the one way its limit goes.
+- `POST .../fixed-lists/<list uuid>/answers/` with `item` `agreed_here`, `answer` `yes` and
+  `evidence` `[{"kind": "criteria", "ref": <content_digest>}]` agrees to them. Whoever wrote
+  them is refused (409 `agreed_by_the_writer`). The reading then says "agreed here by
+  <person>; the customer's own agreement is not recorded", and nothing says more than that.
+- `GET` on that route reads each criterion against the runs that name the criteria:
+
+| A criterion reads | When |
+|---|---|
+| `not met` | a run shows it, whatever was left unknown would have been |
+| `met` | every run judged by it, of its family, meets it even if all that was unknown had gone badly |
+| `not known` | anything else, with why |
+
+What was not measured is never met. Too few cases, a repeated case under a bound that
+assumes none, a run a stop ended and evidence that is less than the criterion asks for all
+read `not known`. There is no total and no percentage, and a run that says nothing is not
+passed over for one that does: the way on is a new version of the criteria, which starts at
+`NOT_RUN` while the old one stays as it reads.
+
+A run is judged only by the version it names (`criteria`, its `content_digest`), and only
+when it opened after that version was agreed to and before a later one was. Every other run
+that names it is listed under `not_judged` with why.
+
+Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
+waits for it. Each write is checked first and is then one insert, and a row's deployment
+key has no database constraint, so an insert takes no lock on the row a pause locks
+(`tests/test_no_stop_waits_on_an_assurance_record.py`; its PostgreSQL cases run where
+`ATHENA_TEST_POSTGRES_URL` names a server). A migration that would drop a recorded row is
+refused before it unapplies anything.
+
 ## Legal staleness and the legal-obligations routes
 
 A claim carries two axes: its technical `status`, and its `legal_status` against
