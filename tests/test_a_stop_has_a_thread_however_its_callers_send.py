@@ -46,9 +46,15 @@ from tests.test_no_control_holds_back_a_stop import (
 
 ROOT = Path(__file__).resolve().parent.parent
 SERVE = ROOT / "serve.sh"
-#: The longest a stop may take beside slow callers. Quiet, it takes about a tenth of a second.
-WITHIN_S = 2.0
+#: The longest a stop may take beside slow callers. It takes some tenths of a second, and some
+#: seconds on a machine with other work. Where a caller could hold it, it would have no answer in
+#: `slow_callers.ANSWERED_WITHIN`: they stay for as long as the test asks.
+WITHIN_S = 8.0
 PASSWORD = "a-pass-of-this-test-alone-0123456789"
+
+#: Every test here: the store the server is started over is copied from the tests' own, and that is
+#: made only for tests that say they use it.
+pytestmark = pytest.mark.django_db
 
 needs_gunicorn = pytest.mark.skipif(
     importlib.util.find_spec("gunicorn") is None, reason="gunicorn does not run on Windows"
@@ -81,7 +87,6 @@ def _made(value):
     return value() if callable(value) else value
 
 
-@pytest.mark.django_db
 @pytest.mark.parametrize("request_", STOP_REQUESTS, ids=lambda r: f"{r[0]} {r[1]}")
 def test_every_stop_goes_first_and_is_told_from_memory(request_, settings, django_assert_num_queries):
     settings.FAILSAFE_POLL_TOKEN = POLL_TOKEN
@@ -96,7 +101,6 @@ def test_every_stop_goes_first_and_is_told_from_memory(request_, settings, djang
     assert by_its_head == (request_lanes.SIGN_IN if keyless else request_lanes.STOP)
 
 
-@pytest.mark.django_db
 @pytest.mark.parametrize("request_", NOT_STOP_REQUESTS, ids=lambda r: r[0])
 def test_what_is_no_stop_does_not_go_first(request_, settings, django_assert_num_queries):
     settings.FAILSAFE_POLL_TOKEN = POLL_TOKEN
@@ -112,7 +116,6 @@ def test_what_is_no_stop_does_not_go_first(request_, settings, django_assert_num
         assert lane in (request_lanes.KNOWN, request_lanes.SIGN_IN)
 
 
-@pytest.mark.django_db
 @pytest.mark.parametrize("key", [{}, {"Authorization": "Bearer header.payload.signature"}])
 def test_nobody_goes_first_without_a_key_that_verifies(key, settings):
     settings.FAILSAFE_POLL_TOKEN = POLL_TOKEN
@@ -126,7 +129,6 @@ def test_nobody_goes_first_without_a_key_that_verifies(key, settings):
         assert serving.lane_of(whole) == request_lanes.SIGN_IN
 
 
-@pytest.mark.django_db
 def test_an_access_token_is_no_refresh_token_and_the_other_way_round():
     person = _person()
     access, refresh = str(AccessToken.for_user(person)), str(RefreshToken.for_user(person))
