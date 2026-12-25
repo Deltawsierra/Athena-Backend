@@ -28,10 +28,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import uuid
 from typing import Any
 from urllib.parse import urlparse
 
-from django.db import transaction
+from django.db import connection, transaction
 from django.utils import timezone
 
 from . import observability as obs
@@ -45,6 +46,10 @@ from .models import (
     Finding,
     severity_rank,
 )
+from .short_writes import in_short_writes, let_a_stop_in
+
+#: The source of the one evidence row a scan keeps on each finding.
+ENGINE_SCAN = "engine_scan"
 
 # Engine / renderer severity synonyms → the canonical vocabulary. Anything still
 # unrecognised after this falls to ``info`` — matching the PDF renderer's own
@@ -426,6 +431,18 @@ def existing_deployment_for_scan(scan) -> Deployment | None:
     return Deployment.objects.filter(**lookup).order_by("pk").first()
 
 
+#: How many findings a deployment may have, this scan's counted, for a scan of it to be
+#: ingested in ONE transaction. The decision at its end reads every one of them, so it is the
+#: deployment's findings that say how long that transaction holds the write lock, and every
+#: stop with it: on a machine with other work, 0.85 s for a hundred and 2.7 s for four
+#: hundred. Above this it is written in parts (:func:`_ingest_in_parts`).
+WHOLE_AT_MOST = 100
+
+#: How often an ingest cut off before its end is taken up again
+#: (:mod:`assurance.unfinished_ingests`) before it is given up.
+MOST_TRIES = 5
+
+
 def ingest_scan(scan, *, deployment: Deployment | None = None) -> list[Finding]:
     """Ingest a completed scan into structured Finding + Evidence rows.
 
@@ -435,107 +452,211 @@ def ingest_scan(scan, *, deployment: Deployment | None = None) -> list[Finding]:
     ingested in full -- assets, unknowns and the decision are all refreshed --
     because a clean scan that leaves the register and the decision untouched is
     indistinguishable from a scan that never arrived. Safe to call more than once
-    for the same scan."""
+    for the same scan: a finding is known by its fingerprint, so a second ingest, or one
+    taken up after it was cut off, writes the same rows again and no others."""
     raw_findings, reported = _findings_payload(scan.engine_response)
     if not reported:
+        _mark_ingested(scan)
         return []
 
+    in_a_callers = connection.in_atomic_block
     # ONE transaction, the decision refresh at its end included. Each finding,
     # evidence row and asset used to commit on its own and the decision was
     # refreshed only after the last of them, so a reader mid-ingest saw the new
-    # findings beside the decision from before them. And every one of those
-    # writes is a decision input the backstop in `assurance.signals` refreshes on
-    # commit: committed one by one, a scan of a thousand findings would have been
-    # a thousand recomputes. Committed together, it is one.
+    # findings beside the decision from before them.
     with transaction.atomic():
         deployment = deployment or deployment_for_scan(scan)
-
-        # The parent of every span below, so an ingest reads as one tree rather than a
-        # pile of timings. Entered after the nothing-reported return above, so an
-        # ingest of a response that carried no result is not recorded as work: a
-        # near-zero sample would drag the p50 down and make the pipeline look faster
-        # than it is. A reported-zero scan DOES do the work below, and is timed.
-        with obs.span(
-            obs.INVOKE_WORKFLOW,
-            component="ingest_scan",
-            subject=str(deployment.pk),
-            attributes={"mythos.raw_findings": len(raw_findings)},
-        ):
-            return _ingest_findings(scan, deployment, raw_findings)
+        if in_a_callers or len(raw_findings) + deployment.findings.count() <= WHOLE_AT_MOST:
+            with _ingest_span(deployment, raw_findings):
+                return _ingest_whole(scan, deployment, raw_findings)
+    # Too many for one: every stop of every deployment would wait for all of it.
+    with _ingest_span(deployment, raw_findings):
+        return _ingest_in_parts(scan, deployment, raw_findings)
 
 
-def _ingest_findings(scan, deployment, raw_findings) -> list[Finding]:
-    """The body of :func:`ingest_scan`, lifted out so the workflow span wraps it.
+def _ingest_span(deployment, raw_findings):
+    """The parent of every span below, so an ingest reads as one tree rather than a pile
+    of timings. Entered after the nothing-reported return above, so an ingest of a
+    response that carried no result is not recorded as work: a near-zero sample would drag
+    the p50 down and make the pipeline look faster than it is. A reported-zero scan DOES do
+    the work, and is timed."""
+    return obs.span(
+        obs.INVOKE_WORKFLOW,
+        component="ingest_scan",
+        subject=str(deployment.pk),
+        attributes={"mythos.raw_findings": len(raw_findings)},
+    )
 
-    Extracted rather than re-indented in place: a re-indent would have rewritten
-    every line of a function that ingests customer findings, and a reviewer could
-    not have told the tracing change from a logic change in that diff.
-    """
+
+def _ingest_whole(scan, deployment, raw_findings) -> list[Finding]:
+    """The ingest in the caller's one transaction, the decision it moves included."""
+    from .decision import recompute_decision
+    from .served_route import note_route_quietly
+    from .signals import schedule_decision_refresh
+
     now = timezone.now()
-    results: list[Finding] = []
+    results = _write_what_was_found(scan, deployment, raw_findings, now)
+    # A declared latent condition this scan made true -- a capability granted, an
+    # asset appearing -- fires once the ingest commits: the backstop evaluates the
+    # conditions and refreshes the decision again. Not in here: every condition would
+    # be read under the write lock this transaction holds, which a stop of any other
+    # deployment waits on.
+    schedule_decision_refresh(deployment.pk)
+    # The route this scan recorded is noted as serving from now, so the outcome of
+    # a run against it binds to it (assurance.served_route.route_for_outcome).
+    note_route_quietly(deployment)
+    _dispatch_each(results)
+    _mark_ingested(scan)
 
-    for f in raw_findings:
-        finding_type = str(f.get("type") or "finding").strip() or "finding"
-        fingerprint = _fingerprint(deployment, _dedup_basis(f, finding_type))
-        severity = _finding_severity(f)
-        # No default. An engine that reported no confidence, or something that is
-        # not a number, has told us it does not know -- and 0.5 would put a figure
-        # nobody computed into every report, indistinguishable from a real 0.5 a
-        # detector measured. Null means not known.
-        raw_confidence = f.get("confidence")
-        if raw_confidence is None:
-            confidence = None
-        else:
-            try:
-                confidence = float(raw_confidence)
-            except (TypeError, ValueError):
-                confidence = None
+    # THE DEPLOYMENT'S OWN ROW IS WRITTEN LAST, with the decision, and only then. A pause
+    # writes that row too, so from the first write of it until this transaction ends a
+    # pause waits: written before the unknowns were derived, it held one for 4.9 s on a
+    # thousand findings (tests/test_a_pause_waits_for_no_open_insert.py). So what this scan
+    # says of the row is gathered here and handed to the recompute below.
+    row = _what_the_scan_says_of_the_deployment(scan, now)
+    # Inside the ingest's one transaction: the findings and the decision they move commit
+    # together. On PostgreSQL its inputs are read before the deployment's row is locked, so
+    # a pause waits for the write alone. On SQLite there is no lock to keep a read out of
+    # inside an open transaction: what a stop waits on there is this whole transaction
+    # (BEGIN IMMEDIATE), which WHOLE_AT_MOST keeps short.
+    #
+    # A deployment an operator has PAUSED via the failsafe stays paused -- an automated
+    # re-ingest must not silently clear a human's stop. That is `recompute_decision`'s
+    # default, judged on the LOCKED row: a guard here read the pause from the instance
+    # loaded when the ingest began, so an unpause committed meanwhile left the refresh
+    # skipped and the decision stale.
+    with obs.span(obs.PLAN, component="recompute_decision", subject=str(deployment.pk)) as active:
+        decided = recompute_decision(deployment, row_fields=row)
+        if active is not None:
+            active.set_attribute(obs.MYTHOS_VERDICT, str(decided))
+    return results
 
-        # Fields refreshed on every ingest (the engine's current truth).
-        engine_fields = {
-            "scan": scan,
-            "finding_type": finding_type,
-            "title": _title(f, finding_type),
-            "severity": severity,
-            "confidence": confidence,
-            "cvss_score": _cvss_score(f),
-            "cvss_vector": str(f.get("cvss_vector") or "")[:128],
-            "impact": _impact(f),
-            "recommendation": _recommendation(f),
-            "control_mapping": _control_mapping(f),
-            "location": _finding_location(f)[:1024],
-            "retest_required": severity_rank(severity) >= severity_rank("medium"),
-            "raw": f,
-            "last_seen": now,
-        }
 
-        finding, created = Finding.objects.get_or_create(
-            deployment=deployment,
-            fingerprint=fingerprint,
-            defaults={**engine_fields, "first_seen": now},
-        )
-        if not created:
-            # Refresh the engine-owned fields; never touch human-set status/owner.
-            for key, value in engine_fields.items():
-                setattr(finding, key, value)
-            finding.save(update_fields=[*engine_fields.keys()])
+def _ingest_in_parts(scan, deployment, raw_findings) -> list[Finding]:
+    """The ingest in many short transactions, holding nothing between two, so that a stop
+    of any deployment waits for one of them at most.
 
-        # One graded evidence row per finding from the scan, kept in step.
-        Evidence.objects.update_or_create(
-            finding=finding,
-            source="engine_scan",
-            defaults={
-                "classification": _classify_evidence(f),
-                "summary": f"Observed by scan {scan.pk} ({finding_type}).",
-                "content_hash": _content_hash(f),
-                "raw": {
-                    "signature_id": _signature_id(f) or None,
-                    "confidence": f.get("confidence"),
-                    "detector_measurement": f.get("detector_measurement"),
-                },
-            },
-        )
-        results.append(finding)
+    A READER IN THE MIDDLE MUST NOT TAKE PART OF IT FOR ALL OF IT. The first transaction
+    marks the deployment's evidence incomplete, which caps every recompute
+    (:func:`assurance.decision.compute_decision`), and holds its decision, so that it never
+    reads READY, and never the decision from before beside the findings found since. The
+    hold alone would not do: the first publishing read recomputes a held decision, and
+    would read half of the findings as all of them. The last transaction takes the mark
+    away, unless the scan says so itself, and only then is the decision computed.
+
+    CUT OFF IN THE MIDDLE, the mark stays and says so, and the ingest is taken up again
+    from the scan, which keeps the engine's answer (:mod:`assurance.unfinished_ingests`).
+    No finding is dispatched before the last transaction has committed; after it, the scan
+    says it is ingested and is never taken up. So no finding's dispatch is asked for twice.
+
+    A STOP LANDING BETWEEN TWO OF THEM STAYS. The hold and the recompute keep a pause in
+    force, as every recompute that is not a lift does, and a claim taken down meanwhile is
+    read by the recompute, which reads after the last of them."""
+    from .decision import recompute_decision_read_first
+    from .served_route import note_route_quietly
+    from .signals import refresh_deferred, schedule_decision_refresh
+
+    now = timezone.now()
+    with refresh_deferred(deployment.pk):
+        _hold(deployment, {"evidence_incomplete": True, "updated_at": now})
+        let_a_stop_in()
+        results = _write_what_was_found(scan, deployment, raw_findings, now)
+        with transaction.atomic():
+            _mark_ingested(scan)
+            # Held again: a publishing read since may have recomputed it from what was
+            # there then, and the mark that capped that one is taken away here.
+            _hold(deployment, _what_the_scan_says_of_the_deployment(scan, now))
+        let_a_stop_in()
+        with obs.span(obs.PLAN, component="recompute_decision", subject=str(deployment.pk)) as active:
+            # Overtaken every time, it leaves the decision held, and the first publishing
+            # read recomputes it.
+            decided, _why_not = recompute_decision_read_first(deployment)
+            if active is not None:
+                active.set_attribute(obs.MYTHOS_VERDICT, str(decided))
+    # As in one transaction: the latent conditions this scan made true, the route it
+    # recorded, and each finding's dispatch, now that all of it is in.
+    schedule_decision_refresh(deployment.pk)
+    note_route_quietly(deployment)
+    _dispatch_each(results)
+    return results
+
+
+def _hold(deployment, row_fields) -> None:
+    """Hold the decision and write ``row_fields`` with it, in one short transaction."""
+    from .decision import recompute_decision
+    from .revision import HELD_FOR_RECOMPUTE, HOLD_TOKEN_MARK
+
+    recompute_decision(
+        deployment,
+        unrecomputed=f"{HELD_FOR_RECOMPUTE}{HOLD_TOKEN_MARK}{uuid.uuid4().hex[:16]}",
+        row_fields=row_fields,
+    )
+
+
+def _what_the_scan_says_of_the_deployment(scan, now) -> dict:
+    """The columns of the deployment's own row this scan writes.
+
+    What the scan actually ASKED (:func:`_reported_check_columns`) is independent of what
+    it assessed: an engine can assess every component while never running whole checks
+    against them, and the asset column cannot show that."""
+    row = _reported_check_columns(scan)
+    # Whether the evidence this decision will rest on is complete. The engine
+    # marks a run it stopped early with an internal `scan_incomplete` row, and
+    # every consumer here filters internal rows out -- so without this, a scan the
+    # operator stopped and a scan that found nothing produce the same READY.
+    # Recorded on the deployment, not only read by the recompute, so a recompute
+    # from anywhere else cannot quietly restore the clean answer, and cleared by
+    # the first scan that runs to completion -- while no other scan of the deployment
+    # is still being ingested, whose findings are not all here yet.
+    incomplete = _scan_was_incomplete(scan)
+    row["evidence_incomplete"] = incomplete or _another_is_being_ingested(scan)
+    if not incomplete:
+        # A scan that ran to completion is an assessment even with nothing to
+        # report, and this is the fact that says so. Without it a deployment
+        # scanned clean has no findings and therefore no decision -- the same
+        # answer as a deployment nobody has scanned at all.
+        row["last_complete_scan_at"] = now
+    row["updated_at"] = timezone.now()
+    return row
+
+
+def being_ingested():
+    """The completed scans whose ingest was begun or owed and has not ended, those given up
+    left out."""
+    from pentest.models import PentestScan
+
+    return PentestScan.objects.filter(
+        status=PentestScan.STATUS_COMPLETED, ingest_began_at__isnull=False, ingested_at__isnull=True,
+        ingest_tries__lt=MOST_TRIES,
+    )
+
+
+def _another_is_being_ingested(scan) -> bool:
+    lookup, _defaults = _deployment_key(scan)
+    others = being_ingested().filter(engagement_id=scan.engagement_id).exclude(pk=scan.pk).defer("engine_response")
+    return any(_deployment_key(other)[0] == lookup for other in others)
+
+
+def _mark_ingested(scan) -> None:
+    """``scan`` is ingested whole: written with the last of it, in the same transaction."""
+    scan.ingested_at = timezone.now()
+    type(scan).objects.filter(pk=scan.pk).update(ingested_at=scan.ingested_at)
+
+
+def _dispatch_each(findings) -> None:
+    """Schedule each finding's automated dispatch, once, for when this commits: written in
+    bulk, a finding sends no signal (:func:`assurance.signals.auto_dispatch_finding`)."""
+    from .signals import auto_dispatch_finding
+
+    for finding in {finding.pk: finding for finding in findings}.values():
+        auto_dispatch_finding(Finding, finding, created=False)
+
+
+def _write_what_was_found(scan, deployment, raw_findings, now) -> list[Finding]:
+    """The findings with their evidence, the assets they concern, what was assessed, and
+    the gaps left open: everything of an ingest but the deployment's own row. Each step
+    reads and computes first and then writes in bulk (:mod:`assurance.short_writes`)."""
+    results = _write_findings(scan, deployment, raw_findings, now)
 
     # Populate the assurance graph's nodes — the deployment's assets — from what
     # the scan honestly knows (host, scope, declared LLM target), and attach each
@@ -565,65 +686,98 @@ def _ingest_findings(scan, deployment, raw_findings) -> list[Finding]:
 
     with obs.span(obs.PLAN, component="derive_unknowns", subject=str(deployment.pk)):
         derive_unknowns(deployment)
-
-    # A scan culminates in a decision, not just a finding list: refresh the
-    # deployment's six-state decision from its now-current findings (Phase 0.5).
-    # A deployment an operator has PAUSED via the failsafe stays paused -- an
-    # automated re-ingest must not silently clear a human's stop. That is
-    # `recompute_decision`'s default, judged on the LOCKED row: a guard here read
-    # the pause from the instance loaded when the ingest began, so an unpause
-    # committed meanwhile left the refresh skipped and the decision stale.
-    from .decision import recompute_decision
-    from .served_route import note_route_quietly
-    from .signals import schedule_decision_refresh
-
-    # A declared latent condition this scan made true -- a capability granted, an
-    # asset appearing -- fires once the ingest commits: the backstop evaluates the
-    # conditions and refreshes the decision again. Not in here: every condition would
-    # be read under the write lock this transaction holds, which a stop of any other
-    # deployment waits on.
-    schedule_decision_refresh(deployment.pk)
-    # The route this scan recorded is noted as serving from now, so the outcome of
-    # a run against it binds to it (assurance.served_route.route_for_outcome).
-    note_route_quietly(deployment)
-
-    # THE DEPLOYMENT'S OWN ROW IS WRITTEN LAST, with the decision, and only then. A pause
-    # writes that row too, so from the first write of it until this transaction ends a
-    # pause waits: written before the unknowns were derived, it held one for 4.9 s on a
-    # thousand findings (tests/test_a_pause_waits_for_no_open_insert.py). So what this scan
-    # says of the row is gathered here and handed to the recompute below.
-    #
-    # What the scan actually ASKED. Independent of what it assessed, above: an engine can
-    # assess every component while never running whole checks against them, and the
-    # asset column cannot show that.
-    row = _reported_check_columns(scan)
-
-    # Whether the evidence this decision will rest on is complete. The engine
-    # marks a run it stopped early with an internal `scan_incomplete` row, and
-    # every consumer here filters internal rows out -- so without this, a scan the
-    # operator stopped and a scan that found nothing produce the same READY.
-    # Recorded on the deployment, not only read by the call below, so a recompute
-    # from anywhere else cannot quietly restore the clean answer, and cleared by
-    # the first scan that runs to completion.
-    incomplete = _scan_was_incomplete(scan)
-    if deployment.evidence_incomplete != incomplete:
-        row["evidence_incomplete"] = incomplete
-    if not incomplete:
-        # A scan that ran to completion is an assessment even with nothing to
-        # report, and this is the fact that says so. Without it a deployment
-        # scanned clean has no findings and therefore no decision -- the same
-        # answer as a deployment nobody has scanned at all.
-        row["last_complete_scan_at"] = now
-    if row:
-        row["updated_at"] = timezone.now()
-    # Inside the ingest's one transaction: the findings and the decision they move commit
-    # together. On PostgreSQL its inputs are read before the deployment's row is locked, so
-    # a pause waits for the write alone. On SQLite there is no lock to keep a read out of
-    # inside an open transaction: what a stop waits on there is this whole transaction
-    # (BEGIN IMMEDIATE), of which this read is a small part.
-    with obs.span(obs.PLAN, component="recompute_decision", subject=str(deployment.pk)) as active:
-        recompute_decision(deployment, row_fields=row)
-        if active is not None:
-            active.set_attribute(obs.MYTHOS_VERDICT, str(deployment.decision))
-
     return results
+
+
+def _engine_fields(scan, f, finding_type, now) -> dict:
+    """The fields of a finding refreshed on every ingest: the engine's current truth, and
+    never the status, owner or remediation a person set."""
+    severity = _finding_severity(f)
+    # No default. An engine that reported no confidence, or something that is
+    # not a number, has told us it does not know -- and 0.5 would put a figure
+    # nobody computed into every report, indistinguishable from a real 0.5 a
+    # detector measured. Null means not known.
+    raw_confidence = f.get("confidence")
+    if raw_confidence is None:
+        confidence = None
+    else:
+        try:
+            confidence = float(raw_confidence)
+        except (TypeError, ValueError):
+            confidence = None
+    return {
+        "scan": scan,
+        "finding_type": finding_type,
+        "title": _title(f, finding_type),
+        "severity": severity,
+        "confidence": confidence,
+        "cvss_score": _cvss_score(f),
+        "cvss_vector": str(f.get("cvss_vector") or "")[:128],
+        "impact": _impact(f),
+        "recommendation": _recommendation(f),
+        "control_mapping": _control_mapping(f),
+        "location": _finding_location(f)[:1024],
+        "retest_required": severity_rank(severity) >= severity_rank("medium"),
+        "raw": f,
+        "last_seen": now,
+    }
+
+
+def _write_findings(scan, deployment, raw_findings, now) -> list[Finding]:
+    """Each finding of the scan and its one graded evidence row, created or refreshed.
+
+    A finding is told by its fingerprint, which the database keeps unique, and is written
+    by one statement that creates it or refreshes it: another ingest that made it since it
+    was read here makes no second row and no error. Returns one finding for each the engine
+    reported; one it reported twice is one row, as the later of the two has it."""
+    planned: dict[str, dict] = {}
+    evidence: dict[str, dict] = {}
+    order: list[str] = []
+    for f in raw_findings:
+        finding_type = str(f.get("type") or "finding").strip() or "finding"
+        fingerprint = _fingerprint(deployment, _dedup_basis(f, finding_type))
+        order.append(fingerprint)
+        planned[fingerprint] = _engine_fields(scan, f, finding_type, now)
+        evidence[fingerprint] = {
+            "classification": _classify_evidence(f),
+            "summary": f"Observed by scan {scan.pk} ({finding_type}).",
+            "content_hash": _content_hash(f),
+            "raw": {
+                "signature_id": _signature_id(f) or None,
+                "confidence": f.get("confidence"),
+                "detector_measurement": f.get("detector_measurement"),
+            },
+        }
+    known = {
+        finding.fingerprint: finding for finding in deployment.findings.all() if finding.fingerprint in planned
+    }
+    rows = {
+        fingerprint: Finding(deployment=deployment, fingerprint=fingerprint, first_seen=now, **fields)
+        for fingerprint, fields in planned.items()
+    }
+
+    def write(batch):
+        Finding.objects.bulk_create(
+            [rows[fingerprint] for fingerprint in batch],
+            update_conflicts=True, unique_fields=["deployment", "fingerprint"],
+            update_fields=list(planned[batch[0]]),
+        )
+        # Nothing keeps a finding's evidence row unique, so which have one is asked here,
+        # while these findings are held.
+        held = dict(
+            Evidence.objects.filter(finding__in=[rows[fingerprint].pk for fingerprint in batch], source=ENGINE_SCAN)
+            .order_by("-pk").values_list("finding_id", "pk")
+        )
+        graded = [
+            Evidence(pk=held.get(rows[fingerprint].pk), finding=rows[fingerprint], source=ENGINE_SCAN,
+                     **evidence[fingerprint])
+            for fingerprint in batch
+        ]
+        Evidence.objects.bulk_create([row for row in graded if row.pk is None])
+        Evidence.objects.bulk_update([row for row in graded if row.pk is not None], list(evidence[batch[0]]))
+
+    in_short_writes(planned, write)
+    for fingerprint, finding in known.items():
+        for key, value in planned[fingerprint].items():
+            setattr(finding, key, value)
+    return [known.get(fingerprint) or rows[fingerprint] for fingerprint in order]

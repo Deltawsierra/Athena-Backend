@@ -519,7 +519,7 @@ def test_a_pause_the_database_would_not_let_in_says_it_is_owed(monkeypatch, sqls
     said = answer.json()
     assert (said["code"], said["paused"], said["owed"]) == ("pause_owed", False, True), said
     assert said["decision"] == before["decision"]
-    assert said["detail"].startswith("Not paused.") and "send it again" in said["detail"]
+    assert said["detail"].startswith("NOT in force") and "Send it again" in said["detail"]
     assert type(dep).objects.values("decision", "decision_revision").get(pk=dep.pk) == before
 
 

@@ -2034,7 +2034,7 @@ def test_the_sweeper_starts_in_the_serving_process_on_its_first_request_and_neve
 
 
 def test_one_sweeper_per_process_that_sweeps_soon_after_it_starts(monkeypatch):
-    ran = threading.Event()
+    ran, waits_again = threading.Event(), threading.Event()
     waits = []
     monkeypatch.setattr(dispatch, "sweep_owed_blocking_dispatches", lambda: ran.set() or [])
     # The sweeper of the process this one was forked from: not this process's.
@@ -2046,6 +2046,8 @@ def test_one_sweeper_per_process_that_sweeps_soon_after_it_starts(monkeypatch):
 
         def wait(self, seconds):
             waits.append(seconds)
+            if len(waits) == 2:
+                waits_again.set()
             return self.event.wait(0.01 if len(waits) == 1 else 5)
 
         def set(self):
@@ -2071,6 +2073,8 @@ def test_one_sweeper_per_process_that_sweeps_soon_after_it_starts(monkeypatch):
         assert pid == os.getpid() and sweeper.daemon and sweeper.name == dispatch.SWEEPER_THREAD
         # The first sweep comes a few seconds after the start, not a whole interval.
         assert waits[0] == dispatch.FIRST_SWEEP_AFTER == 5.0
+        # It sweeps first and waits after: the sweep being over is not yet the wait.
+        assert waits_again.wait(5), "the sweeper never waited for its next sweep"
         assert waits[1] == 300
     finally:
         stop.set()
