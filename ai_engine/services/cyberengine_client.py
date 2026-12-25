@@ -353,8 +353,8 @@ MAX_JSON_DEPTH = 64
 MAX_PARSE_BODY = int(getattr(django_settings, "CYBERENGINE_MAX_PARSE_BODY", 8 * 1024 * 1024))
 
 #: The bound for an answer read on the stop lane (:meth:`CyberEngineClient.failsafe_state`,
-#: read by the failsafe state view, safety.stops): the engine's governor state is
-#: three fields. Nothing on the stop lane waits on parsing more than this.
+#: read by the failsafe state view, safety.stops): the engine's governor state and its
+#: hold are a few fields. Nothing on the stop lane waits on parsing more than this.
 MAX_STOP_LANE_BODY = 64 * 1024
 
 #: The characters that move the depth check's state: brackets, and a string's
@@ -1620,8 +1620,10 @@ class CyberEngineClient:
 
     def failsafe_state(self) -> dict:
         """The engine's live failsafe (governor) state, read from the engine
-        itself: {enabled, engine_id, state}, where state is running / paused /
-        stood_down / terminated, or null when the failsafe is disabled there.
+        itself: {enabled, engine_id, state, start_up}, where state is running /
+        paused / stood_down / terminated, or null when the failsafe is disabled there.
+        ``start_up`` ({held, waiting, ...}) says whether the engine holds itself, and
+        so takes no work, whatever ``state`` reads; engines before it send none.
         The control plane surfaces this so the operator console shows what the
         engine is actually doing rather than what was last commanded.
 

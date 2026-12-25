@@ -186,6 +186,105 @@ def test_state_treats_a_disabled_engine_failsafe_as_not_reported(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
+# A held engine is shown held, whatever its governor reads
+# ---------------------------------------------------------------------------
+
+#: What an engine says while it holds itself: its governor runs, and it takes no work.
+_WAITING = {
+    "control-plane": "the control plane has not answered (unreachable)",
+    "terminate-in-force": "its operators terminated this engine: the control plane serves the terminate "
+                          "they signed, which is past its window",
+}
+
+
+def _state_when_the_engine_says(monkeypatch, payload):
+    from ai_engine.services import cyberengine_client
+
+    class _Stub:
+        def failsafe_state(self):
+            return payload
+
+    monkeypatch.setattr(cyberengine_client.CyberEngineClient, "from_settings", classmethod(lambda cls: _Stub()))
+    answer = _client(_user(User.Roles.ANALYST)).get("/api/failsafe/state/")
+    assert answer.status_code == 200, answer.data
+    return answer.data
+
+
+def test_an_engine_that_holds_itself_is_shown_held_in_its_own_words(monkeypatch):
+    """The engine's answer carries the hold beside the governor's state, because the
+    state can read ``running`` while the engine takes no work: at start-up, and for a
+    terminate it can no longer apply. The view dropped it, and showed ``running``."""
+    data = _state_when_the_engine_says(monkeypatch, {
+        "enabled": True, "engine_id": "athena-1", "state": "running",
+        "start_up": {"held": True, "waiting": _WAITING, "control_plane": "not heard"},
+    })
+    assert (data["engine_state"], data["engine_state_available"]) == ("running", True)
+    assert data["engine_hold"] == {"said": "held", "waiting": _WAITING}
+
+
+def test_an_engine_that_says_it_is_not_held_is_shown_so(monkeypatch):
+    data = _state_when_the_engine_says(monkeypatch, {
+        "enabled": True, "engine_id": "athena-1", "state": "running",
+        "start_up": {"held": False, "waiting": {}, "control_plane": "heard"},
+    })
+    assert data["engine_hold"] == {"said": "not_held", "waiting": {}}
+
+
+def test_an_engine_with_no_failsafe_can_still_hold_itself(monkeypatch):
+    data = _state_when_the_engine_says(monkeypatch, {
+        "enabled": False, "engine_id": None, "state": None,
+        "start_up": {"held": True, "waiting": {"operator-keys": "the operator keys have not been read"}},
+    })
+    assert (data["engine_state"], data["engine_state_available"]) == (None, False)
+    assert data["engine_hold"] == {"said": "held", "waiting": {"operator-keys": "the operator keys have not been read"}}
+
+
+@pytest.mark.parametrize("answer", [
+    None,
+    "running",
+    {},
+    {"enabled": True, "state": "running"},
+    {"enabled": True, "state": "running", "start_up": None},
+    {"enabled": True, "state": "running", "start_up": []},
+    {"enabled": True, "state": "running", "start_up": {}},
+    {"enabled": True, "state": "running", "start_up": {"held": None, "waiting": {}}},
+    {"enabled": True, "state": "running", "start_up": {"held": "false"}},
+    {"enabled": True, "state": "running", "start_up": {"held": 0}},
+    {"enabled": True, "state": "running", "start_up": {"held": False, "waiting": "nothing"}},
+    {"enabled": True, "state": "running", "start_up": {"held": False}},
+])
+def test_an_answer_that_does_not_say_reads_not_said_and_never_not_held(monkeypatch, answer):
+    """An engine from before the field, one that could not be asked, and a field that
+    cannot be read: none of them says the engine takes work."""
+    assert _state_when_the_engine_says(monkeypatch, answer)["engine_hold"] == {"said": "not_said", "waiting": {}}
+
+
+@pytest.mark.parametrize(("start_up", "waiting"), [
+    # A reason still waiting outranks a flag that says otherwise.
+    ({"held": False, "waiting": {"start-up": "it is starting"}}, {"start-up": "it is starting"}),
+    # Held, and why cannot be read: still held.
+    ({"held": True}, {}),
+    ({"held": True, "waiting": ["control-plane"]}, {}),
+    ({"held": True, "waiting": {"start-up": None}}, {"start-up": "no reason given"}),
+])
+def test_a_hold_said_oddly_is_still_shown_as_a_hold(monkeypatch, start_up, waiting):
+    data = _state_when_the_engine_says(monkeypatch, {"enabled": True, "state": "running", "start_up": start_up})
+    assert data["engine_hold"] == {"said": "held", "waiting": waiting}
+
+
+def test_what_the_engine_says_of_its_hold_is_bounded(monkeypatch):
+    """The view is read by the second operator of a stop: nothing an engine answers makes
+    it long, and what was cut is said."""
+    said = _state_when_the_engine_says(monkeypatch, {
+        "enabled": True, "state": "running",
+        "start_up": {"held": True, "waiting": {f"c{n:03}": "w" * 5000 for n in range(60)}},
+    })["engine_hold"]
+    assert said["said"] == "held" and len(said["waiting"]) == 21
+    assert said["waiting"]["more"] == "40 more conditions, not shown"
+    assert all(len(why) <= 600 for why in said["waiting"].values())
+
+
+# ---------------------------------------------------------------------------
 # One key is one person, whatever it is enrolled as
 # ---------------------------------------------------------------------------
 

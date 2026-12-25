@@ -301,7 +301,14 @@ account at once -- identical in the parameters the view reads, whatever else the
 query string carries -- share one computation; reads of different engines do
 not. The state view waits for the engine's live state
 `FAILSAFE_STATE_ENGINE_SECONDS` (default 2) at most, and reads at most 64 KiB of
-the engine's answer; a longer answer reads as not reported. Two operators signing
+the engine's answer; a longer answer reads as not reported. Beside that state it shows
+`engine_hold`, because an engine can hold itself and take no work while its state reads
+`running`: at start-up, until the stops in force are back and the control plane has
+answered, and for a terminate its operators signed that it can no longer apply.
+`engine_hold.said` is `held` (`waiting` names each condition, with the engine's own
+reason), `not_held` only where the engine says so in full, or `not_said` for an engine
+that could not be asked, one from before the field, or an answer that cannot be read.
+Nothing here decides anything from the state or the hold. Two operators signing
 one command at once both count: each signature is added to the command as it is at
 that moment, under the write lock.
 
@@ -2284,7 +2291,9 @@ its own and names each one, with the reason:
   sends a byte inside every read timeout, reads `unknown` inside the bound. The ask
   runs on a thread of its own, one at a time: a dripped body is cut off at 1.5 s, and
   while a dripped status line or headers hold that thread, the check answers at once
-  without asking again;
+  without asking again. An engine that holds itself and takes no work answers
+  `/health` all the same, so it reads `ok` here: the failsafe state view's
+  `engine_hold` shows the hold;
 - **Mythos-Core**: the modules this backend loads import, and its word for unknown
   is still `unknown`.
 
