@@ -267,6 +267,7 @@ _INSTANCE_DICT_READS = {
     ("assurance/signals.py", "_decision_input_saved"): "decision inputs",
     ("assurance/signals.py", "_remember_prior_provider_name"): "Provider",
     ("assurance/signals.py", "_provider_profile_written"): "Provider",
+    ("safety/stops.py", "answer_in_json"): "a request, whose cached answer form it drops",
 }
 
 #: Every ``getattr``/``hasattr`` whose attribute name is not a literal, by (file,

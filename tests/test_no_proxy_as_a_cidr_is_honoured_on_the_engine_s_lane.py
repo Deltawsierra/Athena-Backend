@@ -39,8 +39,10 @@ _BYPASS_CASES = [
     ("10.0.0.0/8", "http://10.1.2.3/x", True),
     ("10.0.0.0/8", "http://10.255.255.254:8000/scan", True),
     ("10.0.0.0/8", "http://11.1.2.3/x", False),
-    ("ine.corp.test", "http://machine.corp.test/x", True),
-    ("ine.corp.test", "http://machine.corp.test:8443/api/scan", True),
+    # A suffix begins at a dot since requests 2.34: the end of another name is none.
+    ("corp.test", "http://machine.corp.test/x", True),
+    ("corp.test", "http://machine.corp.test:8443/api/scan", True),
+    ("ine.corp.test", "http://machine.corp.test/x", False),
     ("ine.corp.test", "http://other.test/x", False),
 ]
 
