@@ -51,11 +51,7 @@ test("no page claims a state of its own that nothing checked", () => {
   const files = sources(SOURCE);
   assert.ok(files.length >= 12, `read ${files.length} files: the scan is reading the wrong place`);
   const found = files.flatMap((path) => {
-    const source = read(path);
-    // The example pages say at their top that nothing on them is measured, and every
-    // figure there carries the label (example-figures.test.ts).
-    if (source.includes("<ExamplePageNotice />")) return [];
-    return shown(source)
+    return shown(read(path))
       .filter((words) => words.match(CLAIMS) && !CHECKED.some((sentence) => words.replace(/\s+/g, " ").includes(sentence)))
       .map((words) => `${path}: ${words.replace(/\s+/g, " ").trim()}`);
   });
@@ -74,10 +70,6 @@ test("no demo is offered, and an old one signs nobody in", () => {
   }
 });
 
-test("the example pages and the menu that leads to them promise nothing", () => {
-  const header = read("components/dashboard-header.tsx");
-  for (const href of ["/mission-view", "/gnss-drone", "/compliance"]) {
-    assert.match(header, new RegExp(`href: "${href}"[^}]*description: "[^"]*[Ee]xample`), href);
-  }
-  assert.doesNotMatch(read("pages/gnss-drone.tsx"), /across your fleet|>Active Threats</);
+test("no page draws figures of its own: the ones that did are gone, and so is their label", () => {
+  for (const path of sources(SOURCE)) assert.doesNotMatch(read(path), /[Ee]xample figure|ExamplePageNotice/, path);
 });

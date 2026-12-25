@@ -1,6 +1,6 @@
 import { Link, useLocation } from "wouter";
 import { useCallback } from "react";
-import { FileText, Shield, LogOut, Bell, Target, Satellite, ClipboardCheck } from "lucide-react";
+import { FileText, Shield, LogOut, Bell } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { ThemeToggle } from "./theme-toggle";
@@ -34,7 +34,6 @@ const navGroups: NavGroup[] = [
   {
     groupLabel: "Intelligence",
     items: [
-      { label: "Mission View", href: "/mission-view", icon: Target, description: "Example figures: a risk overview" },
       { label: "Log Analysis", href: "/log-analysis", icon: FileText, description: "What the engine finds in a log you give it" },
     ],
   },
@@ -43,13 +42,6 @@ const navGroups: NavGroup[] = [
     items: [
       { label: "Pentest", href: "/pentest", icon: Shield, description: "Launch, follow and stop scans" },
       { label: "CVE Classifier", href: "/cve-classifier", icon: Shield, description: "Which of the engine's classes a description falls in" },
-    ],
-  },
-  {
-    groupLabel: "Infrastructure",
-    items: [
-      { label: "GNSS & Drone", href: "/gnss-drone", icon: Satellite, description: "Example figures: satellite navigation and drones" },
-      { label: "Compliance", href: "/compliance", icon: ClipboardCheck, description: "Example figures: framework coverage and forms" },
     ],
   },
 ];

@@ -11,9 +11,6 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import Pentest from "@/pages/pentest";
 import LogAnalysis from "@/pages/log-analysis";
 import CVEClassifier from "@/pages/cve-classifier";
-import MissionView from "@/pages/mission-view";
-import GNSSDrone from "@/pages/gnss-drone";
-import Compliance from "@/pages/compliance";
 import Login from "@/pages/login";
 import Retired from "@/pages/retired";
 import NotFound from "@/pages/not-found";
@@ -51,9 +48,6 @@ function Router() {
       <Route path="/pentest">{() => <ProtectedRoute component={Pentest} />}</Route>
       <Route path="/log-analysis">{() => <ProtectedRoute component={LogAnalysis} />}</Route>
       <Route path="/cve-classifier">{() => <ProtectedRoute component={CVEClassifier} />}</Route>
-      <Route path="/mission-view">{() => <ProtectedRoute component={MissionView} />}</Route>
-      <Route path="/gnss-drone">{() => <ProtectedRoute component={GNSSDrone} />}</Route>
-      <Route path="/compliance">{() => <ProtectedRoute component={Compliance} />}</Route>
       {Object.keys(RETIRED).map((path) => (
         <Route key={path} path={path}>{() => <ProtectedRoute component={Retired} />}</Route>
       ))}

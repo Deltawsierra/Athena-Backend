@@ -42,6 +42,12 @@ npm install
 npm run dev                              # http://localhost:3000, proxying to :8000
 ```
 
+`npm run build` writes the site to `dist/`. The site routes its addresses in the browser, so
+a host that serves `dist/` answers each of them with `index.html`, but for the ones that were
+retired (`frontend/src/lib/views.ts`): `/mission-view`, `/gnss-drone`, `/compliance`,
+`/attack-paths` and `/investigations` answer 410 with one sentence that says so, as
+`npm run dev` and `npm run preview` do (`frontend/retired-addresses.ts`).
+
 On Windows (PowerShell, Python 3.12) the same steps, with the environment's own
 interpreter so no script policy is involved (these forms have not yet been run on a
 Windows host). `.env` is read into the session by the loop, which skips blank lines and
@@ -2442,8 +2448,8 @@ overrides only the database, mail and throttling. The engine contract tests in
 The frontend's tests run with `npm test` (`node --test`, Node 22.6 or later):
 `refresh-token.test.ts`, `idempotency.test.ts`, `scan-request.test.ts`,
 `measured.test.ts`, `views.test.ts`, `scan-history.test.ts`, `cve-result.test.ts`,
-`example-figures.test.ts`, `controls.test.ts`, `scan-actions.test.ts` and
-`fixed-words.test.ts`, all in `frontend/src/lib/`.
+`controls.test.ts`, `scan-actions.test.ts` and `fixed-words.test.ts`, all in
+`frontend/src/lib/`.
 `tests/fixtures/console/` holds what the routes the console reads really answer:
 `tests/test_the_console_reads_what_the_routes_answer.py` compares it with the routes, and
 the console's tests read it, so a changed serializer fails until the console reads it.

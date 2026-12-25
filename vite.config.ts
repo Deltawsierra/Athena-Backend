@@ -1,9 +1,10 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import path from "path";
+import { retiredAddresses } from "./frontend/retired-addresses.ts";
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), retiredAddresses()],
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "frontend", "src"),
