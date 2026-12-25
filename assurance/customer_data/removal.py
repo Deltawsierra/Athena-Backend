@@ -13,12 +13,14 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Iterable
+from contextlib import nullcontext
 from datetime import timedelta
 
 from django.db import DatabaseError, connection, transaction
 from django.utils import timezone
 
 from assurance.short_writes import in_short_writes
+from safety.limit import waiting_at_most
 
 from .catalogue import BEYOND, BY_LABEL, CATALOGUE, REMOVE, SIGNED, UNTOLD, Kind
 from .holdings import (
@@ -41,6 +43,10 @@ LIVES = timedelta(days=7)
 MOST_LISTED = 1000
 #: How often the kinds are gone through: a row written meanwhile is met by the next pass.
 PASSES = 3
+#: On PostgreSQL, the longest a statement of a removal waits for a lock: while it waits it
+#: holds the rows of its transaction, and a pause may want one. Refused one, the run is
+#: ended and says so, and the same order goes on. On SQLite whoever waits holds nothing.
+WAITS_AT_MOST_SECONDS = 0.5
 
 SCAN, SYSTEM, CHANGES = "pentest.PentestScan", "assurance.Deployment", "assurance.DecisionTransition"
 
@@ -235,6 +241,26 @@ def _scans(customer: Customer, unread: list[int]) -> None:
     in_short_writes(asked, lambda keys: model._base_manager.filter(pk__in=keys).update(**SCAN_WITHOUT_CONTENT))
 
 
+def _records(customer: Customer) -> None:
+    """Remove every row that a system's record is made of, each before the one it points at."""
+    kinds, emptied = _in_order(kind for kind in CATALOGUE if kind.does == REMOVE)
+    for _pass in range(PASSES):
+        for kind, column in emptied:
+            model = model_of(kind)
+            keys = list(rows_of(kind, customer).filter(**{f"{column}__isnull": False}).values_list("pk", flat=True))
+            in_short_writes(
+                keys, lambda some, model=model, column=column: model._base_manager.filter(pk__in=some)
+                .update(**{column: None})
+            )
+        met = 0
+        for kind in kinds:
+            keys = list(rows_of(kind, customer).values_list("pk", flat=True))
+            in_short_writes(keys, lambda some, model=model_of(kind): _remove(model, some))
+            met += len(keys)
+        if not met:
+            break
+
+
 def _systems(customer: Customer, order) -> None:
     from assurance.decision import recompute_decision
     from assurance.models import Deployment
@@ -247,7 +273,7 @@ def _systems(customer: Customer, order) -> None:
 
         def write(some, system=system):
             # The row and its log go together, and neither where it was paused meanwhile.
-            held = Deployment._base_manager.select_for_update().filter(pk=system).first()
+            held = Deployment._base_manager.select_for_update(no_key=True).filter(pk=system).first()
             if held is None or Deployment.Decision.PAUSED in (held.decision, decision_in_force(held).decision):
                 return
             _remove(changes, some)
@@ -317,25 +343,12 @@ def carry_out(order: CustomerRemovalOrder, *, by) -> dict:
     customer, said = _began(order, by)
     overwrites = _overwrite_what_goes()
     unread: list[int] = []  # the scans whose report file could not be removed
+    little = waiting_at_most(WAITS_AT_MOST_SECONDS) if connection.vendor == "postgresql" else nullcontext()
     try:
-        kinds, emptied = _in_order(kind for kind in CATALOGUE if kind.does == REMOVE)
-        for _pass in range(PASSES):
-            for kind, column in emptied:
-                model = model_of(kind)
-                keys = list(rows_of(kind, customer).filter(**{f"{column}__isnull": False}).values_list("pk", flat=True))
-                in_short_writes(
-                    keys, lambda some, model=model, column=column: model._base_manager.filter(pk__in=some)
-                    .update(**{column: None})
-                )
-            met = 0
-            for kind in kinds:
-                keys = list(rows_of(kind, customer).values_list("pk", flat=True))
-                in_short_writes(keys, lambda some, model=model_of(kind): _remove(model, some))
-                met += len(keys)
-            if not met:
-                break
-        _systems(customer, order)
-        _scans(customer, unread)
+        with little:
+            _records(customer)
+            _systems(customer, order)
+            _scans(customer, unread)
     except BaseException as ended:
         _say_it_stopped(order, by, customer, said, unread, overwrites, ended)
         raise

@@ -182,9 +182,9 @@ ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemov
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_assurance_record")
 def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEFAULT_DB_ALIAS, **kwargs):
     """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES` or
-    :data:`ORDER_TABLES` while a row of its tables is recorded -- BEFORE it unapplies anything, for the reason above. The
-    records are append-only: a row dropped cannot be written again from here. With none
-    recorded the reverse is allowed."""
+    :data:`ORDER_TABLES` while a row of its tables is recorded -- BEFORE it unapplies
+    anything, for the reason above. The records are append-only: a row dropped cannot be
+    written again from here. With none recorded the reverse is allowed."""
     if getattr(sender, "name", None) != "assurance" or not plan:
         return
     from django.apps import apps

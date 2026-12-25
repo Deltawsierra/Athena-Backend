@@ -460,9 +460,11 @@ def _removal_order(w, n):
 
 
 def _removal_step(w, n):
-    order = _removal_order(w, n)
-    order.save()
-    return CustomerRemovalStep(order=order, kind="approved", recorded_by_ref=f"user:{n}")
+    # One order for them all, written as the world is made: a build writes nothing of its own.
+    if not hasattr(w, "ordered"):
+        w.ordered = _removal_order(w, n)
+        w.ordered.save()
+    return CustomerRemovalStep(order=w.ordered, kind="stopped", recorded_by_ref=f"user:{n}")
 
 
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
@@ -824,7 +826,8 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     gone[ListAnswer] = world.rows[ListAnswer].pk
-    assert set(gone) >= set(RECORDS) - {RoleGrant}
+    # An order that removed a customer is of no deployment, and outlives them all.
+    assert set(gone) >= set(RECORDS) - {RoleGrant, CustomerRemovalOrder, CustomerRemovalStep}
 
     world.dep.delete()
 
