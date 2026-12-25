@@ -287,6 +287,7 @@ _RUNTIME_NAMED_READS = {
     ("assurance/signals.py", "_follow", "instance"): "decision inputs' foreign keys",
     ("assurance/signals.py", "schedule_decision_refresh", "connection"): "connection state",
     ("assurance/views.py", "_credential_binding_state", "binding"): "credential binding",
+    ("claimsfile/keyring.py", "configured_keyring", "settings"): "settings: the one published keyring",
     ("failsafe/views.py", "_setting", "settings"): "settings",
     ("pentest/report_mythos.py", "_extract.g", "scan"): "scan record",
     ("safety/stops.py", "is_stop", "request"): "request marker",

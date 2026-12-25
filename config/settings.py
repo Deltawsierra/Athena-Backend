@@ -493,3 +493,6 @@ DEFENDER_MAX_BODY_BYTES = int(os.environ.get("DEFENDER_MAX_BODY_BYTES", 64 * 102
 # means the header is not trusted, which is the safe default: it is the only
 # key the engine's rate limiter and block table use.
 DEFENDER_TRUSTED_PROXY_COUNT = int(os.environ.get("DEFENDER_TRUSTED_PROXY_COUNT", 0))
+
+# The record of signed claims files: its tables and its command.
+INSTALLED_APPS = [*INSTALLED_APPS, "claimsfile"]
