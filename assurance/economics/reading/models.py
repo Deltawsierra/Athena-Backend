@@ -34,7 +34,8 @@ PROPOSAL = "proposal"
 READ_ONLY = "read_only"
 LANES = (STRAIGHT, PROPOSAL, READ_ONLY)
 
-#: The one state a proposal has: it waits for a person. Accepting one is not built.
+#: The one state a proposal has: it waits for a person. A penalty can be made a draft of
+#: the collection of incidents (:mod:`.incidents`), which leaves its record here as it is.
 WAITING = "waiting"
 
 #: What became of one source in one round.

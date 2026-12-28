@@ -2685,13 +2685,24 @@ What is read from outside for the economics part comes in through one fixed list
 (`assurance/economics/reading/`). A source is read only when a person reviewed its licence
 and allowed it, an admin switched it on, and `ECONOMICS_LIVE_FEEDS_ENABLED` is on; every
 source begins as not reviewed. Three lanes: official figures go where the feeds above
-already go; penalties and losses are kept as proposals, which change no figure and which
-nothing accepts yet; the rest is to read only and reaches no figure. `manage.py
+already go; penalties and losses are kept as proposals, which change no figure (a penalty
+can become an entry of the collection of incidents, below); the rest is to read only and reaches no figure. `manage.py
 read_outside_sources` goes through the list once and says for each source what was read,
 unchanged, refused or failed; nothing schedules it. A text from outside is kept as data:
 cut to what the licence allows, without the characters nobody sees, and marked where it
 looks as if it spoke to an AI. `GET /api/assurance/economics/reading/sources/`, `rounds/`
 and `records/` show it; an admin records a licence review or a switch there, with a reason.
+
+### Incidents and losses of others
+
+`/api/assurance/economics/incidents/` (`assurance/economics/reading/incidents.py`; spec,
+section 45) keeps one entry per incident that happened to somebody else, with the reports
+about it and each published amount as claimed, reported, confirmed or corrected. An admin
+enters reports by hand, or makes a draft of a penalty the desk proposed and accepts it once
+read. No two amounts are added; what is not confirmed is `not_known`, with the claims beside
+it. `incidents/use/` counts per kind and industry and gives a range from ten confirmed
+amounts on. No starting value and no scenario reads it, nothing is fetched, and no stop
+reads it.
 
 ### The primary source, and sources that disagree (step 12)
 
