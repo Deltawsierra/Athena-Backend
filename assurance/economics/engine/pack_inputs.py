@@ -376,6 +376,39 @@ def _schemas() -> tuple[PackSchema, ...]:
                 "safety/recall variables",
             ),
         ),
+        # No industry's: the losses that come with AI itself (spec, section 37.17).
+        _schema(
+            "mythos.economics.ai-pack/v1",
+            "ai",
+            PackInput(
+                "ai_price_per_unit",
+                U.MONEY_PER_UNIT,
+                "what the provider of the paid AI service charges for one unit of its use, in the unit the use is "
+                "counted in (a call, a thousand tokens, a minute)",
+                "the AI service's contract",
+            ),
+            PackInput(
+                "ai_spending_cap",
+                U.MONEY,
+                "what may still be spent on the AI service before a spending cap stops it: the cap less what normal use "
+                "has spent by then",
+                "the AI service's contract",
+            ),
+            PackInput("work_items_per_day", U.COUNT_PER_DAY, "pieces of work arriving per day", "work that needs AI"),
+            PackInput(
+                "margin_per_work_item", U.MONEY_PER_UNIT, "the margin lost with one piece of work nobody does",
+                "work that needs AI",
+            ),
+            PackInput(
+                "by_hand_extra_cost_per_item",
+                U.MONEY_PER_UNIT,
+                "what one piece of work costs more when a person does it than when the AI does",
+                "work that needs AI",
+            ),
+            PackInput(
+                "ai_decisions_per_month", U.COUNT, "decisions the model makes in one month", "decisions made by AI"
+            ),
+        ),
     )
 
 

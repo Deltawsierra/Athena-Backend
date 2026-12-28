@@ -52,6 +52,7 @@ from collections.abc import Mapping
 from types import MappingProxyType
 
 from . import (
+    pack_ai,
     pack_government,
     pack_healthcare,
     pack_insurance,
@@ -89,6 +90,7 @@ def _packs() -> tuple[Pack, ...]:
         pack_government.PACK,
         pack_manufacturing.PACK,
         pack_mobility.PACK,
+        pack_ai.PACK,
     )
 
 
@@ -108,6 +110,7 @@ RELEASED: Mapping[str, str] = MappingProxyType(
         "mythos.economics.government-pack/v1": "sha256:8b6247641ce46caf8c4d8922ce7543d83b902017c5f5a5addc07f4a26f957915",
         "mythos.economics.manufacturing-pack/v1": "sha256:64530894de42cbcfe75119c38ae600840638f7e6deae290b616a1adcd8aa533f",
         "mythos.economics.mobility-pack/v1": "sha256:ef790093d9d98c778496b2813fee1fc7605e3223f9c737a843edf00405e61198",
+        "mythos.economics.ai-pack/v1": "sha256:b791e479605efd509ae866c2efccd12f109f6cacf5b183fbb6cd5805c8bc623f",
     }
 )
 

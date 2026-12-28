@@ -14,9 +14,9 @@ A formula with no twin is refused by name (:class:`TwinMissing`): nothing falls
 back to an approximation, and a new formula version needs a new twin and its proof
 before a simulation reads it.
 
-Every twin is a sum and product of non-negative inputs, a ``1 - ratio``, a ``min``
-and, in the two that read a daily count over hours, a division by 24: no ``exp``,
-``log`` or ``pow``, so a twin's result is the same on every IEEE-754 platform (section
+Every twin is a sum and product of non-negative inputs, a ``1 - ratio``, a ``min``,
+in those that read a daily count over hours a division by 24 and, in the one that sums
+over months, a ``floor``: no ``exp``, ``log`` or ``pow``, so a twin's result is the same on every IEEE-754 platform (section
 23.8). A twin never writes to its inputs (they are the
 read-only draw vectors) and returns a new float64 array.
 
@@ -40,8 +40,8 @@ TWINS_VERSION = 1
 #: |formula|``, with the formula evaluated in Decimal at the very binary64 values
 #: the twin read (so the tolerance measures the twin's arithmetic, not the
 #: rounding of a Decimal input to binary64, which every draw has anyway). A twin
-#: makes at most six roundings of half a unit in the last place (2^-53 each),
-#: about 7e-16 relative; the tolerance leaves a margin of more than a hundred.
+#: makes at most ten roundings of half a unit in the last place (2^-53 each),
+#: about 1.1e-15 relative; the tolerance leaves a margin of about ninety.
 #: Where the formula gives exactly zero, the twin gives exactly zero.
 RELATIVE_TOLERANCE = Decimal("1E-13")
 
@@ -76,6 +76,17 @@ def _complement(ratio):
     """``1 - ratio``: what is NOT recovered. Exact in binary64 for a ratio from
     one half to one (Sterbenz), and within half an ulp below it."""
     return np.subtract(1.0, ratio, dtype=np.float64)
+
+
+def _grown_share_months(worsening, months):
+    """:func:`.formulas._grown_share_months` over arrays. A quotient that rounds across
+    a whole number moves one month between the two parts of the sum, where both give
+    that month the same share to the last place."""
+    whole = np.floor(months)
+    full = np.divide(1.0, worsening, out=np.full_like(worsening, np.inf, dtype=np.float64), where=np.greater(worsening, 0))
+    grows = np.minimum(whole, np.floor(full))
+    begun = (months - whole) * np.minimum(1.0, worsening * (whole + 1.0))
+    return worsening * grows * (grows + 1.0) / 2 + (whole - grows) + begun
 
 
 def _twins() -> tuple[Twin, ...]:
@@ -205,6 +216,24 @@ def _twins() -> tuple[Twin, ...]:
             1,
             # hours x spend_per_hour x added_share
             lambda v: v["spend_per_hour"] * (v["hours"] * v["added_share"]),
+        ),
+        # The AI loss pack's (spec, section 37.17).
+        Twin(
+            "capped_use_in_window",
+            1,
+            # min(units_per_day / 24 x window_hours x billed_share x price_per_unit, spending_cap) x (1 - recovery_rate)
+            lambda v: np.minimum(
+                v["price_per_unit"] * ((v["units_per_day"] / 24.0) * v["window_hours"] * v["billed_share"]),
+                v["spending_cap"],
+            )
+            * _complement(v["recovery_rate"]),
+        ),
+        Twin(
+            "growing_error",
+            1,
+            # decisions_per_month x (sum of min(1, k x worsening_per_month) over months_unnoticed) x cost_per_wrong_decision
+            lambda v: v["cost_per_wrong_decision"]
+            * (v["decisions_per_month"] * _grown_share_months(v["worsening_per_month"], v["months_unnoticed"])),
         ),
     )
 
