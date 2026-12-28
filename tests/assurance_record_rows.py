@@ -8,8 +8,9 @@ import itertools
 
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, run_inputs, runs, sheets, suppliers
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun, SupplierSheet
+from assurance.records import devices, equipment, lists, run_inputs, runs, sheets, suppliers
+from assurance.records.models import (
+    AssuranceRecord, DeviceReport, DeviceSheet, FixedList, ListAnswer, MeasuredRun, SupplierSheet)
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -35,6 +36,7 @@ class Rows:
         self.evidence = [{"kind": "evidence", "ref": str(
             Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
         self.answered = self.fixed_list()
+        self.device = self.device_sheet()
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -64,9 +66,23 @@ class Rows:
         return sheets.record(
             self.deployment, {"key": f"supplier-{next(_numbers)}", "supplier": "Example", "copies": copies}, by=self.by)
 
+    def device_sheet(self) -> DeviceSheet:
+        """A sheet with as many settings as one may have."""
+        settings = [{"id": f"setting-{n}", "what": "x" * 300, "should_be": "4"} for n in range(devices.MAX_SETTINGS)]
+        return equipment.record(self.deployment, {
+            "key": f"device-{next(_numbers)}", "name": "Cooler", "settings": settings, "owner": "The store",
+            "review_by": "2999-01-01"}, by=self.by)
+
+    def device_report(self) -> DeviceReport:
+        return equipment.report(self.deployment, self.device, {
+            "kind": "reading", "at": "2026-12-01T10:00:00Z", "said": {
+                "values": {f"setting-{n}": "4" for n in range(devices.MAX_SETTINGS)}, "read_by": "Night shift",
+                "how": "read off the panel"}}, by=self.by)
+
     def writer(self, table):
         return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
-                SupplierSheet: self.supplier_sheet}[table]
+                SupplierSheet: self.supplier_sheet, DeviceSheet: self.device_sheet,
+                DeviceReport: self.device_report}[table]
 
 
 def words(monkeypatch) -> None:

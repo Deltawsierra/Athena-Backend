@@ -15,6 +15,9 @@ answered, what a run measured, and what a supplier holds.
 - :mod:`~assurance.records.gate`: criteria agreed to by another administrator, and read.
 - :mod:`~assurance.records.suppliers`: what a supplier's sheet says and reads as. Pure.
 - :mod:`~assurance.records.sheets`: a supplier's sheet recorded, and read.
+- :mod:`~assurance.records.devices`: what a device should be set to, what it was read as,
+  by whom, and whether an alarm of its own would sound. Pure.
+- :mod:`~assurance.records.equipment`: a device's sheet and its reports recorded, and read.
 - :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).

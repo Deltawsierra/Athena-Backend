@@ -1143,6 +1143,28 @@ checks a sheet against them, and every reading says so. A field name that reads 
 value (an address, a long number, a date) is refused, and the refusal does not repeat it.
 A trial is the customer's own word: this service does not run the work.
 
+What a device is set to, a cooling controller for one, is kept as four answers that are
+never taken for one another (`assurance/records/devices.py`): what it should be set to, what
+it was read as, who read it and when, and whether an alarm apart from the device would sound.
+
+- `POST /api/assurance/deployments/<uuid>/devices/` records the next version of a device's
+  sheet (201): `key`, `name`, `settings` (`id`, `what`, `should_be`, `unit`), the `owner` of
+  its open questions, the day they are looked at again (`review_by`), and where they apply
+  `place`, `fresh_days` (how old a reading may be) and `supersedes`.
+- `POST .../devices/<key>/reports/` hands in a `reading` (`values`, `read_by`, `how`) or an
+  `alarm_test` (`alarm`, `sounded`, `separate`, `tested_by`, `how`), each with `at`, when it
+  was read or tested. A mistake is put right by another report of the same time.
+- `GET .../devices/`: each device by the sheet in force, 20 to a page (`?offset=`, `?key=`),
+  with its `reading`. A setting reads `as it should be`, `different` or `not known`; an alarm
+  `would_sound` `yes`, `no` or `not known`. `closed` is true only when every setting was read
+  as it should be and a tested alarm stands apart from the device.
+- `GET .../devices/<key>/reports/`: what was handed in, the latest read first. The four
+  answers are read from the latest 200 reports, and `older_reports_not_read` says so.
+
+Nothing here asks a device, a gateway or a maker's service anything. Who read a device, when
+and how is the word of whoever handed it in. The value of a password or a code is refused: a
+setting marked `secret` holds only whether it was as it was set (`as_set`, `not_as_set`).
+
 What a run measured is recorded beside them, as its counts and never as a figure:
 
 - `GET /api/assurance/deployments/<uuid>/measured-runs/`: the runs, the newest first, 20 to

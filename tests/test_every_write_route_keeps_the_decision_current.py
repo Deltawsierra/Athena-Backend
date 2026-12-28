@@ -643,6 +643,29 @@ def _measure_a_run():
     return dep, lambda c: c.post(_base(dep) + "measured-runs/", {"inputs": inputs}, format="json")
 
 
+_DEVICE = {
+    "key": "cooler", "name": "Cooler", "owner": "The store", "review_by": "2999-01-01",
+    "settings": [{"id": "target", "what": "Target temperature", "should_be": "4"}],
+}
+
+
+def _record_a_devices_sheet():
+    dep = _scanned()
+    recompute_decision(dep)
+    return dep, lambda c: c.post(_base(dep) + "devices/", _DEVICE, format="json")
+
+
+def _report_a_device():
+    from assurance.records import equipment
+
+    dep = _scanned()
+    equipment.record(dep, _DEVICE, by=dep.owner)
+    recompute_decision(dep)
+    said = {"values": {"target": "9"}, "read_by": "Night shift", "how": "read off the panel"}
+    return dep, lambda c: c.post(
+        _base(dep) + "devices/cooler/reports/", {"kind": "reading", "at": "2026-12-01T10:00:00Z", "said": said}, format="json")
+
+
 def _record_a_suppliers_sheet():
     dep = _scanned()
     recompute_decision(dep)
@@ -1289,6 +1312,15 @@ CANNOT_MOVE = {
         "records what a run measured in its own append-only table, a failure included; the decision reads no measured "
         "run, and the run reads the records it names, never writes them",
         _measure_a_run,
+    ),
+    ("DevicesView", "post", "post"): (
+        "records what a device should be set to in its own append-only table; the decision reads no device",
+        _record_a_devices_sheet,
+    ),
+    ("DeviceReportsView", "post", "post"): (
+        "records what somebody read at a device, a wrong setting included, in its own append-only table; the decision "
+        "reads no device",
+        _report_a_device,
     ),
     ("SupplierSheetsView", "post", "post"): (
         "records what one supplier holds of a customer's data in its own append-only table; the decision reads no sheet",

@@ -175,7 +175,8 @@ def refuse_a_reverse_past_an_irreversible_step(sender, plan=None, **kwargs):
 #: The migrations that make the assurance records' tables, and the tables each makes: a
 #: reverse of one drops them, and every row recorded in them.
 RECORD_TABLES = {"0094_fixed_list": ("FixedList", "ListAnswer"), "0095_measured_run": ("MeasuredRun",),
-                 "0102_supplier_sheet": ("SupplierSheet",)}
+                 "0102_supplier_sheet": ("SupplierSheet",),
+                 "0109_device_sheet": ("DeviceSheet", "DeviceReport")}
 
 
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_assurance_record")
