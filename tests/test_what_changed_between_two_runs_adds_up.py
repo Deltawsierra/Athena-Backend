@@ -1,6 +1,7 @@
 """Two runs of one scenario: the shares add up to the change, a cause that did not change has share
 nought, chance in the draw is not told as a change, and nobody else can ask."""
 
+# ruff: noqa: F811 - the fixtures are imported by name
 from __future__ import annotations
 
 import uuid
@@ -41,7 +42,7 @@ def version(
     before=None,
     unit="2",
     customers=("20000", "50000", "120000"),
-    limit="1000000",  # noqa: F811
+    limit="1000000",
     events=("leak",),
     seed=7,
     draws=10_000,
@@ -153,7 +154,7 @@ def run(scenario, *, seed=7, draws=10_000):
     return ran.result
 
 
-def accept(deployment, people, amount="250000"):  # noqa: F811
+def accept(deployment, people, amount="250000"):
     """One accepted line, confirmed by a second person."""
     address = f"/api/assurance/deployments/{deployment.uuid}/economics/tolerance/"
     line = _client(people["analyst"]).post(
@@ -184,7 +185,7 @@ def shares_of(document, figure="average_year"):
 
 def test_the_shares_add_up_and_name_what_moved_the_loss(
     deployment, other_deployment, people, monkeypatch
-):  # noqa: F811
+):
     first, _ = version(deployment, people["analyst"])
     second, _ = version(
         deployment,
@@ -248,7 +249,7 @@ def test_the_shares_add_up_and_name_what_moved_the_loss(
     ].startswith("The average year: no diff")
 
 
-def test_chance_in_the_draw_is_not_a_change(deployment, people):  # noqa: F811
+def test_chance_in_the_draw_is_not_a_change(deployment, people):
     scenario, older = version(deployment, people["analyst"])
     held = service.compared(older, run(scenario, seed=8), time_budget=60)
     assert held["causes"] == [] and held["figures"]["average_year"]["told"] is False

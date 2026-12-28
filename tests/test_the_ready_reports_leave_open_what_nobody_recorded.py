@@ -1,6 +1,7 @@
 """The four ready-made reports: filled from the records, open where nothing is recorded, never an
 answer that is a person's, and never another customer's."""
 
+# ruff: noqa: F811 - the fixtures are imported by name
 from __future__ import annotations
 
 import json
@@ -20,7 +21,7 @@ pytestmark = pytest.mark.django_db
 INVOICE = {"kind": "invoice", "said": "invoice 17"}
 
 
-def lose(people, system, *, confirm=True, **more):  # noqa: F811
+def lose(people, system, *, confirm=True, **more):
     address = f"/api/assurance/deployments/{system.uuid}/economics/losses/"
     said = {
         "kind": "incident_response",
@@ -60,7 +61,7 @@ def section(document, heading):
 
 def test_the_forms_hold_the_records_and_leave_the_rest_open(
     deployment, other_deployment, people
-):  # noqa: F811
+):
     lose(people, deployment)
     lose(
         people,
@@ -127,7 +128,7 @@ def test_the_forms_hold_the_records_and_leave_the_rest_open(
     assert owner.get(f"{address}another/").status_code == 404
 
 
-def test_the_board_reads_the_line_the_change_and_the_largest_risks(deployment, people):  # noqa: F811
+def test_the_board_reads_the_line_the_change_and_the_largest_risks(deployment, people):
     analyst, admin = _client(people["analyst"]), _client(people["admin"])
     accept(deployment, people, "100000")
     first, _ = version(deployment, people["analyst"])
