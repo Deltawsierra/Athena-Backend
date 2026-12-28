@@ -774,6 +774,12 @@ def test_no_economics_route_is_a_stop():
         # Learning, measured times and the whole company (sections 57 to 59).
         "deployment-economics-scenario-learning", "deployment-economics-scenario-hour-less", "deployment-economics-speeds",
         "deployment-economics-company", "deployment-economics-company-confirm",
+        # Values from outside, releases of starting values, and what a scenario took from them (sections 61 and 62).
+        "economics-outside-values", "economics-outside-value-take", "economics-outside-value-beside",
+        "economics-outside-value", "economics-starting-values", "economics-starting-preview",
+        "economics-starting-release", "economics-starting-confirm", "economics-starting-withdraw",
+        "deployment-economics-scenario-outside-values", "deployment-economics-scenario-outside-worth",
+        "deployment-economics-ai-prices",
     }
     revoke = "deployment-economics-override-revoke"
     for name in set(found) - {revoke}:

@@ -9707,7 +9707,13 @@ answered `no-store` and `nosniff`. Its keys, in order: `schema`, `deployment`, `
 run), `rule`, `period`, `basis`, `kinds` (each kind shown, in the core's words),
 `measures` (every figure as the measure it is, or why it is not one), `assumptions` (the
 statement "inputs the model reads, as the customer, an expert, a benchmark or an observation states them: not measures of loss or exposure; each is shown as recorded, with no kind, and is never added to any figure", and each input as recorded), `not_measured` (every gap)
-and `digest`. It computes nothing, and uses none of the words clean, resolved, secure or
+and `digest`. Added to v1 since, before `digest`, each an addition that an older reader may ignore:
+`tolerance` and `tail_shapes` (section 40), `earlier_forecasts` (section 42) and `together` (which costs
+rise together, section 51), each `null` where no completed run is shown. `together` holds `stated` and,
+where nobody stated anything, `says`; where somebody did, `levels`, `digest`, `statement`, `method`,
+`degrees_of_freedom`, `pairs`, `rises_as_it_falls`, `drawn_apart`, `headline`, `with_it`, `without_it`,
+`in_lockstep` and `in_lockstep_means`. `occurrence` (section 41) and `insurance` are there only where the
+scenario shown states them. It computes nothing, and uses none of the words clean, resolved, secure or
 safe. `tests/test_the_exposure_report_has_a_json_format.py` holds the schema.
 
 ## 39. What abuse costs, in four columns
@@ -11030,6 +11036,6 @@ regard to case and spacing.
 | `outside_value_replaced`, `outside_value_replaces_another_kind` | it has a successor; the successor is of another thing |
 | `outside_value_another_currency` | the index or the rate is not of this currency |
 
-**Tables** (migration `assurance` 0129, after 0128): `OutsideValue`, `StartingRelease`, `StartingReleaseAct` (the installation's, no row
+**Tables** (migration `assurance` 0129, after 0126): `OutsideValue`, `StartingRelease`, `StartingReleaseAct` (the installation's, no row
 names a deployment) and `PriceStated` (a customer's own), append-only, each row with its digest and its mark (section 35.9). The
 reverse is refused while a row is recorded. No stop, release of software or claim reads or waits for any of it.
