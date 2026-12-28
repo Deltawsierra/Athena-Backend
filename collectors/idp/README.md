@@ -6,14 +6,17 @@ them, the record of an agent's action can show which person signed in before it.
 
 It holds no password and no token of your sign-in service, and never contacts it.
 
-1. `python collect_sign_ins.py new-key KEY.pem` makes the key and prints the line for the
+Run it from a copy of this repository.
+
+1. `python -m collectors.idp.collect_sign_ins new-key KEY.pem` makes the key and prints the line for the
    service's keyring. Put your issuer in it. A key speaks only for the issuers it is bound to.
 2. Export the log: from Okta the System Log (`okta`), from Microsoft Entra ID the sign-in log
    as JSON (`entra`), from Keycloak the login events as JSON (`keycloak`).
-3. `python collect_sign_ins.py read LOG --format okta --issuer https://you.okta.com
+3. `python -m collectors.idp.collect_sign_ins read LOG --format okta --issuer https://you.okta.com
    --deployment UUID --session-hours 8 --key KEY.pem --out RECORDS.jsonl`. This opens no connection.
-4. `python collect_sign_ins.py send RECORDS.jsonl --to https://the-service.example.com`, with the
-   credential of the route in `SIGN_IN_COLLECTOR_TOKEN`.
+4. `python -m collectors.idp.collect_sign_ins send RECORDS.jsonl --to https://the-service.example.com`,
+   with the credential of the route in `SIGN_IN_COLLECTOR_TOKEN`. It follows no redirect and uses no
+   proxy.
 
 What it prints: how many entries there were, how many were signed, which were left out and why,
 and where an entry could not be read. It ends with 0, or with 3 where something was not read or

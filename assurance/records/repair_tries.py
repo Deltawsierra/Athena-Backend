@@ -13,6 +13,9 @@ word for them, and ``tried`` says only whether each was sent. A name that was no
 come with a result: that is refused. An ordinary task carries its own outcome, and a behaviour
 cannot read ``retained`` where a task of it failed or none was run.
 
+**A variant is** ``new`` **where it was not sent for this finding before.** It does not say that the
+variant was made for this run: a runner may take every one from a library it keeps.
+
 **A test that was not run reads** :data:`NOT_TRIED` **and never as passed.** So does a whole
 repair nobody has tried, and one whose runner sent a replay and did not say what it had sent.
 
@@ -103,7 +106,7 @@ def check(tried: object, document: dict) -> dict:
         if name in named or name not in replay["variants"]:
             _refuse("each variant is named once, by the name the replay reads it under")
         if type(one["new"]) is not bool:
-            _refuse("new says whether a variant was made for this try, true or false")
+            _refuse("new says whether a variant was not sent for this finding before, true or false")
         _sent(one, replay["variants"][name], "a variant")
         named.add(name)
     if named != set(replay["variants"]):

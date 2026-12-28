@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """Read the sign-in log you exported from your own sign-in service, and sign what it says.
 
-    python collect_sign_ins.py new-key KEY.pem
-    python collect_sign_ins.py read LOG --format okta --issuer https://you.okta.com \\
+    python -m collectors.idp.collect_sign_ins new-key KEY.pem
+    python -m collectors.idp.collect_sign_ins read LOG --format okta --issuer https://you.okta.com \\
         --deployment UUID --session-hours 8 --key KEY.pem --out RECORDS.jsonl
-    python collect_sign_ins.py send RECORDS.jsonl --to https://the-service.example.com
+    python -m collectors.idp.collect_sign_ins send RECORDS.jsonl --to https://the-service.example.com
 
 Each finished sign-in of the log becomes one ``mythos.authentication/v1`` document, signed with
 this collector's own key as ``customer-signin-collector``: the record
@@ -25,7 +25,8 @@ with 0 when everything was read or sent, 3 when something was not, 2 when nothin
 session, so ``--session-hours`` is your word for how long your service keeps one; and that the
 file is what your service wrote is your word too. The key vouches that this collector read it.
 
-It needs Python, ``mythos_core`` for the one signature format, and ``cryptography``.
+It runs from a copy of this repository, and needs Python, ``mythos_core`` for the one signature
+format, ``cryptography``, and for ``send`` also ``requests``. It loads nothing else of the service.
 """
 
 from __future__ import annotations
@@ -36,9 +37,7 @@ import json
 import os
 import re
 import sys
-import urllib.error
 import urllib.parse
-import urllib.request
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -255,28 +254,23 @@ def read(raw: bytes, form: str, *, issuer: str, deployment: str, session: timede
 # ------------------------------------------------------------------------------ sending
 
 
-class _NoRedirect(urllib.request.HTTPRedirectHandler):
-    """A redirect would hand the credential to an address nobody gave."""
-
-    def redirect_request(self, *_args, **_kwargs):
-        return None
-
-
 def _post(url: str, record: dict, token: str) -> tuple[int, str]:
-    request = urllib.request.Request(
-        url, data=json.dumps(record).encode(), method="POST",
-        headers={"Content-Type": "application/json", TOKEN_HEADER: token})
+    """What the service answered, and its reason where it refused; 0 where no answer came. Sent
+    through this repository's one way out (``safety.outbound``): no redirect is followed, no
+    proxy or stored login of the environment is used, and no error quotes the credential."""
+    import requests
+
+    from safety import outbound
+
     try:
-        with urllib.request.build_opener(_NoRedirect).open(request, timeout=30) as answer:
-            return answer.status, ""
-    except urllib.error.HTTPError as refused:
-        try:
-            said = json.loads(refused.read(65536))["refused"][0]["reason"]
-        except (ValueError, KeyError, IndexError, TypeError, OSError):
-            said = ""
-        return refused.code, said if isinstance(said, str) else ""
-    except OSError:
+        answer = outbound.post(url, json=record, headers={TOKEN_HEADER: token}, timeout=10, total=30, limit=65536)
+    except requests.RequestException:
         return 0, ""
+    try:
+        said = answer.json()["refused"][0]["reason"]
+    except (ValueError, KeyError, IndexError, TypeError):
+        said = ""
+    return answer.status_code, said if isinstance(said, str) else ""
 
 
 def send(lines: list[str], to: str, token: str, post=_post) -> dict:

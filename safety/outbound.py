@@ -1,7 +1,7 @@
 """Every HTTP request this service sends with ``requests`` itself.
 
 The engines reach the outside world through mythos-core's ``safe_http``. This
-service does not: it calls ``requests`` directly, at seven call sites, and each
+service does not: it calls ``requests`` directly, at eight call sites, and each
 goes through :func:`get`, :func:`post` or :func:`download` here.
 
 ========================================  =======================================
@@ -34,6 +34,8 @@ call site                                 what it reaches, with which credential
                                           file of advisories: no credential, no
                                           component named, off unless switched on;
                                           :func:`download`, a lane of its own
+``collectors.idp.collect_sign_ins._post``  this service, from a program a customer runs:
+                                          the sign-in evidence route's token
 ========================================  =======================================
 
 These hold at every one of them.

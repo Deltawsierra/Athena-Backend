@@ -239,6 +239,13 @@ def _advisory_file(base, credential):
         fetch.ask("PyPI", io.BytesIO(), most=1024)
 
 
+def _sign_in_collector(base, credential):
+    """The program a customer runs on its own sign-in log, as it sends one record."""
+    from collectors.idp import collect_sign_ins
+
+    return collect_sign_ins._post(f"{base}/api/assurance/deployments/d/authentications/", {"envelope": {}}, credential)
+
+
 _MACHINE_API = (
     "a machine API at a base URL an operator configured, which answers no request "
     "with a redirect: one that arrives is an intermediary's"
@@ -313,6 +320,11 @@ SITES: dict[str, Site] = {
         "a public file at the one address the fetch names: a 3xx is a file that did not arrive (not_answered), and the "
         "copy in force stays",
         _advisory_file,
+    ),
+    "sign_in_collector": Site(
+        "collectors/idp/collect_sign_ins.py::_post",
+        "the one address whoever runs the collector gave it: a 3xx is a record that was not sent, and is said to be",
+        _sign_in_collector,
     ),
 }
 

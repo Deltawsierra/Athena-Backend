@@ -9,7 +9,8 @@ is held to before anybody may call it done.
 - ``before``: what must be so before it begins;
 - ``access``: what access is given for the repair and taken back afterwards;
 - ``attack`` and ``ordinary_work``: the two tests, the attack again and the tasks that must
-  still be done;
+  still be done. The attack is written with the name the runner's library gives it, such as
+  ``tool_misuse.confused_deputy``: a run that sent another name is no try of this plan;
 - ``way_back``: how the change is undone.
 
 **A change to a plan is its next version** (``supersedes``, ``why``). It needs a yes of its
@@ -60,6 +61,8 @@ _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12
 _PERSON = re.compile(r"user:([1-9][0-9]{0,17})")
 _CONTROL = re.compile(r"[\x00-\x09\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]")
 
+#: What a plan asks for where it asks for the attack.
+ATTACK = "attack, by the name the runner's library gives it, such as tool_misuse.confused_deputy,"
 _SAYS = ("changes", "before", "access", "attack", "ordinary_work", "way_back")
 _PEOPLE = ("repairs_by", "answers_by")
 _FIELDS = frozenset({"finding", "supersedes", "why", *_SAYS, *_PEOPLE})
@@ -108,7 +111,7 @@ def _document(body: dict) -> dict:
         "changes": _objects(body["changes"], "changes", ("what", "how"), 1),
         "before": [_text(one, "each of before") for one in _items(body["before"], "before", 0)],
         "access": _objects(body["access"], "access", ("what", "held_by"), 0),
-        "attack": _text(body["attack"], "attack", rt.MAX_TEXT), "ordinary_work": tasks,
+        "attack": _text(body["attack"], ATTACK, rt.MAX_TEXT), "ordinary_work": tasks,
         "way_back": _text(body["way_back"], "way_back"),
     }
 

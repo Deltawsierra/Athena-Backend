@@ -1670,12 +1670,14 @@ three parts. Every text is served as text: whoever shows it must escape it.
 - `GET`/`POST /api/assurance/deployments/<uuid>/repair-plans/` (`?finding=`): the plan of a
   finding's repair, every version. A version names `changes`, `repairs_by` and `answers_by`
   (two people), `before`, `access` to be taken back, `attack` and `ordinary_work` (the two
-  tests) and `way_back`. A change is the next version, with `supersedes` and `why`.
+  tests) and `way_back`. `attack` is the name the runner's library gives it, such as
+  `tool_misuse.confused_deputy`. A change is the next version, with `supersedes` and `why`.
 - `POST .../repair-plans/<plan uuid>/acts/`: `approve` (an admin who neither wrote the version
   nor does the repair), `holds` or `taken_back` (an `item` of `before` or `access`), with the
   digest of the version that was read as `plan`.
 - `GET .../repair-plans/<plan uuid>/text/`: one version as a page of plain text.
 - `GET .../repair-tries/` (`?finding=`): what a runner sent after each repair, item by item.
+  A variant is `new` where it was not sent for this finding before.
 
 A finding that has a plan is not closed, and its remediation not resolved, before the newest
 version has its yes and both tests stand under it (`assurance/records/repair_plans.py`). A
