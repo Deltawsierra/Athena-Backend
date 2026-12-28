@@ -2203,6 +2203,8 @@ ROUTES.update(
         "deployment-economics-forecasts": _DOCS + "keeps a result as a forecast, or answers how forecasts fared",
         "deployment-economics-forecast-complete": _DOCS + "records that a period is complete; answers what its author stated",
         "deployment-economics-forecast-complete-confirm": _DOCS + "records its second person; answers who and when",
+        "deployment-economics-provider-concentration": _READ,
+        "deployment-economics-insurance-check": _DOCS + "reads the check, or records a policy's wording; answers what its author typed in",
         "deployment-economics-exploited-holes": _DOCS + "reads holes of the deployment's findings that the newest "
         "catalogue names, with their fix state",
         "deployment-economics-provider-outages": _DOCS + "reads its declared providers' outage counts from what was "

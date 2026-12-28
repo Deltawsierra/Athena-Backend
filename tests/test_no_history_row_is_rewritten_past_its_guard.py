@@ -233,7 +233,7 @@ APPEND_ONLY = {
             econ.PortfolioResult,
             econ.ToleranceLine, econ.LossEntry, econ.StatedConfirmation, econ.TailReading, econ.ScenarioOccurrence,
             econ.FrequencyEvidence,
-            econ.LossForecast, econ.PeriodStatement, econ.PeriodConfirmation,
+            econ.LossForecast, econ.PeriodStatement, econ.PeriodConfirmation, econ.PolicyWording,
         )
     },
 }

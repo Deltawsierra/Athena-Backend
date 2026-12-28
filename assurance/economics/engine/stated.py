@@ -38,6 +38,7 @@ REFUSALS: Mapping[str, str] = MappingProxyType(
         "stated_confirmed_already": "it is confirmed already",
         "stated_second_person_required": "it is confirmed by a signed-in person other than the one who entered it",
         "stated_not_verified": "the stored row no longer gives its own digest or its key's mark",
+        "stated_read_differs": "the digest sent is not this row's: what would be confirmed is not what was read",
         "forecast_period_has_begun": "a forecast is fixed before the first day of its period, never on it or after it",
         "forecast_none_in_force": "no approved version of this scenario has a completed run that could be fixed",
         "forecast_without_spread": "the result in force holds no spread of simulated years to hold a real period against",

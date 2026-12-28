@@ -1211,6 +1211,25 @@ def _economics_stated(what, *, confirm=False):
     return dep, _as(second, lambda c: c.post(f"{url}{row.uuid}/confirm/", {}, format="json"))
 
 
+def _economics_policy_wording():
+    """The wording of one stated policy, typed in."""
+    from tests.test_economics_insurance_terms import _one
+    from tests.test_economics_scenarios import full_document
+
+    dep = _scanned()
+    url = _base(dep) + "economics/parameter-sets/policies/versions/"
+    full = full_document()
+    single = ("insurance_deductible", "insurance_limit", "insurance_waiting_period_hours")
+    variables = {name: value for name, value in full["variables"].items() if name not in single}
+    document = {**full, "variables": variables, "insurance_sublimits": {}, "insurance_exclusions": [],
+                "insurance_policies": [_one("cyber", covers=["recovery"], retention=100, limit=1000,
+                                            order=["retention", "limit"])]}
+    made = _as(_admin(), lambda c: c.post(url, document, format="json"))(APIClient())
+    assert made.status_code == 201, made.content
+    body = {"parameter_set": "policies", "policy": "cyber", "passages": []}
+    return dep, lambda c: c.post(_base(dep) + "economics/insurance-check/", body, format="json")
+
+
 def _economics_occurrence():
     dep, scenario, _reviewer = _economics_reviewed_scenario()
     body = {"oversight": {"level": "can_stop_it", "stated_at": "approves_each_step",
@@ -1623,6 +1642,10 @@ CANNOT_MOVE = {
     ("LossConfirmView", "post", "post"): (
         "records the second person of a loss entry; the decision reads no economics record",
         lambda: _economics_stated("losses", confirm=True),
+    ),
+    ("InsuranceCheckView", "post", "post"): (
+        "records the wording of a policy that a person typed in, an economics record; the decision reads no economics record",
+        _economics_policy_wording,
     ),
     ("OccurrenceView", "post", "post"): (
         "records how often a scenario version's events come and the level of oversight, an economics record; "
