@@ -38,7 +38,7 @@ MAX_PATHS = 64
 #: The most components looked at while ways between two are sought.
 MAX_STEPS = 20_000
 #: The most sets tried for the exact answer; past it the answer is a bound, and says so.
-MAX_TRIED = 20_000
+MAX_TRIED = 5_000
 
 
 @dataclass(frozen=True)

@@ -10477,7 +10477,7 @@ stays open, with that said. Findings on the way that no scenario names are liste
 **Bounds.** A way passes at most 8 hops and no component twice, so a cycle ends; 16 ways between two
 components, 64 to one event, 10 scenarios. What a bound leaves out is said. **The fewest repairs** that cut
 every open way are found exactly by a bounded search, starting at the number of ways that share no
-link (no fewer can do). Where the search meets its bound of 20,000 sets, the answer is the best found, with
+link (no fewer can do). Where the search meets its bound of 5,000 sets, the answer is the best found, with
 how many are needed at least.
 
 **What goes away** is worked out by the engine as an option of repair (section 48), on the seed and years of
