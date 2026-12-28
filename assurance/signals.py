@@ -189,6 +189,8 @@ RECORD_TABLES = {
     "0132_recovery_and_result_parts": ("RecoveryEntry", "RecoveryAct", "PartVersion", "ResultFooting", "RetestOwner"),
     "0133_own_incidents_attribution_and_connections": (
         "OwnIncidentEntry", "AttributionEntry", "AttributionYes", "HandoffPackage", "ConnectionList", "ConnectionLook"),
+    "0134_incident_records_dependents_repair_objects_and_outages": (
+        "IncidentRecordEntry", "DependentsEntry", "RepairObjects", "OutageCounts"),
 }
 #: The same for the loss figures': an accepted line, a stated loss and its confirmation, and
 #: what a frequency rests on were written by people, and no run brings them back.

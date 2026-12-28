@@ -3,7 +3,8 @@ answered, what a run measured, what a supplier holds, what each copy of a plante
 holds, who looks after a failure, what a device is set to, and what a tool of the
 customer's own said, how a repair was planned and tried, what was looked at, how an incident
 is brought back to service, what a result rests on, an incident in our own products, who was behind
-one, and which connections lead in.
+one, which connections lead in, an incident in three judgments, what still uses a key, which
+objects a repair is of, and what got done by hand in an outage.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -56,6 +57,13 @@ one, and which connections lead in.
   on evidence of their own, and a named person's yes.
 - :mod:`~assurance.records.handoffs`: what is handed to police or an insurer under such a yes.
 - :mod:`~assurance.records.connections`: the routes into a deployment and its suppliers' ways in.
+- :mod:`~assurance.records.incident_records`: an incident as the shared core reads it: three
+  judgments, four verdicts on each action, and how long each step of the response took.
+- :mod:`~assurance.records.dependents`: what still uses a key or a name in the DNS, and how far
+  its change has come.
+- :mod:`~assurance.records.repair_objects`: the exact objects a repair is of, joined with its
+  decision, its yes, its states before and after, and its retest.
+- :mod:`~assurance.records.outages`: the work done while a customer's own system was out.
 - :mod:`~assurance.records.admission`: whether evidence is fresh and about this very act.
 - :mod:`~assurance.records.versions`: how the next version of a word is written.
 - :mod:`~assurance.records.refusals`: how a record is refused.

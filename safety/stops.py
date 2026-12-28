@@ -1228,6 +1228,28 @@ NOT_STOPS = {
     "deployment-connection-looks": {
         "POST": "records that somebody looked at one connection, or could not: an append-only record written by one insert",
     },
+    "deployment-incident-records": {
+        "GET": _READ,
+        "POST": "records one checked document about an incident after the event: an append-only record written by one "
+        "insert; the times of a response in it are what people read off, and it restricts nothing",
+    },
+    "deployment-incident-record-text": {"GET": _READ},
+    "deployment-dependents": {
+        "GET": _READ,
+        "POST": "records a person's word on what uses a key or a name, or on how far its change has come: an append-only "
+        "record written by one insert; it turns no key off, and a revoke neither reads it nor waits for it",
+    },
+    "deployment-dependents-text": {"GET": _READ},
+    "deployment-repair-objects": {
+        "GET": _READ,
+        "POST": "records which exact objects a repair is of: an append-only record written by one insert; it changes none",
+    },
+    "deployment-outages": {
+        "GET": _READ,
+        "POST": "records how much work a customer got done while a system of theirs was out: an append-only record written "
+        "by one insert; it brings nothing back",
+    },
+    "deployment-advisory-updates": {"GET": _READ},
     "deployment-result-parts": {
         "GET": _READ,
         "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",

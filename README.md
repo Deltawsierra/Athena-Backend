@@ -1733,6 +1733,49 @@ reached only on evidence that is fresh and about that stage. Each falls back to 
 something new is recorded of what happened. It is no finding, is counted in none and moves no
 decision (`assurance/records/own_incidents.py`).
 
+### An incident in three judgments
+
+- `GET /api/assurance/deployments/<uuid>/incident-records/`: incidents already on record, findings and
+  incidents in our own products. `?finding=` or `?own_incident=` reads one. Each has a `record`, `actions`,
+  `times`, and `beside`, what the older lists say of it.
+- `POST` to the same: the next version of one `part` of one `subject`. `record` holds what happened, who did
+  it, what was reached and what was done, four dates and labelled figures. `verdicts` holds the model's, the
+  gate's, the effect's and the service's verdict on one `action`. `times` holds five instants of the response,
+  the highest rate allowed and what was queued. A correction names what it replaces (`supersedes`), says `why`,
+  and says every field again.
+- `GET .../incident-records/text/?finding=<uuid>`: one as a page of plain text.
+
+The rules and the sentences are Mythos-Core's, and the document it checked is kept whole
+(`assurance/records/incident_records.py`). What nobody said reads "not known". Who did it is never filled
+from what happened, and a name is taken only as a step of `attributions/` shows it; a person is not named here.
+What could still have happened meanwhile is an upper estimate, and no count.
+
+### What still uses a key, before it is turned off
+
+- `GET /api/assurance/deployments/<uuid>/dependents/`: each key and each name in the DNS (`?kind=key`,
+  `?kind=dns_name`): what uses it and since when, whether the recovery itself needs it, what replaces it, and
+  every word said of it. A key has four states, `new_one_made`, `both_work`, `old_one_refused` and
+  `old_one_gone`. A name has three layers, `record`, `resolver` and `certificate`.
+- `POST` to the same: one person's word on one `part`; `what_it_is`, `opened`, opens one.
+- `GET .../dependents/<uuid>/text/`: one as a page of plain text.
+
+`revoked` reads "yes" only where somebody tried the old key after it was turned off and was refused, and "not
+known" again when a use is seen after that. A text that looks like a key's value is refused and not said back;
+the check can miss one. It is a list and no gate: nothing here turns a key off, and no revoke waits for it
+(`assurance/records/dependents.py`).
+
+### The exact objects of a repair, what an update closed, and work done by hand
+
+- `GET` and `POST /api/assurance/deployments/<uuid>/repair-objects/`: the objects of one repair, each with
+  `path`, `digest_before`, `digest_after`, `owner`, `made_by` and `made_at`, joined with the decision, the yes,
+  the state before, the response, the state after and the retest. Each is "not known" where no record holds it.
+- `GET .../advisory-updates/`: for each part whose version changed between the two newest lists of a place,
+  which advisories that closed, which stay open, and which are not known.
+- `GET` and `POST .../outages/`: how much work a customer got done while a system of theirs was out, from
+  their order records, per hour and beside a usual day. It is never turned into money.
+- Every finding carries `standards`: where its type falls in OWASP's Top 10 for Agentic Applications and in
+  NIST's draft Cyber AI Profile, with the edition, or "not mapped" (`assurance/standards.py`).
+
 ### Who was behind it, and what is handed over
 
 - `GET .../attributions/` (`?finding=` or `?own_incident=`): five steps, `address`, `account`, `tool`,

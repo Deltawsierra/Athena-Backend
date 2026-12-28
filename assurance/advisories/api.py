@@ -14,6 +14,10 @@ and nothing else.
 - ``POST deployments/<uuid>/fix-promises/<promise uuid>/looks/``: record what a person saw
   when they looked (201).
 
+- ``GET deployments/<uuid>/advisory-updates/``: for each part whose version changed between the two
+  newest lists of a place, which advisories that closed and which stay open
+  (:func:`assurance.advisories.updates.updates`).
+
 They read what is on record and work no advisory out (:mod:`assurance.advisories.watch`). A
 deployment the caller cannot see is 404 whether or not it exists, and so is a promise of
 another deployment. Every role reads; only an admin writes. A body is strict JSON, and every
@@ -34,11 +38,17 @@ from assurance.records.api import PAGE_SIZE, RecordsView
 from . import watch
 from .ai_stack import stack
 from .models import FixPromise
+from .updates import updates
 
 
 class AiStackView(RecordsView):
     def get(self, request, uuid):
         return Response(stack(self.deployment(uuid), now=timezone.now()))
+
+
+class AdvisoryUpdatesView(RecordsView):
+    def get(self, request, uuid):
+        return Response(updates(self.deployment(uuid), now=timezone.now()))
 
 
 class FixPromisesView(RecordsView):
@@ -78,6 +88,7 @@ class PromiseLooksView(RecordsView):
 
 urlpatterns = [
     path("deployments/<uuid:uuid>/ai-stack/", AiStackView.as_view(), name="deployment-ai-stack"),
+    path("deployments/<uuid:uuid>/advisory-updates/", AdvisoryUpdatesView.as_view(), name="deployment-advisory-updates"),
     path("deployments/<uuid:uuid>/fix-promises/", FixPromisesView.as_view(), name="deployment-fix-promises"),
     path(
         "deployments/<uuid:uuid>/fix-promises/<uuid:promise>/looks/",

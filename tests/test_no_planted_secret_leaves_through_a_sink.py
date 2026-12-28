@@ -1898,6 +1898,28 @@ class World:
             docs, "api.answers", admin, "post", f"{base}connections/looks/", "deployment-connection-looks", format="json",
             data={"kind": "route", "name": f"modem {seen}", "says": "could_not_look", "how": f"locked, {seen}"},
         ).status_code
+        # The incident in three judgments, what uses a key, the objects of a repair, and an outage.
+        signals["incident_record"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}incident-records/", "deployment-incident-records", format="json",
+            data={**about, "part": "times", "document": {"already_queued": {"count": 1, "source": f"seen {seen}"}}},
+        ).status_code
+        signals["dependents"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}dependents/", "deployment-dependents", format="json",
+            data={"part": "what_it_is", "says": "opened", "document": {
+                "kind": "key", "name": f"reports key {seen}", "used_at": "a supplier", "made_at": None, "made_from": None}},
+        ).status_code
+        signals["repair_objects"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}repair-objects/", "deployment-repair-objects", format="json",
+            data={"finding": incident, "objects": [{
+                "path": f"agent/{seen}", "digest_before": None, "digest_after": None, "owner": None, "made_by": None, "made_at": None}]},
+        ).status_code
+        hour = [(timezone.now() - timedelta(hours=back)).isoformat() for back in (2, 1)]
+        signals["outage"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}outages/", "deployment-outages", format="json",
+            data={"document": {"system": f"orders {seen}", "began_at": None, "ended_at": None, "source": "the order book", "counts": [{
+                "id": "a", "process": "orders", "unit": "order", "method": "paper", "done": 3, "from": hour[0], "to": hour[1],
+                "basis": "observed"}]}},
+        ).status_code
         signals["gateway_route"] = self.call(
             docs, "api.answers", admin, "post", "/api/audit/gateway/routes/", "gateway-routes", format="json",
             data={"route": "detection:cve-email", "method": "POST", "choice": "go_on", "why": f"seen {seen}"},
@@ -2773,6 +2795,13 @@ ROUTES.update(
         "deployment-handover-text": _READ,
         "deployment-connections": _READ,
         "deployment-connection-looks": _READ,
+        "deployment-incident-records": _READ,
+        "deployment-incident-record-text": _READ,
+        "deployment-dependents": _READ,
+        "deployment-dependents-text": _READ,
+        "deployment-repair-objects": _READ,
+        "deployment-outages": _READ,
+        "deployment-advisory-updates": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2930,6 +2959,14 @@ def _readable_urls(world):
                     for row in HandoffPackage.objects.select_related("deployment")
                 ]
                 options = [{**o, **more} for o in options for of, more in found if of == str(o["uuid"])]
+            if name == "deployment-dependents-text":
+                from assurance.records.models import DependentsEntry
+
+                options = [
+                    {**o, "subject": row.subject_ref}
+                    for o in options
+                    for row in DependentsEntry.objects.filter(deployment__uuid=o["uuid"], part="what_it_is").order_by("pk")[:2]
+                ]
             if name == "deployment-outside-report":
                 from assurance.records.models import OutsideReport
 
@@ -3465,7 +3502,8 @@ def test_every_path_ran(observed):
     assert (s["records"]["repair_plan"], s["records"]["repair_plan_act"]) == (201, 201), s["records"]
     assert {s["records"][name] for name in (
         "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
-        "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route")} == {201}, s["records"]
+        "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route",
+        "incident_record", "dependents", "repair_objects", "outage")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

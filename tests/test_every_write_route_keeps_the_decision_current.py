@@ -844,6 +844,15 @@ def _of_our_own_or_who_did_it(what):
         "yes": ("attributions/yes/", {"subject": subject, "to": "name_a_person", "why": "It was asked for.", "until": until}),
         "package": ("handoffs/", {"subject": subject, "to": "police", "to_name": "a desk", "holds": ["incident"], "left_out": {}}),
         "list": ("connections/", modem),
+        "record": ("incident-records/", {"subject": subject, "part": "record", "document": {}}),
+        "key": ("dependents/", {"part": "what_it_is", "says": "opened", "document": {
+            "kind": "key", "name": "reports key", "used_at": "a supplier", "made_at": None, "made_from": None}}),
+        "objects": ("repair-objects/", {"finding": str(finding.uuid), "objects": [{
+            "path": "agent/refund.py", "digest_before": None, "digest_after": None, "owner": None, "made_by": None, "made_at": None}]}),
+        "outage": ("outages/", {"document": {
+            "system": "orders", "began_at": None, "ended_at": None, "source": "the order book", "counts": [{
+                "id": "a", "process": "orders", "unit": "order", "method": "paper", "done": 3, "basis": "observed",
+                "from": (timezone.now() - timedelta(hours=2)).isoformat(), "to": (timezone.now() - timedelta(hours=1)).isoformat()}]}}),
         "look": ("connections/looks/", {"kind": "route", "name": "a modem", "says": "could_not_look", "how": "It is locked."}),
     }[what]
 
@@ -2123,6 +2132,22 @@ CANNOT_MOVE = {
     ("ConnectionLooksView", "post", "post"): (
         "records a look at one connection in its own append-only table; the coverage page reads it and the decision does not",
         lambda: _of_our_own_or_who_did_it("look"),
+    ),
+    ("IncidentRecordsView", "post", "post"): (
+        "records one part of an incident in three judgments in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("record"),
+    ),
+    ("DependentsView", "post", "post"): (
+        "records a person's word on what uses a key in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("key"),
+    ),
+    ("RepairObjectsView", "post", "post"): (
+        "records the exact objects of a repair in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("objects"),
+    ),
+    ("OutagesView", "post", "post"): (
+        "records the work done while a customer's system was out in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("outage"),
     ),
     ("OutsideReportView", "post", "post"): (
         "records which test of ours has something to say of one line of an outside report, in its own append-only "

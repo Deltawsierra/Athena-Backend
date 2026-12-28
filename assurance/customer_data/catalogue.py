@@ -76,11 +76,11 @@ CATALOGUE: tuple[Kind, ...] = (
     *_of_a_system(
         "AboutDeployment AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AttributionEntry AttributionYes AuthorityChain "
         "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord CompanyConfirmation CompanyTotal ConnectionList ConnectionLook ConnectorBinding CopyTable CorrelationGroup CostsTogether "
-        "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
+        "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DependentsEntry DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
-        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence GuidedAnswer GuidedConfirmation GuidedRound HandoffPackage IdentityEvidence LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime MoneyPlaceDecision "
-        "OtherNames OutsideReport OwnIncidentEntry OwnedList PairedRun PartVersion PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding PriceStated RecoveryAct RecoveryEntry RemediationOption RepairList RepairPlan RepairTry ResultFooting RetestOwner RetestRequirement ScenarioBuild ScenarioOccurrence "
+        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence GuidedAnswer GuidedConfirmation GuidedRound HandoffPackage IdentityEvidence IncidentRecordEntry LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime MoneyPlaceDecision "
+        "OtherNames OutageCounts OutsideReport OwnIncidentEntry OwnedList PairedRun PartVersion PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding PriceStated RecoveryAct RecoveryEntry RemediationOption RepairList RepairObjects RepairPlan RepairTry ResultFooting RetestOwner RetestRequirement ScenarioBuild ScenarioOccurrence "
         "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown ValueFromTest WorkflowChainOutcome",
         "deployment",
     ),

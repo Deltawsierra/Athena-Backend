@@ -14,6 +14,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
 
+from . import standards
 from .change import CHANGE_LABELS, age_days, change_status, is_stale
 from .claim_confidence import confidence_basis as claim_confidence_basis
 from .composition import EVIDENCE_LABELS, EVIDENCE_OBSERVED_EFFECT, evidence_kind
@@ -202,6 +203,8 @@ class FindingSerializer(serializers.ModelSerializer):
     # fix's attack retest failed AND its legitimate-work control succeeded, on every
     # property. Read-only and additive: no field above changes for it.
     repair = serializers.SerializerMethodField()
+    #: Where a finding of this type falls in two published lists, or "not mapped" (assurance.standards).
+    standards = serializers.SerializerMethodField()
     # Whether the newest catalogue of exploited holes names this finding's CVE number
     # (assurance.economics.outside_evidence): the word to show and the numbers, or null. The
     # catalogue's own word, as the reading desk read it; it changes no field above, and null
@@ -230,6 +233,9 @@ class FindingSerializer(serializers.ModelSerializer):
 
     def get_repair(self, obj) -> dict:
         return repair_of(obj)
+
+    def get_standards(self, obj) -> dict:
+        return standards.of_type(obj.finding_type)
 
     class Meta:
         model = Finding
@@ -262,6 +268,7 @@ class FindingSerializer(serializers.ModelSerializer):
             "closure",
             "retest_checks",
             "repair",
+            "standards",
             "exploited",
             "evidence_class",
             "evidence",

@@ -11,6 +11,7 @@
 - :mod:`.secrets_found`: which secrets a handed-in file holds, by kind and place, as Achilles
   wrote it. :mod:`.ai_products`: which components are part of an AI stack.
   :mod:`.ai_stack`: the two together, for its route (:mod:`.api`).
+- :mod:`.updates`: which advisories a newer version closed and which it left open.
 - :mod:`.watch`: promised fixes, and how each stands on a day, for its two routes and
   ``list_due_promises``.
 
