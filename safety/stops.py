@@ -784,6 +784,15 @@ NOT_STOPS = {
     "deployment-economics-exploited-holes": _get(),
     "deployment-economics-provider-outages": _get(),
     "deployment-economics-scenario-exploited-holes": _get(),
+    # What falls together when one provider falls (assurance.economics.provider_concentration_api,
+    # spec section 46). One read; it writes nothing and draws nothing.
+    "deployment-economics-provider-concentration": _get(),
+    # What an insurance policy says of AI (assurance.economics.insurance_check_api, spec section 47).
+    "deployment-economics-insurance-check": {
+        "GET": _READ,
+        "POST": "records the wording of a policy that a person typed in, with its place and its renewal: an economics "
+        "record, append-only; it changes no figure, and starts and stops nothing",
+    },
     # The data-health route (assurance.economics.health_api, step 10): feed sources'
     # freshness read. Economics records only, and it writes nothing.
     "deployment-economics-data-health": _get(),

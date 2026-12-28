@@ -58,6 +58,7 @@ from . import row_mac as _row_mac
 from .engine import cost_index, figure_normalization, formulas, fx, governance, insurance_terms, money, parameters
 from .engine import pack_inputs as pack_schemas
 from .engine import parameter_set as pset
+from .engine import insurance_check as engine_insurance_check
 from .engine import stated as engine_stated
 from .engine import loss as engine_loss
 from .engine.provenance import LicenseClass, SourceType, TrustTier
@@ -5389,3 +5390,34 @@ class PeriodConfirmation(_Marked):
 
     def __str__(self) -> str:
         return f"period confirmation {self.uuid}"
+
+
+class PolicyWording(_Marked):
+    """What ONE person typed in of ONE policy: the passages that speak of AI, each with its
+    place and what that person reads it to say, and the day the policy renews
+    (:mod:`.engine.insurance_check`). It keeps the digest of the policy's stated terms as they
+    were that day, so that a later change shows. It is never changed: a newer entry for the
+    same policy takes its place. It moves no figure, and no stop, claim or release reads it."""
+
+    said = models.JSONField()
+    terms_digest = models.CharField(max_length=71, editable=False)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "terms": self.terms_digest, "author": self.author_username}
+
+    def check_new(self) -> None:
+        from .insurance_check import terms_digest_now
+
+        self.said = _read_stated(engine_insurance_check.wording, self.said)
+        self.terms_digest = terms_digest_now(self.deployment_id, self.said["parameter_set"], self.said["policy"])
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"policy wording {self.uuid}"

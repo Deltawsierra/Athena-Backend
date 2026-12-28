@@ -193,6 +193,8 @@ ROUTES = {
     "deployment-economics-exploited-holes": {"GET": _R},
     "deployment-economics-provider-outages": {"GET": _R},
     "deployment-economics-scenario-exploited-holes": {"GET": _R},
+    "deployment-economics-provider-concentration": {"GET": _R},
+    "deployment-economics-insurance-check": {"GET": _R, "POST": _E},
     "deployment-economics-data-health": {"GET": _R},
     "deployment-economics-suggestions": {"GET": _R},
     "deployment-economics-scenario-precedents": {"GET": _R},

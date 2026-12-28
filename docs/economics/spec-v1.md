@@ -10054,3 +10054,83 @@ stop, and no stop reads what they write.
 | `unexpected` | something unexpected happened while this source was read; the program's log names its kind |
 | `source_unknown` | the list holds no source of that key |
 | `field_malformed` | the request does not say what this route takes |
+
+## 46. What falls together when one provider falls
+
+`GET deployments/<uuid>/economics/provider-concentration/?provider=&hours=&a_year=&source=`
+(`assurance/economics/provider_concentration.py`, `engine/concentration.py`). For each provider
+the records of ONE customer name, an asset's own or the one a declared component names:
+
+- the systems on it, the current scenario versions that price its outage, and the controls
+  recorded at the same provider, which stop working in the same hour;
+- whether a second provider of the same kind is recorded. No record of this product holds a
+  change-over that was carried out, so whether one was ever tried reads `not_known`;
+- one outage of N hours. Each loss is the scenario's own, computed again from its stored
+  figures with the length of the outage read as N (`engine.concentration.HOURS_OF`). The rule
+  for shared events of section 33 says which of them are one loss; it is counted once, at the
+  largest. All others are added, as they fall in the same event.
+
+`hours` and `a_year` are the customer's, and `source` says where they are from. Without them
+the provider's recorded outages are read (their middle length; how many a year lasted at least
+as long). Without either no figure is given.
+
+**The year.** The outages of a year are a Poisson count. Together, a year costs the count
+times the sum; apart, each loss has a count of its own at the same rate. The average year is
+the same. A bad year is the average of the worst five years of a hundred, computed exactly on
+a grid of money and not drawn. Each loss stands at its base figure.
+
+**Whose systems.** Those of the same owner, out of the ones the caller may read. An owner who
+is a member of staff may hold systems of several customers: then only those under the same
+permission to test, and without one the system is read alone. Nothing says that anybody else
+uses a provider.
+
+**Not known.** A system no record names a provider of, and a scenario that prices an outage and
+whose provider is not known, are listed. Every total reads "at least this much". Currencies are not
+added. A control nobody recorded is not listed. Two scenarios of one system that price the
+same outage and that no rule makes one are named under `perhaps_twice`.
+
+The route writes nothing, changes no figure, and no stop reads it.
+
+| Code | Meaning |
+| --- | --- |
+| `provider_not_declared` | no system of this customer that you can read names a provider of that name |
+| `concentration_over_limit` | more systems, or more scenarios that share one loss, than this view reads at once |
+| `field_malformed` | the query does not say what this route takes |
+
+## 47. What an insurance policy says about AI
+
+`GET deployments/<uuid>/economics/insurance-check/` (`assurance/economics/insurance_check.py`,
+`engine/insurance_check.py`). For each current scenario version, each policy its parameter set
+states (section 17.1) and each kind of cost it holds, one answer: `covered`, `excluded`,
+`unclear`, or `not_named` where the stated terms do not list the kind.
+
+`POST` records what one person typed in of one policy (`PolicyWording`, append-only, migration
+`assurance` 0120): `parameter_set`, `policy`, `passages` (each with its `place` in the policy,
+its `words`, the `kinds` of cost and what the person reads it to say, `says`), and `renews_on`.
+A newer entry takes the place of the one before. The program reads no policy and interprets no
+wording. A set that states one deductible and one limit has one policy, `stated-terms`.
+
+No passage is `unclear`: silence is not cover. So are passages that say different things, and
+one that contradicts the stated terms. An answer of `covered` always reads "by the wording you
+entered; ask before you rely on it".
+
+**The money** of an unclear point is from the latest run on record, never from a new one: the
+two sides the run settled, where it held the unclear exclusion; else what stayed with the
+customer, and the same with what this policy and any above it paid added, `at most` where only
+part of its costs is unclear. The most expensive point stands first, within its currency.
+
+**The questions** for the broker or the insurer are the unclear points, one each, with the
+scenario, the money and the kinds of records of this deployment that may help (tests, stops,
+approvals), named only where there are some.
+
+**When to look again** is the policy's renewal. An entry keeps the digest of the terms as they
+were: where the newest version states others, `terms_changed_since_the_check` is true.
+
+No figure changes, and no stop reads what is recorded here.
+
+| Code | Meaning |
+| --- | --- |
+| `policy_not_stated` | the newest version of this parameter set states no policy of that name |
+| `wording_not_verified` | the stored entry no longer gives its own digest or its key's mark, so it is not read |
+| `stated_malformed` | the document is not in the form this route reads |
+| `stated_text_is_an_address` | a text holds what looks like an e-mail address: no personal data is kept here |
