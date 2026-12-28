@@ -1135,9 +1135,7 @@ version, as `observations_version` (section 6.1).
 The lead's decision for step 12 (13 Oct 2026; the owner's specification, section 27:
 "engine should surface conflict, not silently select favorable data"), with the
 refinements of the same day: the primary is the policy's, the record carries the
-disagreement, and a fallback past the primary is never silent. The Minotaur answer key
-that measures it is Minotaur-Engine #79 (`athena-economics-data`), whose field names
-the record uses.
+disagreement, and a fallback past the primary is never silent.
 
 **The primary.** A conversion's PRIMARY is the first provider in the policy's
 `providers` that has a usable rate for the day (section 12.2's order, unchanged). It is
@@ -1206,7 +1204,7 @@ they disagree, none is chosen between them and the step is unavailable,
 `index_primary_unset`. An index value now names its provider (`provider`, from its
 source version).
 
-**Worked, Minotaur-Engine #79's cases.** EUR 400,000 on 30 September 2026, in USD that
+**Worked.** EUR 400,000 on 30 September 2026, in USD that
 day, the ECB quoting EUR/USD 1.1230 and H.10 1.1310, both usable:
 
 | Policy's providers | Used | Figure | Conflict | Downgrades |
@@ -1248,8 +1246,7 @@ with the data-health route (section 29.7) in its guard. It answers ONE amount, r
 its event date, normalized for a run of the deployment as of its valuation date: the
 record `normalization_service.normalize_for` makes (section 12.8) over the source versions
 a run of that deployment may use on that date, platform-wide and its own, never another
-deployment's. It is how a reader -- the Minotaur answer key `athena-economics-data`
-(Minotaur-Engine #79) among them -- asks the engine for a normalization without a run.
+deployment's. It is how a reader asks the engine for a normalization without a run.
 
 **The query** is read strictly, as the read routes the dashboard needs read theirs
 (section 30): only the keys named, each once (`field_unrecognised`, `field_malformed`),
@@ -7251,8 +7248,7 @@ deployment the caller cannot see is 404, and only an admin or an analyst writes)
 | `POST deployments/<uuid>/economics/overrides/<override uuid>/approve/`, no body or `{}` | `deployment-economics-override-approve` | one approval: 200. 403 `requester_approves_own_override`, `approver_already_approved`, `author_approves_own_change`, `approver_role_not_independent`; 409 `override_revoked`, `override_expired` |
 | `POST deployments/<uuid>/economics/overrides/<override uuid>/revoke/`, any body: none, `{}`, `{"reason": "..."}`, `{"note": "..."}`, JSON or a form | `deployment-economics-override-revoke` | a revocation, a STOP whatever its body (section 35.7): 200 with the override (`in_force: false`) and the revocation. No body is refused; only a viewer (403) and an override the caller cannot see on that deployment (404) are |
 
-A drive that asks for receipts (Minotaur's `athena-economics` and
-`athena-economics-data`) therefore holds a SECOND admin or analyst account (the
+A program that asks for receipts from outside therefore holds a SECOND admin or analyst account (the
 reviewer) that: authored no version of the scenario; recorded none of the
 parameter-set versions it is built on (the AUTHOR account records them, and builds);
 held its role before the version was recorded; and was not promoted by the author,

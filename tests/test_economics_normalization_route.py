@@ -10,7 +10,7 @@ step 6's conventions: tenant-scoped, its query read strictly, answered ``no-stor
 canonical bytes, the same bytes fired twice and nothing written, no stop, and a Stop
 answered while it is held open mid-read.
 
-Every figure is SYNTHETIC / ILLUSTRATIVE: Minotaur-Engine #79's cases 18 to 20.
+Every figure is SYNTHETIC / ILLUSTRATIVE: the worked example of section 12.8.
 """
 
 from __future__ import annotations
@@ -51,7 +51,7 @@ REPO = Path(__file__).resolve().parent.parent
 SPEC = REPO / "docs" / "economics" / "spec-v1.md"
 README = REPO / "README.md"
 
-#: Minotaur-Engine #79's disagreement cases: EUR 400,000 on 30 September 2026, in USD that
+#: The worked example of section 12.8: EUR 400,000 on 30 September 2026, in USD that
 #: day, indexed by the test CPI.
 QUERY = {
     "amount": "400000",
@@ -118,8 +118,8 @@ def _record(answer) -> dict:
         ("1.1310", "FRB-H10,ECB", "452400.00 USD", (H10, "1.131", ECB, "1.123", H10_PRIMARY)),
     ],
 )
-def test_the_keys_disagreement_cases_through_the_route(staging, people, h10_value, providers, display, conflict):
-    """Minotaur-Engine #79's cases 18 to 20 over HTTP: the primary is the policy's, the
+def test_the_worked_example_through_the_route(staging, people, h10_value, providers, display, conflict):
+    """The worked example over HTTP: the primary is the policy's, the
     conflict is listed with both sources, and the record is the service's own, byte for
     byte."""
     _posted(h10_value)
@@ -154,18 +154,18 @@ def test_a_primary_the_gate_refuses_is_named_as_a_fallback(people):
 def test_a_normalization_the_books_cannot_make_is_answered_unavailable(staging, people):
     """No source quotes EUR/USD on 30 September: the normalization is unavailable,
     naming its reason, and that record is the answer (200), never a number."""
-    _register("minotaur-test-fx-and-index", "MINOTAUR-TEST-REF", points=[("2026-09", "325.500", "2026-09-30")])
+    _register("made-up-fx-and-index", "MADE-UP-REF", points=[("2026-09", "325.500", "2026-09-30")])
     record = _record(_get(_client(people["owner"]), staging, providers="ECB"))
     assert record["status"] == "unavailable" and record["value"] is None and record["display"] is None
     assert record["unavailable"]["reason"] == "rate_missing"
 
 
 def test_the_rest_of_the_policy_is_read_from_the_query(staging, people):
-    """Minotaur-Engine #79's weekend cases: an event on Saturday 26 September under the
+    """A weekend: an event on Saturday 26 September under the
     default rule takes Friday's rate; with the rule off and a missing rate unavailable,
     it is refused ``rate_missing``."""
     _register(ECB, "ECB", fx_rates=[("EUR", "USD", "2026-09-25", "1.1150"), ("EUR", "USD", "2026-09-30", "1.1230")])
-    _register("minotaur-test-fx-and-index", "MINOTAUR-TEST-REF", points=[("2026-09", "325.500", "2026-09-30")])
+    _register("made-up-fx-and-index", "MADE-UP-REF", points=[("2026-09", "325.500", "2026-09-30")])
     owner = _client(people["owner"])
     saturday = {"amount": "500000", "event_date": "2026-09-26", "providers": "ECB"}
     taken = _record(_get(owner, staging, **saturday))
