@@ -33,6 +33,7 @@ from accounts.permissions import IsAdmin, IsAdminOrAnalyst
 from ..api import StrictJSONParser, _table_unavailable
 from ..engine import currency as _currency
 from .api import _answer, _asked
+from .held import busy
 
 #: The refusals that rest on what is recorded and not on what was sent: 409.
 CONFLICTS = frozenset({
@@ -57,12 +58,10 @@ def _served(make, status: int = 200):
         return _answer({"code": refused.code, "detail": str(refused)}, status=403)
     except _currency.CurrencyTableInvalid:
         return _table_unavailable()
-    except OperationalError:
+    except OperationalError as error:
         if status == 200:
             raise
-        response = _answer({"code": "busy", "detail": "the database was busy: nothing was recorded"}, status=503)
-        response["Retry-After"] = "2"
-        return response
+        return busy(error)
 
 
 class IncidentsView(APIView):
@@ -106,36 +105,50 @@ class _Write(APIView):
 
     permission_classes = [IsAdmin]
     parser_classes = [StrictJSONParser]
-    #: The function of :mod:`.incidents` that does it.
-    does = ""
+    @staticmethod
+    def does(incidents):
+        """The function of :mod:`.incidents` that does it."""
+        raise NotImplementedError
 
     def post(self, request, **named):
         return _served(
-            lambda incidents: getattr(incidents, self.does)(request.user, *named.values(), request.data), status=201)
+            lambda incidents: self.does(incidents)(request.user, *named.values(), request.data), status=201)
 
 
 class IncidentDraftsView(_Write):
-    does = "draft"
+    @staticmethod
+    def does(incidents):
+        return incidents.draft
 
 
 class IncidentAcceptView(_Write):
-    does = "accept"
+    @staticmethod
+    def does(incidents):
+        return incidents.accept
 
 
 class IncidentReportsView(_Write):
-    does = "add_report"
+    @staticmethod
+    def does(incidents):
+        return incidents.add_report
 
 
 class IncidentLossesView(_Write):
-    does = "add_loss"
+    @staticmethod
+    def does(incidents):
+        return incidents.add_loss
 
 
 class IncidentFactsView(_Write):
-    does = "set_facts"
+    @staticmethod
+    def does(incidents):
+        return incidents.set_facts
 
 
 class IncidentJoinView(_Write):
-    does = "join"
+    @staticmethod
+    def does(incidents):
+        return incidents.join
 
 
 _ROOT = "economics/incidents"

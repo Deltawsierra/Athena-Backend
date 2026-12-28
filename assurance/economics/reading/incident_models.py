@@ -50,7 +50,8 @@ class _MarkedRow(ReadingRow):
         abstract = True
 
     def content(self) -> dict:
-        return {name: getattr(self, name) for name in (*self.SAYS, "recorded_by_ref")}
+        columns = {column.attname: column for column in self._meta.concrete_fields}
+        return {name: columns[name].value_from_object(self) for name in (*self.SAYS, "recorded_by_ref")}
 
     def mac_fields(self) -> tuple:
         return (self.uuid, self.recorded_at.isoformat(), self.content_digest)

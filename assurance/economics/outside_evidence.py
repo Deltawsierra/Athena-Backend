@@ -361,7 +361,7 @@ def _of_provider(name: str, since: date | None, service: str | None, event: str)
         "provider_outage.rate", Unit.COUNT, {"id": "gamma", "version": 1, "params": {"shape": str(len(merged) + 1), "scale": scale}},
         (len(merged) + 1) * Fraction(fe.DAYS_A_YEAR) / span, SourceType.EXPERT_ESTIMATE, reference, on, {})
     stated = {"source_type": PROPOSED_AS, "evidence_ref": reference, "effective_date": on.isoformat()}
-    a_year = {point: decimal_text(getattr(rate, point)) for point in ("low", "base", "high")}
+    a_year = {"low": decimal_text(rate.low), "base": decimal_text(rate.base), "high": decimal_text(rate.high)}
     draws = {"id": "negative_binomial", "version": 1, "params": {
         "size": str(len(merged) + 1), "probability": decimal_text(fe._rounded(span / (span + fe.DAYS_A_YEAR)))}}
     middle = lengths[len(lengths) // 2] if lengths else None

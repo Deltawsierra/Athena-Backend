@@ -25,6 +25,7 @@ from accounts.permissions import IsAdmin, IsAdminOrAnalyst
 
 from ..api import StrictJSONParser
 from .api import _answer, _asked
+from .held import busy
 
 #: The refusals that rest on what is recorded and not on what was sent: 409.
 CONFLICTS = frozenset({
@@ -44,12 +45,10 @@ def _served(make, status: int = 200):
         return _answer({"code": refused.code, "detail": str(refused)}, status=code)
     except EconomicsRefused as refused:
         return _answer({"code": refused.code, "detail": str(refused)}, status=403)
-    except OperationalError:
+    except OperationalError as error:
         if status == 200:
             raise
-        response = _answer({"code": "busy", "detail": "the database was busy: nothing was recorded"}, status=503)
-        response["Retry-After"] = "2"
-        return response
+        return busy(error)
 
 
 class WatchesView(APIView):

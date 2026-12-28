@@ -318,11 +318,17 @@ class _Answer:
         import numpy as np
 
         self.still, drawn = [], []
+        #: By option, the most it can cost where a part of its cost has no spread to draw from.
+        self.at_most: dict[int, float] = {}
         for i, held in enumerate(self.options):
             option = held[0][1]
             costs, still = self.rd.drawn_costs({"once": option.implementation_cost, "yearly": option.recurring_cost},
                                                self.entries[i]["key"], self.seed)
             self.still += [f"{self.entries[i]['key']}: {name}" for name in still]
+            if still:
+                once, yearly = (float(self.rd.ss._amount(cost.at(self.rd.ss.Point.HIGH))) for cost in
+                                (option.implementation_cost, option.recurring_cost))
+                self.at_most[i] = once + self.years * yearly
             drawn.append(np.broadcast_to(np.asarray(costs["once"]) + self.years * np.asarray(costs["yearly"]),
                                          (self.rd.WORLDS,)))
         self.drawn = np.array(drawn)
@@ -332,8 +338,13 @@ class _Answer:
     def world_cost(self, mask: int, at: int) -> float:
         return float(sum(self.drawn[i][at] for i in er.bits(mask)))
 
-    def over_budget(self, mask: int) -> str:
+    def over_budget(self, mask: int) -> str | None:
+        """The chance that the set costs more than the sum, or ``None``: a cost held at its base was
+        not drawn, so where its stated high end could pass the sum the chance is not known."""
         most = float(self.budget.amount) * (1 + er.SAME)
+        if any(i in self.at_most for i in er.bits(mask)) and sum(
+                self.at_most.get(i, float(self.drawn[i].max())) for i in er.bits(mask)) > most:
+            return None
         return self._share(sum(self.world_cost(mask, w) > most for w in range(self.worlds)))
 
     def _share(self, count: int) -> str:

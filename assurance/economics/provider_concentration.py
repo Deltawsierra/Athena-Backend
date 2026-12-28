@@ -102,7 +102,7 @@ def systems_of_the_customer(deployment: Deployment, visible) -> tuple[list[Deplo
     mine = visible.filter(owner=owner) if owner is not None else visible.none()
     if owner is None:
         rows, by = [deployment], "this system has no owner on record, so it is read alone"
-    elif not any(getattr(owner, role, False) for role in ("is_superuser", "is_admin", "is_analyst")):
+    elif not (owner.is_superuser or owner.is_admin or owner.is_analyst):
         rows, by = list(mine.order_by("id")[: MAX_SYSTEMS + 1]), "every system of the same owner"
     elif deployment.engagement_id is None:
         rows, by = [deployment], (

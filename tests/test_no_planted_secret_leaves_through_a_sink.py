@@ -1906,6 +1906,60 @@ class World:
             data={"budget": {"amount": "1000", "currency": "USD"}, "years": 1, "seed": 7}, format="json",
         )
         signals["repairs_best"] = best.status_code
+        # What changed, the board's page and the filled forms (spec, section 50): two versions of one
+        # scenario of a third system, each run, the second approved, and one real incident confirmed by a
+        # second person. The titles of the scenario and of its finding and what was typed of the incident
+        # carry canaries, and each read is made as JSON and as a page.
+        from django.contrib.auth import get_user_model
+
+        User = get_user_model()
+
+        colleague = User.objects.create_user(username="canary-colleague", password=None, role=User.Roles.ANALYST)
+        third = Deployment.objects.create(name="canary-third", owner=self.admin)
+        typed = f"scenario {CANARY['request.body']}"
+        first = stored_scenario(third, self.admin, set_key="canary_before", title=typed)
+        simulation_service.simulate_scenario(first, seed=7, draws=10_000)
+        second = stored_scenario(
+            third, self.admin, set_key="canary_after", title=typed, supersedes=first,
+            finding_title=f"hole {CANARY['tenant.evidence']}", event_key="ev-next",
+        )
+        simulation_service.simulate_scenario(second, seed=7, draws=10_000)
+        approve_for_receipt(second)
+        economics = f"/api/assurance/deployments/{third.uuid}/economics/"
+        lost = self.call(
+            docs, "api.answers", admin, "post", economics + "losses/", "deployment-economics-losses",
+            data={"kind": "incident_response", "what": f"incident {CANARY['request.body']}",
+                  "happened_on": "2025-03-04", "state": "final", "recovered": "none", "costs": [{
+                      "for": "outside help", "currency": "USD", "exact": "1000",
+                      "source": {"kind": "invoice", "said": "invoice 17"}}]}, format="json",
+        )
+        signals["loss_confirmed"] = self.call(
+            docs, "api.answers", self.client(colleague), "post",
+            economics + f"losses/{lost.json().get('uuid', uuid.uuid4())}/confirm/",
+            "deployment-economics-loss-confirm", data={}, format="json",
+        ).status_code
+        ready, served = [], ""
+        for route, url in (
+            ("deployment-economics-scenario-changes", f"scenarios/{second.uuid}/changes/?"),
+            ("deployment-economics-report-board", "reports/board/?"),
+            ("deployment-economics-report-ready", "reports/eu-ict-costs/?year=2025&"),
+            ("deployment-economics-report-ready", "reports/us-materiality/?"),
+            ("deployment-economics-report-ready", "reports/insurer/?"),
+        ):
+            for output in ("json", "html"):
+                answer = self.call(
+                    docs, "api.answers", admin, "get", economics + f"{url}output={output}", route,
+                )
+                ready.append(answer.status_code)
+                served += answer.content.decode("utf-8", "replace")
+        signals["ready_reports"] = ready
+        # What a person typed in is what these pages are made of, so it is in them, as in the scenario's
+        # own reads; no credential is (the matrix below).
+        signals["ready_reports_typed"] = [
+            f"scenario {CANARY['request.body']}" in served,
+            f"hole {CANARY['tenant.evidence']}" in served,
+            f"incident {CANARY['request.body']}" in served,
+        ]
         self.command(docs, "check_financial_assurance", "--deployment", str(self.deployment.uuid))
         self.command(docs, "bind_economics_rows", "--dry-run")
         # The sweep of held decisions. Every path here runs inside one transaction (the
@@ -2272,6 +2326,13 @@ ROUTES.update(
         "deployment-economics-repairs": _DOCS + "reads the lists of repair options, or records one; answers what its "
         "author typed in",
         "deployment-economics-repairs-best": _READ,
+        # What changed between two runs, and the ready-made reports (spec, section 50).
+        "deployment-economics-scenario-changes": _DOCS + "compares two recorded runs; answers figures and the titles "
+        "of a scenario and its findings",
+        "deployment-economics-report-board": _DOCS + "the board's page from recorded runs; answers titles a person "
+        "typed in",
+        "deployment-economics-report-ready": _DOCS + "a form filled from the ledger; answers what a person typed in "
+        "of an incident",
         # The watches over insurance, fines and new duties (spec, section 49).
         "economics-watches": _DOCS + "reads the watches or records an entry; answers what an admin typed in",
         "economics-watch": _DOCS + "reads one entry of the watches",
@@ -3004,6 +3065,9 @@ def test_every_path_ran(observed):
     ], s["feeds"]
     assert s["feeds"]["bls_refused"] is True and s["feeds"]["no_key_refused"] is True, s["feeds"]
     assert s["feeds"]["provider_got_key"] is True and s["feeds"]["bls_posted"] is True, s["feeds"]
+    assert (s["records"]["loss_confirmed"], s["records"]["ready_reports"], s["records"]["ready_reports_typed"]) == (
+        201, [200] * 10, [True] * 3
+    ), s["records"]
     assert s["feeds"]["data_health"] == 200, s["feeds"]
     assert s["feeds"]["normalization"] == 200, s["feeds"]
     # urllib3's request-line record was searched: the channel is live, not vacuous.

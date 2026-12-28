@@ -122,7 +122,9 @@ def _parameter(scenario, name, unit, low, base=None, high=None, *, source="EXPER
 
 
 def stored(deployment, author, *, currency="USD", frequency=True, refused=False, unknown=False, policy=False,
-           set_key=SET_KEY, reverse_components=False, affected_source="EXPERT_ESTIMATE"):
+           set_key=SET_KEY, reverse_components=False, affected_source="EXPERT_ESTIMATE",
+           title="Cross-customer exposure", finding_title="tenant isolation", supersedes=None,
+           event_key="ev-exposure"):
     """A scenario version as rows (as step 8's tests make one): one event of two
     components, a notification (an expert-ranged population at a customer's unit
     cost) and a customer's regulatory range stating a gamma; a benchmark frequency
@@ -143,7 +145,7 @@ def stored(deployment, author, *, currency="USD", frequency=True, refused=False,
         variables["insurance_waiting_period_hours"] = _entry("hours", "0")
     pset = CustomerParameterSet.record(deployment, set_key, {"variables": variables}, author=author)
     scenario = FinancialScenario.objects.create(
-        deployment=deployment, title="Cross-customer exposure", author=author, system_fingerprint=FINGERPRINT
+        deployment=deployment, title=title, author=author, system_fingerprint=FINGERPRINT, supersedes=supersedes
     )
     affected = _parameter(scenario, "exposure.affected_customers", "count", "20000", "50000", "120000",
                           source=affected_source,
@@ -154,7 +156,7 @@ def stored(deployment, author, *, currency="USD", frequency=True, refused=False,
         _parameter(scenario, ss.FREQUENCY_PARAMETER, "count", "1", "2", "4", source="INDUSTRY_BENCHMARK",
                    distribution=POISSON)
     rows = {row.name: row for row in pset.parameter_rows()}
-    event = LossEvent.objects.create(scenario=scenario, event_key="ev-exposure", currency=currency,
+    event = LossEvent.objects.create(scenario=scenario, event_key=event_key, currency=currency,
                                      trigger="cross_customer_disclosure", business_process="customer_service")
     cited = {"affected": str(affected.uuid)}
     if not unknown:
@@ -171,7 +173,7 @@ def stored(deployment, author, *, currency="USD", frequency=True, refused=False,
     asset = Asset.objects.create(deployment=deployment, kind="agent", name="support-agent",
                                  identifier=f"agent://support-{uuid.uuid4().hex[:6]}")
     finding = Finding.objects.create(deployment=deployment, fingerprint=f"fp-{uuid.uuid4().hex[:8]}",
-                                     finding_type="tenant_isolation_missing", title="tenant isolation",
+                                     finding_type="tenant_isolation_missing", title=finding_title,
                                      severity="high")
     effect = CausalEffect.objects.create(
         scenario=scenario, loss_event=event, effect_key="exposure", origin="hypothetical",
