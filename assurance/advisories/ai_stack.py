@@ -49,7 +49,7 @@ def _newest(table: Any, deployment: Any) -> tuple[list[Any], bool]:
     return list(table.objects.filter(id__in=found[:MAX_PLACES]).order_by("-id")), len(found) > MAX_PLACES
 
 
-def _said(reading: AdvisoryReading | None, now: datetime) -> tuple[dict[int, dict[str, Any]], str | None]:
+def said_of(reading: AdvisoryReading | None, now: datetime) -> tuple[dict[int, dict[str, Any]], str | None]:
     """What a reading says of each component, by its place in the list, and why nothing is
     said of one that is not there."""
     if reading is None:
@@ -76,8 +76,28 @@ def _said(reading: AdvisoryReading | None, now: datetime) -> tuple[dict[int, dic
     return said, READING_OLD if old else None
 
 
+def _with_readings(lists: list[OwnedList]) -> list[tuple[OwnedList, AdvisoryReading | None]]:
+    """Each of ``lists`` with its own newest reading, or None."""
+    newest = (
+        AdvisoryReading.objects.filter(owned_list__in=lists)
+        .order_by()
+        .values("owned_list")
+        .annotate(newest=Max("id"))
+        .values_list("newest", flat=True)
+    )
+    readings = {row.owned_list_id: row for row in AdvisoryReading.objects.filter(id__in=list(newest))}
+    return [(held, readings.get(held.id)) for held in lists]
+
+
+def newest_with_readings(deployment: Any) -> tuple[list[tuple[OwnedList, AdvisoryReading | None]], bool]:
+    """The newest list of each place of ``deployment`` with its newest reading, and whether it
+    has more places than are read."""
+    lists, more = _newest(OwnedList, deployment)
+    return _with_readings(lists), more
+
+
 def _parts(held: OwnedList, reading: AdvisoryReading | None, now: datetime) -> list[dict[str, Any]]:
-    said, unsaid = _said(reading, now)
+    said, unsaid = said_of(reading, now)
     nothing = {"answer": NOT_LOOKED, "reason": unsaid, "advisories": []}
     parts = []
     for at, component in enumerate(held.components()):
@@ -104,17 +124,8 @@ def _parts(held: OwnedList, reading: AdvisoryReading | None, now: datetime) -> l
 def stack(deployment: Any, *, now: datetime) -> dict[str, Any]:
     """The deployment's AI stack as it stands on record at ``now``."""
     lists, more_lists = _newest(OwnedList, deployment)
-    newest = dict(
-        AdvisoryReading.objects.filter(owned_list__in=lists)
-        .order_by()
-        .values("owned_list")
-        .annotate(newest=Max("id"))
-        .values_list("owned_list", "newest")
-    )
-    readings = {row.owned_list_id: row for row in AdvisoryReading.objects.filter(id__in=newest.values())}
     parts, places = [], []
-    for held in lists:
-        reading = readings.get(held.id)
+    for held, reading in _with_readings(lists):
         found = _parts(held, reading, now)
         parts.extend(found)
         places.append(

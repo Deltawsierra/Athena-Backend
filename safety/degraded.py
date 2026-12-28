@@ -197,6 +197,8 @@ ROUTES = {
     "deployment-fixed-list-answers": {"GET": _R, "POST": _E},
     "deployment-measured-runs": {"GET": _R, "POST": _E},
     "deployment-ai-stack": {"GET": _R},
+    "deployment-fix-promises": {"GET": _R, "POST": _E},
+    "deployment-fix-promise-looks": {"GET": _R, "POST": _E},
     "claims-file-versions": {"POST": _E},
     "claims-file-version": {"GET": _R},
     "claims-file-current": {"GET": _R},

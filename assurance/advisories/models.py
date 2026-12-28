@@ -210,3 +210,93 @@ class SecretsFound(AdvisoryRecord):
 
     def document(self) -> dict[str, Any]:
         return packing.unpack(self.packed)
+
+
+class FixPromise(AdvisoryRecord):
+    """What somebody said of when a fix will be out, in their own words: about one product, and
+    one advisory of it where they named one, or about one finding. Append-only: a moved date is
+    a :class:`PromiseLook`, and a promise that was typed wrongly is recorded again and
+    ``supersedes`` the one it corrects.
+
+    How it stands is never stored. It is read from its dates, the looks and the newest lists
+    (:func:`assurance.advisories.watch.stands`), and nobody types that a fix is installed."""
+
+    deployment = models.ForeignKey(
+        "assurance.Deployment", on_delete=models.CASCADE, related_name="+", db_constraint=False
+    )
+    #: The product's id, as a list spells it, or "" for a promise about a finding.
+    product_id = models.CharField(max_length=300, blank=True, default="")
+    #: The advisory they spoke of, or "" where they named none.
+    advisory_id = models.CharField(max_length=128, blank=True, default="")
+    #: The finding's uuid, or "".
+    finding_ref = models.CharField(max_length=36, blank=True, default="")
+    said_by = models.CharField(max_length=200)
+    said_by_role = models.CharField(max_length=120, blank=True, default="")
+    said_where = models.CharField(max_length=500)
+    said_where_digest = models.CharField(max_length=71, blank=True, default="")
+    said_on = models.DateField()
+    words = models.CharField(max_length=300)
+    #: The day they gave, or null where they gave none.
+    promised_for = models.DateField(null=True, blank=True)
+    look_again_on = models.DateField()
+    supersedes = models.UUIDField(null=True, blank=True)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "-id"], name="fix_promise_of_deployment")]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["supersedes"], condition=Q(supersedes__isnull=False), name="uq_fix_promise_supersedes"
+            ),
+            models.CheckConstraint(
+                condition=(~Q(product_id="") & Q(finding_ref="")) | (Q(product_id="", advisory_id="") & ~Q(finding_ref="")),
+                name="fix_promise_is_about_one_thing",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"promised by {self.said_by} for {self.promised_for or 'no date'}"
+
+
+class PromiseLook(AdvisoryRecord):
+    """What a person saw when they looked for a promised fix, on one day. Append-only: the
+    looks before it stay, and so does every date the promise was moved from."""
+
+    OUT, NOT_OUT, MOVED, WITHDRAWN, COULD_NOT_LOOK = "out", "not_out", "moved", "withdrawn", "could_not_look"
+    FOUND = (
+        (OUT, "The fix is out"),
+        (NOT_OUT, "The fix is not out"),
+        (MOVED, "The date was moved"),
+        (WITHDRAWN, "The promise was taken back"),
+        (COULD_NOT_LOOK, "Could not look"),
+    )
+
+    promise = models.ForeignKey(FixPromise, on_delete=models.CASCADE, related_name="+")
+    looked_on = models.DateField()
+    found = models.CharField(max_length=16, choices=FOUND)
+    #: What was seen, in the looker's words, and where: "" only where nobody could look.
+    saw = models.CharField(max_length=300)
+    where = models.CharField(max_length=500, blank=True, default="")
+    where_digest = models.CharField(max_length=71, blank=True, default="")
+    #: For a moved date: the new one, and who gave it.
+    new_date = models.DateField(null=True, blank=True)
+    said_by = models.CharField(max_length=200, blank=True, default="")
+    #: The next day to look, or null where there is nothing more to look for.
+    look_again_on = models.DateField(null=True, blank=True)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["promise", "-looked_on", "-id"], name="promise_look_newest")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(found="moved", new_date__isnull=False) | (~Q(found="moved") & Q(new_date__isnull=True)),
+                name="promise_look_moves_to_a_date",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.found} on {self.looked_on}"

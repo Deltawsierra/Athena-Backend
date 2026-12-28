@@ -6,7 +6,7 @@ from django.db.models.signals import pre_migrate
 from django.dispatch import receiver
 
 APP = "assurance"
-TABLES = ("AdvisoryCopy", "OwnedList", "AdvisoryReading", "SecretsFound")
+TABLES = ("AdvisoryCopy", "OwnedList", "AdvisoryReading", "SecretsFound", "FixPromise", "PromiseLook")
 
 
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_advisory_record")
@@ -33,7 +33,7 @@ def refuse_a_reverse_that_drops_an_advisory_record(sender, plan=None, using="def
     recorded = sum(getattr(models, name).objects.using(using).count() for name in TABLES if name in dropped)
     if recorded:
         raise IrreversibleError(
-            f"the reverse drops advisory records on record (lists, copies, readings, secrets found): {recorded} recorded "
+            f"the reverse drops advisory records on record (lists, copies, readings, secrets found, promises): {recorded} recorded "
             f"row{'' if recorded == 1 else 's'} that cannot be made again from here. This is refused before anything "
             "is unapplied, so the database stays where it is. To go back, restore a backup made before the upgrade."
         )

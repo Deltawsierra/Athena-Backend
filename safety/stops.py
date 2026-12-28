@@ -723,6 +723,18 @@ NOT_STOPS = {
     # What is on record of a deployment's AI parts and of the secrets found in what was
     # handed in; reads.
     "deployment-ai-stack": _get(),
+    # Promised fixes, watched to their day (assurance.advisories.watch). No stop reads,
+    # writes or waits for one.
+    "deployment-fix-promises": {
+        "GET": _READ,
+        "POST": "records what somebody said of when a fix will be out: an append-only record, checked first and "
+        "written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-fix-promise-looks": {
+        "GET": _READ,
+        "POST": "records what a person saw when they looked for a promised fix: an append-only record, checked first "
+        "and written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
     "claims-file-version": _get(),
     "claims-file-current": _get(),
     "deployment-ai-bom": _get(),
