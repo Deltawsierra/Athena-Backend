@@ -4469,11 +4469,16 @@ class FindingViewSet(
         queryset = super().filter_queryset(queryset)
         if self.action != "list" or not self.request.query_params.get("deployment") or self._exploited() is None:
             return queryset
-        from .economics.outside_evidence import exploited_first
+        try:
+            from .economics.outside_evidence import exploited_first
 
-        first = exploited_first(
-            Finding.objects.filter(pk__in=queryset.order_by().values("pk")), self._exploited()
-        )
+            first = exploited_first(
+                Finding.objects.filter(pk__in=queryset.order_by().values("pk")), self._exploited()
+            )
+        except Exception:
+            # A fault in the economics part takes no finding from anybody: the list as it was.
+            logging.getLogger(__name__).exception("the exploited findings could not be put first; the order is as it was")
+            return queryset
         if not first:
             return queryset
         return queryset.annotate(

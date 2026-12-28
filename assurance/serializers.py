@@ -8,6 +8,8 @@ responses, and the API surfaces structured columns, not raw target material.
 
 from __future__ import annotations
 
+import logging
+
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
@@ -208,7 +210,12 @@ class FindingSerializer(serializers.ModelSerializer):
 
     def get_exploited(self, obj) -> dict | None:
         held = self.context.get("exploited")
-        return held.mark(obj) if held is not None else None
+        try:
+            return held.mark(obj) if held is not None else None
+        except Exception:
+            # A fault in the economics part takes no finding from anybody: this one is unmarked.
+            logging.getLogger(__name__).exception("a finding could not be held against the catalogue of exploited holes")
+            return None
 
     def get_status_must_not_imply(self, obj) -> str | None:
         return Finding.MUST_NOT_IMPLY.get(obj.status)
