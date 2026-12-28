@@ -35,6 +35,7 @@ from .economics import models as economics_models  # noqa: F401 -- Economic Expo
 from .economics import first_models as economics_first_models  # noqa: F401 -- the tables of a first answer are this app's
 from .economics.reading import models as reading_models  # noqa: F401 -- the reading desk's tables are this app's
 from .economics.reading import incident_models  # noqa: F401 -- the collection of incidents' tables are this app's
+from .economics.reading import starting_models  # noqa: F401 -- outside values and starting values are this app's
 from .economics.reading import watch_models  # noqa: F401 -- the tables of the two watches are this app's
 from .records import models as record_models  # noqa: F401 -- the assurance records' tables are this app's
 

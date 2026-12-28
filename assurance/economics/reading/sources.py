@@ -25,6 +25,13 @@ status histories of providers (:mod:`.outages`). Each is one answer, read whole 
 kept as facts beside its record; no figure reads one. Left out, because no published
 machine-readable history was confirmed: AWS and Azure.
 
+To read only as well are four statements of published figures (:mod:`.published_figures`): two
+price indices, what an hour of work costs by country, and the prices one provider states for AI
+models. Their addresses were read once on 28 December 2026 and answered without a key. A person
+takes a value over from what was read (:mod:`.outside_values`); no figure of a scenario reads one.
+Of the providers looked at, only Microsoft states its prices in a form for programs. OpenAI and
+Anthropic state theirs on pages for people, so a person types those in.
+
 How many requests a source is sent in a day, and the limits of one reading, are this desk's
 own. What a publisher allows is for the licence review to find out.
 
@@ -43,7 +50,7 @@ from assurance.economics import feeds
 from assurance.economics.engine import catalogs
 from assurance.economics.engine import feeds as engine
 
-from . import exploited, outages
+from . import exploited, outages, published_figures
 from .models import LANES, PROPOSAL, READ_ONLY, STRAIGHT
 
 #: When a round is proposed: 7 in the morning and 5 in the afternoon in US Eastern time,
@@ -54,7 +61,7 @@ PROPOSED_TIMES = (time(7, 0), time(17, 0))
 #: How a listing is read: an RSS 2.0 channel, or a CSV export with a stated header.
 RSS, CSV = "rss", "csv"
 #: The forms that are one answer, read whole into facts.
-WHOLE = (exploited.FORM, *outages.FORMS)
+WHOLE = (exploited.FORM, *outages.FORMS, *published_figures.FORMS)
 
 
 @dataclass(frozen=True)
@@ -153,6 +160,13 @@ def _news(key: str, name: str, address: str, publisher: str, holds: str, changes
     return OutsideSource(key=key, name=name, address=address, publisher=publisher, holds=holds, lane=PROPOSAL, changes=changes)
 
 
+def _figures_of(key: str, name: str, address: str, publisher: str, holds: str, changes: str, form: str) -> OutsideSource:
+    """A publisher's own figures, read whole, to read only."""
+    return OutsideSource(
+        key=key, name=name, address=address, publisher=publisher, holds=holds, lane=READ_ONLY, changes=changes, form=form)
+
+
+_EUROSTAT = "https://ec.europa.eu/eurostat/api/dissemination/statistics/1.0/data/"
 _TDI_COLUMNS = (
     "company_name", "received_date", "state_type_of_insurance", "state_subtype_of_insurance", "product_name", "serff_id",
     "effective_date_new_business", "effective_date_renewal", "status", "closed_type",
@@ -203,6 +217,29 @@ SOURCES: tuple[OutsideSource, ...] = listed(
         "google-cloud-status", "Google Cloud status history", "https://status.cloud.google.com/incidents.json",
         outages.GOOGLE, "Google Cloud", "Google Cloud Platform", "GCP", "Google Vertex AI", "Vertex AI",
         most_bytes=16 * 1024 * 1024,
+    ),
+    _figures_of(
+        "eurostat-hicp-euro-area", "Consumer prices in the euro area", _EUROSTAT + "prc_hicp_minr?format=JSON&lang=EN&unit=I15"
+        "&coicop18=TOTAL&geo=EA", "Eurostat", "the harmonised index of consumer prices, by month", "monthly",
+        published_figures.HICP,
+    ),
+    _figures_of(
+        "eurostat-hourly-labour-cost", "Cost of an hour of work by country", _EUROSTAT + "lc_lci_lev?format=JSON&lang=EN"
+        "&unit=EUR&lcstruct=D1_D4_MD5&nace_r2=B-S_X_O&sinceTimePeriod=2020", "Eurostat",
+        "what an hour of work costs an employer, by country and year, in euro", "yearly", published_figures.HOURLY,
+    ),
+    _figures_of(
+        "bls-cpi-u", "US consumer prices, without a key", "https://api.bls.gov/publicAPI/v1/timeseries/data/CUUR0000SA0",
+        "Bureau of Labor Statistics (US)", "the consumer price index of the last three years, by month", "monthly",
+        published_figures.BLS_CPI,
+    ),
+    _figures_of(
+        "azure-openai-prices", "Prices of OpenAI models at Microsoft Azure",
+        "https://prices.azure.com/api/retail/prices?$filter=serviceName%20eq%20%27Foundry%20Models%27%20and%20"
+        "armRegionName%20eq%20%27eastus%27%20and%20productName%20eq%20%27Azure%20OpenAI%20GPT5%27%20and%20"
+        "contains(meterName,%20%271M%20Tokens%27)", "Microsoft",
+        "what a million tokens cost by meter, in one region, before any discount", "when the provider changes a price",
+        published_figures.AZURE,
     ),
     OutsideSource(
         key="tdi-ai-filings", name="Insurance filings in Texas that name AI", address=_TDI_ADDRESS,

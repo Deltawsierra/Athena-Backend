@@ -23,7 +23,8 @@ only from ten confirmed amounts of one currency on. It is never what is typical,
 An entry with a stored row that no longer verifies is shown as that and is in no count. No act
 here can be taken back: a wrong amount is corrected, wrong facts are set anew, and a wrong
 acceptance or a wrong join stays. Nothing here changes a starting value or a scenario, sends a
-request, opens an address, or is read by a stop.
+request, opens an address, or is read by a stop. A person can make a release of starting values from
+the confirmed amounts (:mod:`.starting_values`), and only so do they become one.
 """
 
 from __future__ import annotations
@@ -635,5 +636,5 @@ def use_document() -> dict:
         "rule": f"{NEVER_ADDED} Currencies are kept apart, and fewer than {RANGE_FROM} confirmed amounts give no range.",
         "groups": rows,
         "left_out": {"drafts": drafts, "do_not_verify": broken},
-        "changes": "nothing: no starting value and no scenario reads this",
+        "changes": "nothing by itself: a person can make a release of starting values from it, and no scenario reads it",
     }

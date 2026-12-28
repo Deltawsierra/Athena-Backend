@@ -44,7 +44,14 @@ from decimal import Decimal
 from enum import StrEnum
 from types import MappingProxyType
 
-from .money import Money, MoneyRefused, check_date, check_decimal, check_text, decimal_text
+from .money import (
+    Money,
+    MoneyRefused,
+    check_date,
+    check_decimal,
+    check_text,
+    decimal_text,
+)
 from .provenance import SourceType
 
 #: What each refusal code of the scenario engine means. A code the money engine
@@ -128,8 +135,16 @@ REFUSALS: Mapping[str, str] = MappingProxyType(
             "a money test measures a success_rate or an ai_spending_cap, as an EXPERT_ESTIMATE for this system: it is no "
             "evidence of anything else, and never of how often somebody tries"
         ),
+        "starting_value_is_no_evidence": (
+            "a starting value comes from what happened to others: it is an INDUSTRY_BENCHMARK and is never stated as the "
+            "customer's own figure, as something observed or as an official one"
+        ),
     }
 )
+
+
+#: How the evidence of a figure that was taken from a release of starting values begins (spec section 61).
+STARTING_VALUE = "starting-value:"
 
 
 class ParameterRefused(MoneyRefused):
@@ -285,6 +300,9 @@ class Parameter:
             )
         if not isinstance(self.evidence_ref, str) or not self.evidence_ref.strip():
             raise ParameterRefused("evidence_ref_missing", self.name)
+        if (self.evidence_ref.strip().casefold().startswith(STARTING_VALUE)
+                and self.source_type is not SourceType.INDUSTRY_BENCHMARK):
+            raise ParameterRefused("starting_value_is_no_evidence", self.name)
         if self.effective_date is not None:
             check_date(self.effective_date, f"{self.name} effective_date")
         if self.fresh_until is not None:
