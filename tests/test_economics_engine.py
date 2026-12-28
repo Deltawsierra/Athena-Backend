@@ -124,7 +124,7 @@ def test_the_engine_imports_with_django_poisoned():
     # normalization record (no numpy); and E7's ten (the industry packs: their input
     # schemas, base, registry and the insurance, healthcare, SaaS, regulated-enterprise,
     # government, manufacturing and mobility packs; no numpy).
-    assert result.stdout.strip() == "imported 39", result.stdout
+    assert result.stdout.strip() == "imported 43", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -179,6 +179,12 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         "grade.py",
         # Step 6's chart series (spec, section 27).
         "charts.py",
+        # How often each event comes, and how much the AI may do alone (spec, section 41).
+        "occurrence.py",
+        "occurrence_draws.py",
+        # The other shapes of the tail, and what a person states by hand (spec, section 40).
+        "tail_shapes.py",
+        "stated.py",
         # Step 13's remediation option and its economics (spec, section 28).
         "remediation.py",
         # Step 10's live-feed adapters, registry and freshness table (spec, section 29).
@@ -860,9 +866,11 @@ def test_the_economics_routes_are_imported_guarded():
     )
     assert modules == [
         "economics.abuse_costs_api",
-        "economics.api", "economics.health_api", "economics.portfolio_api", "economics.remediation_api",
+        "economics.api", "economics.health_api", "economics.occurrence_api", "economics.portfolio_api",
+        "economics.remediation_api",
         "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
+        "economics.stated_api",
     ], (
         "an economics route module is imported unguarded"
     )
@@ -976,12 +984,16 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.revoke_api.urlpatterns",
         "assurance.economics.remediation_api",
         "assurance.economics.remediation_api.urlpatterns",
+        "assurance.economics.occurrence_api",
+        "assurance.economics.occurrence_api.urlpatterns",
         "assurance.economics.health_api",
         "assurance.economics.health_api.urlpatterns",
         "assurance.economics.portfolio_api",
         "assurance.economics.portfolio_api.urlpatterns",
         "assurance.economics.abuse_costs_api",
         "assurance.economics.abuse_costs_api.urlpatterns",
+        "assurance.economics.stated_api",
+        "assurance.economics.stated_api.urlpatterns",
     ]
 
 

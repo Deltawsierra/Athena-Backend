@@ -2196,6 +2196,10 @@ ROUTES.update(
         # What abuse costs (spec, section 39): the figures in its own body, and a named scenario
         # version's title where its run is not read. It records nothing.
         "deployment-economics-abuse-costs": _READ,
+        "deployment-economics-tolerance": _DOCS + "reads or records an accepted line; answers what its author stated",
+        "deployment-economics-tolerance-confirm": _DOCS + "records a line's second person; answers who and when",
+        "deployment-economics-losses": _DOCS + "reads or records a real loss; answers what its author stated",
+        "deployment-economics-loss-confirm": _DOCS + "records a loss entry's second person; answers who and when",
         # Continuous financial assurance (E6, spec section 34): a run's freshness, the
         # deployment's assurance and its check, and a stale scenario's refresh.
         "deployment-economics-scenario-freshness": _READ,

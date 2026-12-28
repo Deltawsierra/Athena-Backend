@@ -484,6 +484,7 @@ operator runs; any other writer is a defect.
 | `LossEntry` | ONE real incident or near miss: its kind, its dates, what it cost and what came back, the entry it corrects, and the id and digest of the result in force on its date (section 40) | an admin or analyst, through the losses route |
 | `StatedConfirmation` | the second person of one line or one entry (section 40) | an admin or analyst who did not enter it, through the two confirm routes |
 | `TailReading` | one completed result's spread of simulated years and its bad-year figure under two other tails, and its digest (section 40) | the simulate and refresh routes (`tail_service.issue_reading`) |
+| `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
 | `PortfolioResult` (E5) | one portfolio of a deployment's scenarios: its seed, draws, canonical inputs and record with their digests, or the refusal's code (section 33) | the portfolio service only (`portfolio.simulate_portfolio`), which the portfolio simulate route calls |
 | `ExposureDependencies` (E6) | what one completed exposure run depends on, read before the run, and its digest; one per run (section 34.1) | the simulation service only, with the run (`continuous_service.record_dependencies`) |
@@ -9447,3 +9448,81 @@ them as `tolerance` and `tail_shapes`.
 `stated_estimate_is_exact`, `stated_nought_is_a_near_miss`, `stated_chance_out_of_range` (400);
 `stated_second_person_required` (403); `stated_replaced`, `stated_confirmed_already`,
 `stated_not_verified`, `stated_raced` (409); `economics_busy` (503).
+
+## 41. How often each event comes, and how much the AI may do alone
+
+A scenario has one frequency for all of its events: each time it occurs, every event
+occurs. The owner of a scenario version may state otherwise, once, in a
+`ScenarioOccurrence` (`assurance/economics/engine/occurrence.py`, schema
+`mythos.economics.scenario-occurrence/v1`). A version without one keeps its inputs, its
+digest and its result, to the byte.
+
+### 41.1 Each event's own timing
+
+- `frequency`: a range, a source and a count distribution of events a year, held to the
+  frequency's own rule (section 25.1); or
+- `comes_with` another event, always, or in a stated `share` of that event's cases.
+- An event that states nothing comes at the scenario's frequency, with every other event
+  that states nothing.
+
+A simulated year is then a set of moments. Every leading frequency draws its count from a
+stream of its own, every occurrence a time of the year, and the moments are put in the
+order of their times. An event's loss, and the policy's terms on it, are counted at the
+moments the event comes and at no other, so two events that come together share one
+moment and no loss is counted twice. The inputs and the record carry the schema versions
+`mythos.economics.scenario-simulation-inputs/v2` and `mythos.economics.scenario-simulation/v2`.
+The record says for each event how often it came (with the simulation's own interval), in
+which share of the years, on which day first (the median), and how much it makes of the
+total and of the bad years, those at and beyond the severe percentile.
+
+In the grade's level (section 26.1) a year is frequency x severity as before, each event at
+its own base count, and the frequency's half is shared equally among the figures that
+decide how often the event comes.
+
+A portfolio draws one count a year for a whole scenario. It leaves out a scenario with a
+statement by name (`events_at_own_frequencies`), and its engine refuses one
+(`occurrence_counts_given`).
+
+### 41.2 The level of oversight
+
+| Level | In words | The factor's exponent |
+| --- | --- | --- |
+| `approves_each_step` | a person approves each step | 0 |
+| `approves_what_is_costly` | a person approves what is costly | 1/3 |
+| `can_stop_it` | a person can stop it | 2/3 |
+| `nobody_looks` | nobody looks | 1 |
+
+The scenario's author, or an admin, chooses the level with a source, and says for which
+level the stated frequencies hold (`stated_at`). Every frequency is multiplied by the
+factor to the power of the difference. The factor is drawn from its range once per
+simulated year, never used as one number. Its starting range is a published study's: 203
+incidents, harm 5.8 times as likely with high automation as with human supervision, 1.5
+to 8.4 (https://openreview.net/forum?id=FFgKOHOcpl). The study is exploratory and shows
+no cause, and it measured the two ends only: the two levels between are an assumption. So
+the factor is an `EXPERT_ESTIMATE`, drawn from PERT(1.5, 5.8, 8.4), and lowers the grade as
+one. The report shows the headline line at all four levels, for the same seed, the same
+years and the same drawn factor, with the words "if the study holds here". A level whose
+run does not fit the engine's budget has no figure and says why.
+
+### 41.3 The route and the codes
+
+`POST` and `GET deployments/<uuid>/economics/scenarios/<scenario uuid>/occurrence/`
+(`deployment-economics-scenario-occurrence`): recorded 201, the same statement again 200,
+another one 409. It is not a stop, and no stop reads what it writes.
+
+| Code | Meaning |
+| --- | --- |
+| `occurrence_after_run` | the version has a completed run made without the statement: state it on a new version |
+| `occurrence_circle` | events that come with each other in a circle never begin |
+| `occurrence_counted_twice` | an event states a frequency of its own OR the event it comes with, never both: its loss would be counted twice |
+| `occurrence_counts_given` | a portfolio draws one count a year for a whole scenario: it does not yet total a scenario whose events come at frequencies of their own, or that states a level of oversight |
+| `occurrence_empty` | a statement gives events their own timing, or a level of oversight, or both |
+| `occurrence_event_twice` | each event is stated once |
+| `occurrence_event_unknown` | a statement names only events of its scenario version |
+| `occurrence_frequency_missing` | an event that states nothing comes at the scenario's frequency, and the scenario states none: state how often it comes (an unknown frequency is never zero) |
+| `occurrence_frequency_unread` | every event states how it comes: the scenario's own frequency would be read by none |
+| `occurrence_held` | a scenario version holds one statement: another is a new version |
+| `occurrence_record_malformed` | the stored statement no longer holds to its form, its digest or its MAC |
+| `oversight_factor_below_one` | the factor is at least one: more left to the AI never makes harm rarer |
+| `oversight_level_unrecognised` | a level is one of approves_each_step, approves_what_is_costly, can_stop_it, nobody_looks |
+| `oversight_source_missing` | the level is chosen with a source: what shows that the AI runs at it |

@@ -82,6 +82,16 @@ def card_fields(card) -> tuple:
     )
 
 
+def occurrence_fields(row) -> tuple:
+    """What a statement's MAC is taken over (how often a scenario version's events come):
+    its identity (uuid, tenant, scenario version), its author's name and its digest."""
+    return (row.uuid, row.deployment_id, row.scenario_id, row.author_username, row.occurrence_digest)
+
+
+def occurrence_mac(row, key: bytes) -> str:
+    return _mac(key, "scenario-occurrence", occurrence_fields(row))
+
+
 def result_mac(result, key: bytes) -> str:
     return _mac(key, "simulation-result", result_fields(result))
 
@@ -132,12 +142,24 @@ def bind_stored_rows(*, dry_run: bool = False) -> dict:
     and like it, it only fills an empty column. Returns the counts. Refuses
     (``RuntimeError``) without a key."""
     from . import report
-    from .models import FinancialValidityCard, SimulationResult
+    from .models import (
+        FinancialValidityCard,
+        ScenarioOccurrence,
+        SimulationResult,
+        canonical_digest,
+    )
 
     key = row_key()
     if key is None:
         raise RuntimeError(f"{ROW_KEY_ENV} is not set (or shorter than {ROW_KEY_MIN_CHARS} characters): nothing bound")
-    counts = {"results_bound": 0, "cards_bound": 0, "left_unbound": 0}
+    counts = {"results_bound": 0, "cards_bound": 0, "statements_bound": 0, "left_unbound": 0}
+    for row in ScenarioOccurrence._base_manager.filter(row_mac="").order_by("pk").iterator():
+        if canonical_digest(row.document) != row.occurrence_digest:
+            counts["left_unbound"] += 1
+            continue
+        counts["statements_bound"] += 1
+        if not dry_run:
+            ScenarioOccurrence._base_manager.filter(pk=row.pk, row_mac="").update(row_mac=occurrence_mac(row, key))
     for result in SimulationResult._base_manager.filter(row_mac="").order_by("pk").iterator():
         if report.result_digest_failures(result):
             counts["left_unbound"] += 1
@@ -166,6 +188,8 @@ __all__ = [
     "card_fields",
     "card_mac",
     "macs_equal",
+    "occurrence_fields",
+    "occurrence_mac",
     "result_fields",
     "result_mac",
     "row_key",

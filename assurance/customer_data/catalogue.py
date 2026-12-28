@@ -80,7 +80,7 @@ CATALOGUE: tuple[Kind, ...] = (
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
         "FinancialValidityCard Finding FindingBeginning FixPromise FixedList IdentityEvidence LatentCondition LegalReviewOwed LossEntry MeasuredRun "
-        "OwnedList PairedRun PeopleCount PortfolioResult PostureBinding RemediationOption RetestRequirement ScenarioBuild "
+        "OwnedList PairedRun PeopleCount PortfolioResult PostureBinding RemediationOption RetestRequirement ScenarioBuild ScenarioOccurrence "
         "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown WorkflowChainOutcome",
         "deployment",
     ),

@@ -152,9 +152,11 @@ def reading(
     if ss.digest_of(ss.canonical_inputs(si, severe_percentile=severe)) != input_digest:
         raise ChartsRefused("inputs_changed", "another input digest")
     p = ss.plan(si)
-    if p.frequency is None:
+    if not p.annual:
         ss._check_budget(p, draws, None)
-    annual = p.frequency is not None
+    annual = p.annual
+    # What says how often an event comes keeps its shape: only how much it costs is reshaped.
+    how_often = frozenset(one.name for one in si.occurrence.parameters()) if si.occurrence is not None else frozenset()
 
     def ordered(plan, stage: str) -> tuple[dict[str, np.ndarray], np.ndarray | None, str | None]:
         sample = ss._sample(plan, seed, draws, check_time)
@@ -180,10 +182,11 @@ def reading(
             "figure": dist.float_text(sim.quantile(vector, level)),
             "band": [dist.float_text(edge) for edge in band],
         }
-    kept: dict[str, str] = {}
+    kept: dict[str, str] = dict.fromkeys(how_often, "it says how often an event comes, not how much it costs")
     changed: set[str] = set()
     for which in (LIGHTER, HEAVIER):
-        resolved = {name: _reshaped(r, which, kept, changed) for name, r in p.resolved.items()}
+        resolved = {
+            name: r if name in how_often else _reshaped(r, which, kept, changed) for name, r in p.resolved.items()}
         held, other_counts, _ = ordered(replace(p, resolved=MappingProxyType(resolved)), which)
         if annual and not np.array_equal(counts, other_counts):
             raise sim.InvariantBroken("another shape of the tail changed how often the event happens")

@@ -1193,6 +1193,24 @@ def _economics_abuse_costs():
     return dep, lambda c: c.post(_base(dep) + "economics/abuse-costs/", body, format="json")
 
 
+def _economics_stated(what, *, confirm=False):
+    """A line or a loss entered, or one entered by an admin and confirmed by a second one."""
+    from assurance.economics.models import LossEntry, ToleranceLine
+
+    model, said = {
+        "tolerance": (ToleranceLine, {"chance": "0.05", "amount": "100", "currency": "EUR", "why": "x", "from": "2026-01-01"}),
+        "losses": (LossEntry, {"kind": "recovery", "what": "x", "happened_on": "2026-01-02", "state": "open",
+                               "costs": "unknown", "recovered": "unknown"}),
+    }[what]
+    dep = Deployment.objects.create(name=f"stated-{what}")
+    url = _base(dep) + f"economics/{what}/"
+    if not confirm:
+        return dep, lambda c: c.post(url, said, format="json")
+    second = _admin()
+    row = model.objects.create(deployment=dep, author=_admin(), said=said)
+    return dep, _as(second, lambda c: c.post(f"{url}{row.uuid}/confirm/", {}, format="json"))
+
+
 def _economics_review():
     dep, scenario, reviewer = _economics_reviewed_scenario()
     return dep, _as(reviewer, lambda c: c.post(
@@ -1517,6 +1535,22 @@ CANNOT_MOVE = {
         "sets the figures in its body beside a scenario version's own run, in four columns; it writes nothing at "
         "all, and the decision reads no economics record",
         _economics_abuse_costs,
+    ),
+    ("ToleranceView", "post", "post"): (
+        "records a line an owner accepts, an economics record; the decision reads no economics record",
+        lambda: _economics_stated("tolerance"),
+    ),
+    ("ToleranceConfirmView", "post", "post"): (
+        "records the second person of an accepted line; the decision reads no economics record",
+        lambda: _economics_stated("tolerance", confirm=True),
+    ),
+    ("LossesView", "post", "post"): (
+        "records a real loss, an economics record; the decision reads no economics record",
+        lambda: _economics_stated("losses"),
+    ),
+    ("LossConfirmView", "post", "post"): (
+        "records the second person of a loss entry; the decision reads no economics record",
+        lambda: _economics_stated("losses", confirm=True),
     ),
     ("AssuranceView", "post", "post"): (
         "records each stale Economic Exposure run of the deployment with the refresh it owes, economics records; "

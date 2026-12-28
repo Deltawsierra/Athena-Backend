@@ -213,6 +213,7 @@ APPEND_ONLY = {
             econ.FinancialExposureReceipt, econ.SimulationCharts, econ.RemediationOption,
             econ.ExposureDependencies, econ.ExposureStaleness, econ.ExposureRefresh, econ.CorrelationGroup,
             econ.PortfolioResult,
+            econ.ToleranceLine, econ.LossEntry, econ.StatedConfirmation, econ.TailReading, econ.ScenarioOccurrence,
         )
     },
 }

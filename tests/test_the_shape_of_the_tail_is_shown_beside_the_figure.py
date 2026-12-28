@@ -45,3 +45,25 @@ def test_a_new_tail_leaves_every_draw_up_to_the_stated_high_as_it_was():
         assert np.array_equal(other[own <= high], own[own <= high]) and (other[own > high] > high).all()
     lighter, heavier = (np.quantile(d, 0.999) for d in draws)
     assert lighter < np.quantile(own, 0.999) < heavier
+
+
+def test_what_says_how_often_an_event_comes_keeps_its_shape():
+    from assurance.economics.engine import occurrence as oc
+    from assurance.economics.engine import scenario_simulation as ss
+    from assurance.economics.engine import tail_shapes
+    from tests.test_economics_event_frequencies import _loss, _rate, _with
+    from tests.test_economics_oversight_level import _level
+    from tests.test_economics_scenario_simulation import scenario
+
+    body = {"events": [
+        {"event_key": "ev-mishap", "frequency": _rate("6", "8", "10", "8")},
+        {"event_key": "ev-disaster", "frequency": _rate("0.1", "0.2", "0.4", "0.2")},
+    ], **_level(oc.CAN_STOP)}
+    si = _with(scenario(_loss("ev-mishap", "10"), _loss("ev-disaster", "50000")), body)
+    run = ss.run(si, seed=4, draws=10_000)
+    reading = tail_shapes.reading(si, seed=4, draws=10_000, severe_percentile=Decimal(95),
+                                  input_digest=run.input_digest, outcomes_sha256=run.record["outcomes_sha256"])
+    line = reading["lines"]["gross_cash"]
+    assert reading["basis"] == ss.ANNUAL_BASIS and reading["changed"] == []
+    assert line["lighter"] == line["figure"] == line["heavier"]  # two known amounts have no shape
+    assert reading["kept"][oc.FACTOR] == "it says how often an event comes, not how much it costs"

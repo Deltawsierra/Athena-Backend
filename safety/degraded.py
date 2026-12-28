@@ -188,6 +188,7 @@ ROUTES = {
     "deployment-economics-scenario-mitigations": {"POST": _E},
     "deployment-economics-mitigation-simulate": {"POST": _E},
     "deployment-economics-scenario-roi": {"GET": _A},
+    "deployment-economics-scenario-occurrence": {"GET": _R, "POST": _E},
     "deployment-economics-data-health": {"GET": _R},
     "deployment-economics-suggestions": {"GET": _R},
     "deployment-economics-scenario-precedents": {"GET": _R},

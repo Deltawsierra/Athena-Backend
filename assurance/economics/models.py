@@ -113,6 +113,17 @@ REMEDIATION_RECORD_REFUSALS = {
         "its digest the document's for its scenario version; and its title, currency, days and citations the "
         "document's"
     ),
+    "occurrence_held": (
+        "a scenario version holds ONE statement of how often its events come and how much the AI may do alone: another "
+        "is a new scenario version that supersedes it, append-only"
+    ),
+    "occurrence_after_run": (
+        "the scenario version has a run made without this statement, and that run stands: state it on a new version "
+        "that supersedes this one"
+    ),
+    "occurrence_record_malformed": (
+        "the stored statement of how often the events come no longer holds to its form, its digest or its MAC"
+    ),
     "remediation_option_held": (
         "a scenario version holds ONE remediation option: another option is a new scenario version that supersedes "
         "it, append-only"
@@ -4125,6 +4136,86 @@ class RemediationOption(_AppendOnly):
 
     def __str__(self) -> str:
         return f"remediation option {self.title}"
+
+
+# ---------------------------------------------------------------------------
+# ScenarioOccurrence -- how often each event of a scenario version comes, and how
+# much the AI may do alone
+# ---------------------------------------------------------------------------
+
+
+class ScenarioOccurrence(_AppendOnly):
+    """ONE statement of ONE scenario version: which of its events come at a frequency
+    of their own, which come with another, and the level of oversight its owner chose,
+    each with its source (:mod:`assurance.economics.engine.occurrence`). The document is
+    held to its form on save, in its one spelling, with its digest; a run names that
+    digest, and holds the whole statement, in its canonical inputs.
+
+    A version without one runs as it always did. Append-only, ONE per version
+    (``occurrence_held``), and only before the version's first completed run
+    (``occurrence_after_run``), so every run of a version reads the same. It names its
+    author as a scenario does, and goes with its deployment."""
+
+    id = models.BigAutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, db_index=True)
+    # No reverse accessors: see CustomerParameterSet.deployment.
+    deployment = models.ForeignKey("assurance.Deployment", on_delete=models.CASCADE, related_name="+")
+    scenario = models.OneToOneField(FinancialScenario, on_delete=models.CASCADE, related_name="+")
+    document = models.JSONField()
+    occurrence_digest = models.CharField(max_length=71)
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    author_username = models.CharField(max_length=150, blank=True, default="", editable=False)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    # The row's MAC under the row key (:mod:`.row_mac`); empty where there was none.
+    row_mac = models.CharField(max_length=80, blank=True, default="")
+
+    class Meta:
+        ordering = ["scenario", "id"]
+
+    def failures(self) -> list[str]:
+        """What of this stored row no longer holds: ``occurrence_digest`` or ``occurrence_mac``."""
+        failed = [] if canonical_digest(self.document) == self.occurrence_digest else ["occurrence_digest"]
+        key = _row_mac.row_key()
+        if key is not None and not _row_mac.macs_equal(self.row_mac, _row_mac.occurrence_mac(self, key)):
+            failed.append("occurrence_mac")
+        return failed
+
+    def statement(self):
+        """The statement as the engine reads it; refused where the row no longer holds."""
+        from .engine import occurrence as engine_occurrence
+
+        failed = self.failures()
+        if failed:
+            raise EconomicsRefused("occurrence_record_malformed", ", ".join(failed))
+        try:
+            return engine_occurrence.parse(self.document)
+        except money.MoneyRefused as refused:
+            raise EconomicsRefused("occurrence_record_malformed", f"{refused.code}: {refused.detail}") from None
+
+    def check_new(self) -> None:
+        from .engine import occurrence as engine_occurrence
+
+        scenario = FinancialScenario._base_manager.filter(pk=self.scenario_id).values_list("deployment_id", flat=True)
+        if list(scenario) != [self.deployment_id]:
+            raise EconomicsRefused("cross_tenant_reference", "the statement's scenario is another deployment's")
+        try:
+            parsed = engine_occurrence.parse(self.document)
+        except money.MoneyRefused as refused:
+            raise EconomicsRefused("occurrence_record_malformed", f"{refused.code}: {refused.detail}") from None
+        if dict(parsed.document) != self.document or parsed.digest != self.occurrence_digest:
+            raise EconomicsRefused("occurrence_record_malformed", "the document is not in its one spelling")
+        if ScenarioOccurrence._base_manager.filter(scenario_id=self.scenario_id).exists():
+            raise EconomicsRefused("occurrence_held", f"scenario {self.scenario_id}")
+        if SimulationResult._base_manager.filter(scenario_id=self.scenario_id, status=SIMULATION_COMPLETED).exists():
+            raise EconomicsRefused("occurrence_after_run", f"scenario {self.scenario_id}")
+        self.author_username = _signed_in(self.author).username
+        key = _row_mac.row_key()
+        self.row_mac = "" if key is None else _row_mac.occurrence_mac(self, key)
+
+    def __str__(self) -> str:
+        return f"occurrence statement of scenario {self.scenario_id}"
 
 
 # ---------------------------------------------------------------------------

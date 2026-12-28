@@ -850,6 +850,8 @@ def run(
     plans: dict[str, ss._Plan] = {}
     for member in members:
         p = ss.plan(member.si)
+        if p.occurrence is not None:
+            raise ss.oc.OccurrenceRefused("occurrence_counts_given", member.scenario_id)
         if p.frequency is None:
             raise PortfolioRefused("no_annual_loss", member.scenario_id)
         plans[member.scenario_id] = p

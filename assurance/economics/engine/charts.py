@@ -166,13 +166,13 @@ def series(
     if ss.digest_of(inputs) != input_digest:
         raise ChartsRefused("inputs_changed", f"{ss.digest_of(inputs)}, not {input_digest}")
     p = ss.plan(si)
-    if p.frequency is None:
+    if not p.annual:
         ss._check_budget(p, draws, None)
     sample = ss._sample(p, seed, draws, check_time)
     reproduced = ss.outcomes_digest(ss._ordered_vectors(p, sample))
     if reproduced != outcomes_sha256:
         raise ChartsRefused("result_not_reproduced", f"{reproduced}, not {outcomes_sha256}")
-    annual = p.frequency is not None
+    annual = p.annual
     vectors = sample.annual if annual else sample.scenario
     lines: dict[str, dict | None] = {}
     for line in LINES:
