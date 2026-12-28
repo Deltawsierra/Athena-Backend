@@ -372,6 +372,8 @@ def test_a_launch_against_a_model_endpoint_is_not_sent_either(engine, monkeypatc
     analyst = _analyst()
     engagement = _engagement(analyst)
     sent = []
+    # An engine that tests assistants: where none does, nothing is started and none is recorded.
+    monkeypatch.setattr(CyberEngineClient, "serves_llm_scans", lambda self: True)
     monkeypatch.setattr(CyberEngineClient, "run_llm_scan", lambda self, payload: sent.append(payload))
     monkeypatch.setattr("pentest.views.preflight.check",
                         lambda client, tenant_id=None: _withdraw_by_request(engagement) and {"verdict": "unchanged"})

@@ -44,7 +44,9 @@ def _state(database) -> tuple:
 
 def test_every_table_of_the_records_is_one_a_reverse_is_refused_for():
     made = {name for names in signals.RECORD_TABLES.values() for name in names}
-    assert made == {table.__name__ for table in given.tables()}
+    # A change of a finding's status is made in the same migration as two of the records, and
+    # is history too, though it is a table of the findings and not one of the records.
+    assert made == {table.__name__ for table in given.tables()} | {"FindingStatusChange"}
     loader = MigrationLoader(None, ignore_no_migrations=True)
     for migration, names in signals.RECORD_TABLES.items():
         created = {
