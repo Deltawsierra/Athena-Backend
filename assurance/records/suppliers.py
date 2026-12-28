@@ -90,7 +90,7 @@ def line(value: object, what: str, most: int = MAX_TEXT) -> str:
     return value
 
 
-def _day(value: object, what: str) -> str:
+def a_day(value: object, what: str) -> str:
     try:
         return datetime.date.fromisoformat(value).isoformat() if type(value) is str and len(value) == 10 else _no_day(what)
     except ValueError:
@@ -101,7 +101,7 @@ def _no_day(what: str):
     raise SheetRefused(f"{what} is a day, written as 2026-12-25")
 
 
-def _object(value: object, what: str, needed: set, may: set) -> Mapping:
+def an_object(value: object, what: str, needed: set, may: set) -> Mapping:
     if not isinstance(value, dict):
         raise SheetRefused(f"{what} is an object")
     if needed - set(value):
@@ -127,18 +127,18 @@ def _fields(value: object, what: str) -> list[str]:
 def _export(value: object, what: str) -> dict | None:
     if value is None:
         return None
-    given = _object(value, what, {"name", "sha256", "read_on"}, {"rows"})
+    given = an_object(value, what, {"name", "sha256", "read_on"}, {"rows"})
     if type(given["sha256"]) is not str or _SHA256.fullmatch(given["sha256"]) is None:
         raise SheetRefused(f"the sha256 of {what} is 64 of 0-9 and a-f")
     rows = given.get("rows")
     if rows is not None and (type(rows) is not int or not 0 <= rows <= MAX_ROWS):
         raise SheetRefused(f"the rows of {what} are a whole number")
     return {"name": line(given["name"], f"the name of {what}"), "sha256": given["sha256"], "rows": rows,
-            "read_on": _day(given["read_on"], f"the read_on of {what}")}
+            "read_on": a_day(given["read_on"], f"the read_on of {what}")}
 
 
 def _trial(value: object, fields: list[str], what: str) -> dict:
-    given = _object(value, what, {"without", "work", "ran"}, {"on"})
+    given = an_object(value, what, {"without", "work", "ran"}, {"on"})
     without = _fields(given["without"], f"the fields left out in {what}")
     if set(without) - set(fields):
         raise SheetRefused(f"{what} leaves out a field the copy does not have")
@@ -148,7 +148,7 @@ def _trial(value: object, fields: list[str], what: str) -> dict:
     if (on is None) != (given["ran"] == "not_checked"):
         raise SheetRefused(f"{what} has its day in `on` where it was run, and none where it was not checked")
     return {"without": without, "work": line(given["work"], f"the work of {what}"), "ran": given["ran"],
-            "on": None if on is None else _day(on, f"the on of {what}")}
+            "on": None if on is None else a_day(on, f"the on of {what}")}
 
 
 def copies_of(value: object) -> list[dict]:
@@ -158,7 +158,7 @@ def copies_of(value: object) -> list[dict]:
     said, seen = [], set()
     for place, one in enumerate(value, 1):
         what = f"copy {place}"
-        given = _object(one, what, {"id", "what", "fields"}, _COPY_FIELDS)
+        given = an_object(one, what, {"id", "what", "fields"}, _COPY_FIELDS)
         if type(given["id"]) is not str or NAME.fullmatch(given["id"]) is None:
             raise SheetRefused(f"the id of {what} is 1 to 64 of a-z, 0-9, dot, dash and underscore")
         if given["id"] in seen:
@@ -186,12 +186,16 @@ def days(copies: Iterable[Mapping]) -> set[str]:
         trial["on"] for one in copies for trial in one["trials"] if trial["on"]}
 
 
-def digest(sheet: Sheet) -> str:
-    """``sha256:`` over the canonical JSON of everything the version says."""
-    said = {"schema": SCHEMA, "deployment": sheet.deployment, "key": sheet.key, "supplier": sheet.supplier,
-            "version": sheet.version, "supersedes": sheet.supersedes, "copies": sheet.copies}
+def digest_of(said: Mapping) -> str:
+    """``sha256:`` over the canonical JSON of ``said``."""
     canonical = json.dumps(said, sort_keys=True, separators=(",", ":"), ensure_ascii=True, allow_nan=False)
     return "sha256:" + hashlib.sha256(canonical.encode("ascii")).hexdigest()
+
+
+def digest(sheet: Sheet) -> str:
+    """The digest of everything the version says."""
+    return digest_of({"schema": SCHEMA, "deployment": sheet.deployment, "key": sheet.key, "supplier": sheet.supplier,
+            "version": sheet.version, "supersedes": sheet.supersedes, "copies": sheet.copies})
 
 
 def unreadable(sheet: Sheet) -> str | None:

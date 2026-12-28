@@ -129,6 +129,8 @@ EFFECTS = {
     ("deployment-fix-promises", "POST"): _RECORD,
     ("deployment-fix-promise-looks", "POST"): _RECORD,
     ("deployment-failure-cards", "POST"): _RECORD,
+    ("deployment-devices", "POST"): _RECORD,
+    ("deployment-device-reports", "POST"): _RECORD,
     ("claims-file-versions", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,
     ("deployment-record-bom-drift", "POST"): _RECORD,

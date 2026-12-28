@@ -76,7 +76,7 @@ CATALOGUE: tuple[Kind, ...] = (
     *_of_a_system(
         "AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AuthorityChain "
         "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord ConnectorBinding CopyTable CorrelationGroup "
-        "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DispatchAttempt DispatchPolicy "
+        "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
         "FinancialValidityCard Finding FindingBeginning FixPromise FixedList IdentityEvidence LatentCondition LegalReviewOwed MeasuredRun "

@@ -860,6 +860,16 @@ NOT_STOPS = {
         "POST": "records who mends a failure and who looks after the customer: an append-only record, checked first and "
         "written by one insert; it moves no finding, starts and stops nothing, and the release decision does not read it",
     },
+    "deployment-devices": {
+        "GET": _READ,
+        "POST": "records what a device should be set to: an append-only record, checked first and written by one insert; "
+        "nothing is sent to a device, and it starts and stops nothing",
+    },
+    "deployment-device-reports": {
+        "GET": _READ,
+        "POST": "records what somebody read at a device, or a test of its alarm: an append-only record, checked first and "
+        "written by one insert; nothing is asked of a device, and it starts and stops nothing",
+    },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).

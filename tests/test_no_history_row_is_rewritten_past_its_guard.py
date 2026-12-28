@@ -128,6 +128,8 @@ from assurance.records.models import (
     AssuranceRecordRewriteRefused,
     CollectedRecord,
     CopyTable,
+    DeviceReport,
+    DeviceSheet,
     FailureCard,
     FindingBeginning,
     FixedList,
@@ -189,6 +191,8 @@ APPEND_ONLY = {
     FindingStatusChange: FindingStatusChangeRewriteRefused,
     CollectedRecord: AssuranceRecordRewriteRefused,
     SupplierSheet: AssuranceRecordRewriteRefused,
+    DeviceSheet: AssuranceRecordRewriteRefused,
+    DeviceReport: AssuranceRecordRewriteRefused,
     CustomerRemovalOrder: CustomerRemovalRewriteRefused,
     CustomerRemovalStep: CustomerRemovalRewriteRefused,
     CopyTable: AssuranceRecordRewriteRefused,
@@ -576,6 +580,20 @@ def _status_change(w, n):
         finding=w.finding, from_status="open", to_status="false_positive", changed_by_ref=f"user:{n}")
 
 
+def _device_sheet(w, n):
+    return DeviceSheet(
+        deployment=w.dep, key=f"device-{n}", version=1, said={"n": n}, content_digest="sha256:" + f"{n:064x}",
+        recorded_by_ref="user:1",
+    )
+
+
+def _device_report(w, n):
+    return DeviceReport(
+        deployment=w.dep, device="device-1", kind="reading", at=NOW, said={"n": n},
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
 def _supplier_sheet(w, n):
     return SupplierSheet(
         deployment=w.dep, key="printer", supplier="Example Print", version=n, copies=[],
@@ -683,6 +701,8 @@ RECORDS = {
     # Nor what a collected record's document says.
     CollectedRecord: (_collected_record, "recorded_by_ref", "user:99"),
     SupplierSheet: (_supplier_sheet, "supplier", "Another Print"),
+    DeviceSheet: (_device_sheet, "said", {}),
+    DeviceReport: (_device_report, "said", {}),
     CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
     CustomerRemovalStep: (_removal_step, "kind", "finished"),
     CopyTable: (_copy_table, "table", {}),

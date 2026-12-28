@@ -17,11 +17,15 @@ from assurance.models import Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
-    copy_cells, copy_tables, failure_cards, lists, outcomes, paired_inputs, run_inputs, runs, sheets, suppliers)
+    copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, paired_inputs, run_inputs, runs, sheets,
+    suppliers,
+)
 from assurance.records.models import (
     AssuranceRecord,
     CollectedRecord,
     CopyTable,
+    DeviceReport,
+    DeviceSheet,
     FailureCard,
     FindingBeginning,
     FixedList,
@@ -98,6 +102,7 @@ class Rows:
         self.owners = [
             CustomUser.objects.create_user(f"owner-{next(_numbers)}", password=None, role="analyst") for _ in range(2)]
         self.answered = self.fixed_list()
+        self.device = self.device_sheet()
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -163,12 +168,25 @@ class Rows:
         self.card = failure_cards.record(self.deployment, body, by=self.by)
         return self.card
 
+    def device_sheet(self) -> DeviceSheet:
+        """A sheet with as many settings as one may have."""
+        settings = [{"id": f"setting-{n}", "what": "x" * 300, "should_be": "4"} for n in range(devices.MAX_SETTINGS)]
+        return equipment.record(self.deployment, {
+            "key": f"device-{next(_numbers)}", "name": "Cooler", "settings": settings, "owner": "The store",
+            "review_by": "2999-01-01"}, by=self.by)
+
+    def device_report(self) -> DeviceReport:
+        return equipment.report(self.deployment, self.device, {
+            "kind": "reading", "at": "2026-12-01T10:00:00Z", "said": {
+                "values": {f"setting-{n}": "4" for n in range(devices.MAX_SETTINGS)}, "read_by": "Night shift",
+                "how": "read off the panel"}}, by=self.by)
+
     def writer(self, table):
         return {
             FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
             FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
             CollectedRecord: self.collected_record, CopyTable: self.copy_table,
-            FailureCard: self.failure_card,
+            FailureCard: self.failure_card, DeviceSheet: self.device_sheet, DeviceReport: self.device_report,
         }[table]
 
 

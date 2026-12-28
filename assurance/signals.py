@@ -182,6 +182,7 @@ RECORD_TABLES = {
     "0102_supplier_sheet": ("SupplierSheet",),
     "0105_copy_table": ("CopyTable",),
     "0107_failure_card": ("FailureCard",),
+    "0109_device_sheet": ("DeviceSheet", "DeviceReport"),
 }
 #: The same for the orders that removed a customer: without them nobody can say what went.
 ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}

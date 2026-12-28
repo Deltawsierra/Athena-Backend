@@ -1476,6 +1476,20 @@ class World:
             }},
             format="json",
         ).status_code
+        # A device's sheet and a reading of it, each carrying a canary.
+        at = f"/api/assurance/deployments/{self.deployment.uuid}/devices/"
+        signals["device_sheet"] = self.call(
+            docs, "api.answers", admin, "post", at, "deployment-devices",
+            data={"key": "cooler", "name": f"Cooler {CANARY['tenant.evidence']}", "owner": "The store", "review_by": "2999-01-01",
+                  "settings": [{"id": "target", "what": "Target temperature", "should_be": "4"}]},
+            format="json",
+        ).status_code
+        signals["device_report"] = self.call(
+            docs, "api.answers", admin, "post", at + "cooler/reports/", "deployment-device-reports",
+            data={"kind": "reading", "at": "2026-12-01T10:00:00Z", "said": {
+                "values": {"target": f"4 {CANARY['tenant.evidence']}"}, "read_by": "Night shift", "how": "read off the panel"}},
+            format="json",
+        ).status_code
         # A supplier's sheet whose words carry a canary: read_everything reads its three routes.
         signals["supplier_sheet"] = self.call(
             docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/supplier-sheets/",
@@ -2201,6 +2215,8 @@ ROUTES.update(
         "deployment-fix-promises": _READ,
         "deployment-fix-promise-looks": _READ,
         "deployment-failure-cards": _READ,
+        "deployment-devices": _READ,
+        "deployment-device-reports": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2314,6 +2330,14 @@ def _readable_urls(world):
                     {**o, "promise": str(row.uuid)}
                     for o in options
                     for row in FixPromise.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-device-reports":
+                from assurance.records.models import DeviceSheet
+
+                options = [
+                    {**o, "key": row.key}
+                    for o in options
+                    for row in DeviceSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
             if name == "deployment-legal-obligation":
                 options = [
@@ -2822,6 +2846,7 @@ def test_every_path_ran(observed):
     assert s["records"]["copy_table"] == 201, s["records"]
     assert (s["records"]["fix_promise"], s["records"]["fix_promise_look"]) == (201, 201), s["records"]
     assert s["records"]["failure_card"] == 201, s["records"]
+    assert (s["records"]["device_sheet"], s["records"]["device_report"]) == (201, 201), s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

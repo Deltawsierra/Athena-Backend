@@ -172,6 +172,61 @@ class SupplierSheet(AssuranceRecord):
         return f"{self.key} v{self.version}"
 
 
+class DeviceSheet(AssuranceRecord):
+    """One version of what a device should be set to, who owns its open questions and by when
+    they are looked at again (:mod:`assurance.records.devices`). Append-only: a change is the
+    next version. A password or a code is never here, only that a setting is one."""
+
+    deployment = deployment_key()
+    key = models.CharField(max_length=64)
+    version = models.PositiveIntegerField()
+    #: The digest of the version before this one; null at version 1.
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    said = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "key", "version"], name="uq_device_sheet_version"),
+            models.CheckConstraint(
+                condition=Q(version=1, supersedes__isnull=True) | Q(version__gt=1, supersedes__isnull=False),
+                name="device_sheet_supersedes_from_the_second",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.key} v{self.version}"
+
+
+class DeviceReport(AssuranceRecord):
+    """What somebody read at a device, or a test of its alarm, as a person or a tool of the
+    customer handed it in. Append-only: a mistake is put right by another report of the same
+    time, which is read instead."""
+
+    KINDS = (("reading", "Reading"), ("alarm_test", "Alarm test"))
+
+    deployment = deployment_key()
+    #: The key of the device's sheet: a report is of the device, whatever version its sheet is at.
+    device = models.CharField(max_length=64)
+    kind = models.CharField(max_length=16, choices=KINDS)
+    #: When it was read or tested, by the word of whoever handed it in.
+    at = models.DateTimeField()
+    said = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "device", "-at", "-id"], name="device_report_latest")]
+
+    def __str__(self) -> str:
+        return f"{self.device} {self.kind}"
+
+
 class MeasuredRun(AssuranceRecord):
     """What one run measured of one case family: its counts as they were posted or signed
     (``inputs``, ``mythos.measured-run/v1``) and the metric-set document they make.
