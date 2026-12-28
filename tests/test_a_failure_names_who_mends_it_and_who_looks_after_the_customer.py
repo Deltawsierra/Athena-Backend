@@ -45,7 +45,7 @@ def people():
 
 @pytest.fixture
 def deployment(people):
-    return Deployment.objects.create(name="billing-helper", owner=people["vic"])
+    return Deployment.objects.create(name="helpdesk", owner=people["vic"])
 
 
 def _finding(deployment, name="refund", **over):
