@@ -74,7 +74,7 @@ def test_what_is_dropped_comes_back_only_when_its_record_changed(deployment, peo
     body = {
         "place": place["place"],
         "record_digest": place["record_digest"],
-        "decision": "dropped",
+        "choice": "dropped",
         "reason": "Only an old name.",
     }
     assert (
@@ -97,7 +97,7 @@ def test_what_is_dropped_comes_back_only_when_its_record_changed(deployment, peo
     assert (
         back["word"],
         back["standing"],
-        back["decision"]["record_changed_since"],
+        back["chosen"]["record_changed_since"],
     ) == ("seen", "waits", True)
     assert (
         analyst.post(

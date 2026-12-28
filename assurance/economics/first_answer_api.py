@@ -107,9 +107,9 @@ class MoneyPlacesView(_GuidedView):
     def post(self, request, uuid):
         deployment = _deployment(request, uuid)
         body = self._body(request)
-        _fields(body, {"place", "record_digest", "decision", "reason"})
-        if body["decision"] not in (money_places.TAKEN, money_places.DROPPED):
-            raise _refused("field_malformed", "decision is taken or dropped")
+        _fields(body, {"place", "record_digest", "choice", "reason"})
+        if body["choice"] not in (money_places.TAKEN, money_places.DROPPED):
+            raise _refused("field_malformed", "choice is taken or dropped")
         reason = without_credentials(text(body["reason"], "reason"))
         found = money_places.find(deployment)
         place = next(
@@ -133,7 +133,7 @@ class MoneyPlacesView(_GuidedView):
                 status=status.HTTP_409_CONFLICT,
             )
         said = {
-            "decision": body["decision"],
+            "choice": body["choice"],
             "reason": reason,
             "kind": place["kind"],
             "word": place["word"],
@@ -188,7 +188,7 @@ class GuidedRoundsView(_GuidedView):
             if (
                 last is None
                 or not last.holds()
-                or last.said["decision"] != money_places.TAKEN
+                or last.said["choice"] != money_places.TAKEN
             ):
                 raise _refused(
                     "place_not_taken", "a round begins from a place that somebody took"

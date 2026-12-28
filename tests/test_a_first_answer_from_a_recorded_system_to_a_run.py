@@ -70,7 +70,7 @@ def test_from_a_recorded_tool_over_the_questions_to_a_finished_run(deployment, p
         {
             "place": place["place"],
             "record_digest": place["record_digest"],
-            "decision": "taken",
+            "choice": "taken",
             "reason": "The desk agent gives refunds.",
         },
     )

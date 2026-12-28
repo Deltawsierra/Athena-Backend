@@ -489,11 +489,6 @@ operator runs; any other writer is a defect.
 | `PeriodConfirmation` | the second person of one such statement (section 42) | an admin or analyst who did not make it |
 | `PolicyWording` | what one person typed in of one policy: the passages that speak of AI, their places and readings, and the renewal day (section 47) | an admin or analyst, through the insurance check route |
 | `RepairList` (section 48) | ONE list of repair options that a person typed in: the options, what each needs, excludes and repairs, and their author | an admin or analyst, through the repairs route |
-| `MoneyPlaceDecision` (section 54) | ONE place where money moves, taken or dropped by a person with a reason, and the digest of what its record said | an admin or analyst, through the routes of section 54 |
-| `GuidedRound` (section 54) | ONE round of questions for one ready scenario: the scenario, the currency, the title and the place it came from | an admin or analyst, through the routes of section 54 |
-| `GuidedAnswer` (section 54) | ONE answer to one question of a round | an admin or analyst, through the routes of section 54 |
-| `GuidedConfirmation` (section 54) | the draft of a round as it was read and confirmed, once, with the parameter set and the scenario made of it | an admin or analyst, through the routes of section 54 |
-| `RangePractice` (section 54) | ONE person's own practice in giving ranges: the ten ranges and how many held the truth; of no deployment | the person, signed in, for themselves alone |
 | `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
 | `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
@@ -10485,7 +10480,7 @@ scenarios that fit.
 text of the place says so. Words are compared whole. Schemas of tools, the text of findings and rows of other tables
 are not read.
 
-`POST` takes or drops a place with a reason (`MoneyPlaceDecision`), naming the `record_digest` that was read; another
+`POST` takes or drops a place (`choice`) with a reason (`MoneyPlaceDecision`), naming the `record_digest` that was read; another
 one is 409 `place_changed`. The newest decision counts. A dropped place stays under `dropped` until its record says
 something else: the digest is over the name and the words found, so a part that was only seen again stays dropped.
 

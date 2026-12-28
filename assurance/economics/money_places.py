@@ -254,8 +254,8 @@ def find(deployment) -> dict:
     for place in places + asked:
         row = decided.get(place["place"])
         same = row is not None and row.said["record_digest"] == place["record_digest"]
-        place["standing"] = row.said["decision"] if same else WAITS
-        place["decision"] = (
+        place["standing"] = row.said["choice"] if same else WAITS
+        place["chosen"] = (
             None
             if row is None
             else {

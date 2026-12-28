@@ -68,6 +68,10 @@ fixtures and the tests all read the same codes:
 - :mod:`.repairs` and :mod:`.repairs_draws` (spec section 48): the best repairs for a given
   sum, the list and the question, and each set of options applied to each single loss (the
   second with numpy);
+- :mod:`.money_places`, :mod:`.guided`, :mod:`.guided_words` and :mod:`.practice` (spec
+  section 54): which words of a record say that money moves, the questions a ready scenario
+  is asked with and the strict reading of an answer, their plain words, and ten practice
+  questions; the second imports the pack registry, so only guarded modules import it;
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a
