@@ -137,6 +137,13 @@ def _record(row, columns) -> dict:
             said[field.attname] = f"reports/{row.uuid}.pdf" if getattr(row, field.attname) else None
         else:
             said[field.attname] = _plain(getattr(row, field.attname))
+    if row._meta.label == "assurance.ProviderAssertion":
+        # What a source said of itself is no proof: the class that counts, as everywhere else,
+        # and beside it the one that was declared, under that name.
+        said = {
+            **said, "evidence_class": row.effective_evidence_class,
+            "declared_evidence_class": row.declared_evidence_class,
+        }
     if row._meta.label == "pentest.PentestScan":
         said = {**_without_login(said, row.target_url), "target_url": row.target_shown}
     return {**said, "id": row.pk}
