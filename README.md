@@ -2787,6 +2787,39 @@ says whether it does. What the write-ahead log or a copy of the file still holds
 reached. `tests/test_one_customer_is_removed_and_the_list_says_what_stayed.py` holds all of
 this with two customers in every table.
 
+## A customer takes the whole record out, and checks it alone
+
+```bash
+python manage.py take_out_evidence --engagement 12 --out /srv/handover/evidence.zip
+```
+
+One zip, readable by its owner alone and never written over a file that is there:
+
+- `records/`: one file for each kind of record and one line of JSON for each record, times in
+  UTC, links by id. The tables are the ones a removal goes by, so what an order would remove
+  can be taken out first. `records/shared/` holds the rows for everybody that the customer's
+  lead to, such as a provider, and of an account its number and name.
+- `reports/`: the report files. `signed/`: the exposure and recovery receipts, as they were
+  signed. Their digests are the ones a removal's list keeps.
+- `manifest.json`: every file with its size and SHA-256, every kind with its columns, and what
+  was left out and why. A stored credential, a scan's recipient and a target's login are never
+  in it.
+- `check_evidence.py`: the check. It needs Python 3.9 or later, nothing else, and no network.
+
+```bash
+python check_evidence.py evidence.zip --digest THE_NUMBER --keyring KEYRING.json
+```
+
+It finds a file that was changed, lost or added, a count that does not fit, and a link that
+leads out of the evidence, which it counts. The command prints the digest of the manifest:
+give that number to the customer another way than the file, because a whole that was made again
+fits itself. `--keyring` takes public keys that the customer has from the signer, and checks
+the signatures where the `cryptography` package is installed; without either it says that no
+signature was checked. It shows that nothing was changed, not that a finding is right.
+
+The evidence is read while the service works, with nothing held: the manifest says between
+which two times. It does not hold what the engines and the console keep of their own.
+
 ## Before deploying
 
 ```bash

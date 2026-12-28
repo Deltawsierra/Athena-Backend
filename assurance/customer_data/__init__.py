@@ -11,6 +11,8 @@ and systems (``assurance.Deployment``, by uuid). Nothing is ever guessed from a 
   there are, and what stands in the way of removing them. Only reads.
 - :mod:`~assurance.customer_data.removal`: the order asked by one administrator, approved by
   another, and carried out.
+- :mod:`~assurance.customer_data.evidence`: the customer's whole record, taken out in an open
+  form, with ``check_evidence.py``, which checks it and needs none of our services.
 
 THE SAFETY RULE. No stop reads, writes or waits for any of this. A removal is refused while a
 scan of the customer may still run or a Stop is still owed. It removes a few rows in each
