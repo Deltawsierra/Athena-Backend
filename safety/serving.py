@@ -117,6 +117,9 @@ def lane_of(request: bytes) -> str:
             return STOP
         # Its head alone is here, and says it has a body: the route is all there is to go by.
         waits = not sent.body and asked.META.get("CONTENT_LENGTH", "0").strip("0") != ""
+        if not waits and name == "pentest:engagement_detail":
+            # Whether a scope is smaller is known to the store alone, and nothing is read here.
+            return STOP if stops.may_withdraw_authority(asked) else KNOWN
         return STOP if waits or stops.is_stop(asked) else KNOWN
     if name in PROBES:
         return PROBE

@@ -110,7 +110,8 @@ def test_what_is_no_stop_does_not_go_first(request_, settings, django_assert_num
     )
     with django_assert_num_queries(0):
         lane = serving.lane_of(whole)
-    if label == "promotion to admin":  # judged by a row, so its route is all there is to go by
+    # Judged by a row, which is not read here: a promotion by its route, a scope by being named.
+    if label in ("promotion to admin", "engagement paused and widened"):
         assert lane == request_lanes.STOP
     else:
         assert lane in (request_lanes.KNOWN, request_lanes.SIGN_IN)
