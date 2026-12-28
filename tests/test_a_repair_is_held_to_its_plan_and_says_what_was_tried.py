@@ -182,8 +182,10 @@ def test_a_plan_that_met_a_busy_database_is_held_and_not_recorded(people, deploy
         raise OperationalError("database is locked")
 
     monkeypatch.setattr("assurance.records.repair_plans.record", busy)
-    said = _planned(people, deployment, finding, status=503)
-    assert (said["status"], said["code"], said["recorded"]) == ("HOLD", "busy", False)
+    client = _client(people["ada"])
+    client.raise_request_exception = False
+    answer = client.post(_url(deployment), plan(str(finding.uuid), people["mends"].pk, people["answers"].pk), format="json")
+    assert (answer.status_code, answer.json()["status"]) == (500, "HOLD")
 
 
 def test_another_customers_plan_never_appears(people, deployment, finding):

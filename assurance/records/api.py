@@ -88,8 +88,9 @@ unserved and nothing else.
 
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
-most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
-and every answer carries ``Cache-Control: no-store``. No route here is a stop, and none is
+most :data:`MAX_BODY_BYTES`. A write that met a busy database is held (``safety.degraded``,
+through the URL configuration's own handler): no route here answers for it. Every refusal has
+a code and says that nothing was recorded, and every answer carries ``Cache-Control: no-store``. No route here is a stop, and none is
 on a stop's path (``safety.stops.NOT_STOPS``).
 """
 
@@ -98,7 +99,6 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, time
 
-from django.db import OperationalError
 from django.http import Http404, HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
@@ -112,7 +112,6 @@ from rest_framework.views import APIView
 
 from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
-from safety.degraded import EFFECT, degraded_body
 
 from . import fixed_lists as fl
 from . import (
@@ -151,14 +150,6 @@ def _too_large() -> RecordRefused:
     return RecordRefused("body_too_large", f"a body is at most {MAX_BODY_BYTES} bytes")
 
 
-class _Busy(Exception):
-    """A write that met a lock it could not get, and recorded nothing."""
-
-    def __init__(self, error: OperationalError) -> None:
-        super().__init__()
-        self.error = error
-
-
 class RecordsView(APIView):
     permission_classes = [permissions.IsAuthenticated]
     parser_classes = [RawBodyParser]
@@ -171,20 +162,7 @@ class RecordsView(APIView):
     def handle_exception(self, exc):
         if isinstance(exc, RecordRefused):
             return Response({"code": exc.code, "detail": exc.reason, "recorded": False}, status=exc.status)
-        if isinstance(exc, _Busy):
-            body = {**degraded_body(EFFECT, exc.error), "code": "busy", "recorded": False}
-            body["detail"] += " Nothing was recorded: ask again in a moment."
-            return Response(body, status=status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "2"})
         return super().handle_exception(exc)
-
-    def written(self, write):
-        """What ``write`` recorded, or the held answer where the database was too busy for it.
-        Around the write alone: a reading that fails after it must not say that nothing was
-        recorded."""
-        try:
-            return write()
-        except OperationalError as error:
-            raise _Busy(error) from error
 
     def deployment(self, uuid) -> Deployment:
         """The deployment asked for, as the deployment list scopes them: every one for an
@@ -495,7 +473,7 @@ class OutsideReportsView(RecordsView):
         if texts not in ([], ["keep"]):
             raise RecordRefused("malformed", "texts is keep, or is not sent: what people wrote in a trace is then left out")
         raw = posted[0].read(of.MAX_BYTES + 1)
-        row = self.written(lambda: outside_reports.record(deployment, raw, form[0], by=by, texts=bool(texts)))
+        row = outside_reports.record(deployment, raw, form[0], by=by, texts=bool(texts))
         return Response(
             {"recorded": True, "outside_report": outside_reports.head(deployment, row)}, status=status.HTTP_201_CREATED)
 
@@ -520,7 +498,7 @@ class OutsideReportView(RecordsView):
         deployment, by = self.deployment(uuid), self.writer()
         row = self._report(deployment, report, OutsideReport.objects.defer("lines"))
         body = self.body()
-        examination = self.written(lambda: outside_reports.examine(deployment, row, body, by=by))
+        examination = outside_reports.examine(deployment, row, body, by=by)
         return Response(
             {"recorded": True, "examination": str(examination.uuid), "outside_report": outside_reports.head(deployment, row)},
             status=status.HTTP_201_CREATED)
@@ -534,7 +512,7 @@ class RepairPlansView(RecordsView):
     def post(self, request, uuid):
         deployment, by = self.deployment(uuid), self.writer()
         body = self.body()
-        row = self.written(lambda: repair_plans.record(deployment, body, by=by))
+        row = repair_plans.record(deployment, body, by=by)
         return Response(
             {"recorded": True, "repair_plan": repair_plans.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
 
@@ -557,7 +535,7 @@ class RepairPlanActsView(RecordsView):
     def post(self, request, uuid, plan):
         deployment, by = self.deployment(uuid), self.writer()
         row, body = _plan(deployment, plan), self.body()
-        act = self.written(lambda: repair_plans.say(row, body, by=by))
+        act = repair_plans.say(row, body, by=by)
         return Response(
             {"recorded": True, "act": str(act.uuid), "repair_plan": repair_plans.serve(deployment, [row])[0]},
             status=status.HTTP_201_CREATED)
