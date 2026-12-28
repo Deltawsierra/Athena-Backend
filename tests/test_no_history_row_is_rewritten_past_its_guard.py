@@ -124,6 +124,7 @@ from assurance.records.models import (
     ListAnswer,
     MeasuredRun,
     PairedRun,
+    PeopleCount,
     SupplierSheet,
 )
 from assurance.repair_states import VerificationIsAppendOnly
@@ -179,6 +180,7 @@ APPEND_ONLY = {
     FindingStatusChange: FindingStatusChangeRewriteRefused,
     CollectedRecord: AssuranceRecordRewriteRefused,
     SupplierSheet: AssuranceRecordRewriteRefused,
+    PeopleCount: AssuranceRecordRewriteRefused,
     CustomerRemovalOrder: CustomerRemovalRewriteRefused,
     CustomerRemovalStep: CustomerRemovalRewriteRefused,
     **{
@@ -506,6 +508,13 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _people_count(w, n, dep=None):
+    return PeopleCount(
+        deployment=dep or w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={"n": n},
+        content_digest="sha256:" + "ab" * 32, recorded_by_ref=f"user:{n}",
+    )
+
+
 def _owned_list(w, n):
     components = [{"product_id": "pkg:pypi/sample", "id_basis": "exact", "name": "sample", "version": str(n),
                    "version_basis": "installed"}]
@@ -633,6 +642,7 @@ RECORDS = {
     # Nor what a collected record's document says.
     CollectedRecord: (_collected_record, "recorded_by_ref", "user:99"),
     SupplierSheet: (_supplier_sheet, "supplier", "Another Print"),
+    PeopleCount: (_people_count, "reason", "nothing changed"),
     CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
     CustomerRemovalStep: (_removal_step, "kind", "finished"),
 }

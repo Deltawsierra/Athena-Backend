@@ -180,6 +180,7 @@ RECORD_TABLES = {
     "0098_collected_record": ("CollectedRecord",),
     "0099_finding_status_changes_and_outcome_records": ("FindingStatusChange", "FindingBeginning", "PairedRun"),
     "0102_supplier_sheet": ("SupplierSheet",),
+    "0104_people_count": ("PeopleCount",),
 }
 #: The same for the orders that removed a customer: without them nobody can say what went.
 ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}

@@ -644,6 +644,16 @@ def _measure_a_run():
     return dep, lambda c: c.post(_base(dep) + "measured-runs/", {"inputs": inputs}, format="json")
 
 
+def _count_people():
+    from tests.assurance_record_rows import counted
+
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    asked = {"finding": str(finding.uuid), "count": counted()}
+    return dep, lambda c: c.post(_base(dep) + "people-counts/", asked, format="json")
+
+
 def _state_a_beginning():
     dep = _scanned()
     finding = _finding(dep)
@@ -1338,6 +1348,11 @@ CANNOT_MOVE = {
         "records what a run measured in its own append-only table, a failure included; the decision reads no measured "
         "run, and the run reads the records it names, never writes them",
         _measure_a_run,
+    ),
+    ("PeopleCountsView", "post", "post"): (
+        "records how many people an incident affects in its own append-only table; the decision reads no count, and "
+        "the count names its finding and never writes it",
+        _count_people,
     ),
     ("SupplierSheetsView", "post", "post"): (
         "records what one supplier holds of a customer's data in its own append-only table; the decision reads no sheet",

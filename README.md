@@ -1395,6 +1395,30 @@ engine signs one yet. A run a stop ended is recorded too, and must count the cas
 not reach as unknown, so it reads `INCOMPLETE`. A correction is a new row, from whoever
 measured the run, of the same family, setting and criteria; both rows stay.
 
+How many people an incident affects is recorded beside them, one version after another:
+
+- `python tools/count_people.py --source crm=crm.csv:customer_id,email --source mail=mail.csv:email
+  --missing "call recordings=no export yet" > count.json` makes the count where the exports
+  are. It needs Python 3.9 or later and nothing else, sends nothing, and prints counts, the
+  names of the sources and the digest of each file, never an identifier. Two rows are one
+  person where they share an identifier in a column of the same name, straight or through
+  other rows.
+- `POST /api/assurance/deployments/<uuid>/people-counts/` records it (201). The body is
+  `finding`, the incident; `count`, what the script printed; and from the second version
+  `supersedes`, the `content_digest` of the one in force, and `reason`, why the number
+  changed. A count whose sources and doubles do not come to its total is refused, so nobody
+  types a total. So is a name or a reason with an address or a long number in it.
+- `GET` on the same route serves every version, the newest first, 20 to a page (`?offset=`,
+  and `?finding=` for one incident), each with what changed since the one before.
+
+`people` is a range. `at_most` is everybody told apart in the sources read. `at_least` is the
+most that any one column tells apart: where one source has customer numbers, another has only
+addresses and nothing ties them, nobody can say who is in both. A count reads `complete` only
+where no source is missing, every row names somebody and the two are one number; otherwise it
+is `incomplete`, and `says` tells what is not known. `most_rows_of_one_person` is there to look
+at: a shared address or a filler value joins people who are not one. The count is `reported`:
+this service sees the numbers and never the exports.
+
 ### Time to find, time to answer, and wrong alarms
 
 `GET /api/assurance/deployments/<uuid>/outcome-measures/` reads three measures from what is

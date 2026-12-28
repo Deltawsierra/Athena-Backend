@@ -1455,6 +1455,20 @@ class World:
             }},
             format="json",
         ).status_code
+        # A count of the people the same incident affects, why a source is missing carrying one.
+        signals["people_count"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/people-counts/",
+            "deployment-people-counts",
+            data={"finding": str(rests_on.finding.uuid), "count": {
+                "schema": "mythos.people-count/1", "counted_at": "2026-11-02T09:00:00+00:00",
+                "sources": [{"name": "crm", "sha256": "0" * 64, "told_apart_by": ["id"], "rows": 2,
+                             "rows_that_name_nobody": 0, "people": 2}],
+                "missing": [{"name": "calls", "why": f"kept under {CANARY['tenant.evidence']}"}],
+                "doubles": {"within_a_source": 0, "between_sources": 0, "most_rows_of_one_person": 1},
+                "people": {"at_least": 2, "at_most": 2},
+            }},
+            format="json",
+        ).status_code
         # When a person says a finding's weakness began, and a list run on two versions whose
         # change carries a canary; read_everything reads both, and the measures made of them.
         signals["finding_beginning"] = self.call(
@@ -2150,6 +2164,7 @@ ROUTES.update(
         "deployment-supplier-fields": _READ,
         "deployment-collected-records": _READ,
         "deployment-remediation-receipt": _READ,
+        "deployment-people-counts": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2755,6 +2770,7 @@ def test_every_path_ran(observed):
     assert (s["records"]["fixed_list"], s["records"]["fixed_list_answer"]) == (201, 201), s["records"]
     assert s["records"]["fixed_list_set_aside"] == 201, s["records"]
     assert s["records"]["measured_run"] == 201, s["records"]
+    assert s["records"]["people_count"] == 201, s["records"]
     assert (s["records"]["finding_beginning"], s["records"]["paired_run"]) == (201, 201), s["records"]
     assert s["records"]["supplier_sheet"] == 201, s["records"]
     assert (s["records"]["running_copies"], s["records"]["collected_record"]) == (201, 201), s["records"]

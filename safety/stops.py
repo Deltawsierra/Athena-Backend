@@ -828,6 +828,11 @@ NOT_STOPS = {
         "POST": "records what a run measured, as its counts: an append-only record, checked first and written by one "
         "insert; it starts and stops no run, and the release decision does not read it",
     },
+    "deployment-people-counts": {
+        "GET": _READ,
+        "POST": "records how many people an incident affects, as counts: an append-only record, checked first and "
+        "written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
     "deployment-outcome-measures": _get(
         "reads time to find, time to answer and wrong alarms from what is recorded: it writes nothing, and starts and "
         "stops nothing"

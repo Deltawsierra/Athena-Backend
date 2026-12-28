@@ -204,6 +204,7 @@ ROUTES = {
     "deployment-fixed-lists": {"GET": _R, "POST": _E},
     "deployment-fixed-list-answers": {"GET": _R, "POST": _E},
     "deployment-measured-runs": {"GET": _R, "POST": _E},
+    "deployment-people-counts": {"GET": _R, "POST": _E},
     "deployment-ai-stack": {"GET": _R},
     "rule-map": {"GET": _R},
     "rule-map-export": {"GET": _R},
