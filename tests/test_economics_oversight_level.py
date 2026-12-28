@@ -51,7 +51,7 @@ def test_the_levels_are_ordered_and_the_stated_one_changes_nothing(stated_at):
     means = [Decimal(level["figures"]["expected_annual_exposure"]) for level in levels]
     assert means == sorted(means) and len(set(means)) == 4
     # Each level as often as its drawn factor says: the whole step between the ends.
-    factor = Decimal("5.5167")  # the mean of PERT(1.5, 5.8, 8.4)
+    factor = Decimal("5.49")  # the mean of PERT(1.53, 5.76, 8.37)
     if stated_at == oc.APPROVES_EACH:
         assert abs(means[-1] / means[0] - factor) < Decimal("0.2")
 
@@ -91,3 +91,4 @@ def test_a_level_is_recorded_once_runs_and_is_shown_beside_the_others(deployment
     for words in oc.LEVELS.values():
         assert words in page
     assert oc.IF in page and oc.STUDY["address"] in page and "an assumption, not a finding" in page
+    assert "a failure turned into harm 5.76 times as often" in page and "a share cannot exceed one" in page

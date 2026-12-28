@@ -9446,11 +9446,15 @@ statement by name (`events_at_own_frequencies`), and its engine refuses one
 The scenario's author, or an admin, chooses the level with a source, and says for which
 level the stated frequencies hold (`stated_at`). Every frequency is multiplied by the
 factor to the power of the difference. The factor is drawn from its range once per
-simulated year, never used as one number. Its starting range is a published study's: 203
-incidents, harm 5.8 times as likely with high automation as with human supervision, 1.5
-to 8.4 (https://openreview.net/forum?id=FFgKOHOcpl). The study is exploratory and shows
+simulated year, never used as one number. Its starting range is a published study's: in 203
+incidents of finance (1998 to 2025, sorted by keywords), a failure turned into harm 5.76
+times as often with high automation as with human supervision, bootstrap 95 percent
+interval 1.53 to 8.37 (https://openreview.net/forum?id=FFgKOHOcpl). What it measured is the
+share of failures that turn into harm, P(harm | failure, automation level). So the factor
+cannot hold in full where more than about one failure in six already turns into harm under
+supervision: a share cannot exceed one. The study is exploratory and shows
 no cause, and it measured the two ends only: the two levels between are an assumption. So
-the factor is an `EXPERT_ESTIMATE`, drawn from PERT(1.5, 5.8, 8.4), and lowers the grade as
+the factor is an `EXPERT_ESTIMATE`, drawn from PERT(1.53, 5.76, 8.37), and lowers the grade as
 one. The report shows the headline line at all four levels, for the same seed, the same
 years and the same drawn factor, with the words "if the study holds here". A level whose
 run does not fit the engine's budget has no figure and says why.

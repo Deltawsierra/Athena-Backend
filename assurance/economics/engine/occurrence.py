@@ -77,19 +77,26 @@ BETWEEN = (
 IF = "if the study holds here"
 
 FACTOR = "oversight.factor"
-#: The study the starting range rests on, and what it does not show, kept beside it.
+#: The study the starting range rests on, and what it does not show, kept beside it. It
+#: compared the share of FAILURES that turned into harm, P(harm | failure, automation
+#: level), and not how often harm comes: read at its source, the abstract gives 5.76, with
+#: a bootstrap 95 percent interval of 1.53 to 8.37 (Fisher's exact test, p = 0.015).
 STUDY: Mapping[str, object] = MappingProxyType({
     "title": "Quantifying Automation Risk in Financial AI: A Probabilistic Decomposition of Failure, Harm, and Severity",
     "where": "a workshop of ICLR 2026",
     "address": "https://openreview.net/forum?id=FFgKOHOcpl",
     "incidents": 203,
-    "finding": "harm 5.8 times as likely with high automation as with human supervision",
-    "times_as_likely": "5.8",
-    "low": "1.5",
-    "high": "8.4",
+    "years": "1998 to 2025",
+    "finding": "a failure turned into harm 5.76 times as often with high automation as with human supervision",
+    "measures": "the share of failures that turned into harm, at each level of automation",
+    "times_as_often": "5.76",
+    "low": "1.53",
+    "high": "8.37",
     "does_not_show": (
         "that automation is the cause: the study is exploratory",
-        "how often an AI fails: it looks at incidents that were reported, in finance",
+        "how often an AI fails: it looks at incidents that were reported, in finance, sorted by keywords",
+        ("that the factor holds in full everywhere: it cannot where more than about one failure in six already turns into "
+         "harm under supervision, because a share cannot exceed one"),
         "anything about this system, or about the levels between its two ends",
     ),
 })
@@ -236,7 +243,7 @@ def study_factor(effective: date) -> Parameter:
     elsewhere is a guess here, and lowers the grade as one."""
     return Parameter(
         name=FACTOR, unit=Unit.COUNT, source_type=SourceType.EXPERT_ESTIMATE,
-        low=Decimal(STUDY["low"]), base=Decimal(STUDY["times_as_likely"]), high=Decimal(STUDY["high"]),
+        low=Decimal(STUDY["low"]), base=Decimal(STUDY["times_as_often"]), high=Decimal(STUDY["high"]),
         evidence_ref=f"{STUDY['title']}, {STUDY['address']}: {STUDY['finding']}, exploratory",
         effective_date=effective,
     )
