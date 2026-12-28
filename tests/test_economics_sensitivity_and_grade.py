@@ -1044,6 +1044,15 @@ ONE_TERM_LEVELS = {
         "hours": ("hours", ("2", "8", "24"), E), "spend_per_hour": ("money_per_hour", ("400",), C),
         "added_share": ("ratio", ("0.2", "0.5", "1"), E)}),
         "sha256:70e2b413495061ae3fed5ea66c085424d9615964c09f61317dbffa9e57ac6e2d"),
+    "capped_use_in_window": (("capped_use_in_window", "direct_financial", {
+        "units_per_day": ("count_per_day", ("240",), C), "window_hours": ("hours", ("2", "5", "20"), E),
+        "billed_share": ("ratio", ("1",), C), "price_per_unit": ("money_per_unit", ("3",), C),
+        "spending_cap": ("money", ("200",), C), "recovery_rate": ("ratio", ("0", "0.25", "0.5"), E)}),
+        "sha256:d31432ec6b3f4b3c1783dba848034b4438388894c54427f7f56d43eae253fc24"),
+    "growing_error": (("growing_error", "direct_financial", {
+        "decisions_per_month": ("count", ("100",), C), "worsening_per_month": ("ratio", ("0.01", "0.02", "0.04"), E),
+        "months_unnoticed": ("count", ("2", "5", "9"), E), "cost_per_wrong_decision": ("money_per_unit", ("20",), C)}),
+        "sha256:ea1d1a0387ede7af58524df1e2fe81ccf8c7a2dae2c713eef4e1b5c85e102185"),
 }
 
 

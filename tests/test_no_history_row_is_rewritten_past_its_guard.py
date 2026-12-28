@@ -77,6 +77,7 @@ from assurance import gate_approval, incident_scope, observed_effects, recovery_
 from assurance.economics import models as econ
 from assurance.economics.reading.models import (
     OutsideLicenceReview,
+    OutsideContents,
     OutsideRecord,
     OutsideRound,
     OutsideRoundEnd,
@@ -215,7 +216,7 @@ APPEND_ONLY = {
         model: ReadingRewriteRefused
         for model in (
             OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
-            OutsideRecord, OutsideSighting,
+            OutsideRecord, OutsideSighting, OutsideContents,
         )
     },
     **{
@@ -232,6 +233,7 @@ APPEND_ONLY = {
             econ.PortfolioResult,
             econ.ToleranceLine, econ.LossEntry, econ.StatedConfirmation, econ.TailReading, econ.ScenarioOccurrence,
             econ.FrequencyEvidence,
+            econ.LossForecast, econ.PeriodStatement, econ.PeriodConfirmation,
         )
     },
 }
@@ -726,6 +728,15 @@ def _outside_record(w, n):
     )
 
 
+def _outside_contents(w, n):
+    # One per record: the first takes the world's, every later one a record of its own.
+    record = w.reading_record
+    if n != 1:
+        record = _outside_record(w, 200 + n)
+        record.save()
+    return OutsideContents(record=record, form="kev", total=0, packed=b"facts", digest="sha256:" + f"{n:064x}")
+
+
 def _sighting(w, n):
     return OutsideSighting(round=w.reading_rounds[n], record=w.reading_record)
 
@@ -790,6 +801,7 @@ RECORDS = {
     OutsideRoundEnd: (_round_end, "whole", False),
     OutsideRoundLine: (_round_line, "requests", 99),
     OutsideRecord: (_outside_record, "extract", "something else"),
+    OutsideContents: (_outside_contents, "total", 99),
     # Both of its columns are keys: the upsert names the row's own uuid.
     OutsideSighting: (_sighting, "uuid", uuid.UUID(int=1)),
 }
@@ -1145,7 +1157,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     of_no_deployment = {
         RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
         OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
-        OutsideRecord, OutsideSighting}
+        OutsideRecord, OutsideSighting, OutsideContents}
     assert set(gone) >= set(RECORDS) - of_no_deployment
 
     world.dep.delete()

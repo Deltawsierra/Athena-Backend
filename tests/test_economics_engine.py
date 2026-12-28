@@ -123,8 +123,9 @@ def test_the_engine_imports_with_django_poisoned():
     # catalogs and context rules, E5's portfolio (numpy too), section 36's figure
     # normalization record (no numpy); and E7's ten (the industry packs: their input
     # schemas, base, registry and the insurance, healthcare, SaaS, regulated-enterprise,
-    # government, manufacturing and mobility packs; no numpy).
-    assert result.stdout.strip() == "imported 44", result.stdout
+    # government, manufacturing and mobility packs; no numpy). Then the forecast check and its
+    # quarter, the insurance terms and their draws, and the AI loss pack.
+    assert result.stdout.strip() == "imported 49", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -186,6 +187,12 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         # The other shapes of the tail, and what a person states by hand (spec, section 40).
         "tail_shapes.py",
         "stated.py",
+        # A forecast held against what happened, and a quarter of a run's years (section 42).
+        "forecast_check.py",
+        "quarter.py",
+        # The terms of an insurance policy and the draws that read them.
+        "insurance_terms.py",
+        "insurance_draws.py",
         # Step 13's remediation option and its economics (spec, section 28).
         "remediation.py",
         # Step 10's live-feed adapters, registry and freshness table (spec, section 29).
@@ -208,6 +215,7 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         "pack_government.py",
         "pack_manufacturing.py",
         "pack_mobility.py",
+        "pack_ai.py",
     }
     core_importers = set()
     for path in files:
@@ -867,8 +875,8 @@ def test_the_economics_routes_are_imported_guarded():
     )
     assert modules == [
         "economics.abuse_costs_api",
-        "economics.api", "economics.frequency_evidence_api", "economics.health_api", "economics.occurrence_api",
-        "economics.portfolio_api",
+        "economics.api", "economics.forecast_api", "economics.frequency_evidence_api", "economics.health_api",
+        "economics.occurrence_api", "economics.outside_evidence_api", "economics.portfolio_api",
         "economics.reading.api", "economics.remediation_api",
         "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
@@ -926,7 +934,11 @@ def test_nothing_but_the_models_registration_imports_economics():
 
     The reading desk adds the operator's ``manage.py read_outside_sources`` on the same
     terms as the other commands (no first-party module imports it, checked below), and its
-    route module, ``assurance.economics.reading.api``, mounted guarded."""
+    route module, ``assurance.economics.reading.api``, mounted guarded.
+
+    Exploited holes and provider outages (section 43) add ``assurance.economics.outside_evidence_api``,
+    three reads mounted guarded, and ``assurance/views.py``: a GET of the findings reads the
+    newest catalogue of exploited holes, imported inside the read, and no write path does."""
     importers = set()
     command_importers = set()
     commands = (
@@ -958,6 +970,7 @@ def test_nothing_but_the_models_registration_imports_economics():
     assert importers == {
         "assurance/models.py",
         "assurance/urls.py",
+        "assurance/views.py",
         "assurance/management/commands/raise_source_trust.py",
         "assurance/management/commands/fetch_financial_source.py",
         "assurance/management/commands/check_financial_assurance.py",
@@ -996,6 +1009,8 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.occurrence_api.urlpatterns",
         "assurance.economics.frequency_evidence_api",
         "assurance.economics.frequency_evidence_api.urlpatterns",
+        "assurance.economics.outside_evidence_api",
+        "assurance.economics.outside_evidence_api.urlpatterns",
         "assurance.economics.health_api",
         "assurance.economics.health_api.urlpatterns",
         "assurance.economics.portfolio_api",
@@ -1004,6 +1019,8 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.abuse_costs_api.urlpatterns",
         "assurance.economics.stated_api",
         "assurance.economics.stated_api.urlpatterns",
+        "assurance.economics.forecast_api",
+        "assurance.economics.forecast_api.urlpatterns",
         "assurance.economics.reading.api",
         "assurance.economics.reading.api.urlpatterns",
     ]

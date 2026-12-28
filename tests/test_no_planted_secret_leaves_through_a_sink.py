@@ -2200,6 +2200,15 @@ ROUTES.update(
         "deployment-economics-tolerance-confirm": _DOCS + "records a line's second person; answers who and when",
         "deployment-economics-losses": _DOCS + "reads or records a real loss; answers what its author stated",
         "deployment-economics-loss-confirm": _DOCS + "records a loss entry's second person; answers who and when",
+        "deployment-economics-forecasts": _DOCS + "keeps a result as a forecast, or answers how forecasts fared",
+        "deployment-economics-forecast-complete": _DOCS + "records that a period is complete; answers what its author stated",
+        "deployment-economics-forecast-complete-confirm": _DOCS + "records its second person; answers who and when",
+        "deployment-economics-exploited-holes": _DOCS + "reads holes of the deployment's findings that the newest "
+        "catalogue names, with their fix state",
+        "deployment-economics-provider-outages": _DOCS + "reads its declared providers' outage counts from what was "
+        "read from outside; takes no text but a day, a service and an event code",
+        "deployment-economics-scenario-exploited-holes": _DOCS + "reads which of a scenario's events had a frequency "
+        "stated before such a hole was known",
         "deployment-economics-scenario-occurrence": _DOCS + "reads or records how often a scenario's events come and "
         "the level of oversight; answers what its author stated",
         "deployment-economics-scenario-frequency-evidence": _DOCS + "reads or records a frequency counted from the "

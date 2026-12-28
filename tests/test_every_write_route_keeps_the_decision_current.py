@@ -1250,6 +1250,27 @@ def _economics_reading(act, body):
     return _scanned(), lambda c: c.post(url, body, format="json")
 
 
+def _economics_forecast(step):
+    """A forecast fixed, or the statement on a made-up one's period made or confirmed."""
+    from assurance.economics import forecasts, simulation_service
+    from assurance.economics.models import PeriodStatement, ScenarioReview
+
+    dep, scenario, reviewer = _economics_reviewed_scenario()
+    simulation_service.simulate_scenario(scenario, seed=7, draws=10_000)
+    ScenarioReview.objects.create(scenario=scenario, reviewer=reviewer, verdict="approved")
+    said = {"origin": "made_up", "period": {"from": "2020-01-01", "length": "year"}}
+    url = _base(dep) + "economics/forecasts/"
+    if step == "fix":
+        return dep, lambda c: c.post(url, {**said, "scenario": str(scenario.uuid)}, format="json")
+    row = forecasts.fix_forecast(dep, scenario, said, reviewer)
+    stated = {"why": "x", "events": 0}
+    if step == "complete":
+        return dep, lambda c: c.post(f"{url}{row.uuid}/complete/", stated, format="json")
+    second = _admin()
+    made = PeriodStatement.objects.create(deployment=dep, forecast=row, said=stated, author=_admin())
+    return dep, _as(second, lambda c: c.post(f"{url}complete/{made.uuid}/confirm/", {}, format="json"))
+
+
 def _economics_review():
     dep, scenario, reviewer = _economics_reviewed_scenario()
     return dep, _as(reviewer, lambda c: c.post(
@@ -1582,6 +1603,18 @@ CANNOT_MOVE = {
     ("ToleranceConfirmView", "post", "post"): (
         "records the second person of an accepted line; the decision reads no economics record",
         lambda: _economics_stated("tolerance", confirm=True),
+    ),
+    ("ForecastsView", "post", "post"): (
+        "keeps a result as the forecast of a period, an economics record; the decision reads no economics record",
+        lambda: _economics_forecast("fix"),
+    ),
+    ("ForecastCompleteView", "post", "post"): (
+        "records that a forecast's period is complete; the decision reads no economics record",
+        lambda: _economics_forecast("complete"),
+    ),
+    ("ForecastCompleteConfirmView", "post", "post"): (
+        "records the second person of that statement; the decision reads no economics record",
+        lambda: _economics_forecast("confirm"),
     ),
     ("LossesView", "post", "post"): (
         "records a real loss, an economics record; the decision reads no economics record",

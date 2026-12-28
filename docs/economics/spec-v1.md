@@ -10003,6 +10003,33 @@ world" wherever they appear.
 **Refusals:** `forecast_period_has_begun` (400); `forecast_none_in_force`, `forecast_without_spread`,
 `forecast_period_not_over` (409); and those of section 40.
 
+## 43. Exploited holes and providers' outages, read from outside
+
+**In force.** Code: `outside_evidence_api.py` (three reads), `outside_evidence.py`, `reading/exploited.py` and
+`reading/outages.py`. It shows which of a deployment's own holes the newest catalogue on record says are being
+exploited, how often a year and how long its declared providers were away by their own word, and which events of a
+scenario had their frequency stated before such a hole was known. It writes nothing, sends nothing, and no stop,
+claim or release reads it. It moves no figure: what it offers is a source a person may name in a new statement
+(`outside-reading:<uuid>#...`), and no factor is applied anywhere.
+
+| Route | What it does |
+|---|---|
+| `GET deployments/<uuid>/economics/exploited-holes/` | the exploited holes, since when, and the state of their fix |
+| `GET deployments/<uuid>/economics/provider-outages/?from=&service=&event=` | each provider's outages and the statement a person may make |
+| `GET deployments/<uuid>/economics/scenarios/<uuid>/exploited-holes/` | events whose frequency was stated before such a hole was known |
+
+What was read under a licence that no longer allows it is not used. In the list of one deployment's findings, a
+finding the catalogue names carries `exploited`, and open ones stand first.
+
+| Code | Meaning |
+|---|---|
+| `field_malformed` (400) | the query names something else, names a thing twice or too long, or `from` is not a day |
+| `remediation_engine_unavailable` (503) | the probabilistic engine cannot be loaded, so no outage rate is read |
+| `outside_reading_unknown` (400) | a statement names a source that is not on record or may not be used, a hole the catalogue does not hold, or a history of a provider the deployment does not declare (given by the occurrence and frequency-evidence routes) |
+
+An answer says `not_known` where nothing can be said (no catalogue or history, or nothing compared), and `refused`
+where the history covers fewer than 90 days.
+
 ## 44. The reading desk
 
 `GET economics/reading/sources/`, `rounds/` and `records/` show the fixed list of outside

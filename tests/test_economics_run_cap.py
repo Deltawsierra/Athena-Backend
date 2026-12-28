@@ -55,7 +55,8 @@ REFUSED_WITHIN = 0.5
 #: Every name a handler calls to make a Monte Carlo run, or the sensitivity analysis
 #: a Validity Card is (#162's portfolio route's is ``simulate_portfolio``).
 RUN_ENTRY_POINTS = frozenset(
-    {"simulate_scenario", "simulate_option", "simulate_portfolio", "issue_card", "issue_charts", "issue_receipt"}
+    {"simulate_scenario", "simulate_option", "simulate_portfolio", "issue_card", "issue_charts", "issue_receipt",
+     "fix_forecast"}
 )
 #: The handlers that run a Monte Carlo today, each registered with ``@capacity.capped``.
 CAPPED_HANDLERS = {
@@ -65,6 +66,8 @@ CAPPED_HANDLERS = {
     # E6's refresh (spec, section 34.4): it rebuilds, runs, cards and receipts a stale
     # scenario version.
     "assurance.economics.report_api.ScenarioRefreshView.post",
+    # A forecast for a quarter draws a stored run once more (spec, section 42).
+    "assurance.economics.forecast_api.ForecastsView.post",
 }
 
 

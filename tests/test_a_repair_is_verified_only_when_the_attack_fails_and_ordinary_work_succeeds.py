@@ -303,7 +303,8 @@ def test_a_closure_whose_latest_replay_is_inconclusive_maps_to_pending():
 def test_the_repair_is_an_additive_field_and_every_field_served_before_is_served_as_before():
     finding = _finding(retest_required=False)
     before = _get(finding)
-    assert SERVED_BEFORE <= set(before) and set(before) - SERVED_BEFORE == {"repair"}
+    assert SERVED_BEFORE <= set(before) and set(before) - SERVED_BEFORE == {"repair", "exploited"}
+    assert before["exploited"] is None  # no catalogue of exploited holes on record
     assert before["repair"] == {
         "state": rs.OPEN, "basis": "mapped", "verified": False, "properties": [], "retest": None,
     }
