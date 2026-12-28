@@ -1835,7 +1835,9 @@ def test_r1_l5_a_prefill_written_past_the_model_fails_closed(reviewed, staging, 
 #: The only economics modules that may import the catalogs, the context rules or the
 #: context service, and what each may import.
 CONTEXT_IMPORTERS = {
-    "catalogs": {"engine/context.py", "feeds.py", "snapshots.py", "models.py", "context_service.py"},
+    # The reading desk reads the same lists for a person to look at; what it holds is no input of a loss.
+    "catalogs": {"engine/context.py", "feeds.py", "snapshots.py", "models.py", "context_service.py",
+                 "reading/rounds.py", "reading/sources.py", "reading/text.py"},
     "context": {"feeds.py", "models.py", "context_service.py"},
     "context_service": {"health_api.py"},
 }

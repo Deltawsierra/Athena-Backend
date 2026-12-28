@@ -5090,7 +5090,7 @@ class _Marked(_AppendOnly):
 
     def _own_earlier(self, field: str) -> None:
         """The entry this one takes the place of: the same deployment's, and not yet replaced."""
-        earlier = getattr(self, f"{field}_id")
+        earlier = self._meta.get_field(field).value_from_object(self)
         if earlier is None:
             return
         rows = type(self)._base_manager
