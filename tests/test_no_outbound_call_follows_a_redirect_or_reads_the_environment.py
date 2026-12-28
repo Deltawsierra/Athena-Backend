@@ -228,6 +228,15 @@ def _provider_keys(base, _credential):
     from safety.provider_sign_in import ProviderKeys
 
     return ProviderKeys()._read(f"{base}/.well-known/openid-configuration")
+def _advisory_file(base, credential):
+    """The fetch of a public advisory file. It carries no credential: one in its address is
+    what an error could quote."""
+    from unittest import mock
+
+    from assurance.advisories import fetch
+
+    with mock.patch.object(fetch, "ADDRESS", f"{base}/{credential}/{{ecosystem}}/all.zip"):
+        fetch.ask("PyPI", io.BytesIO(), most=1024)
 
 
 _MACHINE_API = (
@@ -298,6 +307,12 @@ SITES: dict[str, Site] = {
         "assurance/economics/feeds.py::OutboundTransport.send",
         "the same transport posting BLS's query, its key in the body: a 3xx is refused, never followed with it",
         _feed_post,
+    ),
+    "advisories.file": Site(
+        "assurance/advisories/fetch.py::ask",
+        "a public file at the one address the fetch names: a 3xx is a file that did not arrive (not_answered), and the "
+        "copy in force stays",
+        _advisory_file,
     ),
 }
 
@@ -909,7 +924,7 @@ def test_a_failed_connection_quotes_no_secret_from_its_path_or_query(name, no_en
 # Every call site is one of these
 # ---------------------------------------------------------------------------
 
-_VERBS = frozenset({"get", "post", "put", "patch", "delete", "head", "options", "request", "Session"})
+_VERBS = frozenset({"get", "post", "put", "patch", "delete", "head", "options", "request", "Session", "download"})
 _CLIENT_MODULES = ("requests", "httpx", "urllib.request", "http.client", "urllib3")
 _NOT_FIRST_PARTY = {"tests", "node_modules", "migrations", "__pycache__", "frontend"}
 

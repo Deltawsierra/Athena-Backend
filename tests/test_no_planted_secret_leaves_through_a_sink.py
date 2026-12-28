@@ -2989,6 +2989,9 @@ COMMANDS: dict[str, str] = {
     "load_advisory_copy": "commands: takes in a public advisory file; prints its uuid, count, day and digest, or why not",
     "read_owned_lists": "commands: reads the recorded lists against the advisory copies; prints uuids and counts, and "
     "names no component",
+    # Off as delivered; what it asks for and what it carries: tests/test_an_advisory_file_is_fetched_only_when_switched_on.py.
+    "fetch_advisories": "commands: fetches public advisory files; prints per ecosystem a count, a day and a digest, or why "
+    "not",
     "list_due_promises": "commands: lists the promised fixes that are overdue or due a look; prints uuids, states and "
     "days, and names no product",
     # Achilles' own document of a file a customer handed in, held to kinds, keyed names and

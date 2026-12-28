@@ -1,8 +1,8 @@
 """Every HTTP request this service sends with ``requests`` itself.
 
 The engines reach the outside world through mythos-core's ``safe_http``. This
-service does not: it calls ``requests`` directly, at six call sites, and each
-goes through :func:`get` or :func:`post` here.
+service does not: it calls ``requests`` directly, at seven call sites, and each
+goes through :func:`get`, :func:`post` or :func:`download` here.
 
 ========================================  =======================================
 call site                                 what it reaches, with which credential
@@ -30,6 +30,10 @@ call site                                 what it reaches, with which credential
 ``safety.provider_sign_in.ProviderKeys``  what the operator's identity provider
                                           publishes, its description and its
                                           keys; no credential
+``assurance.advisories.fetch.ask``        OSV's public bucket, for an ecosystem's whole
+                                          file of advisories: no credential, no
+                                          component named, off unless switched on;
+                                          :func:`download`, a lane of its own
 ========================================  =======================================
 
 These hold at every one of them.
@@ -971,3 +975,90 @@ def post(
 ) -> requests.Response:
     """``requests.post``, as :func:`get` sends a GET."""
     return _send("POST", url, engine=engine, also_withhold=also_withhold, total=total, limit=limit, **kwargs)
+
+
+# ---------------------------------------------------------------------------
+# A file, written as it arrives (:func:`download`)
+# ---------------------------------------------------------------------------
+
+
+def _write_within(response: requests.Response, into, limit: int, said, deadline: _Deadline) -> None:
+    """Write ``response``'s body to ``into`` a piece at a time, or raise :class:`AnswerTooLarge`
+    before the piece that would pass ``limit``. What fails in the reading is quieted; what
+    fails in the writing is the caller's own, and is raised as it is."""
+    declared = response.headers.get("Content-Length") or ""
+    if declared.isdecimal() and int(declared) > limit:
+        raise AnswerTooLarge(f"the answer is larger than {limit:,} bytes, so it was not read")
+    pieces, written = response.iter_content(64 * 1024), 0
+    while not deadline.over():
+        try:
+            piece = next(pieces, None)
+        except Exception as exc:  # noqa: BLE001 - an answer that breaks off is a failed call, whatever broke it
+            quiet(exc, said)
+            failed = requests.exceptions.ConnectionError()
+            failed.__cause__ = exc
+            quiet(failed, said)
+            raise failed from exc
+        if piece is None:
+            return
+        written += len(piece)
+        if written > limit:
+            raise AnswerTooLarge(f"the answer is larger than {limit:,} bytes, so it was not read")
+        into.write(piece)
+
+
+def download(url: str, into, *, total, limit, timeout) -> int:
+    """Ask for one public file and write it to ``into``, a binary file, as it arrives. The
+    answer's status, with nothing written unless it is 200.
+
+    On no lane but its own, and nothing a stop is sent through calls it: :func:`get` and
+    :func:`post` do not. It carries no credential, follows no redirect and reads nothing from
+    the environment. ``total`` seconds bound the whole call, the body included, however slowly
+    it drips: the sockets are shut down when they pass (:class:`TotalDeadlineExceeded`).
+    ``limit`` bytes are the most it writes (:class:`AnswerTooLarge`). What was written before
+    either is the caller's to throw away."""
+    limit, total = _bytes(limit), _seconds(total)
+    # Nothing is withheld by value: it carries no credential. An error says one fixed message.
+    said: list[str] = []
+    deadline = _Deadline(total)
+    try:
+        timer = _arm(deadline, total)
+    except Exception as exc:  # noqa: BLE001 - no thread to bound it: nothing is sent
+        quiet(exc, said)
+        failed = requests.exceptions.RequestException()
+        failed.__cause__ = exc
+        quiet(failed, said)
+        raise failed from exc
+    try:
+        with session() as sending:
+            deadline.watch(sending)
+            try:
+                response = sending.request(
+                    "GET", url, headers={"Accept-Encoding": "identity"}, timeout=timeout, stream=True,
+                    allow_redirects=False, verify=_configured_ca_bundle(),
+                )
+            except Exception as exc:
+                if deadline.over():
+                    raise _past_deadline(said, exc) from exc
+                quiet(exc, said)
+                if isinstance(exc, requests.RequestException):
+                    raise
+                failed = requests.exceptions.RequestException()
+                failed.__cause__ = exc
+                quiet(failed, said)
+                raise failed from exc
+            with contextlib.closing(response):
+                if response.status_code == 200:
+                    try:
+                        _write_within(response, into, limit, said, deadline)
+                    except requests.exceptions.ConnectionError as exc:
+                        if deadline.over():
+                            raise _past_deadline(said, exc) from exc
+                        raise
+                    if deadline.over():
+                        raise _past_deadline(said, None)
+                return response.status_code
+    finally:
+        timer.cancel()
+        timer.join()
+        deadline.release()

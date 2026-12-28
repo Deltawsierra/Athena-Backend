@@ -2,9 +2,10 @@
 
 A copy is kept on disk under the digest of its bytes, in the directory named by the
 environment variable ``ATHENA_ADVISORY_DIR``, and nowhere when that is not set
-(:class:`NoDirectory`). No name from outside is ever part of a path. :func:`keep` takes an
-open file, writes it beside the others within the reader's own bound, reads it to its end,
-and only then gives it its name and records it. Ended at any point before that, it leaves the
+(:class:`NoDirectory`). No name from outside is ever part of a path. :func:`take_in` has a
+file written beside the others within the reader's own bound, reads it to its end, and only
+then gives it its name and records it; :func:`keep` does so for a file a person opened. Ended
+at any point before that, it leaves the
 copy in force as it was, and a half-written file that is never read.
 
 **The copy in force** (:func:`in_force`) for an ecosystem is the whole one with the newest
@@ -25,6 +26,7 @@ import os
 import re
 import tempfile
 import time
+from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import BinaryIO
@@ -55,10 +57,19 @@ _CHUNK = 1024 * 1024
 #: Why a copy is refused: the reader's reasons, and the ones that are about this holding.
 REFUSALS = {
     **osv.REFUSALS,
+    "not_answered": "the address did not answer with a file",
     "dated_ahead": "a record in the copy says it was changed after today, so nothing says how old the copy is",
     "undated": "no record in the copy says when it was changed, so nothing says how old it is",
     "fewer_records": "the copy holds under nine tenths of the records of the one in force; look at it first",
 }
+
+
+class NotAnswered(osv.CopyRefused):
+    """The file never arrived, so there is nothing to read."""
+
+    def __init__(self) -> None:
+        Exception.__init__(self, REFUSALS["not_answered"])
+        self.code = "not_answered"
 
 
 class NoDirectory(Exception):
@@ -103,8 +114,32 @@ def keep(
     accept_fewer: bool = False,
     limits: osv.Limits = osv.LIMITS,
 ) -> AdvisoryCopy:
+    """Take in one OSV file for ``ecosystem`` that somebody has opened (:func:`take_in`)."""
+    return take_in(
+        lambda handle, most: _copy_within(source, handle, most),
+        ecosystem,
+        fetched_at=fetched_at,
+        brought_by=brought_by,
+        by_ref=by_ref,
+        accept_fewer=accept_fewer,
+        limits=limits,
+    )
+
+
+def take_in(
+    fill: Callable[[BinaryIO, int], None],
+    ecosystem: str,
+    *,
+    fetched_at: datetime,
+    brought_by: str,
+    by_ref: str = "",
+    accept_fewer: bool = False,
+    limits: osv.Limits = osv.LIMITS,
+) -> AdvisoryCopy:
     """Take in one OSV file for ``ecosystem`` and record it: whole, or refused with why.
-    Nothing is recorded, and nothing kept, when the directory cannot be used."""
+    ``fill`` writes the file it is handed, at most so many bytes, or raises
+    :class:`.osv.CopyRefused`. Nothing is recorded, and nothing kept, when the directory
+    cannot be used."""
     if ecosystem not in osv.ECOSYSTEMS:
         raise ValueError("an ecosystem that is not read")
     folder = directory()
@@ -114,7 +149,7 @@ def keep(
     try:
         with os.fdopen(descriptor, "w+b") as handle:
             try:
-                _copy_within(source, handle, limits.file_bytes)
+                fill(handle, limits.file_bytes)
                 read = osv.read_copy(handle, (), limits=limits)
             except osv.CopyRefused as refused:
                 return _record(ecosystem, state=AdvisoryCopy.REFUSED, why=refused.code, **told)
