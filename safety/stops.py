@@ -821,6 +821,7 @@ NOT_STOPS = {
     "deployment-economics-loss-confirm": {
         "POST": "records the second person of a loss entry: economics records, append-only; it starts and stops "
         "nothing",
+    },
     # The reading desk (assurance.economics.reading.api): what is read from outside for the
     # economics part. No route starts a round, and nothing a stop runs through reads a row.
     "economics-reading-sources": _get(),
