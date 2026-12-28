@@ -2,6 +2,7 @@ from django.db import transaction
 from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from accounts.views import UserViewSet
+from safety.provider_sign_in import ProviderSignInView
 from safety.limit import limited
 
 app_name = "accounts"
@@ -26,5 +27,7 @@ for _pattern in _routed:
 
 urlpatterns = [
     path("", include(_routed)),
+    # Signing in by the identity provider's own statement (safety.provider_sign_in).
+    path("provider-sign-in/", ProviderSignInView.as_view(), name="provider-sign-in"),
 ]
 

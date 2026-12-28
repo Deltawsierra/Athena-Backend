@@ -23,3 +23,16 @@ class SignInCount(models.Model):
 
     def __str__(self):
         return f"{self.key[:12]} window {self.window}: {self.count}"
+
+
+class UsedStatement(models.Model):
+    """An identity provider's statement that has signed somebody in (safety.provider_sign_in),
+    by its SHA-256: it signs nobody in again. Never the statement. A row is kept until the
+    statement is too old to be taken at all, and then removed."""
+
+    digest = models.CharField(max_length=64, primary_key=True)
+    #: Seconds since the epoch: past it the statement is refused for its age.
+    until = models.BigIntegerField(db_index=True)
+
+    def __str__(self):
+        return f"{self.digest[:12]} until {self.until}"

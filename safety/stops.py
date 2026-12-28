@@ -454,6 +454,13 @@ NOT_STOPS = {
         "POST": "creates an operator account: it grants access and withdraws none",
     },
     "accounts:user-me": _get(),
+    "accounts:provider-sign-in": {
+        "POST": (
+            "signs in by an identity provider's statement: it issues a token and stops nothing; no stop needs "
+            "it, as none needs a password sign-in, and refused statements are limited per address "
+            "(safety.provider_sign_in)"
+        )
+    },
     "accounts:user-detail": {
         "GET": _READ,
         "PUT": "edits an account, but every field of its serializer is read-only, so it changes nothing",

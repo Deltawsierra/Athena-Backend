@@ -74,6 +74,15 @@ def _after_the_answer(response, job, *args) -> None:
     response._resource_closers.append(run)
 
 
+def _blacklist_outstanding(pk) -> None:
+    """Blacklist account ``pk``'s outstanding refresh tokens: none of them opens a new
+    access token again. Raises what the database raises."""
+    from rest_framework_simplejwt.token_blacklist.models import BlacklistedToken, OutstandingToken
+
+    for token in OutstandingToken.objects.filter(user_id=pk):
+        BlacklistedToken.objects.get_or_create(token=token)
+
+
 def _revoke_deactivated(pk) -> None:
     """Blacklist a deactivated account's outstanding refresh tokens -- already refused,
     since the account is inactive -- and announce that its role is withdrawn."""

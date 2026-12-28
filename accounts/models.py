@@ -198,3 +198,31 @@ class RoleGrant(models.Model):
 
     def __str__(self):
         return f"{self.account_username} made {self.role} by {self.granted_by_username or 'nobody'}"
+
+
+class ProviderIdentity(models.Model):
+    """Which account a person of an identity provider is (safety.provider_sign_in): the
+    provider's issuer and its subject, which together are the only identity there is.
+    One person is one account here, and one account one person: two accounts of one
+    person would be two people wherever two are asked for.
+
+    Its own table, and the account named by id and username, never a foreign key: so
+    loading an account reads nothing new, and removing an operator -- a stop -- neither
+    cascades here nor writes anything. A link to an account that is gone or inactive
+    signs nobody in."""
+
+    id = models.BigAutoField(primary_key=True)
+    issuer = models.CharField(max_length=255)
+    subject = models.CharField(max_length=255)
+    account_pk = models.BigIntegerField(unique=True)
+    account_username = models.CharField(max_length=150)
+    #: Who linked them, as they typed it.
+    linked_by = models.CharField(max_length=150, blank=True, default="")
+    linked_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["account_username", "id"]
+        constraints = [models.UniqueConstraint(fields=["issuer", "subject"], name="accounts_provider_person")]
+
+    def __str__(self):
+        return f"{self.account_username} is {self.subject} at {self.issuer}"

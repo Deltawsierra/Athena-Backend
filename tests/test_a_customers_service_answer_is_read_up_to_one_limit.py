@@ -188,7 +188,9 @@ def test_only_the_reads_of_a_customers_service_ask_for_the_limit():
     request is served: neither passes a limit, so neither is sent or read otherwise."""
     calls = _calls()
     assert {where for where, limited in calls if limited} == {
-        "assurance/connectors/base.py::get", "assurance/connectors/base.py::post", "assurance/posture/base.py::fetch"}
+        "assurance/connectors/base.py::get", "assurance/connectors/base.py::post", "assurance/posture/base.py::fetch",
+        # What the operator's identity provider publishes, read when somebody signs in by its statement.
+        "safety/provider_sign_in.py::_read"}
     unlimited = {where.split("::")[0] for where, limited in calls if not limited}
     assert {"ai_engine/services/cyberengine_client.py", "audit/middleware.py"} <= unlimited
 

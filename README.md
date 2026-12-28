@@ -282,6 +282,16 @@ sign-in is answered 503 and nothing is hashed. `manage.py check --deploy` warns
 SQLite database). A sign-in from an address under a guessing flood can be
 refused, the operator's own included if they share the attacker's address.
 
+Somebody who signs in to the console through the operator's own identity provider
+(OpenID Connect) is signed in here by the provider's statement in place of a password:
+`POST /api/accounts/provider-sign-in/` with `{"id_token": ...}`, which the console sends
+once. Off until `ATHENA_OIDC_ISSUER` and `ATHENA_OIDC_CLIENT_ID` hold what the console's
+own do. This backend checks the statement itself with the keys the provider publishes,
+takes each once, and signs in the account an administrator linked to that person
+(`manage.py provider_identity link`), with that account's own role; a person nobody
+linked is answered 403. No stop asks the provider or waits for it, and a refused
+statement counts against the address's limit above (`safety.provider_sign_in`).
+
 A stop draft is never refused and never throttled. Drafted again by the same
 account while its identical draft (same engine, same action, same reason) is
 unsigned and has at least half its window (`FAILSAFE_COMMAND_TTL_SECONDS`, 600 s)
