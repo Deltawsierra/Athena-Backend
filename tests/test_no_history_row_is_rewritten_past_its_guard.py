@@ -55,7 +55,7 @@ this file runs on master and shows each write going through.)
 from __future__ import annotations
 
 import inspect
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -104,7 +104,7 @@ from assurance.models import (
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.records import fixed_lists, run_inputs, runs
-from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun
+from assurance.records.models import AssuranceRecordRewriteRefused, CopyTable, FixedList, ListAnswer, MeasuredRun
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -142,6 +142,7 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    CopyTable: AssuranceRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -452,6 +453,13 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _copy_table(w, n):
+    return CopyTable(
+        deployment=w.dep, build=f"build {n}", collected_on=date(2026, 1, 5), table={"n": n},
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -477,6 +485,7 @@ RECORDS = {
     ListAnswer: (_list_answer, "answer", "no"),
     # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
     MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
+    CopyTable: (_copy_table, "table", {}),
 }
 
 ECONOMICS_ROWS = (

@@ -14,6 +14,11 @@ unserved and nothing else.
   newest first, each with its document and what it rests on. ``?family=`` narrows it.
 - ``POST deployments/<uuid>/measured-runs/``: record a run, signed or reported (201).
 
+- ``GET  deployments/<uuid>/copy-tables/``: the tables of copies, the last recorded first, each
+  with its counts, and coverage by copy as the newest one makes it.
+- ``POST deployments/<uuid>/copy-tables/``: record one, as the tool wrote it (201).
+- ``GET  deployments/<uuid>/copy-tables/<table uuid>/``: one table, whole.
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -39,8 +44,8 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import gate, lists, runs
-from .models import FixedList
+from . import copy_tables, gate, lists, runs
+from .models import CopyTable, FixedList
 from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
@@ -175,6 +180,26 @@ class MeasuredRunsView(RecordsView):
             {"recorded": True, "measured_run": runs.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
 
 
+class CopyTablesView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response({
+            **copy_tables.page(deployment, offset=self.offset(), page_size=PAGE_SIZE),
+            "coverage": copy_tables.coverage(deployment),
+        })
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = copy_tables.record(deployment, self.body(), by=by)
+        return Response({"recorded": True, "copy_table": copy_tables.head(row)}, status=status.HTTP_201_CREATED)
+
+
+class CopyTableView(RecordsView):
+    def get(self, request, uuid, table):
+        rows = CopyTable.objects.filter(deployment_id=self.deployment(uuid).pk).select_related("deployment")
+        return Response(copy_tables.served(get_object_or_404(rows, uuid=table)))
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -183,4 +208,6 @@ urlpatterns = [
         name="deployment-fixed-list-answers",
     ),
     path("deployments/<uuid:uuid>/measured-runs/", MeasuredRunsView.as_view(), name="deployment-measured-runs"),
+    path("deployments/<uuid:uuid>/copy-tables/", CopyTablesView.as_view(), name="deployment-copy-tables"),
+    path("deployments/<uuid:uuid>/copy-tables/<uuid:table>/", CopyTableView.as_view(), name="deployment-copy-table"),
 ]

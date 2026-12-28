@@ -8,8 +8,8 @@ import itertools
 
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, run_inputs, runs
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
+from assurance.records import copy_cells, copy_tables, lists, run_inputs, runs
+from assurance.records.models import AssuranceRecord, CopyTable, FixedList, ListAnswer, MeasuredRun
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -57,8 +57,39 @@ class Rows:
         }
         return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
 
+    def copy_table(self) -> CopyTable:
+        """A table about as large as a body may be."""
+        copies = [{"copy": f"copy {n}", "reader": "owner", "read": True, "files": [{"file": f"{n}.txt"}]} for n in range(20)]
+        return copy_tables.record(self.deployment, copies_table(copies, [
+            (f"field {n}", True, [("shown", copy_cells.AS_RULED)] * 20) for n in range(20)
+        ], build=f"build {next(_numbers)}"), by=self.by)
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
+        return {
+            FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
+            CopyTable: self.copy_table,
+        }[table]
+
+
+def copies_table(copies, fields, *, build="helpdesk 4.2", collected_on="2026-01-05", unnamed=()) -> dict:
+    """A table of copies as the tool writes one: ``copies`` as they stand in it, and ``fields``
+    as (name, planted, [(rule, reading) for each copy])."""
+    said = {
+        copy_cells.MORE: {"how": "as it is", "file": "export.csv", "line": 2},
+        copy_cells.NOT_READ: {"why": "app.log: it is not in the folder"},
+    }
+    rows = []
+    for name, planted, cells in fields:
+        made = [
+            {"copy": copy["copy"], "reader": copy["reader"], "rule": rule, "reads": reads, **said.get(reads, {})}
+            for copy, (rule, reads) in zip(copies, cells, strict=True)]
+        rows.append({"field": name, "planted": planted, "reads": copy_cells.field_reads(made), "copies": made})
+    table = {
+        "format": copy_cells.FORMAT, "build": build, "collected_on": collected_on, "plan_sha256": "ab" * 32,
+        "fields": rows, "copies": copies, "named_by_no_copy": list(unnamed),
+        "not_looked_for": ["a value that is reworded, or spread over sentences"], "said": ["One sentence of the tool."],
+    }
+    return {**table, "counts": copy_cells.counts(table)}
 
 
 def words(monkeypatch) -> None:
