@@ -1670,6 +1670,18 @@ def operator_key(configure):
     return key
 
 
+def _blocking_ended(client) -> int:
+    """The press that ends the gateway's blocking. What this process remembers of it is put
+    back, so that whatever a test asks next still meets the gateway it built."""
+    from safety import gateway
+
+    before = gateway._OFF[0]
+    try:
+        return client.post("/api/audit/gateway/watch/", {}, format="json").status_code
+    finally:
+        gateway._OFF[0] = before
+
+
 def _every_stop(client, operator, operator_key, anonymous=APIClient):
     """Every kind of stop an operator makes, each on its own row, the three
     stop-lane reads, the engine's poll, and the refresh that keeps an operator
@@ -1730,6 +1742,7 @@ def _every_stop(client, operator, operator_key, anonymous=APIClient):
         "admin demoted to analyst": client.patch(f"/api/accounts/users/{deputy.pk}/set_role/", {"role": "analyst"}, format="json").status_code,
         "operator removed": client.delete(f"/api/accounts/users/{leaver.pk}/").status_code,
         "override revoked": client.post(f"{base}/deployments/{held.uuid}/economics/overrides/{override.uuid}/revoke/", {"reason": "approved in error"}, format="json").status_code,
+        "blocking ended": _blocking_ended(client),
         "poll": _poll(anonymous()).status_code,
         "refresh": anonymous().post("/api/token/refresh/", {"refresh": str(RefreshToken.for_user(operator))}, format="json").status_code,
         "sign out": anonymous().post("/api/token/revoke/", {"refresh": str(RefreshToken.for_user(operator))}, format="json").status_code,
@@ -1757,6 +1770,7 @@ EVERY_STOP = {
     "admin demoted to analyst": ("accounts:user-set-role", "PATCH", 200),
     "operator removed": ("accounts:user-detail", "DELETE", 204),
     "override revoked": ("deployment-economics-override-revoke", "POST", 200),
+    "blocking ended": ("gateway-watch", "POST", 200),
     "poll": ("failsafe:pending", "GET", 200),
     "refresh": ("token_refresh", "POST", 200),
     "sign out": ("token_revoke", "POST", 200),

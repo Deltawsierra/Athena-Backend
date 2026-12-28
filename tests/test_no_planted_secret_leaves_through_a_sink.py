@@ -2575,6 +2575,10 @@ COMMANDS: dict[str, str] = {
     # the names of report files it could not read, and the manifest's digest.
     "take_out_evidence": "commands: writes one customer's record to a new file; prints counts, a scan's uuid where "
     "its report could not be read, and a digest",
+    # What was taken of the operator's limits on costly work: a limit's id and unit as the
+    # operator's own file names them, "everybody" or an account's number, and counts.
+    "work_limits": "commands: prints the limits on costly work by their id, whom each counts by an account's number, "
+    "and counts",
     # AB-STOP-STAYS-SERVED: lists the historic failsafe stops that are not in force (a
     # dry run), and puts in force only those named: prints each stop's engine id,
     # action, uuid, drafting and readiness times and status, and the uuid of a later

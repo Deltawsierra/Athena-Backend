@@ -4,6 +4,7 @@ person turns it off at once; and everything else is watching, with the reason.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import time
 from datetime import timedelta
@@ -76,12 +77,17 @@ def _off(at=None):
     GatewayModeChange(at=at or timezone.now(), before="ENFORCING", mode="SHADOW", why="turned_off", by_username="fay").save()
 
 
+def _nonce(name: str) -> str:
+    """A nonce of its own for each ``name``: the core takes none that is one block repeated."""
+    return hashlib.sha256(name.encode()).hexdigest()[:32]
+
+
 def _document(**changes) -> dict:
     now = timezone.now()
     return {
         "schema": gr.SCHEMA, "audience": ENGINE, "tenant": TENANT, "gateway": gr.GATEWAY, "blocks": ["sql_injection"],
         "rules_digest": RULES, "watched": {}, "starts_at": signed.spelled_instant(now - timedelta(minutes=5)),
-        "ends_at": signed.spelled_instant(now + timedelta(days=30)), "drafted_by": "user:1", "nonce": "0123456789abcdef" * 2,
+        "ends_at": signed.spelled_instant(now + timedelta(days=30)), "drafted_by": "user:1", "nonce": _nonce("one"),
         **changes}
 
 
@@ -119,7 +125,7 @@ def _client(role="admin", name=None):
 @pytest.mark.django_db
 def test_two_peoples_signatures_block_and_one_or_none_only_watches(trusted):
     assert _read().why == "no_record"
-    _put(_document(nonce="1" * 8 + "0123456789abcdef" * 2), "dana")
+    _put(_document(nonce=_nonce("two")), "dana")
     assert (_read().mode, _read().why) == ("SHADOW", "one_signature")
     _put(_document(), "dana", "eli")
     standing = _read()
@@ -192,7 +198,7 @@ def test_one_person_turns_it_off_and_only_two_later_signatures_bring_it_back(tru
     assert gateway.standing(True).why == "not_read_yet"
     assert _look().why == "turned_off"
     time.sleep(0.01)
-    _put(_document(nonce="2" * 8 + "0123456789abcdef" * 2), "dana", "eli")
+    _put(_document(nonce=_nonce("three")), "dana", "eli")
     assert _look()
 
 
@@ -247,7 +253,7 @@ class Engine:
     def __call__(self, ctx, deadline):
         self.asked.append(ctx)
         listed = ctx.get("blocks")
-        refuse = bool(listed) and "sql_injection" in listed and "OR '1'" in ctx["query"]
+        refuse = bool(listed) and "sql_injection" in listed and "OR%20'1'" in ctx["query"]
         return {
             "allow": not refuse, "action": "block" if refuse else "allow", "reason": "listed_type" if refuse else "ok",
             "matched": ["sql_injection"] if "OR" in ctx["query"] else [], "mode": ctx["mode"], "prevents_dispatch": refuse,
@@ -262,7 +268,8 @@ def _gateway(monkeypatch, engine):
     return gate
 
 
-ATTACK = "/api/assurance/deployments/?q=1'%20OR%20'1'='1"
+#: On a read that is no way to a stop: those are never refused (safety.stops.WAYS_TO_A_STOP).
+ATTACK = "/api/assurance/findings/?q=1'%20OR%20'1'='1"
 
 
 @pytest.mark.django_db
@@ -273,7 +280,7 @@ def test_the_gateway_refuses_what_is_listed_while_the_record_stands_and_nothing_
     gate = _gateway(monkeypatch, engine)
     assert gate(RequestFactory().get(ATTACK)).status_code == 403
     assert (engine.asked[-1]["mode"], engine.asked[-1]["blocks"]) == ("ENFORCING", ["sql_injection"])
-    assert gate(RequestFactory().get("/api/assurance/deployments/")).status_code == 200
+    assert gate(RequestFactory().get("/api/assurance/findings/")).status_code == 200
     gateway.watch_now(User.objects.create_user("gil", password=None, role="analyst"))
     assert gate(RequestFactory().get(ATTACK)).status_code == 200
     assert engine.asked[-1]["mode"] == "SHADOW" and "blocks" not in engine.asked[-1]

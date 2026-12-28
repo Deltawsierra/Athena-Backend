@@ -29,7 +29,9 @@ from tests.test_defender_middleware import engine_says
 
 ROOT = Path(__file__).resolve().parent.parent
 COUNTS = "/api/audit/gateway/no-answer/"
-READ = "/api/assurance/deployments/"
+READ = "/api/assurance/findings/"
+#: A read that shows what to stop, and the sign-in: ways to a stop, which wait for no answer.
+WAYS = (("get", "/api/assurance/deployments/"), ("post", "/api/token/"))
 EXPORT_BY_MAIL = "/api/detection/cve/1/email/"
 
 
@@ -111,14 +113,12 @@ def test_no_free_call_is_a_reason_too(gateway, ledger):
     assert _counted(ledger) == [("no_free_call", "evidence_read", False, 1)]
 
 
-def test_a_change_is_counted_as_one_that_would_have_waited_and_signing_in_is_not(gateway, ledger):
+def test_a_change_is_counted_as_one_that_would_have_waited_and_an_unknown_route_is_not(gateway, ledger):
     app, silent = gateway(), engine_says(status=500)
     body = {"data": "{}", "content_type": "application/json"}
-    for path in (EXPORT_BY_MAIL, "/api/token/", "/no/such/route/"):
+    for path in (EXPORT_BY_MAIL, "/no/such/route/"):
         assert _ask(app, silent, RequestFactory().post(path, **body)).status_code == 200
-    assert sorted(_counted(ledger)) == [
-        ("error_code", "effect", False, 1), ("error_code", "effect", True, 1), ("error_code", "no_route", False, 1),
-    ]
+    assert sorted(_counted(ledger)) == [("error_code", "effect", True, 1), ("error_code", "no_route", False, 1)]
     said = ledger.read()
     assert said["would_have_waited"] == 1 and said["held"] == 0
 
@@ -144,6 +144,27 @@ def test_a_stop_is_answered_with_a_silent_engine_and_is_counted_nowhere(gateway,
         assert time.monotonic() - started < 0.3
     assert answer.status_code == 200 and unanswered.HEADER not in answer
     assert ledger.read()["asked"] == 0 and _counted(ledger) == []
+
+
+@pytest.mark.parametrize("method, path", WAYS)
+def test_a_way_to_a_stop_waits_for_no_answer_and_is_counted_nowhere(gateway, ledger, method, path):
+    app = gateway(DEFENDER_MONITOR_ONLY=False)
+    request = getattr(RequestFactory(), method)(path)
+    with ledger._lock:  # held by somebody else: a way to a stop takes it nowhere
+        started = time.monotonic()
+        answer = _ask(app, _slow, request)
+        assert time.monotonic() - started < 0.3
+    assert answer.status_code == 200 and unanswered.HEADER not in answer
+    assert ledger.read()["asked"] == 0 and _counted(ledger) == []
+
+
+def test_the_counts_say_how_the_gateway_stands_when_they_are_read(gateway, ledger, monkeypatch):
+    from safety import gateway as switch
+
+    gateway(DEFENDER_MONITOR_ONLY=False)
+    assert ledger.read()["gateway"] == "blocks"
+    monkeypatch.setattr(switch, "_OFF", [True])  # a person turned blocking off since
+    assert ledger.read()["gateway"] == "watches"
 
 
 def test_no_module_of_a_stop_imports_the_counts():

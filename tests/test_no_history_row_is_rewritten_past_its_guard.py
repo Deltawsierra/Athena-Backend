@@ -124,6 +124,7 @@ from assurance.records.models import (
     ListAnswer,
     MeasuredRun,
     PairedRun,
+    SupplierSheet,
 )
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
@@ -177,6 +178,7 @@ APPEND_ONLY = {
     PairedRun: AssuranceRecordRewriteRefused,
     FindingStatusChange: FindingStatusChangeRewriteRefused,
     CollectedRecord: AssuranceRecordRewriteRefused,
+    SupplierSheet: AssuranceRecordRewriteRefused,
     CustomerRemovalOrder: CustomerRemovalRewriteRefused,
     CustomerRemovalStep: CustomerRemovalRewriteRefused,
     **{
@@ -553,6 +555,13 @@ def _status_change(w, n):
         finding=w.finding, from_status="open", to_status="false_positive", changed_by_ref=f"user:{n}")
 
 
+def _supplier_sheet(w, n):
+    return SupplierSheet(
+        deployment=w.dep, key="printer", supplier="Example Print", version=n, copies=[],
+        supersedes=None if n == 1 else "sha256:" + f"{n - 1:064x}",
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref=f"user:{n}")
+
+
 def _collected_record(w, n, dep=None):
     dep = dep or w.dep
     seen_at = datetime(2026, 1, 5, 9, n % 60, tzinfo=UTC)
@@ -623,6 +632,7 @@ RECORDS = {
     FindingStatusChange: (_status_change, "to_status", "open"),
     # Nor what a collected record's document says.
     CollectedRecord: (_collected_record, "recorded_by_ref", "user:99"),
+    SupplierSheet: (_supplier_sheet, "supplier", "Another Print"),
     CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
     CustomerRemovalStep: (_removal_step, "kind", "finished"),
 }
