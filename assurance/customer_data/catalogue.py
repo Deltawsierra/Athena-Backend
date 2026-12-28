@@ -79,7 +79,7 @@ CATALOGUE: tuple[Kind, ...] = (
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
-        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence IdentityEvidence LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime "
+        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence GuidedAnswer GuidedConfirmation GuidedRound IdentityEvidence LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime MoneyPlaceDecision "
         "OtherNames OwnedList PairedRun PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding RemediationOption RepairList RetestRequirement ScenarioBuild ScenarioOccurrence "
         "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown ValueFromTest WorkflowChainOutcome",
         "deployment",
@@ -212,6 +212,7 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.OutsideRoundLine", "what became of each source in a round"),
             ("assurance.OutsideRecord", "what was read from outside"),
             ("assurance.OutsideSighting", "what was read again unchanged"),
+            ("assurance.RangePractice", "a person's own practice in giving ranges, of general knowledge"),
             ("assurance.OutsideContents", "the facts of answers that were read whole"),
             ("safety.SignInCount", "sign-in counts"),
             ("safety.WorkTaken", "counts of costly work"),

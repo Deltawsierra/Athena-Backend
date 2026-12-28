@@ -10624,6 +10624,120 @@ verify are not used. No other deployment's row is read. The page writes nothing,
 **Tables** (migration `assurance` 0124, after 0121): `CostsTogether`, `ValueFromTest` and `OtherNames`, append-only, each
 row with its digest and its mark (section 35.9). The reverse is refused while a row is recorded.
 
+## 54. A first answer without an expert
+
+Two pieces lead from a system somebody recorded to a first range of money: the money finder and the guided answers
+(`money_places.py`, `guided.py`, `first_answer_api.py`, `first_models.py`; the words and rules in
+`engine/money_places.py`, `engine/guided.py`, `engine/guided_words.py`, `engine/practice.py`). Both only write what a
+person decided or answered. The parameter set, the scenario and the run are the ones of sections 19, 24 and 25.
+No stop, claim or release reads any of it.
+
+### 54.1 The money finder
+
+`GET deployments/<uuid>/economics/money-places/` reads what is recorded of the deployment and nothing else: its parts
+with the permissions declared for them and the provider recorded for them, parts a person declared, findings that are
+open, the hosts and the summary of its permission to test, and the names of its measured runs. It scans nothing and no
+request leaves the service. It looks for eight kinds of place: payments, refunds, limits, orders, discounts, bank
+details, metered AI and metered cloud services. Each place names its record, what in it speaks of money, and the ready
+scenarios that fit.
+
+| Word | When |
+| --- | --- |
+| `seen` | a declared permission says it in words that mean nothing else, and not to read only; or an outside AI or cloud provider is recorded for the part |
+| `perhaps` | a name, a title or an address holds the word; or the word has other meanings ("order", "limit", "transfer"); or the permission only reads |
+| `asked` | no record speaks of this kind. That is not a no |
+
+"Seen" is what a record says. Nobody watched money move, and whether a provider charges by use is not on record: the
+text of the place says so. Words are compared whole. Schemas of tools, the text of findings and rows of other tables
+are not read.
+
+`POST` takes or drops a place (`choice`) with a reason (`MoneyPlaceDecision`), naming the `record_digest` that was read; another
+one is 409 `place_changed`. The newest decision counts. A dropped place stays under `dropped` until its record says
+something else: the digest is over the name and the words found, so a part that was only seen again stays dropped.
+
+### 54.2 Guided answers
+
+`POST deployments/<uuid>/economics/guided/` begins a round (`GuidedRound`) for any ready scenario of any pack, from a
+taken place or without one. `GET .../guided/<round>/` serves its questions, `POST .../answers/` records one
+(`GuidedAnswer`; the newest to a question counts), `POST .../confirm/` finishes it (`GuidedConfirmation`, once).
+
+**The order.** How often comes first, because every cost is multiplied by it. Then the figures that go into most costs,
+then those of one cost, then what is added once, and last what only an optional cost or the market value reads. This
+follows the form of the scenario. It is not a measurement of one customer's case: that is what section 26 gives after a
+run. Each question has a unit, a made-up example, why it is asked and who could know. A share is asked as so many of a
+hundred.
+
+**An answer** is one of three:
+
+| Answer | Becomes |
+| --- | --- |
+| `exact` and `stands_in`: one figure from records | `CUSTOMER_PROVIDED`, one point |
+| `low`, `high`, `likeliest`, `surprised_outside` | `EXPERT_ESTIMATE`: a person's estimate, drawn as section 25.1 says |
+| `not_known`: `leave_open` or `starting_value` | open and absent, never a nought; or a starting value whose evidence begins with `ASSUMPTION, estimated by nobody` |
+
+Starting values exist only where no study is needed (`STARTS`): the whole width of a share, nothing coming back, or
+the hours of a week in which somebody looks on working days. There is none for an amount of money, for a number of
+customers or for how often. Every figure's evidence names the answer it came from. An answer has no field for who else
+might have said it, so an AI's opinion cannot enter as one: `second_opinion` is a seat that is off, names no model and
+calls nothing.
+
+**When there is a figure.** `draft` is null and `missing` says why until every question has an answer, even "not known";
+every input the scenario cannot be built without is known; the parameter set has one figure of its own; and one cost
+has all of its figures. The confirmation names the draft's digest, a part of the system and a finding, since the
+builder makes no hypothetical scenario without a finding (section 24): a system without one gets its draft and no
+scenario, and the page says so. A cost with an open figure is left out, `left_out` names it, and the run's grade is then
+`Unknown`. Confirming records version 1 of the set `guided-<round>` and builds the scenario; it starts no run.
+For this a parameter-set version may hold an input of a pack or a frequency and no variable (section 19): the scenario
+of a runaway bill reads none.
+
+### 54.3 Honest ranges, and what is known to work
+
+The low end is asked first, then the high end, and the likeliest last; then whether the person would be surprised to see
+the truth outside. Whoever would not be is asked for a wider range, and nothing is kept until then.
+
+- Three studies with experts (n = 21, 24 and 34) asked for the lower limit, the upper limit, the best guess, and then how
+  sure they were. Ranges meant to hold 80 of 100 truths held about 68 of 100. The authors call that a clear gain over
+  earlier work, and the four steps did better than three. Speirs-Bridge and others, *Risk Analysis* 30(3), 2010, 512 to
+  523, doi 10.1111/j.1539-6924.2009.01337.x (read in its abstract).
+- The IDEA protocol asks in those four steps, and lets a group estimate twice with a discussion between. Hemming and
+  others, *Methods in Ecology and Evolution* 9, 2018, 169 to 181 (not read in full); its use in a study of a reef is
+  *PLoS ONE* 13(6), e0198468 (read).
+- The Sheffield framework SHELF has "plausible limits" among its tasks, beside the median and the quartiles: listed
+  so in a review, arXiv 2112.01380. O'Hagan, *The American Statistician* 73(sup1), 2019, 69 to 81, names anchoring and
+  overconfidence among the errors a protocol must work against (read in that review). That asking for the likeliest
+  first pulls the ends together is the reason for the order here; it was not found stated in a source that could be read.
+- Practice with questions of general knowledge comes from calibration training as Hubbard describes it in *How to Measure
+  Anything* (Wiley; read about, not in the book). How far a gain on such questions carries over to one's own field is
+  disputed. So the practice is an exercise, and nothing is weighted by it.
+
+`GET`, `POST economics/range-practice/`: ten questions whose answers were read at a named source on 28 December 2026.
+The result says how many of the ten ranges held the truth, where nine were aimed at. `RangePractice` holds the
+person's account number, no link and no deployment; it is served to that person alone, whatever anybody's role, and moves
+no figure. Someone with the database itself could read it. A second practice asks the same ten and says `seen_before`.
+
+### 54.4 What it does not do
+
+- The run draws nothing outside a stated range, though a range honestly given still misses at times.
+- How often is drawn as a Poisson count at the likeliest value; the width that was given stays on record only.
+- A group's estimate, the second round of IDEA, and figures taken over from an earlier round are not built.
+- It does not check an answer against the measured runs or the ledger.
+
+**Tables** (migration 0126): `MoneyPlaceDecision`, `GuidedRound`, `GuidedAnswer`, `GuidedConfirmation`, `RangePractice`,
+append-only; all but the last are marked rows. An admin or an analyst writes the first four, anybody signed in the last.
+
+| Code | Meaning |
+| --- | --- |
+| `place_unknown`, `place_changed` | no record speaks of the place now; its record says something else than what was read |
+| `place_not_taken` | a round begins from a place whose newest decision is taken |
+| `guided_scenario_unknown`, `guided_question_unknown` | no such ready scenario; no such question in it |
+| `guided_malformed`, `guided_figure_malformed` | an answer in none of the three forms; a figure that is no plain decimal text |
+| `guided_share_above_hundred`, `guided_range_inverted` | a share above 100; ends or likeliest out of order |
+| `guided_range_too_narrow` | the person would not be surprised to see the truth outside |
+| `guided_only_from_records` | customers who leave are counted only from the customer's own records |
+| `guided_no_starting_value`, `guided_never_happens` | no honest starting value exists; how often is above nought |
+| `guided_not_enough`, `guided_read_differs` | something is missing; the digest is not this draft's |
+| `guided_confirmed_already`, `guided_not_verified` | the round is finished; a stored row no longer verifies |
+
 ## 55. The path to the money
 
 "Which chain of weaknesses leads to this loss, and which one repair breaks it?"

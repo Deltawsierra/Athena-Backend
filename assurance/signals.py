@@ -198,6 +198,7 @@ LOSS_TABLES = {
     "0122_outside_watches": ("AboutDeployment", "WatchDraft", "WatchEntry"),
     "0124_costs_together_and_values_from_tests": ("CostsTogether", "ValueFromTest", "OtherNames"),
     "0128_learning_speeds_and_company": ("LearningDecision", "MeasuredTime", "CompanyTotal", "CompanyConfirmation"),
+    "0126_first_answer": ("MoneyPlaceDecision", "GuidedRound", "GuidedAnswer", "GuidedConfirmation", "RangePractice"),
 }
 #: The same for the orders that removed a customer: without them nobody can say what went.
 ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}

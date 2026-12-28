@@ -3988,3 +3988,13 @@ repairs, prices, assumptions, insurance, evidence, another engine) its calculate
 draw explains is not told as a change. `reports/eu-ict-costs/`, `reports/us-materiality/`, `reports/insurer/` and
 `reports/board/` fill a form from what is recorded and leave open what is not. Each is a draft for a person to check, as
 JSON or as a page to print. They record nothing, and no stop reads them.
+
+### A first answer without an expert
+
+`deployments/<uuid>/economics/money-places/` lists where money moves in a system, or a bill can grow, by what is
+recorded of it: "seen" where a record says so, "perhaps" where only a name hints at it, and asked where nothing does.
+A person takes or drops each, with a reason. `deployments/<uuid>/economics/guided/` then asks for the figures of a
+ready scenario in plain words, the low and the high end before the likeliest. "I do not know" stays open or is marked
+as an assumption, and no figure appears before enough is answered. Confirming the draft records a parameter set and
+builds the scenario; the run is the usual one. `economics/range-practice/` holds ten practice questions, whose result
+only the person sees (spec, section 54). No stop reads any of it.

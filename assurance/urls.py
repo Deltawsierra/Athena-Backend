@@ -244,6 +244,12 @@ except Exception:
         "Economic Exposure's routes of what the news means for a deployment could not be loaded; they are not served, and nothing else is"
     )
     economics_concerns_urlpatterns = []
+    from .economics.first_answer_api import urlpatterns as economics_first_answer_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of a first answer could not be loaded; they are not served, and nothing else is"
+    )
+    economics_first_answer_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -337,6 +343,7 @@ urlpatterns = (
     + economics_learning_urlpatterns
     + economics_company_urlpatterns
     + economics_concerns_urlpatterns
+    + economics_first_answer_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns

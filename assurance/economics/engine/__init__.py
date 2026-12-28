@@ -75,6 +75,10 @@ fixtures and the tests all read the same codes:
 - :mod:`.paths` (spec section 55): the ways recorded weaknesses lead to a costly event, and
   the fewest repairs that cut them; :mod:`.information` (spec section 56): what it is worth to
   know one figure before deciding, by regression on a run's draws (numpy);
+- :mod:`.money_places`, :mod:`.guided`, :mod:`.guided_words` and :mod:`.practice` (spec
+  section 54): which words of a record say that money moves, the questions a ready scenario
+  is asked with and the strict reading of an answer, their plain words, and ten practice
+  questions; the second imports the pack registry, so only guarded modules import it;
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a
