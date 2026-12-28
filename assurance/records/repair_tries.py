@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import re
 
+from django.db import transaction
+
 from assurance.incident_scope import person_ref
 
 from .models import RepairTry
@@ -151,7 +153,8 @@ def record(evidence, tried: dict, *, by) -> RepairTry:
         plan_digest=tried["plan"] or "", said=tried, content_digest=canonical_digest(tried),
         recorded_by_ref=person_ref(by.pk),
     )
-    row.save()
+    with transaction.atomic():
+        row.save()
     return row
 
 

@@ -441,7 +441,7 @@ def test_the_records_are_paged_and_narrowed(people, deployment, keyring):
     assert _collect(people["ada"], deployment, sighting(deployment, software="ledger")).status_code == 201
     get = _client(people["ada"]).get
     everything = get(_base(deployment) + "collected-records/").json()
-    assert (everything["collected_record_count"], everything["kinds"]) == (3, ["running_copy"])
+    assert (everything["collected_record_count"], everything["kinds"]) == (3, ["running_copy", "stage_look"])
     assert get(_base(deployment) + "collected-records/?belongs_to=ledger").json()["collected_record_count"] == 1
     assert get(_base(deployment) + "collected-records/?subject=copy-1").json()["collected_record_count"] == 2
     assert get(_base(deployment) + "collected-records/?offset=2").json()["returned"] == 1

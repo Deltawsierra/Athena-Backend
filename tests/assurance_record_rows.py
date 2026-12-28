@@ -113,7 +113,7 @@ class Rows:
         self.answered = self.fixed_list()
         self.incident, self.last_count = str(finding.uuid), None
         self.device = self.device_sheet()
-        self.examined = None
+        self.examined = self.planned = None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -202,20 +202,28 @@ class Rows:
                 "how": "read off the panel"}}, by=self.by)
 
     def repair_plan(self) -> RepairPlan:
-        finding = Finding.objects.create(
-            deployment=self.deployment, fingerprint=f"planned-{next(_numbers)}", finding_type="x", title="x", severity="low")
+        """The next version of one finding's plan, with as many accesses as one may name."""
         repairs, answers = self.owners
-        return repair_plans.record(self.deployment, plan(str(finding.uuid), repairs.pk, answers.pk), by=self.by)
+        more = {} if self.planned is None else {
+            "supersedes": self.planned.content_digest, "why": f"looked at again, {next(_numbers)}",
+            "way_back": f"The settings are put back, as copy {next(_numbers)}."}
+        access = [{"what": f"access {n}", "held_by": "the repair crew"} for n in range(1, repair_plans.MAX_ITEMS + 1)]
+        self.planned, self.taken_back = repair_plans.record(
+            self.deployment, plan(str(self.finding.uuid), repairs.pk, answers.pk, access=access, **more), by=self.by), 0
+        return self.planned
 
     def repair_plan_act(self) -> RepairPlanAct:
-        planned = self.repair_plan()
+        if self.taken_back == repair_plans.MAX_ITEMS:
+            self.repair_plan()
+        self.taken_back += 1
         return repair_plans.say(
-            planned, {"act": "taken_back", "item": 1, "plan": planned.content_digest}, by=self.by)
+            self.planned, {"act": "taken_back", "item": self.taken_back, "plan": self.planned.content_digest}, by=self.by)
 
     def repair_try(self) -> RepairTry:
         body = replay(self.finding, variants={f"variant {n}": ("gone", True, True) for n in range(32)})
         evidence = record_closure_evidence(
             self.finding, fixtures=body["document"]["fixtures"], origin="independent", document=body["document"])
+        evidence.refresh_from_db()
         return repair_tries.record(evidence, body["tried"], by=self.by)
 
     def outside_report(self) -> OutsideReport:
@@ -235,6 +243,8 @@ class Rows:
     def writer(self, table):
         if table is LineExamination and self.examined is None:
             self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
+        if table is RepairPlanAct and self.planned is None:
+            self.repair_plan()
         return {
             FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
             FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
