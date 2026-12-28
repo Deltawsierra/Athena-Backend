@@ -44,7 +44,7 @@ from .models import (
     SimulationResult,
     canonical_digest,
 )
-from .provider_concentration import systems_of_the_customer
+from .provider_concentration import held_by_staff, systems_of_the_customer
 
 KINDS = {"provider": "one provider", "supplier": "one supplier", "identity_service": "one identity service", "other": "another shared cause"}
 MOST_SCENARIOS, MOST_CAUSES = 50, 20
@@ -270,7 +270,7 @@ def left_out(deployment: Deployment, visible, inside: set[str]) -> dict:
     named = [{"system": str(one.uuid), "name": one.name, "why": "no scenario of it is in the figure"}
              for one in systems if str(one.uuid) not in inside]
     owner, unread = deployment.owner, 0
-    staff = owner is None or any(getattr(owner, role, False) for role in ("is_superuser", "is_admin", "is_analyst"))
+    staff = owner is None or held_by_staff(owner)
     if not staff:
         unread = Deployment.objects.filter(owner=owner).exclude(pk__in=[one.pk for one in systems]).count()
     count = len(named) + unread

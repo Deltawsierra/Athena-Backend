@@ -40,7 +40,7 @@ from .engine import frequency_evidence as fe
 from .engine import learning as el
 from .engine import scenario_simulation as ss
 from .engine import speeds as es
-from .engine.parameters import Parameter, Unit
+from .engine.parameters import POINTS, Parameter, Unit
 from .engine.stated import StatedRefused, day, text
 from .models import (
     FinancialScenario,
@@ -208,7 +208,7 @@ def _runs(scenario, item: Mapping, part: str, goes_into: str) -> dict:
 
 
 def _stated(parameter: Parameter) -> dict:
-    return {"name": parameter.name, "unit": parameter.unit.value, **{at: Parameter.text(getattr(parameter, at)) for at in ("low", "base", "high")},
+    return {"name": parameter.name, "unit": parameter.unit.value, **{at: Parameter.text(parameter.at(at)) for at in POINTS},
             "source_type": parameter.source_type.value, "rests_on": parameter.evidence_ref or "no evidence is named",
             "stated_for": parameter.effective_date.isoformat() if parameter.effective_date else None}
 
@@ -354,9 +354,9 @@ def proposals(scenario: FinancialScenario, asked: Mapping, today: date) -> list[
 
 def decided(scenario: FinancialScenario, said: Mapping, today: date) -> tuple[dict, dict]:
     """``(what is stored of the decision, the proposal it is about)``, worked out again."""
-    unknown = set(said) - {"figure", "decision", "because", "digest", "from", "to", "watched_because", "earlier_because"}
-    if unknown or said.get("decision") not in (TAKEN, LEFT) or not isinstance(said.get("figure"), str):
-        raise StatedRefused("stated_malformed", f"a decision holds figure, decision ({TAKEN} or {LEFT}), because and the digest read")
+    unknown = set(said) - {"figure", "choice", "because", "digest", "from", "to", "watched_because", "earlier_because"}
+    if unknown or said.get("choice") not in (TAKEN, LEFT) or not isinstance(said.get("figure"), str):
+        raise StatedRefused("stated_malformed", f"a decision holds figure, choice ({TAKEN} or {LEFT}), because and the digest read")
     because = text(said.get("because"), "because")
     asked = {"from": said.get("from"), "to": said.get("to"), "because": said.get("watched_because"), "earlier_because": said.get("earlier_because")}
     proposal = next((one for one in proposals(scenario, asked, today) if one["figure"] == said["figure"]), None)
@@ -364,19 +364,19 @@ def decided(scenario: FinancialScenario, said: Mapping, today: date) -> tuple[di
         raise _refused("learning_figure_unknown", said["figure"][:100])
     if said.get("digest") != proposal["digest"]:
         raise _refused("learning_differs")
-    if said["decision"] == TAKEN:
+    if said["choice"] == TAKEN:
         if not proposal["pieces"] and not (proposal["kind"] == OFTEN and proposal["window"]):
             raise _refused("learning_no_evidence", proposal["figure"])
         if proposal["entry"] is None:
             raise _refused("learning_nothing_together", proposal["figure"])
-    return {"figure": said["figure"], "decision": said["decision"], "because": because}, proposal
+    return {"figure": said["figure"], "choice": said["choice"], "because": because}, proposal
 
 
 def entry_of(row: LearningDecision) -> dict | None:
     """What a new version states for the figure where the proposal was taken: it names the decision."""
     entry = row.proposal["entry"]
-    if row.said["decision"] != TAKEN or entry is None or "state_the_parts_with_runs" in entry:
-        return None if row.said["decision"] != TAKEN else entry
+    if row.said["choice"] != TAKEN or entry is None or "state_the_parts_with_runs" in entry:
+        return None if row.said["choice"] != TAKEN else entry
     held = {key: value for key, value in entry.items() if value is not None}
     watched = row.proposal["window"]
     return {**held, "evidence_ref": f"{REF}{row.uuid}", "effective_date": watched["to"] if watched else row.recorded_at.date().isoformat()}
@@ -398,7 +398,7 @@ def document(scenario: FinancialScenario, asked: Mapping, today: date) -> dict:
         last = next((row for row in rows if row.holds() and row.said["figure"] == one["figure"]
                      and row.proposal["scenario"] == one["scenario"]), None)
         one["decided"] = None if last is None else {
-            "decision": last.said["decision"], "by": last.author_username, "at": last.recorded_at.isoformat(), "because": last.said["because"],
+            "choice": last.said["choice"], "by": last.author_username, "at": last.recorded_at.isoformat(), "because": last.said["because"],
             "uuid": str(last.uuid), "evidence_is_the_same": last.proposal["pieces"] == one["pieces"] and last.proposal["window"] == one["window"]}
     found.sort(key=lambda one: (one["contradiction"] is None, not one["pieces"], one["figure"]))
     return {"schema": el.SCHEMA, "scenario": str(scenario.uuid), "proposals": found, "decisions": [served(row) for row in rows],

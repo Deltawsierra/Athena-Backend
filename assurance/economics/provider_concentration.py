@@ -95,6 +95,11 @@ def _refused(code: str, detail: str = "") -> EngineRefused:
     return EngineRefused(code, engine.REFUSALS[code], detail)
 
 
+def held_by_staff(owner) -> bool:
+    """Whether the owner is a member of staff, who may hold systems of several customers."""
+    return bool(owner.is_superuser or owner.is_admin or owner.is_analyst)
+
+
 def systems_of_the_customer(deployment: Deployment, visible) -> tuple[list[Deployment], str]:
     """The systems of the customer ``deployment`` belongs to, out of those the caller may
     read (``visible``), and in words how that was decided."""
@@ -102,7 +107,7 @@ def systems_of_the_customer(deployment: Deployment, visible) -> tuple[list[Deplo
     mine = visible.filter(owner=owner) if owner is not None else visible.none()
     if owner is None:
         rows, by = [deployment], "this system has no owner on record, so it is read alone"
-    elif not any(getattr(owner, role, False) for role in ("is_superuser", "is_admin", "is_analyst")):
+    elif not held_by_staff(owner):
         rows, by = list(mine.order_by("id")[: MAX_SYSTEMS + 1]), "every system of the same owner"
     elif deployment.engagement_id is None:
         rows, by = [deployment], (
@@ -404,4 +409,4 @@ def view(deployment: Deployment, visible, *, provider: str | None = None, hours:
     }
 
 
-__all__ = ["AT_LEAST", "systems_of_the_customer", "view"]
+__all__ = ["AT_LEAST", "held_by_staff", "systems_of_the_customer", "view"]

@@ -110,7 +110,7 @@ def test_nothing_counts_twice_and_nothing_changes_by_itself(deployment, other_de
     assert one["together"]["base"] == "1.751"  # 7 / (3 + 364/365)
     assert one["stated"]["base"] == "2"
 
-    body = {"figure": "frequency", "decision": "taken", "because": "a quiet year", "digest": one["digest"], "from": asked["from"],
+    body = {"figure": "frequency", "choice": "taken", "because": "a quiet year", "digest": one["digest"], "from": asked["from"],
             "to": asked["to"], "watched_because": asked["because"]}
     assert ann.post(page, {**body, "digest": "sha256:0"}, format="json").json()["code"] == "learning_differs"
     taken = ann.post(page, body, format="json")

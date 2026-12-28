@@ -64,7 +64,6 @@ REFUSALS: Mapping[str, str] = MappingProxyType({
     "learning_no_evidence": "nothing new is counted, so there is nothing to take",
     "learning_nothing_together": "the figure and the evidence cannot be put together, so there is no figure to take: state it anew",
     "learning_differs": "the digest sent is not this proposal's: what would be decided is not what was read",
-    "learning_ended": "the scenario could not be read, so nothing was worked out",
 })
 
 

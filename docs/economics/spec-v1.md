@@ -10628,7 +10628,7 @@ row with its digest and its mark (section 35.9). The reverse is refused while a 
 `GET deployments/<uuid>/economics/scenarios/<scenario>/learning/?from=&to=&because=&earlier_because=` (`learning.py`,
 `engine/learning.py`, `learning_api.py`) gives, for each figure of the version in force that evidence can speak of, the
 figure as stated, what the evidence alone says, and both together. `POST` records what a person decided: `figure`,
-`decision` (`taken` or `left`), `because`, the `digest` of the proposal read, and the days (`from`, `to`,
+`choice` (`taken` or `left`), `because`, the `digest` of the proposal read, and the days (`from`, `to`,
 `watched_because`, `earlier_because`). Another digest is 409 `learning_differs`, a version already replaced 409
 `learning_not_in_force`. **Nothing changes by itself**: taking a proposal gives the entry for a new version
 (`entry_for_a_new_version`, whose `evidence_ref` is `learning:<uuid>`), which the person writes.
@@ -10654,6 +10654,9 @@ unless the person says why it did not (`earlier_because`). A figure taken from a
 days, are in it already, and no reason opens them again. An incident and its corrections are one piece. An incident whose
 kind of cost is another event's too is counted for neither. Each piece names the figure it goes into (`went_into`).
 
+**Refused**: `learning_figure_unknown`, `learning_window` (days that end after today, or before they begin),
+`learning_no_evidence` and `learning_nothing_together`.
+
 **Never used**: a test, on a copy or not, for how often somebody tries; a near miss for how often a loss comes; an entry
 nobody confirmed; a finding's own retest, which says whether one hole is closed and is no count of tries. All of it is
 counted under `left_out` with why. An incident nobody noticed is in no count, and every answer says so.
@@ -10668,7 +10671,8 @@ themselves. A time measured on a replica is a hint, listed apart and in no count
 
 `POST .../scenarios/<scenario>/hour-less/` (`seed`, `policy`) says what one hour less in every incident is worth in the
 average and the bad year, before insurance: the same simulated years once more, each cost that is proportional to its
-hours taken at its own hours less one, never below nought. It takes a run slot and records nothing.
+hours taken at its own hours less one, never below nought. It takes a run slot and records nothing. `speeds_no_hours` where no cost depends
+on them.
 
 **The ledger** (section 40) may also hold, once known: `found_on`; `classified` (`major`, and `by` which role);
 `report_reference`; `cost_by_year` (`year`, `currency`, `cost`, `recovered`), never more than the whole; and `times`
@@ -10699,7 +10703,10 @@ second person; until then it does not count.
   system what it adds to the average and to the worst years (each adds up to the whole) and the bad year of the others;
   and `sum_of_the_single_bad_years` with how far it is off.
 
-A scenario whose events come at frequencies of their own is in the figure but cannot be brought by a named cause.
+A scenario whose events come at frequencies of their own is in the figure but cannot be brought by a named cause
+(`company_cause_timed`). Refused too: `company_malformed`, `company_scenario_unknown`, `company_scenario_superseded`,
+`company_nothing_to_total`, `company_cause_twice`, `company_policy_twice`, `company_policy_missing` and
+`company_policies_differ`.
 
 ## 60. Every named cost in lockstep
 
