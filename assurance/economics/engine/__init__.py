@@ -54,6 +54,9 @@ fixtures and the tests all read the same codes:
 - :mod:`.occurrence` and :mod:`.occurrence_draws` (spec section 41): how often each event
   of a scenario comes and how much the AI may do alone, as its owner states it, and the
   draws of such a run (the second with numpy);
+- :mod:`.insurance_terms` and :mod:`.insurance_draws` (spec section 17.1): the terms of real
+  insurance policies as the customer states them, one loss through every policy exactly, and
+  the same over every simulated year (the second with numpy);
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a

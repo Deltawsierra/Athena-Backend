@@ -93,6 +93,7 @@ EXPOSURE_HEADING = "Exposure"
 RESIDUAL_HEADING = "Residual exposure after controls"
 OCCURRENCE_HEADING = "How often each event comes"
 OVERSIGHT_HEADING = "How much the AI may do alone"
+INSURANCE_HEADING = "What your policies pay, and what stays with you"
 ASSUMPTIONS_HEADING = "Assumptions and their sources"
 #: The section that states what kind of figure each amount is (section 38.2).
 MEASURES_HEADING = "What kind of figure each amount is"
@@ -136,6 +137,8 @@ NOT_TOTALLED = {
     "not_totalled": "the rule every total applies (report.may_be_totalled) refuses its latest result's report",
     "events_at_own_frequencies": ("its events come at frequencies of their own, or its owner states a level of "
                                   "oversight: the total does not yet hold such a scenario"),
+    "yearly_policy_terms": ("its insurance is stated as policies, whose yearly terms are shared by every loss of the "
+                            "year: the total does not yet share one policy across scenarios"),
     "no_annual_loss": ("its run states no frequency: a draw is one occurrence, not a simulated year, so it has no "
                        "annual loss to sum"),
     "inputs_changed": "its stored rows no longer give the inputs its latest result was run on",
@@ -501,6 +504,40 @@ def _how_often(occurrence: dict) -> list[tuple[str, str]]:
     return rows
 
 
+def _under_policies(insurance: dict, currency: str) -> list[tuple[str, str]]:
+    """What each stated policy paid, what stayed with the customer and why, and the figure on
+    both sides of every open question."""
+
+    def money(amounts: dict) -> str:
+        return (f"{amounts['on_average'] or 'not known'} {currency} a year on average, "
+                f"{amounts['in_a_bad_year'] or 'not known'} {currency} in a bad year")
+
+    bad = insurance["bad_years"]
+    about = (f"Estimates, {insurance['statement']}. {insurance['year'].capitalize()}. A bad year is one of the "
+             f"{bad['years']} worst of {bad['of']} by {bad['by']}.")
+    rows = [("What these are", about)]
+    for policy in insurance["policies"]:
+        used = policy["yearly_maximum_used_up"]
+        said = "" if used is None else (f"; its yearly maximum was used up in {_per_cent(used['share_of_years'])} of the years "
+                                        f"and {_per_cent(used['share_of_bad_years'])} of the bad ones")
+        assumed = "".join(f"; {text}" for text in policy["not_stated"])
+        rows.append((f"Policy {policy['key']}" + (f", above {policy['above']}" if policy["above"] else ""),
+                     f"pays {money(policy['paid'])}{said}{assumed}"))
+    for one in insurance["kept"]:
+        where = [f"policy {one['policy']}"] * bool(one["policy"]) + ([one["kind"].replace("_", " ")] if one["kind"] else [])
+        named = f" ({', '.join(one['components'])})" if one["components"] else ""
+        rows.append(("Stays with you: " + (", ".join(where) or "every policy"), f"{one['words']}: {money(one)}{named}"))
+    for one in insurance["open_questions"]:
+        counted, other, gap = one["counted_figures"], one["otherwise_figures"], one["difference"]
+        name = f"Not settled: {one['question'].replace('_', ' ')}" + (f" of {one['policy']}" if one["policy"] else "")
+        said = (f"counted here: {one['words']['counted']}: {counted['mean'] or 'not known'} {currency} on average, bad year "
+                f"{counted['severe_plausible']}. The other way: {one['words']['otherwise']}: {other['mean'] or 'not known'} "
+                f"{currency}, bad year {other['severe_plausible']}. The difference is {gap['mean'] or 'not known'} {currency} "
+                f"on average and {gap['severe_plausible'] or 'not known'} in a bad year")
+        rows.append((name, said))
+    return rows
+
+
 def _oversight(oversight: dict, currency: str) -> list[tuple[str, str]]:
     """The figure at the chosen level of oversight and at the others, side by side."""
     condition, study = oversight["condition"], oversight["study"]
@@ -572,7 +609,7 @@ def document(deployment) -> dict:
     selected, passed_over = select(deployment)
     gaps: list[str] = list(passed_over)
     held: list[em.Figure] = []
-    scenario, inputs, occurrence = None, [], None
+    scenario, inputs, occurrence, insurance = None, [], None, None
     beside = {"tolerance": None, "tail_shapes": None}
     sections = []
     versions = []
@@ -615,6 +652,9 @@ def document(deployment) -> dict:
             sections.append((OCCURRENCE_HEADING, _how_often(occurrence)))
             if occurrence["oversight"] is not None:
                 sections.append((OVERSIGHT_HEADING, _oversight(occurrence["oversight"], built["currency"]["code"])))
+        insurance = built.get("insurance")
+        if insurance is not None:
+            sections.append((INSURANCE_HEADING, _under_policies(insurance, built["currency"]["code"])))
         integrity, receipt = built["integrity"], built["receipt"]
         checks = f"{len(integrity['checks'])} checks of the stored rows ({', '.join(integrity['checks'])})"
         proof = [
@@ -653,7 +693,8 @@ def document(deployment) -> dict:
     sections.append(("What is not measured", [("", gap) for gap in gaps] or [("", "nothing this report covers")]))
     return {"title": f"{TITLE}: {deployment.name}", "status": status, "sections": sections,
             "measures": em.served(held), "deployment": str(deployment.uuid), "scenario": scenario,
-            "assumptions": inputs, "not_measured": list(gaps), "occurrence": occurrence, **beside}
+            "assumptions": inputs, "not_measured": list(gaps), "occurrence": occurrence, "insurance": insurance,
+            **beside}
 
 
 def json_document(served: dict) -> dict:
@@ -683,6 +724,9 @@ def json_document(served: dict) -> dict:
     if served.get("occurrence") is not None:
         # Only where the scenario shown states how often its events come.
         document["occurrence"] = served["occurrence"]
+    if served.get("insurance") is not None:
+        # Only where the scenario shown is insured by stated policies.
+        document["insurance"] = served["insurance"]
     document["digest"] = report.digest_of(document)
     return document
 

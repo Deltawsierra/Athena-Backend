@@ -130,6 +130,10 @@ EXCLUSIONS = {
         "its events come at frequencies of their own, or its owner states a level of oversight: a portfolio draws one "
         "count a year for a whole scenario and does not yet total such a one"
     ),
+    "yearly_policy_terms": (
+        "its insurance is stated as policies, whose yearly terms are shared by every loss of the year: a portfolio does "
+        "not yet share one policy across scenarios, and would count its yearly maximum once for each"
+    ),
     "no_annual_loss": (
         "its run states no frequency: a draw is one occurrence, not a simulated year, so it has no annual loss to sum"
     ),
@@ -653,6 +657,9 @@ def _simulate(deployment, request: PortfolioRequest, time_budget: float) -> Port
         if document.get("occurrence") is not None:
             excluded.append(_exclusion(scenario, "events_at_own_frequencies", EXCLUSIONS["events_at_own_frequencies"],
                                        result))
+            continue
+        if document.get("insurance") is not None:
+            excluded.append(_exclusion(scenario, "yearly_policy_terms", EXCLUSIONS["yearly_policy_terms"], result))
             continue
         if (document.get("simulation") or {}).get("basis") != ss.ANNUAL_BASIS:
             excluded.append(_exclusion(scenario, "no_annual_loss", EXCLUSIONS["no_annual_loss"], result))

@@ -55,7 +55,7 @@ from django.utils import timezone
 
 from ..append_only import HistoryForeignKey, HistoryQuerySet
 from . import row_mac as _row_mac
-from .engine import cost_index, figure_normalization, formulas, fx, governance, money, parameters
+from .engine import cost_index, figure_normalization, formulas, fx, governance, insurance_terms, money, parameters
 from .engine import pack_inputs as pack_schemas
 from .engine import parameter_set as pset
 from .engine import stated as engine_stated
@@ -69,7 +69,7 @@ _RATE_TYPE_CODES = [t.value for t in fx.RateType]
 #: What every refusal code means: the governance rules' (phase E0), the money,
 #: FX and cost-index engine's (phase E1), and the scenario engine's (parameters,
 #: formulas, loss events and the parameter set). A code two publish means the same.
-_REFUSAL_TEXT = {**parameters.REFUSALS, **money.REFUSALS, **governance.REFUSALS}
+_REFUSAL_TEXT = {**parameters.REFUSALS, **money.REFUSALS, **governance.REFUSALS, **insurance_terms.REFUSALS}
 #: The codes a stored simulation result is refused with on save (spec, section 25.6).
 SIMULATION_RECORD_REFUSALS = {
     "result_malformed": (
@@ -2462,6 +2462,9 @@ class CustomerParameterSet(_AppendOnly):
     pack = models.CharField(max_length=100, blank=True, default="")
     # The excluded families, sorted: the one part of a version that is not a parameter.
     insurance_exclusions = models.JSONField(default=list, blank=True)
+    # The insurance policies the version lists, in their one spelling, in place of one
+    # deductible and limit (engine/insurance_terms.py); empty where it lists none.
+    insurance_policies = models.JSONField(default=list, blank=True)
     variable_count = models.PositiveIntegerField()
     # "sha256:" + 64 hex over the version's canonical document.
     content_digest = models.CharField(max_length=71)
@@ -2506,6 +2509,7 @@ class CustomerParameterSet(_AppendOnly):
             set_key=set_key,
             pack=content.pack,
             insurance_exclusions=list(content.exclusions),
+            insurance_policies=[] if content.policies is None else [dict(policy) for policy in content.policies.document],
             variable_count=len(parameters_),
             content_digest=content.digest(),
             author=author,
@@ -2553,6 +2557,10 @@ class CustomerParameterSet(_AppendOnly):
             raise EconomicsRefused("prefill_not_accepted", "a version no signed-in person records")
         for row in rows:
             _require_accepted_version(row.evidence_ref, row.name)
+        for figure in version.policy_figures():
+            if version.author_id is None and _rests_on_prefill(figure.evidence_ref):
+                raise EconomicsRefused("prefill_not_accepted", "a version no signed-in person records")
+            _require_accepted_version(figure.evidence_ref, figure.name)
         for row in (version, *rows):
             row._mark_checked()
 
@@ -2576,6 +2584,12 @@ class CustomerParameterSet(_AppendOnly):
         if len(set(exclusions)) != len(exclusions):
             raise EconomicsRefused("duplicate_id", "insurance_exclusions names a family twice")
         self.insurance_exclusions = sorted(exclusions)
+        if not isinstance(self.insurance_policies, list):
+            raise EconomicsRefused("field_malformed", "insurance_policies is not a list")
+        if self.insurance_policies:
+            held = _engine_refusal(lambda: pset.insurance_policies(self.insurance_policies))
+            if [dict(policy) for policy in held.document] != self.insurance_policies:
+                raise EconomicsRefused("field_malformed", "insurance_policies is not in its one spelling")
         if type(self.variable_count) is not int or self.variable_count < 1:
             raise EconomicsRefused("field_missing", "variables: a version holds at least one variable")
         _refuse(governance.snapshot_hash_refusal(self.content_digest), detail="content_digest")
@@ -2604,6 +2618,12 @@ class CustomerParameterSet(_AppendOnly):
             )
         self.author_username = _signed_in(self.author).username
 
+    def policy_figures(self) -> list:
+        """Every figure of the insurance policies the version lists, as the engine reads it."""
+        if not self.insurance_policies:
+            return []
+        return [figure for _, figure in _engine_refusal(lambda: pset.insurance_policies(self.insurance_policies)).figures()]
+
     def parameter_rows(self) -> list[FinancialParameter]:
         """The version's parameters, as stored."""
         return list(FinancialParameter._base_manager.filter(parameter_set_id=self.pk).order_by("name", "id"))
@@ -2618,6 +2638,7 @@ class CustomerParameterSet(_AppendOnly):
                 self.insurance_exclusions,
                 {row.name: row.distribution for row in rows if row.distribution is not None},
                 pack=self.pack,
+                policies=self.insurance_policies,
             )
         )
 
@@ -2665,6 +2686,9 @@ class CustomerParameterSet(_AppendOnly):
             served["pack_inputs"] = {
                 name: entry(p, schema.inputs[name].as_dict()) for name, p in content.pack_inputs.items()
             }
+        # Only for a version that lists policies (spec, section 17.1).
+        if self.insurance_policies:
+            served[pset.POLICIES] = list(self.insurance_policies)
         return served
 
     def __str__(self) -> str:

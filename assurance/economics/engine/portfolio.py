@@ -151,6 +151,10 @@ REFUSALS: Mapping[str, str] = MappingProxyType(
     {
         "nothing_to_total": "a portfolio totals at least one scenario whose result may be totalled",
         "no_annual_loss": "a scenario a portfolio sums states a frequency: a draw is a simulated year",
+        "yearly_policy_terms": (
+            "a policy's yearly terms are shared by every loss of its year: a portfolio does not yet share one policy "
+            "across scenarios"
+        ),
         "member_malformed": "each scenario is in a portfolio once, in order, with a positive normalisation factor",
         "group_malformed": (
             "a correlation group has a key of 1 to 60 lowercase letters, digits, '-' and '_', a strength from "
@@ -854,6 +858,8 @@ def run(
             raise ss.oc.OccurrenceRefused("occurrence_counts_given", member.scenario_id)
         if p.frequency is None:
             raise PortfolioRefused("no_annual_loss", member.scenario_id)
+        if p.si.insurance is not None:
+            raise PortfolioRefused("yearly_policy_terms", member.scenario_id)
         plans[member.scenario_id] = p
     used = {m.group for m in members if m.group is not None}
     events = sum(len(m.si.events) for m in members)

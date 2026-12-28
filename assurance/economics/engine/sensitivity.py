@@ -63,6 +63,7 @@ from fractions import Fraction
 import numpy as np
 
 from . import distributions as dist
+from . import insurance_terms as it
 from . import scenario_simulation as ss
 from . import simulation as sim
 from .formulas import Direction
@@ -441,6 +442,8 @@ def _retained_pieces(p: ss._Plan, components: list[dict]) -> tuple[list[dict], F
     base: a difference ``a - b`` as ``a : b``, a capped amount to the cap where the cap
     binds, to the amount where it does not, half each at the kink. The pieces of an
     event sum exactly to its retained cash, as step 7b's insurance gives it."""
+    if p.si.insurance is not None:
+        return _pieces_under_policies(p, components)
     policy = p.si.policy
     terms = p.terms
 
@@ -513,6 +516,64 @@ def _retained_pieces(p: ss._Plan, components: list[dict]) -> tuple[list[dict], F
         pieces.extend(held)
         retained_total += retained
     return pieces, retained_total
+
+
+#: The most losses of one event the base-case year holds: its frequency's base, rounded up.
+MAX_BASE_LOSSES = 50
+
+
+def _pieces_under_policies(p: ss._Plan, components: list[dict]) -> tuple[list[dict], Fraction]:
+    """The same under stated policies (:mod:`.insurance_terms`), whose yearly terms hold over
+    a year: a base-case year in which each event comes as often as its frequency's base,
+    rounded up (at least once, at most :data:`MAX_BASE_LOSSES` times), every figure at base,
+    settled by the one rule in exact fractions. A piece is what stays with the customer for
+    one reason, an average loss of its event; it splits among the figures behind it in
+    proportion to how much of it moves with each (:class:`.insurance_terms.Weighed`)."""
+    figures = {}
+    for role, name in p.terms.items():
+        base = Fraction(_base(p.resolved[name].parameter.base))
+        if base < 0:
+            raise _NoLevel(f"the policies' {role} is below zero at base")
+        figures[role] = it.Weighed(base, {name: base})
+    hours = {f"{p.si.events[p.components[i].event].loss_event_id}/{p.components[i].component.component_id}": name
+             for i, name in ss._downtime_hours(p).items()}
+    costs: dict[int, list] = {index: [] for index in range(len(p.si.events))}
+    for c in components:
+        name = hours.get(c["piece"])
+        at = None if name is None else Fraction(_base(p.resolved[name].parameter.base))
+        costs[c["event"]].append(it.Cost(
+            c["family"], it.Weighed(c["value"], {n: c["value"] * w for n, w in c["split"].items()}),
+            None if name is None else it.Weighed(at, {name: at})))
+    often = {}
+    for index in costs:
+        base = _base_count(p, index)
+        if p.occurrence is None and p.frequency is not None:
+            base = Fraction(_base(p.frequency.parameter.base))
+        often[index] = min(MAX_BASE_LOSSES, max(1, math.ceil(base)))
+    moments = [[costs[index] if turn < often[index] else [] for index in costs] for turn in range(max(often.values()))]
+    kept: dict[tuple, it.Weighed] = {}
+    for reading in p.si.insurance.readings():
+        found: dict[tuple, it.Weighed] = {}
+        for losses in it.settle_year(p.si.insurance, moments, reading, ops=it.Weighed, figures=figures):
+            for index, done in enumerate(losses):
+                for why, amount in done.kept.items():
+                    found[(index, *why)] = found[(index, *why)] + amount if (index, *why) in found else amount
+        # Of an open question's two sides, the one that keeps more in that year.
+        if sum(x.value for x in found.values()) > sum(x.value for x in kept.values()) or not kept:
+            kept = found
+    pieces = []
+    for (index, why, policy, family), amount in kept.items():
+        if amount.value == 0:
+            continue
+        whole = sum(amount.moves.values(), Fraction(0))
+        if whole == 0:
+            raise _NoLevel(f"what stays with the customer ({why}) rests on no figure above zero")
+        pieces.append({
+            "piece": "/".join(x for x in (p.si.events[index].loss_event_id, policy, family) if x), "kind": why, "event": index,
+            "value": amount.value / often[index],
+            "split": {name: size / whole for name, size in amount.moves.items() if size},
+        })
+    return pieces, sum((piece["value"] for piece in pieces), Fraction(0))
 
 
 def _line(p: ss._Plan, line: str, pieces: list[dict], total: Fraction, reads: list[str],
@@ -615,7 +676,7 @@ def level_shares(p: ss._Plan) -> dict:
         why_gross = "the base-case gross cash is zero, or reads no figure: there is no level to weigh"
     lines = {ss.GROSS_CASH: _line(p, ss.GROSS_CASH, yearly, gross, gross_reads, why_gross),
              ss.RETAINED_CASH: None}
-    if p.si.policy is not None:
+    if p.si.insured:
         pieces, retained, why_retained = [], Fraction(0), no_level
         if why_retained is None:
             try:
