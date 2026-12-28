@@ -1183,6 +1183,26 @@ NOT_STOPS = {
     },
     "deployment-repair-tries": {"GET": _READ},
     "deployment-stage-coverage": {"GET": _READ},
+    "deployment-recoveries": {
+        "GET": _READ,
+        "POST": "records a person's word on one part of an incident's way back to service: an append-only record written "
+        "by one insert; it brings nothing back, takes nothing down, and no stop or revoke waits for it",
+    },
+    "deployment-recovery-acts": {
+        "POST": "records that a named person accepted a gate that is not open, or that a step of a runbook was done: an "
+        "append-only record written by one insert; it does no step itself",
+    },
+    "deployment-recovery-text": {"GET": _READ},
+    "deployment-result-parts": {
+        "GET": _READ,
+        "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",
+    },
+    "deployment-result-footings": {
+        "POST": "records which parts a test's result rests on: an append-only record written by one insert; it runs no test",
+    },
+    "deployment-retest-owners": {
+        "POST": "records who does a retest that is owed, and by when: an append-only record written by one insert",
+    },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).

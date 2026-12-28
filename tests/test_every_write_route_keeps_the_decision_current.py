@@ -790,6 +790,46 @@ def _examine_a_line():
     return dep, write
 
 
+def _bring_back(*, act=False):
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    url = _base(dep) + "recoveries/"
+    body = {"finding": str(finding.uuid), "part": "runbook", "says": "in_order",
+            "document": {"steps": [{"what": "Start the agent", "gate": None}]}}
+    if not act:
+        return dep, lambda c: c.post(url, body, format="json")
+
+    def write(client):
+        client.post(url, body, format="json")
+        return client.post(f"{url}{finding.uuid}/acts/", {"act": "step_done", "subject": "Start the agent"}, format="json")
+
+    return dep, write
+
+
+def _part_of_a_result(what="part"):
+    dep = _scanned()
+    finding = _finding(dep)
+    does_it = User.objects.create_user(username="does-it", password=None, role="analyst")
+    recompute_decision(dep)
+    url, part = _base(dep) + "result-parts/", {"kind": "parser", "name": "reports", "version": "2.0"}
+
+    def write(client):
+        answer = client.post(url, part, format="json")
+        if what == "part":
+            return answer
+        answer = client.post(f"{url}footings/", {
+            "test": "replay", "result": {"kind": "finding", "ref": str(finding.uuid)},
+            "parts": [{**part, "version": "1.0"}]}, format="json")
+        if what == "footing":
+            return answer
+        return client.post(f"{url}owners/", {
+            "owed": "result", "ref": answer.json()["footing"], "owner": f"user:{does_it.pk}", "due_on": "2999-01-01"},
+            format="json")
+
+    return dep, write
+
+
 def _plan_a_repair(*, act=False):
     from tests.assurance_record_rows import plan
 
@@ -2014,6 +2054,26 @@ CANNOT_MOVE = {
     ("RepairPlanActsView", "post", "post"): (
         "records what a person said of a repair plan in its own append-only table; the decision reads none",
         lambda: _plan_a_repair(act=True),
+    ),
+    ("RecoveriesView", "post", "post"): (
+        "records a person's word on one part of an incident's way back in its own append-only table; the decision reads none",
+        _bring_back,
+    ),
+    ("RecoveryActsView", "post", "post"): (
+        "records a gate accepted or a step done in its own append-only table; the decision reads none",
+        lambda: _bring_back(act=True),
+    ),
+    ("ResultPartsView", "post", "post"): (
+        "records which version of a part is in use in its own append-only table; the decision reads none",
+        _part_of_a_result,
+    ),
+    ("ResultFootingsView", "post", "post"): (
+        "records which parts a test's result rests on in its own append-only table; the decision reads none",
+        lambda: _part_of_a_result("footing"),
+    ),
+    ("RetestOwnersView", "post", "post"): (
+        "records who does a retest in its own append-only table; the decision reads none",
+        lambda: _part_of_a_result("owner"),
     ),
     ("OutsideReportView", "post", "post"): (
         "records which test of ours has something to say of one line of an outside report, in its own append-only "

@@ -1458,7 +1458,7 @@ def served_steps(steps: list, revisions: list, at=None) -> list[dict]:
     return out
 
 
-def _incident(finding, steps: list, revisions: list, at, follow_through: dict) -> dict:
+def _incident(finding, steps: list, revisions: list, at, follow_through: dict, words: dict | None = None) -> dict:
     # Loaded by a read of a recovery and by nothing else.
     from .recovery_gates import gates_of
 
@@ -1481,8 +1481,9 @@ def _incident(finding, steps: list, revisions: list, at, follow_through: dict) -
         # As the last step reads now, never as a recovered state its scope has left behind.
         "current": None if last is None else {"version": last["version"], "state": last["state"], "release": last["release"]},
         # The eight gates from incident to service, each as the last step and the scope show
-        # it now (:mod:`assurance.recovery_gates`): worked out, never posted or stored.
-        "gates": gates_of(finding, steps, read, revisions),
+        # it now, three of them as a named person's word on record reads now
+        # (:mod:`assurance.recovery_gates`): worked out, never posted or stored here.
+        "gates": gates_of(finding, steps, read, revisions, words),
         # What must follow a fraud, as its lists read now: a line answered "no" or "not
         # checked" refuses no acceptance, so it is shown beside one.
         "follow_through": follow_through,
@@ -1495,12 +1496,14 @@ def finding_record(finding) -> dict:
     revision it was derived under, and the incident's current one, read at the server's
     clock now. A fixed number of queries."""
     from .records.lists import follow_through
+    from .records.recovery_reads import words_of
 
     at = timezone.now()
     steps = _steps_of([finding.pk]).get(finding.pk, [])
     revisions = incident_scope.revisions_of([finding.pk]).get(finding.pk, [])
     told = follow_through(finding.deployment, [finding.uuid])[str(finding.uuid)]
-    return {"deployment": str(finding.deployment.uuid), **_incident(finding, steps, revisions, at, told)}
+    return {"deployment": str(finding.deployment.uuid), **_incident(
+        finding, steps, revisions, at, told, words_of(finding.deployment, [finding]).get(str(finding.uuid)))}
 
 
 def recorded_steps(finding, steps: list) -> list[dict]:
@@ -1519,6 +1522,7 @@ def deployment_records(deployment, *, offset: int, page_size: int) -> dict:
     from .history_reads import _envelope, _page
     from .models import Finding, RecoveryRecord
     from .records.lists import follow_through
+    from .records.recovery_reads import words_of
 
     incidents = Finding.objects.filter(
         Exists(RecoveryRecord.objects.filter(finding_id=OuterRef("pk"))), deployment_id=deployment.pk
@@ -1528,5 +1532,8 @@ def deployment_records(deployment, *, offset: int, page_size: int) -> dict:
     revisions = incident_scope.revisions_of([finding.pk for finding in page])
     at = timezone.now()
     told = follow_through(deployment, [finding.uuid for finding in page])
-    read = [_incident(f, steps.get(f.pk, []), revisions.get(f.pk, []), at, told[str(f.uuid)]) for f in page]
+    words = words_of(deployment, page)
+    read = [
+        _incident(f, steps.get(f.pk, []), revisions.get(f.pk, []), at, told[str(f.uuid)], words.get(str(f.uuid)))
+        for f in page]
     return _envelope(deployment, "incidents", read, total, offset, page_size)

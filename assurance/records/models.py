@@ -686,3 +686,169 @@ class RepairTry(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"try {self.uuid} of {self.finding_ref}"
+
+
+class RecoveryEntry(AssuranceRecord):
+    """What one named person said of one part of an incident's way back to service, at one
+    moment: one of the eight gates, whether service is back, whether remote control is
+    trusted, the order of the runbook, or that the recovery is closed. Append-only: a change is
+    the part's next version, with why it replaces the one before.
+
+    ``content_digest`` is over everything an entry says, who said it and when
+    (:func:`assurance.records.recoveries.digest`). An entry whose row no longer has it reads as
+    not known, and opens nothing."""
+
+    PARTS = (
+        ("authority", "Gate 1: who is in charge, and what may be done"), ("preservation", "Gate 2: what was preserved"),
+        ("scope", "Gate 3: what the incident reaches"), ("explanation", "Gate 4: facts apart from guesses"),
+        ("repair_plan", "Gate 5: a repair is agreed"), ("validation", "Gate 6: the repair was tested"),
+        ("execution", "Gate 7: every action was read back"), ("restoration", "Gate 8: the owner accepts the recovery"),
+        ("service", "Service"), ("remote_control", "Remote control"), ("runbook", "The order of the runbook"),
+        ("closure", "The recovery is closed"),
+    )
+
+    deployment = deployment_key()
+    finding_ref = models.CharField(max_length=36)
+    part = models.CharField(max_length=20, choices=PARTS)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    says = models.CharField(max_length=16)
+    why = models.TextField(blank=True, default="")
+    #: What the part holds beside its word: who is in charge, what was kept, the steps in order.
+    document = models.JSONField()
+    #: ``[{"kind", "ref"}]``: records of this deployment, or in words what is held elsewhere.
+    rests_on = models.JSONField()
+    owner_ref = models.CharField(max_length=40, blank=True, default="")
+    owner_name = models.CharField(max_length=150, blank=True, default="")
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["deployment", "finding_ref", "part", "version"], name="uq_recovery_entry_version"),
+            models.CheckConstraint(
+                condition=Q(version=1, supersedes__isnull=True)
+                | (Q(version__gt=1, supersedes__isnull=False) & ~Q(why="")),
+                name="recovery_entry_replaced_with_a_reason",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.part} of {self.finding_ref} v{self.version}: {self.says}"
+
+
+class RecoveryAct(AssuranceRecord):
+    """That a named person accepted a gate that is not open, for a reason and until an end, or
+    that a step of the runbook was done. ``document`` is the service's own note of what stood at
+    that moment: the word of the gate that was accepted, or the steps before it that were not
+    done yet. A step is done once."""
+
+    ACTS = (("accept_gate", "A gate accepted that is not open"), ("step_done", "A step of the runbook was done"))
+
+    deployment = deployment_key()
+    finding_ref = models.CharField(max_length=36)
+    act = models.CharField(max_length=16, choices=ACTS)
+    #: The gate's name, or the step in the runbook's own words.
+    subject = models.CharField(max_length=200)
+    document = models.JSONField()
+    said = models.TextField(blank=True, default="")
+    until = models.DateTimeField(null=True, blank=True)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["deployment", "finding_ref", "subject"], condition=Q(act="step_done"),
+                name="uq_recovery_step_done_once"),
+            models.CheckConstraint(
+                condition=~Q(act="accept_gate") | (Q(until__isnull=False) & ~Q(said="")),
+                name="recovery_acceptance_has_a_reason_and_an_end",
+            ),
+        ]
+        indexes = [models.Index(fields=["deployment", "finding_ref"], name="recovery_act_finding")]
+
+    def __str__(self) -> str:
+        return f"{self.act} {self.subject[:40]} of {self.finding_ref}"
+
+
+class PartVersion(AssuranceRecord):
+    """Which version of one part that results rest on is in use since a moment: a parser, an
+    SDK, a grader, a clock, a meter, or a cache in front. Append-only: the newest of a part is
+    the one in use. The route of a model has no row here: it is read from the deployment."""
+
+    KINDS = (
+        ("parser", "Parser"), ("sdk", "SDK"), ("grader", "Grader"), ("clock", "Clock"), ("meter", "Meter"),
+        ("cache_in_front", "Cache in front"),
+    )
+
+    deployment = deployment_key()
+    kind = models.CharField(max_length=20, choices=KINDS)
+    name = models.CharField(max_length=64)
+    version = models.CharField(max_length=128)
+    said = models.TextField(blank=True, default="")
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "kind", "name"], name="part_version_part")]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.name}: {self.version}"
+
+
+class ResultFooting(AssuranceRecord):
+    """Which parts one result of one test rests on, each at the version it had. Append-only: the
+    newest of a test is the one read, and the ones before it are its history."""
+
+    deployment = deployment_key()
+    #: The test, by the name its owner gives it, and the record its result is in.
+    test = models.CharField(max_length=200)
+    result = models.JSONField()
+    #: ``[{"kind", "name", "version"}]``.
+    parts = models.JSONField()
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "test"], name="result_footing_test")]
+
+    def __str__(self) -> str:
+        return f"footing of {self.test[:40]}"
+
+
+class RetestOwner(AssuranceRecord):
+    """Who does a retest that is owed, and by which day. ``owed`` is a result whose parts moved
+    (:class:`ResultFooting`) or a claim's open retest (``assurance.models.RetestRequirement``).
+    Append-only: the newest is the one read, and it says why it replaces the one before."""
+
+    OWED = (("result", "A result that is old"), ("claim", "A claim that owes a retest"))
+
+    deployment = deployment_key()
+    owed = models.CharField(max_length=8, choices=OWED)
+    owed_ref = models.CharField(max_length=36)
+    version = models.PositiveIntegerField()
+    owner_ref = models.CharField(max_length=40)
+    owner_name = models.CharField(max_length=150)
+    due_on = models.DateField()
+    why = models.TextField(blank=True, default="")
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "owed", "owed_ref", "version"], name="uq_retest_owner_version"),
+            models.CheckConstraint(condition=Q(version=1) | ~Q(why=""), name="retest_owner_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"retest of {self.owed} {self.owed_ref} by {self.due_on}"

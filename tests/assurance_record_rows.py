@@ -20,7 +20,8 @@ from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
     copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, outside_formats, outside_reports,
-    paired_inputs, people, repair_plans, repair_tries, run_inputs, runs, sheets, suppliers,
+    paired_inputs, people, recoveries, recovery_reads, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets,
+    suppliers,
 )
 from assurance.records.models import (
     AssuranceRecord,
@@ -36,10 +37,15 @@ from assurance.records.models import (
     MeasuredRun,
     OutsideReport,
     PairedRun,
+    PartVersion,
     PeopleCount,
+    RecoveryAct,
+    RecoveryEntry,
     RepairPlan,
     RepairPlanAct,
     RepairTry,
+    ResultFooting,
+    RetestOwner,
     SupplierSheet,
 )
 from assurance.retest_closure import record_closure_evidence
@@ -113,7 +119,7 @@ class Rows:
         self.answered = self.fixed_list()
         self.incident, self.last_count = str(finding.uuid), None
         self.device = self.device_sheet()
-        self.examined = self.planned = None
+        self.examined = self.planned = self.runbook = self.owed = None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -219,6 +225,39 @@ class Rows:
         return repair_plans.say(
             self.planned, {"act": "taken_back", "item": self.taken_back, "plan": self.planned.content_digest}, by=self.by)
 
+    def recovery_entry(self) -> RecoveryEntry:
+        """The next order of one incident's runbook, with as many steps as one may name."""
+        n = next(_numbers)
+        steps = [{"what": f"step {k} of order {n}", "gate": None} for k in range(1, repair_plans.MAX_ITEMS + 1)]
+        self.runbook, self.steps_done = recoveries.record(self.deployment, {
+            "finding": str(self.finding.uuid), "part": "runbook", "says": "in_order", "why": f"looked at again, {n}",
+            "supersedes": None if self.runbook is None else self.runbook.content_digest, "document": {"steps": steps}},
+            by=self.by), 0
+        return self.runbook
+
+    def recovery_act(self) -> RecoveryAct:
+        if self.steps_done == repair_plans.MAX_ITEMS:
+            self.recovery_entry()
+        self.steps_done += 1
+        return recoveries.act(self.deployment, self.finding, {
+            "act": recovery_reads.STEP_DONE, "subject": self.runbook.document["steps"][-self.steps_done]["what"]}, by=self.by)
+
+    def part_version(self) -> PartVersion:
+        return result_parts.record_part(
+            self.deployment, {"kind": "parser", "name": "report-parser", "version": f"1.0.{next(_numbers)}"}, by=self.by)
+
+    def result_footing(self) -> ResultFooting:
+        used = self.part_version()
+        row = result_parts.record_footing(self.deployment, {
+            "test": f"test {next(_numbers)}", "result": self.evidence[0],
+            "parts": [{"kind": used.kind, "name": used.name, "version": used.version}]}, by=self.by)
+        return row
+
+    def retest_owner(self) -> RetestOwner:
+        return result_parts.record_owner(self.deployment, {
+            "owed": "result", "ref": self.owed, "owner": f"user:{self.owners[0].pk}", "due_on": "2999-01-01",
+            "why": f"asked again, {next(_numbers)}"}, by=self.by)
+
     def repair_try(self) -> RepairTry:
         body = replay(self.finding, variants={f"variant {n}": ("gone", True, True) for n in range(32)})
         evidence = record_closure_evidence(
@@ -245,6 +284,11 @@ class Rows:
             self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
         if table is RepairPlanAct and self.planned is None:
             self.repair_plan()
+        if table is RecoveryAct and self.runbook is None:
+            self.recovery_entry()
+        if table is RetestOwner and self.owed is None:
+            self.owed = str(self.result_footing().uuid)
+            self.part_version()  # the part moved, so the retest is owed
         return {
             FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
             FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
@@ -252,6 +296,8 @@ class Rows:
             FailureCard: self.failure_card, DeviceSheet: self.device_sheet, DeviceReport: self.device_report,
             OutsideReport: self.outside_report, LineExamination: self.line_examination,
             RepairPlan: self.repair_plan, RepairPlanAct: self.repair_plan_act, RepairTry: self.repair_try,
+            RecoveryEntry: self.recovery_entry, RecoveryAct: self.recovery_act, PartVersion: self.part_version,
+            ResultFooting: self.result_footing, RetestOwner: self.retest_owner,
         }[table]
 
 
@@ -259,6 +305,18 @@ def case(name: str, kind: str, before, after, *, used: bool = False) -> dict:
     """One case of a paired run: each side ``(runs, alarms)``, or None for one not read."""
     sides = [None if side is None else {"runs": side[0], "alarms": side[1]} for side in (before, after)]
     return {"id": name, "kind": kind, "used_for_the_change": used, "before": sides[0], "after": sides[1]}
+
+
+#: The words that open the three gates only a person can judge; ``in_charge`` is an account.
+AUTHORITY = {
+    "in_charge": "user:1", "may": ["take the agent off the plant network"], "may_not": ["touch the safety system"],
+    "stops_when": ["the pressure leaves its band"]}
+PRESERVATION = {
+    "kept": [{"what": "the agent's log of the day", "where": "the write-once store"}],
+    "not_kept": [{"what": "the memory of the host", "why": "it was restarted before anybody was called"}]}
+EXPLANATION = {
+    "facts": [{"text": "The write came from the agent.", "rests_on": [{"kind": "elsewhere", "ref": "the gateway's log"}]}],
+    "guesses": [{"text": "A pasted message asked for it.", "would_settle": "the text of the ticket"}]}
 
 
 def plan(finding: str, repairs: int, answers: int, **changes) -> dict:

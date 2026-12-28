@@ -159,10 +159,15 @@ from assurance.records.models import (
     MeasuredRun,
     OutsideReport,
     PairedRun,
+    PartVersion,
     PeopleCount,
+    RecoveryAct,
+    RecoveryEntry,
     RepairPlan,
     RepairPlanAct,
     RepairTry,
+    ResultFooting,
+    RetestOwner,
     SupplierSheet,
 )
 from assurance.repair_states import VerificationIsAppendOnly
@@ -213,6 +218,11 @@ APPEND_ONLY = {
     RepairPlan: AssuranceRecordRewriteRefused,
     RepairPlanAct: AssuranceRecordRewriteRefused,
     RepairTry: AssuranceRecordRewriteRefused,
+    RecoveryEntry: AssuranceRecordRewriteRefused,
+    RecoveryAct: AssuranceRecordRewriteRefused,
+    PartVersion: AssuranceRecordRewriteRefused,
+    ResultFooting: AssuranceRecordRewriteRefused,
+    RetestOwner: AssuranceRecordRewriteRefused,
     LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
@@ -830,6 +840,34 @@ def _repair_plan_act(w, n):
     return RepairPlanAct(plan=w.repair_plan, act="taken_back", item=n, by_ref="user:1", by_name="ada")
 
 
+def _recovery_entry(w, n):
+    return RecoveryEntry(
+        deployment=w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", part="authority", version=1, says="not_known",
+        why="nobody has said", document={}, rests_on=[], content_digest="sha256:0", by_ref="user:1", by_name="ada")
+
+
+def _recovery_act(w, n):
+    return RecoveryAct(
+        deployment=w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", act="step_done", subject=f"step {n}",
+        document={"before_it": []}, by_ref="user:1", by_name="ada")
+
+
+def _part_version(w, n):
+    return PartVersion(deployment=w.dep, kind="parser", name="reports", version=f"1.{n}", recorded_by_ref="user:1")
+
+
+def _result_footing(w, n):
+    return ResultFooting(
+        deployment=w.dep, test=f"test {n}", result={"kind": "finding", "ref": "x"},
+        parts=[{"kind": "parser", "name": "reports", "version": "1.0"}], recorded_by_ref="user:1")
+
+
+def _retest_owner(w, n):
+    return RetestOwner(
+        deployment=w.dep, owed="result", owed_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, owner_ref="user:1",
+        owner_name="ada", due_on="2999-01-01", recorded_by_ref="user:1")
+
+
 def _repair_try(w, n):
     ref = f"00000000-0000-4000-8000-{n:012d}"
     return RepairTry(
@@ -924,6 +962,11 @@ RECORDS = {
     RepairPlan: (_repair_plan, "document", {"n": 99}),
     RepairPlanAct: (_repair_plan_act, "by_name", "somebody else"),
     RepairTry: (_repair_try, "said", {"n": 99}),
+    RecoveryEntry: (_recovery_entry, "says", "open"),
+    RecoveryAct: (_recovery_act, "said", "something else"),
+    PartVersion: (_part_version, "version", "9.9"),
+    ResultFooting: (_result_footing, "parts", []),
+    RetestOwner: (_retest_owner, "owner_name", "somebody else"),
     LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 

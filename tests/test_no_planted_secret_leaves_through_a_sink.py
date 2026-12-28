@@ -1836,6 +1836,37 @@ class World:
                 docs, "api.answers", admin, "post", f"{plans}{made['uuid']}/acts/", "deployment-repair-plan-acts",
                 data={"act": "taken_back", "item": 1, "plan": made["digest"]}, format="json",
             ).status_code
+        # An incident's way back to service, a word on it and a step of its runbook carrying the
+        # canary, and which parts a result rests on, with who does the retest it owes.
+        back = f"/api/assurance/deployments/{self.deployment.uuid}/recoveries/"
+        incident = str(rests_on.finding.uuid)
+        signals["recovery_entry"] = self.call(
+            docs, "api.answers", admin, "post", back, "deployment-recoveries",
+            data={"finding": incident, "part": "runbook", "says": "in_order",
+                  "document": {"steps": [{"what": f"change {CANARY['tenant.evidence']}", "gate": None}]}}, format="json",
+        ).status_code
+        signals["recovery_act"] = self.call(
+            docs, "api.answers", admin, "post", f"{back}{incident}/acts/", "deployment-recovery-acts",
+            data={"act": "step_done", "subject": f"change {CANARY['tenant.evidence']}"}, format="json",
+        ).status_code
+        results = f"/api/assurance/deployments/{self.deployment.uuid}/result-parts/"
+        parser = {"kind": "parser", "name": "reports", "version": "1.0"}
+        signals["part_version"] = self.call(
+            docs, "api.answers", admin, "post", results, "deployment-result-parts",
+            data={**parser, "said": f"with {CANARY['tenant.evidence']}"}, format="json",
+        ).status_code
+        rested = self.call(
+            docs, "api.answers", admin, "post", f"{results}footings/", "deployment-result-footings",
+            data={"test": f"replay of {CANARY['tenant.evidence']}", "result": {"kind": "finding", "ref": incident},
+                  "parts": [{**parser, "version": "0.9"}]}, format="json",
+        )
+        signals["result_footing"] = rested.status_code
+        if rested.status_code == 201:
+            signals["retest_owner"] = self.call(
+                docs, "api.answers", admin, "post", f"{results}owners/", "deployment-retest-owners",
+                data={"owed": "result", "ref": rested.json()["footing"], "owner": f"user:{mends.pk}", "due_on": "2999-01-01"},
+                format="json",
+            ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2692,6 +2723,12 @@ ROUTES.update(
         "deployment-repair-plan-acts": _READ,
         "deployment-repair-tries": _READ,
         "deployment-stage-coverage": _READ,
+        "deployment-recoveries": _READ,
+        "deployment-recovery-acts": _READ,
+        "deployment-recovery-text": _READ,
+        "deployment-result-parts": _READ,
+        "deployment-result-footings": _READ,
+        "deployment-retest-owners": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2829,6 +2866,14 @@ def _readable_urls(world):
                     {**o, "plan": str(row.uuid)}
                     for o in options
                     for row in RepairPlan.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-recovery-text":
+                from assurance.records.models import RecoveryEntry
+
+                options = [
+                    {**o, "finding": row.finding_ref}
+                    for o in options
+                    for row in RecoveryEntry.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
             if name == "deployment-outside-report":
                 from assurance.records.models import OutsideReport
@@ -3363,6 +3408,8 @@ def test_every_path_ran(observed):
     assert (s["records"]["device_sheet"], s["records"]["device_report"]) == (201, 201), s["records"]
     assert (s["records"]["outside_report"], s["records"]["outside_line"]) == (201, 201), s["records"]
     assert (s["records"]["repair_plan"], s["records"]["repair_plan_act"]) == (201, 201), s["records"]
+    assert {s["records"][name] for name in (
+        "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

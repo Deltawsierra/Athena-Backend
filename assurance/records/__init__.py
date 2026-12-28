@@ -1,7 +1,8 @@
 """Records an assessment is read from beside its findings: lists fixed before they are
 answered, what a run measured, what a supplier holds, what each copy of a planted value
 holds, who looks after a failure, what a device is set to, and what a tool of the
-customer's own said, how a repair was planned and tried, and what was looked at.
+customer's own said, how a repair was planned and tried, what was looked at, how an incident
+is brought back to service, and what a result rests on.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -43,6 +44,11 @@ customer's own said, how a repair was planned and tried, and what was looked at.
   and whether the repair may be called done.
 - :mod:`~assurance.records.repair_tries`: what a runner sent after a repair, item by item.
 - :mod:`~assurance.records.stages`: which stages of each running copy were looked at.
+- :mod:`~assurance.records.recoveries`: a person's word on each part of an incident's way back
+  to service, a gate accepted that is not open, and a step of the runbook done.
+- :mod:`~assurance.records.recovery_reads`: what all of that reads as now.
+- :mod:`~assurance.records.result_parts`: which parts a test's result rests on, which of them
+  moved, and who does the retest that is owed.
 - :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).

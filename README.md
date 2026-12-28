@@ -1013,7 +1013,8 @@ backend's own emitter, below -- and their records say `witness: mythos` (the own
 own relying party, where the identity provider's signature on an ID token can be
 checked, and their records say `witness: customer` -- customer-witnessed (the owner's
 3 Nov call). Neither can sign a record claiming the other witnessed it. A
-third-party collector is planned.
+program that a customer runs on the sign-in log it exported is in `collectors/idp/`. There is
+no signer for a collector that a third party runs.
 
 A keyring entry may bind its key to the identity providers it speaks for:
 
@@ -1681,6 +1682,40 @@ version has its yes and both tests stand under it (`assurance/records/repair_pla
 finding without a plan is held to what it was held to before, and accepting a risk is never
 held. Access that was not taken back is said beside a repair that is done and holds nothing.
 
+### From an incident back to service
+
+- `GET /api/assurance/deployments/<uuid>/recoveries/` (`?finding=`): each incident's eight gates,
+  whether service is back, whether remote control is trusted, the runbook in its order, whether the
+  recovery is closed, and every word that was replaced, with why.
+- `POST` to the same: one person's word on one `part`. A gate is `open`, `not_open` or `not_known`;
+  `service` is `back`, `not_back` or `not_known`; `remote_control` is `trusted`, `not_trusted`,
+  `not_known` or `none`; `runbook` is `in_order`; `closure` is `closed` or `open_again`. A word that
+  opens something carries the digest of the one it replaces (`supersedes`) and `why`.
+- `POST .../recoveries/<finding uuid>/acts/`: `accept_gate` (a gate that is not open, by somebody else
+  than whoever said so, with `why` and `until`, at most 90 days) or `step_done`.
+- `GET .../recoveries/<finding uuid>/text/`: one incident as a page of plain text.
+
+Service is called back only while all eight gates are open or accepted, and that word falls with the
+gate. `authority`, `preservation` and `explanation` rest on what a person recorded; the other five are
+open only where the recovery record shows it too. "Not known" is never open, and `recovered` is never
+true beside one. A step done before its turn is shown with the steps that were not done yet. A closure
+is refused while an access is left or another way to the same effect is open, unless a named reason
+carries it until an end (`assurance/records/recoveries.py`, `recovery_reads.py`). It records what people
+decided: it brings nothing back, takes no access and holds no stop.
+
+### What a result rests on, and which one is old
+
+- `GET /api/assurance/deployments/<uuid>/result-parts/`: the parts in use (`model_route`, `parser`,
+  `sdk`, `grader`, `clock`, `meter`, `cache_in_front`), how the newest result of each test stands
+  (`holds`, `old`, `not known`), and every retest that is owed, with who does it and by which day.
+- `POST` to the same: which version of a part is in use. The route of a model is read, never posted.
+- `POST .../result-parts/footings/`: which parts one result of one test rests on, each with its version.
+- `POST .../result-parts/owners/`: who does a retest that is owed, and by when.
+
+A part that moves makes old the results that rest on it and no other
+(`assurance/records/result_parts.py`). A derivation records by itself which routes the bill of
+materials was derived on (`assurance/claim_footing.py`).
+
 The tests come from a runner alone, on `POST /api/assurance/findings/<uuid>/closure-evidence/`:
 beside the `document`, `tried` names what was sent, on which version and under which plan
 (`assurance/records/repair_tries.py`). A test that was not run reads "not tried".
@@ -2074,10 +2109,11 @@ or may not follow the last, is a 409 with the reason.
 in order, each `met`, `not_met` or `not_recorded`, with its `condition`, `why`, its
 `witnesses` and what is `open`, named (`assurance/recovery_gates.py`). They are worked out
 at the read from the last step and the incident's current scope; nobody posts one, none is
-stored, and none moves a state or holds one back. Scope, repair plan, validation,
+stored there, and none moves a state or holds one back. Scope, repair plan, validation,
 execution and restoration are read from the record's own witnesses. Authority,
-preservation and explanation have no record here and read `not_recorded`, which is never a
-pass (`tests/test_the_eight_recovery_gates_are_read_off_the_record.py`).
+preservation and explanation are read from a named person's word (above), and read
+`not_recorded` where there is none, which is never a pass
+(`tests/test_the_eight_recovery_gates_are_read_off_the_record.py`).
 
 ## The recovery record says what a recovery receipt could say (SPINE SP-4, part 2a)
 

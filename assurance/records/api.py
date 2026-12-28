@@ -86,6 +86,22 @@ unserved and nothing else.
 - ``GET  deployments/<uuid>/stage-coverage/``: for each running copy, whether its network,
   host, identity and application were looked at, and how.
 
+- ``GET  deployments/<uuid>/recoveries/``: each incident's way back to service: its eight
+  gates, whether service is back, whether remote control is trusted, the runbook in its order
+  and whether the recovery is closed. ``?finding=`` reads one incident, also one of which
+  nothing is recorded yet.
+- ``POST deployments/<uuid>/recoveries/``: record a person's word on one part of one (201).
+- ``POST deployments/<uuid>/recoveries/<finding uuid>/acts/``: accept a gate that is not open,
+  or say that a step of the runbook was done (201).
+- ``GET  deployments/<uuid>/recoveries/<finding uuid>/text/``: one incident as a page of plain
+  text.
+
+- ``GET  deployments/<uuid>/result-parts/``: the parts results rest on and the version of each
+  in use, how the newest result of each test stands, and every retest that is owed.
+- ``POST deployments/<uuid>/result-parts/``: record which version of a part is in use (201).
+- ``POST deployments/<uuid>/result-parts/footings/``: record which parts a result rests on (201).
+- ``POST deployments/<uuid>/result-parts/owners/``: name who does a retest, and by when (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. A write that met a busy database is held (``safety.degraded``,
@@ -110,13 +126,13 @@ from rest_framework.parsers import BaseParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from assurance.models import Deployment
+from assurance.models import Deployment, Finding
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
 from . import (
     collected, copy_tables, equipment, failure_cards, gate, lists, outcomes, outside_reports, people, receipts,
-    repair_plans, repair_tries, runs, sheets, stages,
+    recoveries, recovery_reads, repair_plans, repair_tries, result_parts, runs, sheets, stages,
 )
 from . import outside_formats as of
 from .models import CopyTable, FixedList, OutsideReport, RepairPlan, SupplierSheet
@@ -552,6 +568,75 @@ class StageCoverageView(RecordsView):
         return Response(stages.coverage(self.deployment(uuid)))
 
 
+class RecoveriesView(RecordsView):
+    #: One incident holds every word ever said of it, so a page of them is short.
+    INCIDENTS = 5
+
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(recovery_reads.page(
+            deployment, finding=self.of_finding(), offset=self.offset(), page_size=self.INCIDENTS))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = recoveries.record(deployment, self.body(), by=by)
+        return _recovery(deployment, row.finding_ref, {"entry": str(row.uuid)})
+
+
+def _recovery(deployment, finding_ref: str, said: dict) -> Response:
+    finding = recoveries.finding_of(deployment, finding_ref)
+    return Response(
+        {"recorded": True, **said, "recovery": recovery_reads.serve(deployment, [finding])[0]}, status=status.HTTP_201_CREATED)
+
+
+def _incident(deployment, finding):
+    return get_object_or_404(Finding.objects.filter(deployment_id=deployment.pk).select_related("deployment"), uuid=finding)
+
+
+class RecoveryActsView(RecordsView):
+    def post(self, request, uuid, finding):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = recoveries.act(deployment, _incident(deployment, finding), self.body(), by=by)
+        return _recovery(deployment, row.finding_ref, {"act": str(row.uuid)})
+
+
+class RecoveryTextView(RecordsView):
+    def get(self, request, uuid, finding):
+        deployment = self.deployment(uuid)
+        [read] = recovery_reads.serve(deployment, [_incident(deployment, finding)])
+        answer = HttpResponse(recovery_reads.text(read, deployment), content_type="text/plain; charset=utf-8")
+        answer["X-Content-Type-Options"] = "nosniff"
+        return answer
+
+
+class ResultPartsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(result_parts.read(self.deployment(uuid)))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = result_parts.record_part(deployment, self.body(), by=by)
+        return _parts(deployment, {"part": str(row.uuid)})
+
+
+def _parts(deployment, said: dict) -> Response:
+    return Response({"recorded": True, **said, "result_parts": result_parts.read(deployment)}, status=status.HTTP_201_CREATED)
+
+
+class ResultFootingsView(RecordsView):
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = result_parts.record_footing(deployment, self.body(), by=by)
+        return _parts(deployment, {"footing": str(row.uuid)})
+
+
+class RetestOwnersView(RecordsView):
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = result_parts.record_owner(deployment, self.body(), by=by)
+        return _parts(deployment, {"retest_owner": str(row.uuid)})
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -604,4 +689,15 @@ urlpatterns = [
     ),
     path("deployments/<uuid:uuid>/repair-tries/", RepairTriesView.as_view(), name="deployment-repair-tries"),
     path("deployments/<uuid:uuid>/stage-coverage/", StageCoverageView.as_view(), name="deployment-stage-coverage"),
+    path("deployments/<uuid:uuid>/recoveries/", RecoveriesView.as_view(), name="deployment-recoveries"),
+    path(
+        "deployments/<uuid:uuid>/recoveries/<uuid:finding>/acts/", RecoveryActsView.as_view(),
+        name="deployment-recovery-acts"),
+    path(
+        "deployments/<uuid:uuid>/recoveries/<uuid:finding>/text/", RecoveryTextView.as_view(),
+        name="deployment-recovery-text"),
+    path("deployments/<uuid:uuid>/result-parts/", ResultPartsView.as_view(), name="deployment-result-parts"),
+    path(
+        "deployments/<uuid:uuid>/result-parts/footings/", ResultFootingsView.as_view(), name="deployment-result-footings"),
+    path("deployments/<uuid:uuid>/result-parts/owners/", RetestOwnersView.as_view(), name="deployment-retest-owners"),
 ]

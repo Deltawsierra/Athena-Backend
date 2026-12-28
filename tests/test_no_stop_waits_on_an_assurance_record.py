@@ -47,7 +47,7 @@ FENCED = tuple(f"assurance.records.{name}" for name in (
     "acceptance", "api", "collected", "copies", "copy_cells", "copy_tables", "devices", "equipment", "evidence",
     "failure_cards", "fixed_lists", "gate", "lists", "outcome_measures", "outcomes", "outside_formats",
     "outside_reports", "outside_traces", "paired_inputs", "people", "receipts", "refusals",
-    "repair_plans", "repair_tries", "run_inputs", "runs", "sheets", "stages", "suppliers"))
+    "recoveries", "recovery_reads", "repair_plans", "repair_tries", "result_parts", "run_inputs", "runs", "sheets", "stages", "suppliers"))
 STOPS_TIMED = 6
 
 
