@@ -29,6 +29,7 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import re
 import time
 import uuid as _uuid
 from dataclasses import dataclass, field
@@ -311,7 +312,7 @@ def _claim_evidence(dep, shape: Shape, clock: Clock):
             state_checked_at=now - timedelta(minutes=1),
             signer="athena-scan-key-1",
             signature_verified=True,
-            content_digest="sha256:" + hashlib.sha256(f"{dep.pk}|{n}".encode()).hexdigest()[:12],
+            content_digest="sha256:" + hashlib.sha256(f"{_nth(dep)}|{n}".encode()).hexdigest()[:12],
             actor_account="athena-scanner",
             actor_account_kind=ClaimEvidence.AccountKind.SERVICE_ACCOUNT.value,
             actor_device="runner-1",
@@ -405,6 +406,12 @@ def _v4(text: str) -> str:
     return _uuid.UUID(bytes=hashlib.sha256(text.encode()).digest()[:16], version=4).hex
 
 
+def _nth(dep) -> int:
+    """Which deployment of the corpus ``dep`` is, from 1: what a name made here says in
+    place of its autoincrement id, which any row an earlier test committed has moved."""
+    return int(dep.name.removeprefix("corpus-")) + 1
+
+
 def _sign(dep, status, observed_at, *, engine="achilles", seq=0):
     from assurance import composition as comp
     from assurance import observed_outcomes
@@ -414,7 +421,7 @@ def _sign(dep, status, observed_at, *, engine="achilles", seq=0):
     key = KEYS[engine]
     outcome = oc.build_outcome(
         deployment=str(dep.uuid), workflow=WORKFLOW, status=status, engine=engine, engine_version="1.0.0",
-        run_id=f"run-{dep.pk}-{seq}", evidence_digest="sha256:" + "cd" * 32, observed_at=observed_at,
+        run_id=f"run-{_nth(dep)}-{seq}", evidence_digest="sha256:" + "cd" * 32, observed_at=observed_at,
         reason="" if status == oc.HELD else "the run did not establish the chain",
         outcome_id=_v4(f"outcome|{dep.uuid}|{seq}"),
     )
@@ -452,7 +459,7 @@ def _observed_effect(dep, gate_outcome_id, observed_at, seq):
     }
     outcome = oc.build_outcome(
         deployment=str(dep.uuid), workflow=WORKFLOW, status=oc.HELD, engine="achilles-effect",
-        engine_version="0.1.0", run_id=f"effect-{dep.pk}-{seq}", evidence_digest=oc.evidence_digest_of(evidence),
+        engine_version="0.1.0", run_id=f"effect-{_nth(dep)}-{seq}", evidence_digest=oc.evidence_digest_of(evidence),
         observed_at=observed_at, reason="",
         outcome_id=_v4(f"effect|{dep.uuid}|{seq}"),
     )
@@ -731,8 +738,14 @@ def _jsonable(value):
 
 
 def canonical(document) -> str:
-    """The bytes a golden comparison compares: sorted keys, one form per type."""
-    return json.dumps(document, sort_keys=True, indent=1, default=_jsonable, ensure_ascii=False) + "\n"
+    """The bytes a golden comparison compares: sorted keys, one form per type. An edge
+    history row is numbered from the corpus' first one, not by its autoincrement id."""
+    from assurance.models import AuthorityEdgeVersion
+
+    ids = AuthorityEdgeVersion.objects.filter(deployment__name__startswith="corpus-").order_by("pk").values_list("pk", flat=True)
+    before = (ids.first() or 1) - 1
+    text = json.dumps(document, sort_keys=True, indent=1, default=_jsonable, ensure_ascii=False) + "\n"
+    return re.sub(r"(?<=edge history row )\d+", lambda row: str(int(row.group()) - before), text)
 
 
 class _Keys:
