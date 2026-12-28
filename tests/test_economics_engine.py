@@ -888,7 +888,7 @@ def test_the_economics_routes_are_imported_guarded():
         "economics.provider_concentration_api",
         "economics.reading.ahead_api", "economics.reading.api", "economics.reading.incident_api",
         "economics.reading.watch_api", "economics.remediation_api",
-        "economics.repairs_api", "economics.report_api", "economics.revoke_api",
+        "economics.ready_reports_api", "economics.repairs_api", "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
         "economics.stated_api",
     ], (
@@ -1023,6 +1023,8 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.outside_evidence_api.urlpatterns",
         "assurance.economics.repairs_api",
         "assurance.economics.repairs_api.urlpatterns",
+        "assurance.economics.ready_reports_api",
+        "assurance.economics.ready_reports_api.urlpatterns",
         "assurance.economics.provider_concentration_api",
         "assurance.economics.provider_concentration_api.urlpatterns",
         "assurance.economics.insurance_check_api",

@@ -757,6 +757,8 @@ def test_no_economics_route_is_a_stop():
         "economics-incident-facts", "economics-incident-join",
         # The best repairs for a given sum (spec, section 48).
         "deployment-economics-repairs", "deployment-economics-repairs-best",
+        # What changed since last time, and the reports ready to print (spec, section 50).
+        "deployment-economics-scenario-changes", "deployment-economics-report-board", "deployment-economics-report-ready",
         # The watches over insurance, fines and new duties (spec, section 49).
         "economics-watches", "economics-watch", "economics-watch-drafts", "economics-watch-accept",
         "deployment-economics-insurance-watch", "deployment-economics-about", "deployment-economics-duties",

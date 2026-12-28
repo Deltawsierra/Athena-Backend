@@ -574,8 +574,8 @@ def _under_policies(insurance: dict, currency: str) -> list[tuple[str, str]]:
     rows = [("What these are", about)]
     for policy in insurance["policies"]:
         used = policy["yearly_maximum_used_up"]
-        said = "" if used is None else (f"; its yearly maximum was used up in {_per_cent(used['share_of_years'])} of the years "
-                                        f"and {_per_cent(used['share_of_bad_years'])} of the bad ones")
+        said = "" if used is None else (f"; its yearly maximum was used up in {share_text.per_cent(used['share_of_years'])} of the years "
+                                        f"and {share_text.per_cent(used['share_of_bad_years'])} of the bad ones")
         assumed = "".join(f"; {text}" for text in policy["not_stated"])
         rows.append((f"Policy {policy['key']}" + (f", above {policy['above']}" if policy["above"] else ""),
                      f"pays {money(policy['paid'])}{said}{assumed}"))

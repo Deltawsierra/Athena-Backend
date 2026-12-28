@@ -185,7 +185,7 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.ProviderAssertion", "what providers say"),
         )
     ),
-    # The collection of incidents that happened to others: an admin types what reports say, and no row names a system.
+    # What happened to others and what changed outside: an admin types what reports and notices say, and no row names a system.
     *(
         Kind(label, said, KEEP, searched=True, why="A row stands for every customer at once and belongs to none.")
         for label, said in (
@@ -194,6 +194,9 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.IncidentMark", "case numbers of those reports"),
             ("assurance.IncidentAct", "what was done with those entries"),
             ("assurance.IncidentLoss", "amounts those reports state"),
+            ("assurance.OutsideLicenceReview", "licence reviews of outside sources"),
+            ("assurance.WatchDraft", "outside changes that wait for a person"),
+            ("assurance.WatchEntry", "published changes of insurance and duties to report"),
         )
     ),
     # --- one table for everybody, that this service fills itself
@@ -203,7 +206,6 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.AssuranceInstallation", "this installation"),
             ("assurance.AssuranceInstallationId", "this installation's id"),
             ("assurance.AdvisoryCopy", "copies of public advisories"),
-            ("assurance.OutsideLicenceReview", "licence reviews of outside sources"),
             ("assurance.OutsideSourceSwitch", "outside sources switched on or off"),
             ("assurance.OutsideRound", "rounds of outside reading"),
             ("assurance.OutsideRoundEnd", "ends of those rounds"),
@@ -211,8 +213,6 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.OutsideRecord", "what was read from outside"),
             ("assurance.OutsideSighting", "what was read again unchanged"),
             ("assurance.OutsideContents", "the facts of answers that were read whole"),
-            ("assurance.WatchDraft", "outside changes that wait for a person"),
-            ("assurance.WatchEntry", "published changes of insurance and duties to report"),
             ("safety.SignInCount", "sign-in counts"),
             ("safety.WorkTaken", "counts of costly work"),
             ("safety.UsedStatement", "digests of the provider's sign-in statements that were used"),
