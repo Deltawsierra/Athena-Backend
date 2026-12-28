@@ -1311,8 +1311,23 @@ def engine():
     server.server_close()
 
 
+@pytest.fixture(scope="module")
+def started_worker():
+    """This process as a worker is once it has started: what a request needs is loaded
+    (safety.ready), and the start-up heap is out of the collector's passes, as the entry
+    point leaves it (tests/test_the_worker_freezes_its_startup_heap.py). Without it the time
+    of a stop here holds what no stop of a running service waits for."""
+    from safety.ready import load_what_a_request_needs
+
+    load_what_a_request_needs()
+    gc.collect()
+    gc.freeze()
+    yield
+    gc.unfreeze()
+
+
 @pytest.fixture()
-def gateway(configure, engine):
+def gateway(configure, engine, started_worker):
     def build(mode="now", monitor_only=False, timeout=0.5, max_in_flight=32):
         engine.mode = mode
         configure(
@@ -1353,12 +1368,24 @@ def test_a_slow_or_trickling_engine_never_delays_a_stop(gateway, engine, mode, s
     _name, method, path, body, extra = sample
     app = gateway(mode=mode, monitor_only=True)
     request = _request(method, path, body, extra)
-    started = time.monotonic()
-    response = app(request)
-    took = time.monotonic() - started
+    collections = []
+
+    def collecting(phase, info):
+        collections.append((phase, info["generation"], round(time.monotonic() - started, 3)))
+
+    gc.callbacks.append(collecting)
+    started, cpu = time.monotonic(), time.thread_time()
+    try:
+        response = app(request)
+        took, cpu = time.monotonic() - started, time.thread_time() - cpu
+    finally:
+        gc.callbacks.remove(collecting)
     assert response.status_code == 200 and response.content == b"the view ran"
-    assert took < 0.25, f"{method} {path} took {took:.3f}s behind an engine in mode {mode!r}"
     assert engine.asked == []
+    assert took < 0.25, (
+        f"{method} {path} took {took:.3f}s behind an engine in mode {mode!r}; its own thread "
+        f"worked {cpu:.3f}s of it, and the collector ran {collections}"
+    )
 
 
 @pytest.mark.django_db
