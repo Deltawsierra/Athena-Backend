@@ -274,6 +274,8 @@ _INSTANCE_DICT_READS = {
 #: enclosing function, receiver): none can be a provider assertion's label. A new
 #: one must be added here with what it reads.
 _RUNTIME_NAMED_READS = {
+    ("assurance/advisories/signals.py", "refuse_a_reverse_that_drops_an_advisory_record", "models"):
+        "the advisory tables, by the names in TABLES",
     ("assurance/claims.py", "_adopt", "row"): "AssuranceClaim: the caller's copy brought to the row written",
     ("assurance/claims.py", "_same_reading", "claim"): "AssuranceClaim reading fields",
     ("assurance/connectors/base.py", "Connector.marker_scope", "self.config"): "connector config",

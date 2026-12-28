@@ -247,11 +247,12 @@ def _demotion(request, read):
     return current != roles.VIEWER
 
 
-def _authority_withdrawn(request, read):
+def _authority_withdrawn(request, read, smaller=None):
     """An edit that only withdraws a scan's authority: the status moved off
     running, the scope emptied or made smaller, the window closed now or earlier.
     A widening, or any other field, is not a stop. Each stops the scans it no
-    longer authorises (:mod:`pentest.withdrawn`)."""
+    longer authorises (:mod:`pentest.withdrawn`). Whether a scope is smaller is asked of
+    ``smaller``, and of the store (:func:`_smaller_scope`) where none is handed in."""
     data = _fields(read(), "pentest:engagement_detail")
     if data is None:
         return False
@@ -262,11 +263,20 @@ def _authority_withdrawn(request, read):
         status = data["status"]
         if not isinstance(status, str) or status not in choices or status == "running":
             return False
-    if "scope_hosts" in data and data["scope_hosts"] != [] and not _smaller_scope(request, data["scope_hosts"]):
+    if "scope_hosts" in data and data["scope_hosts"] != [] and not (smaller or _smaller_scope)(
+        request, data["scope_hosts"]
+    ):
         return False
     if "testing_window_end" in data and not _closed_by(data["testing_window_end"]):
         return False
     return True
+
+
+def may_withdraw_authority(request):
+    """Whether an edit of an engagement is a withdrawal as far as its words alone tell, with
+    nothing read: one that names a scope may make it smaller. For whose turn a request is
+    (:mod:`safety.serving`), never for what it may do."""
+    return _authority_withdrawn(request, lambda: _body(request), smaller=lambda _request, _hosts: True)
 
 
 def _smaller_scope(request, hosts):
