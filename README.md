@@ -3969,3 +3969,12 @@ Nothing belongs in source. A Google app password for the company mailbox and a
 Django secret key were both committed as default arguments; the password must
 be treated as disclosed and reissued, since removing it from the file does not
 remove it from git history.
+
+### What changed since last time, and the ready-made reports
+
+Under `/api/assurance/deployments/<uuid>/economics/` (`assurance/economics/ready_reports_api.py`; spec, section
+50): `scenarios/<uuid>/changes/` compares two recorded runs of one scenario and gives each cause (new holes, confirmed
+repairs, prices, assumptions, insurance, evidence, another engine) its calculated share of the change; what chance in the
+draw explains is not told as a change. `reports/eu-ict-costs/`, `reports/us-materiality/`, `reports/insurer/` and
+`reports/board/` fill a form from what is recorded and leave open what is not. Each is a draft for a person to check, as
+JSON or as a page to print. They record nothing, and no stop reads them.
