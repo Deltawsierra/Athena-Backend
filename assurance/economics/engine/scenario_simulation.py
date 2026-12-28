@@ -1604,6 +1604,10 @@ def plan(si: ScenarioInput) -> _Plan:
     )
 
 
+def _figures(parameter: Parameter) -> dict[str, Decimal]:
+    return {"low": _amount(parameter.low), "base": _amount(parameter.base), "high": _amount(parameter.high)}
+
+
 def _multiplied(c: _Component, a: str, b: str, named: Mapping[str, Parameter]) -> bool:
     """Whether component ``c`` multiplies its figures ``a`` and ``b`` (or otherwise lets one change
     what the other costs), rather than adding them: asked of its formula at their lows and highs,
@@ -1612,7 +1616,7 @@ def _multiplied(c: _Component, a: str, b: str, named: Mapping[str, Parameter]) -
         def cost(at_a: str, at_b: str, rest: str = rest) -> float:
             at = {a: at_a, b: at_b}
             return float(c.twin({
-                name: np.array([float(_amount(getattr(named[source], at.get(source, rest))))])
+                name: np.array([float(_figures(named[source])[at.get(source, rest)])])
                 for name, source in c.reads.items()})[0])
 
         corners = cost("low", "low"), cost("low", "high"), cost("high", "low"), cost("high", "high")
@@ -1647,7 +1651,7 @@ def linkable(si: ScenarioInput) -> list[dict]:
                     found[b]["not_with"].add(a)
     return [{
         "figure": name, "costs": sorted(set(row["costs"])), "unit": named[name].unit.value,
-        **{point: decimal_text(_amount(getattr(named[name], point))) for point in ("low", "base", "high")},
+        **{point: decimal_text(figure) for point, figure in _figures(named[name]).items()},
         "cost_rises_as_it": "rises" if row["ways"] == {"increases"} else "falls",
         "not_with": sorted(row["not_with"]),
     } for name, row in sorted(found.items()) if len(row["ways"]) == 1]

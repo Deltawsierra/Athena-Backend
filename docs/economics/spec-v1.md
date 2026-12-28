@@ -488,6 +488,8 @@ operator runs; any other writer is a defect.
 | `PeriodStatement` | somebody's word that every loss of a forecast's period is in the ledger, or what is made up of a made-up one (section 42) | an admin or analyst, through the complete route |
 | `PeriodConfirmation` | the second person of one such statement (section 42) | an admin or analyst who did not make it |
 | `PolicyWording` | what one person typed in of one policy: the passages that speak of AI, their places and readings, and the renewal day (section 47) | an admin or analyst, through the insurance check route |
+| `CostsTogether` | which costs of one scenario version a person says rise together, how far, or by which named cause (section 50) | an admin or analyst, through the scenario's `together/` route, before the version's first completed run |
+| `ValueFromTest` | one value of a money test a person chose for the deployment: the file's digest, the run, why it holds here, and what it does not show (section 51) | an admin or analyst, through the measured-values route |
 | `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
 | `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
@@ -1422,6 +1424,7 @@ is raised as that engine's, with its meaning, and is never published twice.
 | `evidence_ref_missing` | a parameter that names no evidence |
 | `negative_value` | a negative count, duration, ratio or amount |
 | `ratio_out_of_range` | a ratio above 1 |
+| `money_test_not_a_frequency` | the evidence of a money test (section 51) under any other name than `success_rate` or `ai_spending_cap`, or as more than an `EXPERT_ESTIMATE` |
 | `value_too_long` | a value with more than 30 digits before its point or 20 after it, as written: refused, never rounded, truncated or read as zero |
 | `range_inverted` | a low above its base, or a base above its high |
 | `duplicate_id` | two parameters under one name or one id, two components of one id in an event, two events of one key in a scenario, a family excluded twice (a key twice in one JSON object is refused by the API's parser, 400, naming this code) |
