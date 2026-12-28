@@ -32,7 +32,7 @@ class Command(BaseCommand):
         parser.add_argument("--remove-password", action="store_true", help="the provider becomes the one way in to the account")
 
     def handle(self, *args, **options):
-        getattr(self, f"_{options['what']}")(options)
+        {"list": self._list, "link": self._link, "unlink": self._unlink}[options["what"]](options)
 
     def _list(self, options):
         active = dict(get_user_model()._default_manager.values_list("pk", "is_active"))

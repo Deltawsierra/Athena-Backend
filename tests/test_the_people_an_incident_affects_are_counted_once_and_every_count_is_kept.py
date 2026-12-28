@@ -167,7 +167,7 @@ def _change(document, path, value):
     (["doubles", "within_a_source"], 1, "count_malformed"),
     (["doubles", "most_rows_of_one_person"], 2, "count_malformed"),
     (["sources", 0, "people"], 6, "count_malformed"),
-    (["sources", 0, "rows"], 5.0, "count_malformed"),
+    (["sources", 0, "rows"], 5.0, "malformed"),
     (["sources", 0, "rows"], True, "count_malformed"),
     (["sources", 0, "sha256"], "none", "count_malformed"),
     (["sources", 0, "name"], ANA, "names_a_person"),

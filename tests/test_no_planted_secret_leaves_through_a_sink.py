@@ -2595,6 +2595,10 @@ COMMANDS: dict[str, str] = {
     # operator's own file names them, "everybody" or an account's number, and counts.
     "work_limits": "commands: prints the limits on costly work by their id, whom each counts by an account's number, "
     "and counts",
+    # Which person of the identity provider signs in to which account: the provider's names
+    # for itself and for the person, as they were typed, never a statement or a password.
+    "provider_identity": "commands: links a person of the identity provider to an account, or ends that; prints the "
+    "account's name, the issuer, the subject, the day and who linked them",
     # AB-STOP-STAYS-SERVED: lists the historic failsafe stops that are not in force (a
     # dry run), and puts in force only those named: prints each stop's engine id,
     # action, uuid, drafting and readiness times and status, and the uuid of a later
