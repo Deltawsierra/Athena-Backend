@@ -2644,6 +2644,34 @@ Access, tenancy, strict JSON, 64 KiB, the 503 while the currency table cannot be
 and the one 120 s deadline are step 6's. No route here is a stop, and a fault in this
 module leaves only these three unserved.
 
+### What abuse costs, in four columns
+
+One more route module (`assurance/economics/abuse_costs_api.py`), imported guarded in a guard
+of its own, answers what abuse costs with four figures and not with one
+(`docs/economics/spec-v1.md` section 39):
+
+- `POST /api/assurance/deployments/<uuid>/economics/abuse-costs/`: for one `period`, the
+  figures the caller states and, where the body names a `scenario` version, that version's own
+  run, as `mythos.economics.abuse-costs/v1`:
+  - **money really spent**: what the customer's own records show was billed, paid out or spent.
+    A range, an estimate or a benchmark is refused there (`not_money_spent`);
+  - **load avoided**: requests not served, messages not sent, model units not used, machine
+    hours not run. Counts and hours only: an amount of money, or a price for one blocked
+    request, is refused (`load_is_not_money`);
+  - **loss from the model**: the figures of the named version's run, read only where that
+    version is approved now and the run's stored rows verify, as the exposure report reads
+    them. It is never taken from the request (`modeled_loss_is_not_stated`);
+  - **what the defence costs**: what was paid, what is planned, and the people it held up by
+    mistake, who are counted and not priced.
+
+The columns are never added: the document holds no total, difference or ratio, and says for each
+two columns why they do not add. A line nobody gave a figure for reads "not known", never zero,
+and the document reads `AUDIT_INCOMPLETE` while one does. A stated amount is the customer's own
+word, so it never reads `measured`; the evidence it names is not looked up. Each figure is an
+entry of the parameter set's document, with its parser, its refusals and its rounding. The route
+records nothing and signs nothing, is answered `no-store`, is no stop, and may be asked by every
+account that may read the deployment.
+
 ## When a dependency fails
 
 `tests/test_no_fault_makes_a_decision_ready_or_holds_a_stop.py` makes each

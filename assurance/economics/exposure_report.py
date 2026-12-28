@@ -199,29 +199,36 @@ def _named(version: FinancialScenario) -> str:
     return f"scenario version “{version.title}” ({version.uuid})"
 
 
+def read_version(version: FinancialScenario) -> tuple[dict | None, str | None]:
+    """``(its latest completed run's report, None)`` where ``version`` is approved now and that
+    run's stored rows verify, or ``(None, why not)``: the selection rule for one version."""
+    why = _approval(version)
+    if why is not None:
+        return None, f"{_named(version)} is not approved: {_quoted(why)}"
+    run = (SimulationResult.objects.exposure_runs()
+           .filter(scenario=version, deployment=version.deployment_id, status=SIMULATION_COMPLETED)
+           .order_by("-id").first())
+    if run is None:
+        return None, f"{_named(version)} is approved, but no completed run is recorded for it"
+    built = report.build_report(run)
+    integrity = built["integrity"]
+    if not (report.verifies(built) and integrity["verified"] is True and built["residual_of"] is None
+            and built["status"] == SIMULATION_COMPLETED):
+        failed = ", ".join(integrity["failed"]) or "its digest"
+        return None, (f"{_named(version)} is approved, but the stored rows of its latest completed run "
+                      f"do not verify: integrity checks failed: {failed}")
+    return built, None
+
+
 def select(deployment) -> tuple[tuple[FinancialScenario, dict] | None, list[str]]:
     """``((version, its run's report), passed_over)`` under the selection rule, or
     ``(None, passed_over)``: ``passed_over`` says why each newer version is not shown."""
     passed_over = []
     for version in FinancialScenario.objects.filter(deployment=deployment).order_by("-id"):
-        why = _approval(version)
-        if why is not None:
-            passed_over.append(f"{_named(version)} is not approved: {_quoted(why)}")
-            continue
-        run = (SimulationResult.objects.exposure_runs()
-               .filter(scenario=version, deployment=deployment, status=SIMULATION_COMPLETED).order_by("-id").first())
-        if run is None:
-            passed_over.append(f"{_named(version)} is approved, but no completed run is recorded for it")
-            continue
-        built = report.build_report(run)
-        integrity = built["integrity"]
-        if not (report.verifies(built) and integrity["verified"] is True and built["residual_of"] is None
-                and built["status"] == SIMULATION_COMPLETED):
-            failed = ", ".join(integrity["failed"]) or "its digest"
-            passed_over.append(f"{_named(version)} is approved, but the stored rows of its latest completed run "
-                               f"do not verify: integrity checks failed: {failed}")
-            continue
-        return (version, built), passed_over
+        built, why = read_version(version)
+        if built is not None:
+            return (version, built), passed_over
+        passed_over.append(why)
     return None, passed_over
 
 
@@ -257,6 +264,17 @@ def _lines(summary: dict, label: str, gaps: list[str], run: em.ModelRun, section
                 _typed(run, section, f"{name}: {figure}", value, f"{label}{name}, {figure}", gaps, held)
             rows.append((f"{name}: {figure}", "not measured" if value is None else f"{code} {value}"))
     return rows
+
+
+def run_figures(built: dict, section: str) -> tuple[list[em.Figure], list[str]]:
+    """Every amount the report shows of one run, held as a measure or with the reason it is
+    not, and the gaps it names: a run's own figures, for another document to show unchanged."""
+    gaps: list[str] = []
+    held: list[em.Figure] = []
+    if built["banner"]:
+        gaps.append(f"{built['banner']}: {_quoted(built['banner_reason'])}")
+    _lines({**built["summary"], "currency": built["currency"]["code"]}, "", gaps, em.scenario_run(built), section, held)
+    return held, gaps
 
 
 def _residual(

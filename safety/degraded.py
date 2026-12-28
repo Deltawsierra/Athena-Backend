@@ -192,6 +192,9 @@ ROUTES = {
     "deployment-economics-portfolio": {"GET": _R},
     "deployment-economics-portfolio-simulate": {"POST": _E},
     "deployment-economics-portfolio-groups": {"GET": _R, "POST": _E},
+    # What abuse costs, in four columns (economics spec section 39): it writes nothing, and
+    # over figures nobody gave it reads AUDIT_INCOMPLETE itself.
+    "deployment-economics-abuse-costs": {"POST": _A},
     "deployment-legal-obligations": {"GET": _R, "POST": _E},
     "deployment-legal-obligation": {"GET": _R},
     "deployment-legal-obligation-supersede": {"POST": _E},

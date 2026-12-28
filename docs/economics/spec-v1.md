@@ -126,6 +126,10 @@ The owner's decision 12 (1 Nov 2026), on step 6's report and section 30's read r
 
 38. [The deployment's economic-exposure report](#38-the-deployments-economic-exposure-report)
 
+Beside the exposure, from the customer's own figures and one approved run:
+
+39. [What abuse costs, in four columns](#39-what-abuse-costs-in-four-columns)
+
 ## 1. Status and scope
 
 | | |
@@ -9328,3 +9332,69 @@ run), `rule`, `period`, `basis`, `kinds` (each kind shown, in the core's words),
 statement "inputs the model reads, as the customer, an expert, a benchmark or an observation states them: not measures of loss or exposure; each is shown as recorded, with no kind, and is never added to any figure", and each input as recorded), `not_measured` (every gap)
 and `digest`. It computes nothing, and uses none of the words clean, resolved, secure or
 safe. `tests/test_the_exposure_report_has_a_json_format.py` holds the schema.
+
+## 39. What abuse costs, in four columns
+
+Whoever runs a service that is open to bots and agents asks what abuse costs, and is
+usually given one number. There are four answers of four kinds, and a sum of them means
+nothing. This document sets them side by side for one period and adds nothing.
+
+| | |
+|---|---|
+| Code | `assurance/economics/abuse_costs.py` (the request, the columns, the document), `AbuseCostsView` in `abuse_costs_api.py`, mounted in a guard of its own |
+| Route | `POST deployments/<uuid>/economics/abuse-costs/` (`deployment-economics-abuse-costs`) |
+| Format | `mythos.economics.abuse-costs/v1`: canonical JSON with its own `sha256:` digest, answered `no-store` and `nosniff` |
+| Tests | `tests/test_what_abuse_costs_is_four_columns_never_added.py`; the route tables of section 27 |
+
+| Column | What it holds | Lines a request may state |
+|---|---|---|
+| `money_spent`, money really spent | one amount from the customer's own records | `abusive_use_billed`, `paid_out_to_abuse` (`confirmed_loss`); `response_work` (`remediation_expense`) |
+| `load_avoided`, load avoided | work the service did not do, in units of that work | `requests_not_served`, `messages_not_sent`, `model_units_not_used` (counts); `machine_hours_not_run` (hours) |
+| `modeled_loss`, loss from the model | the figures of one approved scenario version's own run (`modeled_exposure`) | none: it is never stated |
+| `defence_cost`, what the defence costs | what was paid, what is planned, and the people it held up by mistake | `subscriptions`, `work_on_the_defence` (`remediation_expense` as booked, `planned_expense` otherwise); `people_held_up_by_mistake` (a count) |
+
+**The request.** `period` (its `start` and `end`, both included), and any of the three columns
+that may be stated, each line an entry of the parameter set's document (section 19): the same
+fields, the same parser and the same refusals. `scenario` names the version whose run is read.
+Nothing is recorded: no row is written, no engine is asked, nothing is signed, and the same
+request over the same stored run gives the same bytes. So every account that may read the
+deployment may ask.
+
+**What is refused, with its code.**
+
+- `not_money_spent`: a range, an estimate, a benchmark, a calculation or a figure of unknown
+  source, stated as money spent. The same entry is taken as what the defence is planned to
+  cost, where it reads `planned_expense` and `estimated`.
+- `load_is_not_money`: an amount of money, or a price for one blocked request, stated as load
+  avoided. What a blocked request would have cost is not known, and a price times a count
+  would read as money saved.
+- `modeled_loss_is_not_stated`: a loss from the model in the request.
+- An amount said to be observed by the service is `observed_source_not_observable`, as in the
+  parameter set, and a figure from after the period is `date_inversion`.
+
+**The loss from the model** is read under the selection rule of section 38, for the version
+named: approved now by someone who may approve it, with a completed run whose stored rows
+verify (`exposure_report.read_version`). The figures are the ones the exposure report shows of
+that run, unchanged. Any other version reads not known, with the reason, whoever asks.
+
+**Nothing is added.** The document holds no total, no difference, no ratio and no return, not
+over two columns and not within one. For each two columns `beside` gives the reason: the core's
+own code where both hold money (`modeled_with_booked`, `kind_mismatch`, `overlapping_periods`),
+`not_both_money` where one is a count, and `not known` where one has no figure.
+
+**Not known is said.** A line nobody gave a figure for reads `known: false` with the reason. It
+is never zero and never left out, it is named under `not_known`, and the document reads
+`AUDIT_INCOMPLETE` while one is. A zero somebody stated, with its evidence, is a figure. A
+figure past its last fresh day is shown, marked stale and named there too.
+
+**Rounding and evidence words** are the engine's and the report's: an amount is shown at its
+currency's minor unit, a tie going to the even digit, beside the amount as stated; and every
+amount of money is a `mythos_core.measures` measure of a named kind, or says why it is not one.
+A stated amount rests on `reported`: the customer states it, and nobody here saw the booking.
+So it never reads `measured` (section 38.2).
+
+**What it does not do.** It does not look up the evidence a figure names, does not count blocked
+requests itself, converts no currency, and does not say what abuse would have cost without the
+defence. The core has no kind of its own for the running cost of a defence: a booked one is held
+as `remediation_expense`, the core's kind for an expense, as the ROI document holds a cost
+(section 28.11).
