@@ -176,7 +176,8 @@ class Rows:
             "review_by": "2999-01-01"}, by=self.by)
 
     def device_report(self) -> DeviceReport:
-        return equipment.report(self.deployment, self.device, {
+        # Its sheet is read first, as the route reads it.
+        return equipment.report(self.deployment, equipment.head(self.deployment, self.device.key), {
             "kind": "reading", "at": "2026-12-01T10:00:00Z", "said": {
                 "values": {f"setting-{n}": "4" for n in range(devices.MAX_SETTINGS)}, "read_by": "Night shift",
                 "how": "read off the panel"}}, by=self.by)
