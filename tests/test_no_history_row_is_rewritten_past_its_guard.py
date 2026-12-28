@@ -231,6 +231,7 @@ APPEND_ONLY = {
             econ.ExposureDependencies, econ.ExposureStaleness, econ.ExposureRefresh, econ.CorrelationGroup,
             econ.PortfolioResult,
             econ.ToleranceLine, econ.LossEntry, econ.StatedConfirmation, econ.TailReading, econ.ScenarioOccurrence,
+            econ.FrequencyEvidence,
         )
     },
 }

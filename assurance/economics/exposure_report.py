@@ -45,7 +45,7 @@ from __future__ import annotations
 import html
 import io
 import re
-from decimal import Decimal
+from decimal import Context, Decimal
 
 from mythos_core import status as core_status
 from mythos_core.persona import lint as persona_lint
@@ -92,6 +92,7 @@ TOTAL_HEADING = "Deployment total"
 EXPOSURE_HEADING = "Exposure"
 RESIDUAL_HEADING = "Residual exposure after controls"
 OCCURRENCE_HEADING = "How often each event comes"
+EVIDENCE_HEADING = "Where the frequency comes from"
 OVERSIGHT_HEADING = "How much the AI may do alone"
 ASSUMPTIONS_HEADING = "Assumptions and their sources"
 #: The section that states what kind of figure each amount is (section 38.2).
@@ -490,7 +491,7 @@ def _how_often(occurrence: dict) -> list[tuple[str, str]]:
     rows = [("What these are", f"Estimates: {occurrence['statement']}. A bad year is one of the "
              f"{bad['years']} worst of {bad['of']} simulated years.")]
     for event in occurrence["events"]:
-        how = {"own_frequency": "at a frequency of its own", "scenario_frequency": "at the scenario's frequency",
+        how = {"own_frequency": "at a frequency of its own", "measured_parts": "at the product of its three parts", "scenario_frequency": "at the scenario's frequency",
                "together": f"with {event['comes_with']}" + (", in a stated share of its cases" if event["share"] else ", always")
                }[event["comes"]]
         low, high = (Decimal(value).quantize(Decimal("0.0001")) for value in event["times_a_year_interval"])
@@ -498,6 +499,33 @@ def _how_often(occurrence: dict) -> list[tuple[str, str]]:
                      f"times a year (the simulation's own interval {low} to {high}); came in "
                      f"{_per_cent(event['years_it_came_in'])} of the years; makes {_per_cent(event['share_of_total'])} of the "
                      f"expected figure and {_per_cent(event['share_of_bad_years'])} of the bad years"))
+    return rows
+
+
+def _short(value: str) -> str:
+    """A figure of a part to three significant digits: more would read as known."""
+    return f"{+Context(prec=3).create_decimal(value):f}"
+
+
+def _evidence(evidence: dict) -> list[tuple[str, str]]:
+    """The three parts of each frequency counted from records, side by side."""
+    what = ("A frequency is attempts a year x the share that succeeds x the share of those that does harm. Each is drawn "
+            "from its range, never used as one number; 9 in 10 draws of a measured one lie between low and high.")
+    rows = [("What these are", what)]
+    for event in evidence["events"]:
+        for part in event["parts"]:
+            low, base, high = (_short(part[point]) for point in ("low", "base", "high"))
+            said = f"{part['standing']}: {base} ({low} to {high}); {part['rests_on']}"
+            if part["author"]:
+                said += f"; estimated by {part['author']}"
+            said += f"; stated by {part['stated_by'] or 'not known'}"
+            said += "".join(f"; {mark}" for mark in part["marks"])
+            said += (f". With this part at its low the event comes {_short(part['frequency_at_low'])} times a year, at its "
+                     f"high {_short(part['frequency_at_high'])}")
+            rows.append((f"{event['event_key']}: {part['words']}", said))
+        together = f"{_short(event['times_a_year_at_base'])} times a year; for the grade it is as good as its weakest part"
+        rows.append((f"{event['event_key']}: the three together", together))
+    rows.append(("What this does not say", "; ".join(evidence["does_not_say"])))
     return rows
 
 
@@ -516,6 +544,8 @@ def _oversight(oversight: dict, currency: str) -> list[tuple[str, str]]:
         times = [Decimal(often[key]).quantize(Decimal("0.01")) for key in ("p10", "p50", "p90")]
         rows.append((level["words"] + (" (chosen)" if level["chosen"] else ""),
                      f"{condition}: {said}; {times[1]} times as often ({times[0]} to {times[2]}); {level['standing']}"))
+    if oversight.get("held_to_one"):
+        rows.append(("Where the factor stops", oversight["held_to_one"]))
     if study is None:
         rows.append(("Where the factor comes from", "stated by the owner, with the source named under the assumptions"))
     else:
@@ -613,6 +643,8 @@ def document(deployment) -> dict:
         occurrence = built.get("occurrence")
         if occurrence is not None:
             sections.append((OCCURRENCE_HEADING, _how_often(occurrence)))
+            if occurrence.get("evidence") is not None:
+                sections.append((EVIDENCE_HEADING, _evidence(occurrence["evidence"])))
             if occurrence["oversight"] is not None:
                 sections.append((OVERSIGHT_HEADING, _oversight(occurrence["oversight"], built["currency"]["code"])))
         integrity, receipt = built["integrity"], built["receipt"]

@@ -83,6 +83,7 @@ import numpy as np
 
 from . import distributions as dist
 from . import figure_normalization
+from . import frequency_evidence as fe
 from . import occurrence as oc
 from . import occurrence_draws as od
 from . import simulation as sim
@@ -1162,6 +1163,9 @@ def canonical_inputs(si: ScenarioInput, *, severe_percentile=sim.DEFAULT_SEVERE_
             "statement": json.loads(json.dumps(dict(si.occurrence.document))),
             "figures": [parameter.name for parameter in si.occurrence.parameters()],
         }
+        in_parts = {t.event_key: [part.name for part in t.parts] for t in si.occurrence.timings if t.parts is not None}
+        if in_parts:  # only a run that reads a frequency stated in parts
+            document["occurrence"]["parts"] = {"version": fe.VERSION, "rule": fe.RULE, "events": in_parts}
     return document
 
 
@@ -1446,6 +1450,10 @@ def _plan_occurrence(si: ScenarioInput, scenario: Resolved | None) -> od.Plan:
         elif timing.frequency is not None:
             resolved = resolve_frequency(timing.frequency, stated.get(timing.frequency.name))
             leads.append(od.Lead(f"event:{key}", resolved, resolved.stream))
+            events[key] = od.EventPlan(len(leads) - 1)
+        elif timing.parts is not None:
+            parts = tuple(resolve(part, stated.get(part.name)) for part in timing.parts)
+            leads.append(od.Lead(f"event:{key}", None, "", parts))
             events[key] = od.EventPlan(len(leads) - 1)
         else:
             share = None if timing.share is None else resolve(timing.share, stated.get(timing.share.name))
@@ -2264,10 +2272,10 @@ def _occurrence_record(p: _Plan, s: _Sample, headline: str, severe: Decimal) -> 
         events.append({
             "event_key": keys[index],
             "comes": oc.TOGETHER if plan_of.with_event is not None
-            else oc.WITH_SCENARIO if lead.key == od.SCENARIO else oc.OWN,
+            else oc.WITH_SCENARIO if lead.key == od.SCENARIO else oc.OWN if lead.parts is None else oc.IN_PARTS,
             "comes_with": None if plan_of.with_event is None else keys[plan_of.with_event],
             "share": None if plan_of.share is None else plan_of.share.name,
-            "frequency": lead.frequency.name,
+            "frequency": " x ".join(r.name for r in lead.figures()),
             "times": int(times),
             "times_a_year": dist.float_text(mean),
             "times_a_year_interval": [dist.float_text(max(0.0, mean - sim._Z * spread)),
@@ -2277,7 +2285,9 @@ def _occurrence_record(p: _Plan, s: _Sample, headline: str, severe: Decimal) -> 
             "share_of_total": None if infinite else _share_text(sim._fsum(loss), whole),
             "share_of_bad_years": None if infinite else _share_text(sim._fsum(loss[bad]), whole_bad),
         })
+    evidence = fe.shown(p.si.occurrence)
     return {
+        **({} if evidence is None else {"evidence": evidence}),
         "schema": oc.SCHEMA,
         "version": oc.VERSION,
         "digest": p.si.occurrence.digest,
@@ -2294,6 +2304,11 @@ def _occurrence_record(p: _Plan, s: _Sample, headline: str, severe: Decimal) -> 
 #: The refusals one level beside the chosen one may meet: that level then has no figure
 #: and says why, and the chosen level's stands.
 LEVEL_REFUSALS = frozenset({"values_over_budget", "events_over_limit", "out_of_range"})
+#: Said beside the levels of a run that reads a frequency stated in parts, and only there.
+HELD_TO_ONE = (
+    "for an event stated in three parts a level moves the share of successes that do harm, and never past one: where "
+    "that share is already high, the times as often shown here are more than the event's own"
+)
 LEVEL_FIGURES = ("expected_annual_exposure", "p50", "p90", "severe_plausible")
 
 
@@ -2356,6 +2371,7 @@ def _oversight_record(p: _Plan, s: _Sample, scenario: Mapping, others: Mapping) 
         "factor": {"name": plan_of.factor.name, "from_study": stated.from_study, **plan_of.factor.record()},
         "study": {**oc.STUDY, "does_not_show": list(oc.STUDY["does_not_show"])} if stated.from_study else None,
         "levels": levels,
+        **({} if all(lead.parts is None for lead in plan_of.leads) else {"held_to_one": HELD_TO_ONE}),
     }
 
 

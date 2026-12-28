@@ -28,6 +28,7 @@ import pathlib
 
 import pytest
 
+from assurance.models import Deployment
 from tests import spine_corpus as sc
 
 pytestmark = pytest.mark.django_db
@@ -36,6 +37,8 @@ GOLDEN = pathlib.Path(__file__).resolve().parent / "fixtures" / "spine_golden.js
 
 
 def test_spine_paths_publish_what_they_published(monkeypatch, tmp_path):
+    # What an earlier test committed and took away again: SQLite counts on from it.
+    Deployment.objects.create(name="earlier").delete()
     clock = sc.Clock()
     sc.hold_still(monkeypatch, clock, sc.SeededUUIDs(), tmp_path / "keyring.json")
     corpus = sc.build_corpus(clock)

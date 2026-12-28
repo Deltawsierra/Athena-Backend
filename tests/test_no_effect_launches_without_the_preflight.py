@@ -126,6 +126,7 @@ EFFECTS = {
     ("deployment-economics-losses", "POST"): _RECORD,
     ("deployment-economics-loss-confirm", "POST"): _RECORD,
     ("deployment-economics-scenario-occurrence", "POST"): _RECORD,
+    ("deployment-economics-scenario-frequency-evidence", "POST"): _RECORD,
     ("economics-reading-licence-reviews", "POST"): _RECORD,
     ("economics-reading-switch", "POST"): _RECORD,
     ("deployment-legal-obligations", "POST"): _RECORD,

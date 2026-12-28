@@ -1,5 +1,6 @@
 """How often each event of a scenario comes, and how much the AI may do alone, as
-the scenario's owner states it (``mythos.economics.scenario-occurrence/v1``).
+the scenario's owner states it (``mythos.economics.scenario-occurrence/v1``). An event may
+also state its frequency as three measured parts (:mod:`.frequency_evidence`).
 
 A scenario has one frequency for all of its events: each time it occurs, every event
 occurs. This statement says otherwise, for one scenario version, in two parts, either
@@ -53,6 +54,7 @@ MAX_EVENTS = 200
 OWN = "own_frequency"
 TOGETHER = "together"
 WITH_SCENARIO = "scenario_frequency"
+IN_PARTS = "measured_parts"
 
 APPROVES_EACH = "approves_each_step"
 APPROVES_COSTLY = "approves_what_is_costly"
@@ -77,19 +79,26 @@ BETWEEN = (
 IF = "if the study holds here"
 
 FACTOR = "oversight.factor"
-#: The study the starting range rests on, and what it does not show, kept beside it.
+#: The study the starting range rests on, and what it does not show, kept beside it. It
+#: compared the share of FAILURES that turned into harm, P(harm | failure, automation
+#: level), and not how often harm comes: read at its source, the abstract gives 5.76, with
+#: a bootstrap 95 percent interval of 1.53 to 8.37 (Fisher's exact test, p = 0.015).
 STUDY: Mapping[str, object] = MappingProxyType({
     "title": "Quantifying Automation Risk in Financial AI: A Probabilistic Decomposition of Failure, Harm, and Severity",
     "where": "a workshop of ICLR 2026",
     "address": "https://openreview.net/forum?id=FFgKOHOcpl",
     "incidents": 203,
-    "finding": "harm 5.8 times as likely with high automation as with human supervision",
-    "times_as_likely": "5.8",
-    "low": "1.5",
-    "high": "8.4",
+    "years": "1998 to 2025",
+    "finding": "a failure turned into harm 5.76 times as often with high automation as with human supervision",
+    "measures": "the share of failures that turned into harm, at each level of automation",
+    "times_as_often": "5.76",
+    "low": "1.53",
+    "high": "8.37",
     "does_not_show": (
         "that automation is the cause: the study is exploratory",
-        "how often an AI fails: it looks at incidents that were reported, in finance",
+        "how often an AI fails: it looks at incidents that were reported, in finance, sorted by keywords",
+        ("that the factor holds in full everywhere: it cannot where more than about one failure in six already turns into "
+         "harm under supervision, because a share cannot exceed one"),
         "anything about this system, or about the levels between its two ends",
     ),
 })
@@ -137,12 +146,15 @@ def share_name(event_key: str) -> str:
 @dataclass(frozen=True)
 class Timing:
     """How one event comes: at its ``frequency``, or with ``comes_with`` (in ``share``
-    of its cases; always where ``share`` is ``None``)."""
+    of its cases; always where ``share`` is ``None``), or at the product of its three
+    ``parts`` (:mod:`.frequency_evidence`): attempts a year, the share that succeeds and
+    the share of those that does harm."""
 
     event_key: str
     frequency: Parameter | None = None
     comes_with: str | None = None
     share: Parameter | None = None
+    parts: tuple[Parameter, Parameter, Parameter] | None = None
 
 
 @dataclass(frozen=True)
@@ -172,7 +184,7 @@ class Occurrence:
         return digest_of(self.document)
 
     def parameters(self) -> list[Parameter]:
-        found = [p for t in self.timings for p in (t.frequency, t.share) if p is not None]
+        found = [p for t in self.timings for p in (t.frequency, t.share, *(t.parts or ())) if p is not None]
         return found + ([self.oversight.factor] if self.oversight is not None else [])
 
     def reads_scenario_frequency(self, event_keys) -> bool:
@@ -236,7 +248,7 @@ def study_factor(effective: date) -> Parameter:
     elsewhere is a guess here, and lowers the grade as one."""
     return Parameter(
         name=FACTOR, unit=Unit.COUNT, source_type=SourceType.EXPERT_ESTIMATE,
-        low=Decimal(STUDY["low"]), base=Decimal(STUDY["times_as_likely"]), high=Decimal(STUDY["high"]),
+        low=Decimal(STUDY["low"]), base=Decimal(STUDY["times_as_often"]), high=Decimal(STUDY["high"]),
         evidence_ref=f"{STUDY['title']}, {STUDY['address']}: {STUDY['finding']}, exploratory",
         effective_date=effective,
     )

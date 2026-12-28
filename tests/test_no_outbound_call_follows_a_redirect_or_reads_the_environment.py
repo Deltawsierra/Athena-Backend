@@ -223,6 +223,13 @@ def _feed_post(base, credential):
     return OutboundTransport().send(request, credential)
 
 
+def _provider_keys(base, _credential):
+    """What a sign-in provider publishes about itself: read with no credential at all."""
+    from safety.provider_sign_in import ProviderKeys
+
+    return ProviderKeys()._read(f"{base}/.well-known/openid-configuration")
+
+
 _MACHINE_API = (
     "a machine API at a base URL an operator configured, which answers no request "
     "with a redirect: one that arrives is an intermediary's"
@@ -236,6 +243,12 @@ _ENGINE_LANE = (
 )
 
 SITES: dict[str, Site] = {
+    "provider.keys": Site(
+        "safety/provider_sign_in.py::ProviderKeys._read",
+        "a sign-in provider's description of itself and its keys, at the address an operator configured or the "
+        "provider names: keys that came from another address would be another's keys",
+        _provider_keys,
+    ),
     "engine.get": Site(
         "ai_engine/services/cyberengine_client.py::CyberEngineClient._send_get",
         f"{_ENGINE_LANE}, and is the refusal it is (EngineError, refused)",

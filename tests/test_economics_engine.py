@@ -124,7 +124,7 @@ def test_the_engine_imports_with_django_poisoned():
     # normalization record (no numpy); and E7's ten (the industry packs: their input
     # schemas, base, registry and the insurance, healthcare, SaaS, regulated-enterprise,
     # government, manufacturing and mobility packs; no numpy).
-    assert result.stdout.strip() == "imported 43", result.stdout
+    assert result.stdout.strip() == "imported 44", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -180,6 +180,7 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         # Step 6's chart series (spec, section 27).
         "charts.py",
         # How often each event comes, and how much the AI may do alone (spec, section 41).
+        "frequency_evidence.py",
         "occurrence.py",
         "occurrence_draws.py",
         # The other shapes of the tail, and what a person states by hand (spec, section 40).
@@ -866,7 +867,8 @@ def test_the_economics_routes_are_imported_guarded():
     )
     assert modules == [
         "economics.abuse_costs_api",
-        "economics.api", "economics.health_api", "economics.occurrence_api", "economics.portfolio_api",
+        "economics.api", "economics.frequency_evidence_api", "economics.health_api", "economics.occurrence_api",
+        "economics.portfolio_api",
         "economics.reading.api", "economics.remediation_api",
         "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
@@ -992,6 +994,8 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.remediation_api.urlpatterns",
         "assurance.economics.occurrence_api",
         "assurance.economics.occurrence_api.urlpatterns",
+        "assurance.economics.frequency_evidence_api",
+        "assurance.economics.frequency_evidence_api.urlpatterns",
         "assurance.economics.health_api",
         "assurance.economics.health_api.urlpatterns",
         "assurance.economics.portfolio_api",

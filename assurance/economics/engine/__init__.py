@@ -54,6 +54,8 @@ fixtures and the tests all read the same codes:
 - :mod:`.occurrence` and :mod:`.occurrence_draws` (spec section 41): how often each event
   of a scenario comes and how much the AI may do alone, as its owner states it, and the
   draws of such a run (the second with numpy);
+- :mod:`.frequency_evidence` (spec section 41.4): an event's yearly frequency as attempts
+  a year x share that succeeds x share that does harm, made from counted records;
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a

@@ -2202,6 +2202,8 @@ ROUTES.update(
         "deployment-economics-loss-confirm": _DOCS + "records a loss entry's second person; answers who and when",
         "deployment-economics-scenario-occurrence": _DOCS + "reads or records how often a scenario's events come and "
         "the level of oversight; answers what its author stated",
+        "deployment-economics-scenario-frequency-evidence": _DOCS + "reads or records a frequency counted from the "
+        "deployment's own records; answers the counts, those records' ids and digests, and what its author stated",
         "economics-reading-sources": _READ,
         "economics-reading-rounds": _READ,
         "economics-reading-records": _READ,
