@@ -353,7 +353,8 @@ def test_reading_many_cards_takes_as_many_queries_as_reading_one(people, deploym
     _recorded(people, deployment, _card(people, _finding(deployment)))
     with CaptureQueriesContext(connection) as one:
         _read(people, deployment)
+    taken = len(one)  # Read now: the next request empties the log it is counted from.
     for number in range(8):
         _recorded(people, deployment, _card(people, _finding(deployment, f"f{number}")))
-    with django_assert_max_num_queries(len(one)):
+    with django_assert_max_num_queries(taken):
         _read(people, deployment)
