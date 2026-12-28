@@ -126,7 +126,7 @@ def test_the_engine_imports_with_django_poisoned():
     # government, manufacturing and mobility packs; no numpy). Then the forecast check and its
     # quarter, the insurance terms and their draws, the AI loss pack, what falls with one provider
     # and what a policy says about AI. Then the best repairs for a sum and their draws (numpy too).
-    assert result.stdout.strip() == "imported 53", result.stdout
+    assert result.stdout.strip() == "imported 54", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -200,6 +200,8 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         # The best repairs for a given sum (section 48); only the draws use numpy.
         "repairs.py",
         "repairs_draws.py",
+        # What moved a loss between two runs (section 50).
+        "what_changed.py",
         # Step 13's remediation option and its economics (spec, section 28).
         "remediation.py",
         # Step 10's live-feed adapters, registry and freshness table (spec, section 29).
@@ -887,8 +889,8 @@ def test_the_economics_routes_are_imported_guarded():
         "economics.occurrence_api", "economics.outside_evidence_api", "economics.portfolio_api",
         "economics.provider_concentration_api",
         "economics.reading.ahead_api", "economics.reading.api", "economics.reading.incident_api",
-        "economics.reading.watch_api", "economics.remediation_api",
-        "economics.ready_reports_api", "economics.repairs_api", "economics.report_api", "economics.revoke_api",
+        "economics.reading.watch_api", "economics.ready_reports_api", "economics.remediation_api",
+        "economics.repairs_api", "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
         "economics.stated_api",
     ], (

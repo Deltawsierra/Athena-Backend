@@ -68,6 +68,8 @@ fixtures and the tests all read the same codes:
 - :mod:`.repairs` and :mod:`.repairs_draws` (spec section 48): the best repairs for a given
   sum, the list and the question, and each set of options applied to each single loss (the
   second with numpy);
+- :mod:`.what_changed` (spec section 50): what moved a loss between two runs of one scenario,
+  each cause with its share (numpy);
 - :mod:`.together` and :mod:`.together_draws` (spec section 51): which costs rise together, as
   a person states it, and the order the draws of such a run take (the second with numpy);
 - :mod:`.paths` (spec section 55): the ways recorded weaknesses lead to a costly event, and

@@ -34,6 +34,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsAdmin, IsAdminOrAnalyst
 
 from ..api import StrictJSONParser
+from .held import busy
 
 
 def _answer(document: dict, status: int = 200) -> HttpResponse:
@@ -106,10 +107,8 @@ class _Act(APIView):
             return _answer({"code": refused.code, "detail": refused.detail}, status=status)
         except EconomicsRefused as refused:
             return _answer({"code": refused.code, "detail": str(refused)}, status=403)
-        except OperationalError:
-            response = _answer({"code": "busy", "detail": "the database was busy: nothing was recorded"}, status=503)
-            response["Retry-After"] = "2"
-            return response
+        except OperationalError as error:
+            return busy(error)
 
 
 class ReadingLicenceReviewsView(_Act):

@@ -109,13 +109,14 @@ def _still_waiting(model, deployment, earlier: str, field: str) -> list:
     """The deployment's lines or losses that could be confirmed now, newest first: none that is
     confirmed, that a newer one has taken the place of, or that does not verify."""
     rows = list(model.objects.filter(deployment=deployment).select_related("scenario", earlier).order_by("-id"))
-    taken = {getattr(row, f"{earlier}_id") for row in rows}
+    link = model._meta.get_field(earlier)
+    taken = {link.value_from_object(row) for row in rows}
     taken |= set(StatedConfirmation.objects.filter(deployment=deployment).values_list(f"{field}_id", flat=True))
     return [row for row in rows if row.pk not in taken and row.holds()]
 
 
-def _named(row, earlier: str) -> dict:
-    other = getattr(row, earlier)
+def _named(row, earlier: str, other) -> dict:
+    """What ``row`` is for, and as ``earlier`` the entry ``other`` whose place it takes."""
     return {"scenario": str(row.scenario.uuid) if row.scenario_id else None,
             earlier: None if other is None else str(other.uuid)}
 
@@ -218,7 +219,7 @@ class ToleranceView(_StatedView):
         return Response({
             "deployment": str(deployment.uuid), "statement": tolerance.DECIDES_NOTHING,
             "in_force": [_line(row, second) for row, second in standing], "not_counted": left, "results": results,
-            "waiting": [_waiting(row, request.user, **_named(row, "replaces"))
+            "waiting": [_waiting(row, request.user, **_named(row, "replaces", row.replaces))
                         for row in _still_waiting(ToleranceLine, deployment, "replaces", "line")],
             "results_not_listed": max(0, versions.count() - SCENARIOS_LIMIT),
         })
@@ -251,7 +252,7 @@ class LossesView(_StatedView):
             _currency.require_pinned()
             return Response({
                 "deployment": str(deployment.uuid), **losses.ledger(deployment),
-                "waiting": [_waiting(row, request.user, **_named(row, "corrects"))
+                "waiting": [_waiting(row, request.user, **_named(row, "corrects", row.corrects))
                             for row in _still_waiting(LossEntry, deployment, "corrects", "loss")],
             })
         except _currency.CurrencyTableInvalid:
