@@ -10365,3 +10365,85 @@ append-only, each row with its digest and its mark (section 35.9). A row that do
 | `watch_unknown` | the watches hold nothing of that id |
 | `watch_raced` | another entry was recorded at the same moment; nothing was recorded, read again |
 | `stated_malformed` | the statement about a deployment is not in the form its route reads |
+
+## 50. What changed since last time, and the ready-made reports
+
+Three reads (`assurance/economics/what_changed.py`, `ready_reports.py`, `ready_pages.py`, `ready_reports_api.py`,
+`engine/what_changed.py`). They record nothing, send nothing and change no figure; there is no table. Each answers as
+JSON (`output=json`, the default) or as a page to print (`output=html`), in which every recorded text is escaped.
+
+| Route | What it does |
+|---|---|
+| `GET deployments/<uuid>/economics/scenarios/<uuid>/changes/` | two runs of one scenario, and what moved them. `newer` and `older` name runs, or `since` a day (the last run on record at its end, UTC); by default the newest completed run and the one before. `by=change` gives every change a share of its own |
+| `GET deployments/<uuid>/economics/reports/board/` | the board's page, with that comparison in it |
+| `GET deployments/<uuid>/economics/reports/<name>/` | `eu-ict-costs` (`year`, or `from` and `to`), `us-materiality` (`incident`, an entry of the ledger), `insurer` |
+
+The first two draw, so each takes a run slot (section 32) and answers under one deadline. Who may not start a run is
+refused the first and reads the board's page without the comparison, which says so.
+
+**The change** is the difference between the two runs' own figures: the average year and the bad year of what stays
+with the customer, and the chance of passing the accepted line in force today (the scenario's own before the whole
+system's), at one amount for both runs. That chance is counted in the runs' own years.
+
+**The shares.** The old inputs are replaced by the new ones, cause by cause, and each cause gets its average effect over
+the orders (the Shapley value). With at most 8 causes every combination is drawn; with more, orders are, each with its
+reverse, and the error this leaves is in the noise of each share. Every combination has the newer run's seed, so what did
+not change draws the same years (section 25: one stream for each parameter, by the seed and its name). At most
+26,000,000 simulated years are drawn in all; above that each combination has fewer, and the answer says how many.
+
+**It adds up.** The change is the engine's share, the shares and the rest, to the last digit shown. The rest is chance,
+where the two runs did not draw the same years, or rounding; a rest larger than chance explains says that its cause is
+not known.
+
+**The engine** is a cause where the two runs name different versions of it, and stands first: the older run's inputs are
+run again by today's engine with their own seed and years, and what that moves is the engine's.
+
+**Noise.** Each share is worked out again with each twentieth of the years left out in turn (a jackknife of 20 groups,
+at 0.95). What is smaller reads "no difference that can be told". Where a cost has no finite spread, no difference of an
+average is told.
+
+**Under which cause a difference stands**, by the first rule that fits:
+
+| Cause | What stands under it |
+|---|---|
+| `new_formulas` | a component is worked out by another version of its formula |
+| `new_holes` | an event, a count or a frequency of an event that came with a finding not linked before |
+| `repairs_confirmed` | the same, where a finding is no longer linked and is verified closed; or a lower frequency of the scenario, where a retest shows that a recorded control that makes it rarer held |
+| `insurance` | any term of the insurance |
+| `new_evidence` | a frequency counted from records; a figure that now rests on what was observed, or on the customer's records where it was an estimate |
+| `starting_values` | a figure from a published study (`INDUSTRY_BENCHMARK`), or the study's factor of oversight |
+| `prices_and_costs` | any other amount of money |
+| `assumptions` | everything else |
+| `scenario_rebuilt` | an event that came or went and that no finding explains |
+
+A change of evidence, date or row that leaves the figure as it was is no difference. Where a mix of the two runs is
+refused by the engine's own rules, the causes concerned are told as one, and the answer says so.
+
+**The ready-made reports** are drafts for a person to check, not legal advice and not a filing. Each names its runs with
+their digests, its sources with the day they were read, and carries its own digest. A field nothing is recorded for has
+`open: true` and reads "to be filled in by you". Always open are: whether an incident was classified as major, whether it
+is material, and what the board decides. A total stays open while one of its rows is.
+
+- `eu-ict-costs` has the fields of the template of the joint guidelines JC/GL/2024/34, amounts in thousands, before
+  recoveries. An amount fills its field only where it is one exact figure of a final entry, in one currency, within the
+  year. An entry nobody confirmed is counted and not shown.
+- `us-materiality` states the clock of Form 8-K, Item 1.05, with its start: the company's decision that the incident is
+  material, not its discovery. It never names a last day.
+- `insurer` holds what is recorded of controls with the day of the first record, the ledger's sums, the modelled range and
+  the questions of section 47.
+- `board` holds one approved scenario against the accepted lines, the comparison, the three largest risks (scenarios in
+  different currencies are ranked apart) and the decision, open.
+
+No name of a person who entered something is given on. No stop, claim or release reads any of it.
+
+| Code | Meaning |
+| --- | --- |
+| `changes_no_earlier_run` | there is no earlier completed run of this scenario to compare with |
+| `changes_run_unknown` | a run named is not a completed run of this scenario |
+| `changes_run_not_verified` | a run's stored rows do not verify, so its figures are not read |
+| `changes_inputs_not_reproduced` | a run's rows no longer give the inputs it was made on |
+| `changes_currency_differs` | the two runs are in two currencies: none is converted here |
+| `changes_not_a_year` | a run says nothing of how often its events come: it has no average year |
+| `changes_too_many` | more than 60 changes, asked for one by one |
+| `changes_order_wrong` | the run compared with is not older than the other |
+| `report_incident_unknown` | no incident of this deployment that stands has this id |

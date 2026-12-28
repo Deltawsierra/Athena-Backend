@@ -778,6 +778,18 @@ NOT_STOPS = {
         "(assurance.economics.capacity), and is answered 503 economics_capacity at once when none is free; no stop "
         "takes a slot",
     },
+    # What changed between two runs, and the ready-made reports (assurance.economics.ready_reports_api,
+    # spec section 50). They record nothing.
+    "deployment-economics-scenario-changes": {
+        "GET": "works out what moved a loss between two recorded runs, and records nothing; it starts and stops nothing. "
+        "It runs only in a free economics run slot, taken without waiting (assurance.economics.capacity), and is answered "
+        "503 economics_capacity at once when none is free; no stop takes a slot",
+    },
+    "deployment-economics-report-board": {
+        "GET": "makes the board's page from what is recorded, with that comparison in it, and records nothing; it starts and "
+        "stops nothing. It runs only in a free economics run slot, taken without waiting, as above",
+    },
+    "deployment-economics-report-ready": _get(),
     # How often each event of a scenario comes, and how much the AI may do alone
     # (assurance.economics.occurrence_api): a statement recorded, or read.
     "deployment-economics-scenario-occurrence": {
