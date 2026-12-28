@@ -1857,6 +1857,7 @@ def _sample(
     random: sim.RunRandom | None = None,
     counts: np.ndarray | None = None,
     level: str | None = None,
+    aside: dict | None = None,
 ) -> _Sample:
     """One sample of the run. By default the years' counts are drawn from the
     frequency's own stream and every stream is the seed's (a run, the analysis and
@@ -1864,7 +1865,9 @@ def _sample(
     29) hands in its own ``random`` (one seed, a sub-stream per scenario) and the
     years' ``counts`` it drew from the scenario's frequency with its group's common
     driver; the rest of the sample is the same code. ``level`` samples a run under a
-    stated oversight at another level than the chosen one."""
+    stated oversight at another level than the chosen one. ``aside``, where given, is handed
+    the insurance terms and the hours of downtime the sample read, so that several repairs
+    can be worked out on the same draws (``engine/repairs_draws.py``, spec section 48)."""
     random = sim.RunRandom(seed) if random is None else random
     years = None
     occurrences = draws
@@ -1940,6 +1943,8 @@ def _sample(
     terms = {role: (values if p.si.insurance is None or counts is None else yearly_terms)[name]
              for role, name in p.terms.items()}
     hours = {index: values[name] for index, name in _downtime_hours(p).items()}
+    if aside is not None:
+        aside.update(terms=terms, hours=hours)
     del values
     events: list[dict[str, np.ndarray | None]] = []
     for event_index in range(len(p.si.events)):

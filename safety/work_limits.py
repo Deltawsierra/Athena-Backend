@@ -79,6 +79,7 @@ COSTLY = frozenset({
     "POST deployment-economics-scenario-refresh",
     "POST deployment-economics-portfolio-simulate",
     "POST deployment-economics-mitigation-simulate",
+    "POST deployment-economics-repairs-best",
     "POST deployment-economics-forecasts",
 })
 TENANT, CALLER = "tenant", "caller"
