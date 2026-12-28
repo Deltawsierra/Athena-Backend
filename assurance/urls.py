@@ -97,6 +97,22 @@ except Exception:
     )
     economics_outside_evidence_urlpatterns = []
 try:
+    from .economics.provider_concentration_api import (
+        urlpatterns as economics_provider_concentration_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's provider-concentration route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_provider_concentration_urlpatterns = []
+try:
+    from .economics.insurance_check_api import urlpatterns as economics_insurance_check_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's insurance-check route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_insurance_check_urlpatterns = []
+try:
     from .economics.health_api import urlpatterns as economics_health_urlpatterns
 except Exception:
     logger.exception(
@@ -212,6 +228,8 @@ urlpatterns = (
     + economics_occurrence_urlpatterns
     + economics_frequency_evidence_urlpatterns
     + economics_outside_evidence_urlpatterns
+    + economics_provider_concentration_urlpatterns
+    + economics_insurance_check_urlpatterns
     + economics_health_urlpatterns
     + economics_portfolio_urlpatterns
     + economics_abuse_costs_urlpatterns
