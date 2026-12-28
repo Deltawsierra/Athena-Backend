@@ -888,7 +888,7 @@ def _together(record: Mapping, shown: _Shown) -> dict:
         return {"stated": False, "says": f"Nobody stated which costs rise together: they are {engine_together.APART}. "
                 "A bad year can then look better than it is."}
     counts = {key: None if one is None else {name: None if value is None else shown(value) for name, value in one.items()}
-              for key, one in (("with_it", held["with_it"]), ("without_it", held["without_it"]))}
+              for key, one in (("with_it", held["with_it"]), ("without_it", held["without_it"]), ("in_lockstep", held.get("in_lockstep")))}
     return {"stated": True, "levels": dict(engine_together.LEVEL_WORDS), **held, **counts}
 
 

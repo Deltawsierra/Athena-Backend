@@ -208,6 +208,24 @@ except Exception:
     )
     economics_money_tests_urlpatterns = []
 try:
+    from .economics.learning_api import (
+        urlpatterns as economics_learning_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of learning from evidence could not be loaded; they are not served, and nothing else is"
+    )
+    economics_learning_urlpatterns = []
+try:
+    from .economics.company_api import (
+        urlpatterns as economics_company_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of the whole company could not be loaded; they are not served, and nothing else is"
+    )
+    economics_company_urlpatterns = []
+try:
     from .economics.reading.concerns_api import (
         urlpatterns as economics_concerns_urlpatterns,
     )
@@ -304,6 +322,8 @@ urlpatterns = (
     + economics_ahead_urlpatterns
     + economics_together_urlpatterns
     + economics_money_tests_urlpatterns
+    + economics_learning_urlpatterns
+    + economics_company_urlpatterns
     + economics_concerns_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns

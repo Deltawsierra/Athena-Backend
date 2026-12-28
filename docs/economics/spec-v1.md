@@ -491,6 +491,10 @@ operator runs; any other writer is a defect.
 | `RepairList` (section 48) | ONE list of repair options that a person typed in: the options, what each needs, excludes and repairs, and their author | an admin or analyst, through the repairs route |
 | `CostsTogether` | which costs of one scenario version a person says rise together, how far, or by which named cause (section 51) | an admin or analyst, through the scenario's `together/` route, before the version's first completed run |
 | `ValueFromTest` | one value of a money test a person chose for the deployment: the file's digest, the run, why it holds here, and what it does not show (section 52) | an admin or analyst, through the measured-values route |
+| `LearningDecision` | what one person decided about one proposal from new evidence, with the proposal and every piece of evidence in it (section 57) | an admin or analyst, through the scenario's `learning/` route, append-only |
+| `MeasuredTime` | one time measured in a drill, an exercise or on a replica (section 58) | an admin or analyst, through the deployment's `speeds/` route, append-only |
+| `CompanyTotal` | several systems of one customer in one figure, as one person named them (section 59) | an admin or analyst, through the deployment's `company/` route, append-only |
+| `CompanyConfirmation` | the second person of a company total's accepted line (section 59) | another admin or analyst, through its `confirm/` route, append-only |
 | `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
 | `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
@@ -10618,3 +10622,94 @@ verify are not used. No other deployment's row is read. The page writes nothing,
 
 **Tables** (migration `assurance` 0124, after 0121): `CostsTogether`, `ValueFromTest` and `OtherNames`, append-only, each
 row with its digest and its mark (section 35.9). The reverse is refused while a row is recorded.
+
+## 57. What new evidence says about a figure in force
+
+`GET deployments/<uuid>/economics/scenarios/<scenario>/learning/?from=&to=&because=&earlier_because=` (`learning.py`,
+`engine/learning.py`, `learning_api.py`) gives, for each figure of the version in force that evidence can speak of, the
+figure as stated, what the evidence alone says, and both together. `POST` records what a person decided: `figure`,
+`decision` (`taken` or `left`), `because`, the `digest` of the proposal read, and the days (`from`, `to`,
+`watched_because`, `earlier_because`). Another digest is 409 `learning_differs`, a version already replaced 409
+`learning_not_in_force`. **Nothing changes by itself**: taking a proposal gives the entry for a new version
+(`entry_for_a_new_version`, whose `evidence_ref` is `learning:<uuid>`), which the person writes.
+
+| Figure | Evidence | Both together |
+| --- | --- | --- |
+| the scenario's frequency, or an event's own (section 41) | the ledger's incidents of this scenario that a second person confirmed, in the days watched | Gamma of the statement, with the count added to its shape and the time to its years |
+| attempts a year (section 41, counted) | live measured runs not in the statement yet | the same, with the counts; the new version names the runs |
+| the share of attempts that get through (counted) | finished attack tests of the version in force | Beta of the statement, with each count added |
+| how many hours an incident lasts | the measured lengths of section 58 | not mixed: the measured range stands beside the stated one |
+
+**The weight of the statement** comes from its range alone: the Gamma (or Beta) whose mean is the stated base and which
+holds nine tenths of itself between low and high. It is said in words: "Your estimate counts like 3 years of watching".
+A stated negative binomial says its own rate's Gamma, and that one is read. A figure stated as one exact number claims
+to be certain: nothing is put together, and the answer says why.
+
+**A strong contradiction is said first** (`says_first`): the statement's own forecast (negative binomial, beta-binomial)
+held a count this low, or this high, less likely than 1 in 40. Where nothing was seen it says how often nothing would be
+seen even if the figure is right, so that a short quiet time is not read as good news.
+
+**Nothing counts twice.** A stated figure knew what happened up to its day (`effective_date`), so only later days count,
+unless the person says why it did not (`earlier_because`). A figure taken from a decision names it: its pieces, and its
+days, are in it already, and no reason opens them again. An incident and its corrections are one piece. An incident whose
+kind of cost is another event's too is counted for neither. Each piece names the figure it goes into (`went_into`).
+
+**Never used**: a test, on a copy or not, for how often somebody tries; a near miss for how often a loss comes; an entry
+nobody confirmed; a finding's own retest, which says whether one hole is closed and is no count of tries. All of it is
+counted under `left_out` with why. An incident nobody noticed is in no count, and every answer says so.
+
+## 58. How long it takes to notice, to stop and to be back
+
+`GET deployments/<uuid>/economics/speeds/` (`speeds.py`, `engine/speeds.py`) lists for each stage (`notice`, `stop`, `back`,
+`whole`) the measured times with their count: the ledger's confirmed incidents by their moments, or by their days as a
+least and a most, and drills and exercises as a person entered them (`POST`: `what`, `how`, `hours`, `on`, `said`). Under
+five times no share is given. From five on: the middle one, and the one nine of ten were within, read off the times
+themselves. A time measured on a replica is a hint, listed apart and in no count. No stop reads or waits for any of it.
+
+`POST .../scenarios/<scenario>/hour-less/` (`seed`, `policy`) says what one hour less in every incident is worth in the
+average and the bad year, before insurance: the same simulated years once more, each cost that is proportional to its
+hours taken at its own hours less one, never below nought. It takes a run slot and records nothing.
+
+**The ledger** (section 40) may also hold, once known: `found_on`; `classified` (`major`, and `by` which role);
+`report_reference`; `cost_by_year` (`year`, `currency`, `cost`, `recovered`), never more than the whole; and `times`
+(`began`, `noticed`, `stopped`, `back`, minutes in UTC). They come with a correction, as every change does. The EU form and
+the US worksheet of section 50 fill from them: an incident classified as not major is struck out and in no total, and the
+cost of the reference year is used where that year is a calendar year. What is not held stays open.
+
+## 59. Several systems of one customer in one figure
+
+`GET`, `POST deployments/<uuid>/economics/company/` (`company.py`, `engine/company.py`, `company_api.py`). A person names
+`scenarios`, `why`, `currency`, and may name `causes` (`name`, `kind`, `because`, `scenarios`), `one_policy` and
+`separate_policies` (`because`, `scenarios`) and a `line` (as section 40's). `POST .../company/<total>/confirm/` is the line's
+second person; until then it does not count.
+
+- **One customer.** The systems are section 46's: the same owner, and for a member of staff only those under the same
+  permission to test; of these only the ones the asking person may read. Any other scenario is refused in the words of
+  one that does not exist. A stored total is shown only to somebody who may read every system in it.
+- **What is not in it** is said when it is read, for that reader: a system by name where they may read it, else by number
+  alone, and by nothing at all where the owner is staff. A scenario without a usable figure, or in another currency, is
+  listed with why. Nothing is converted.
+- **A shared cause happens once.** Its events come at the highest of the scenarios' yearly rates; one with a lower rate
+  takes part in the matching share of them. Each scenario so keeps its own stated frequency. Each system bears its own
+  loss of the event. One loss that two scenarios of ONE system hold is counted once a year, at the larger (section 33).
+- **One policy is settled once**: all losses in the order of their time through the same terms, so every yearly term is
+  there once, and one shared event is one loss. Scenarios that state the very same policies are taken as one policy
+  unless a person says that they are separate; terms that differ cannot be said to be one.
+- **The answer** gives the average, the bad year and the average of the worst years, before and after insurance; for each
+  system what it adds to the average and to the worst years (each adds up to the whole) and the bad year of the others;
+  and `sum_of_the_single_bad_years` with how far it is off.
+
+A scenario whose events come at frequencies of their own is in the figure but cannot be brought by a named cause.
+
+## 60. Every named cost in lockstep
+
+Beside the bad year "with costs together" (section 51) stands `in_lockstep`: the same values with every cost that the
+statement names at its own rank of one common order. Comonotone costs have the greatest average of the worst years of any
+order (they have the convex-largest sum: Kaas, Dhaene, Vyncke, Goovaerts and Denuit, "A simple geometric proof that comonotonic
+risks have the convex-largest sum", ASTIN Bulletin 32, 2002), given here as `worst_years`; the bad year itself, one percentile, need not be the greatest. Two
+figures that one cost multiplies, or that are drawn differently, are never put in one order, as section 51 refuses it.
+It is a bound and no estimate, and it is not computed for a run recorded before it existed.
+
+**Tables** (migration `assurance` 0128, after 0124): `LearningDecision`, `MeasuredTime`, `CompanyTotal` and
+`CompanyConfirmation`, append-only, each row with its digest and its mark (section 35.9). The reverse is refused while a
+row is recorded. No stop, release or claim reads a row of them.

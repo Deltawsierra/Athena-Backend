@@ -969,6 +969,30 @@ NOT_STOPS = {
         "POST": "records the other names a person states for a deployment's suppliers: an append-only record; it changes "
         "no figure, and starts and stops nothing",
     },
+    # What new evidence says of a figure, measured times, and several systems in one figure
+    # (assurance.economics.learning_api, .company_api). Spec sections 57 to 59. A drill's time is
+    # written down afterwards; nothing a stop runs through reads a row of them.
+    "deployment-economics-scenario-learning": {
+        "GET": _READ,
+        "POST": "records what a person decided about new evidence for a figure: an economics record, append-only; it "
+        "changes no figure, and starts and stops nothing",
+    },
+    "deployment-economics-scenario-hour-less": {
+        "POST": "draws what one hour less is worth, in an economics run slot; it records nothing, and starts and stops nothing",
+    },
+    "deployment-economics-speeds": {
+        "GET": _READ,
+        "POST": "records one time that a person measured in a drill or an exercise, after it: an append-only record; it "
+        "starts and stops nothing, and no stop waits for it",
+    },
+    "deployment-economics-company": {
+        "GET": _READ,
+        "POST": "draws several systems of one customer into one figure, in an economics run slot, and records it; it starts "
+        "and stops nothing",
+    },
+    "deployment-economics-company-confirm": {
+        "POST": "records the second person of an accepted line: an economics record; it starts and stops nothing",
+    },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

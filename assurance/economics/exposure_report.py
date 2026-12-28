@@ -557,6 +557,10 @@ def _together(together: dict, currency: str) -> list[tuple[str, str]]:
         for label, key in (("The average", "mean"), ("The bad year or loss", "severe_plausible")):
             if before[key] is not None and now[key] is not None:
                 rows.append((label, f"{now[key]} {currency} as stated; {before[key]} {currency} with every cost on its own"))
+        worst = together.get("in_lockstep")
+        if worst is not None and worst["severe_plausible"] is not None:
+            rows.append(("The worst the linking alone can do", (
+                f"a bad year or loss of {worst['severe_plausible']} {currency}, with {together['in_lockstep_means']}")))
         if now["standard_error_of_mean"] is not None:
             rows.append(("What it changes", (
                 "Each figure keeps its very values, so before insurance the average moves by the simulation's own noise "

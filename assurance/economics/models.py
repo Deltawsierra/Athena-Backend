@@ -5553,3 +5553,131 @@ class ValueFromTest(_Marked):
 
     def __str__(self) -> str:
         return f"value from a money test {self.uuid}"
+
+
+# ---------------------------------------------------------------------------
+# What a person decided about new evidence, a time that was measured in a drill or an
+# exercise, and the systems of one customer in one figure (spec, sections 57 to 59)
+# ---------------------------------------------------------------------------
+
+
+class LearningDecision(_Marked):
+    """What ONE person decided about ONE proposal: that they take what new evidence says of a
+    figure into a new version, or leave it, and why (:mod:`.learning`). The proposal is worked out
+    again when it is recorded and kept whole, with every piece of evidence that went into it, so
+    that none is counted twice later. It changes no version: a person writes the new one. No stop,
+    claim or release reads it."""
+
+    scenario = models.ForeignKey(FinancialScenario, on_delete=models.CASCADE, related_name="+")
+    said = models.JSONField()
+    proposal = models.JSONField(editable=False)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"scenario": self.scenario_id, "said": self.said, "proposal": self.proposal, "author": self.author_username}
+
+    def check_new(self) -> None:
+        from . import learning
+        from .engine import learning as engine_learning
+
+        self._own_scenario()
+        try:
+            self.said, self.proposal = learning.decided(self.scenario, self.said, timezone.now().date())
+        except engine_learning.LearningRefused as refused:
+            raise EngineRefused(refused.code, engine_learning.REFUSALS[refused.code], refused.detail) from None
+        except engine_stated.StatedRefused as refused:
+            raise _stated_refused(refused.code, refused.detail) from None
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"decision about new evidence {self.uuid}"
+
+
+class MeasuredTime(_Marked):
+    """ONE time that was measured where nothing real had happened: how long it took to notice, to
+    stop or to be back, in a drill, in an exercise or on a replica, as ONE person entered it
+    (:mod:`.speeds`). What a real incident took is in the ledger. No stop reads it: it is written
+    down after the drill, and nothing waits for it."""
+
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "author": self.author_username}
+
+    def check_new(self) -> None:
+        self.said = _read_stated(engine_stated.measured_time, self.said, timezone.now().date())
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"measured time {self.uuid}"
+
+
+class CompanyTotal(_Marked):
+    """Several systems of ONE customer in one figure, as ONE person named them: which scenarios,
+    which of them one shared cause brings, which policies are one, and the line accepted for the
+    whole; with the figure drawn from them (:mod:`.company`). It is kept under the system it was
+    asked through and is shown only to somebody who may read every system in it. The line counts
+    once a second person confirmed it. It is never changed: a newer one is another row. No stop,
+    claim or release reads it."""
+
+    said = models.JSONField()
+    figures = models.JSONField(editable=False)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "figures": self.figures, "author": self.author_username}
+
+    def check_new(self) -> None:
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"company total {self.uuid}"
+
+
+class CompanyConfirmation(_Marked):
+    """The second person of ONE company total's accepted line: a signed-in account other than the
+    one who stated it (as :class:`StatedConfirmation`). Once."""
+
+    total = models.OneToOneField(CompanyTotal, on_delete=models.CASCADE, related_name="+")
+    confirmer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    confirmer_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"total": self.total_id, "confirmer": self.confirmer_username}
+
+    def check_new(self) -> None:
+        row = CompanyTotal._base_manager.filter(pk=self.total_id).first()
+        if row is None or row.deployment_id != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", "a confirmation is of one total of its deployment")
+        confirmer = _second_person(row, self.confirmer)
+        if row.said["line"] is None:
+            raise _stated_refused("stated_malformed", "this total states no line to confirm")
+        if type(self)._base_manager.filter(total_id=self.total_id).exists():
+            raise _stated_refused("stated_confirmed_already")
+        self.confirmer_username = confirmer
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"confirmation of a company total {self.uuid}"

@@ -155,10 +155,7 @@ def _holes(own: _Own, since: date, now: datetime) -> tuple[list[dict], int, list
         named = {place["where"]["finding"] for place in places} - {None}
         linked = set(EffectFinding.objects.filter(effect__scenario__in=own.scenarios, finding__in=named)
                      .values_list("effect__scenario_id", flat=True)) if named else set()
-        why = sorted({
-            (f"your list of {one['where']['place']} holds {one['where']['component']} {one['where']['version'] or ''}".rstrip()
-             + f" ({one['how']})" if one["where"]["component"] else f"your open finding {one['where']['finding']} names it")
-            for one in places})
+        why = sorted({_named_where(one) for one in places})
         fix = next((one["fix"] for one in places if one["fix"]["state"] != outside.NOT_KNOWN), first["fix"])
         items.append(_item(
             HOLE, first["known_since"], f"{number}: {first['vendor']} {first['product']}", why,
@@ -168,6 +165,18 @@ def _holes(own: _Own, since: date, now: datetime) -> tuple[list[dict], int, list
              "record": first["source"]}))
     recent = sum(hole["added"] >= since.isoformat() for number, hole in catalogue.holes.items() if number not in by_number)
     return items, recent, [] if found["places"] else ["no component list is on record for this deployment"]
+
+
+def _named_where(hole: dict) -> str:
+    """Where this deployment's records name the hole. What a record leaves empty is left out of the
+    sentence, never written as a word."""
+    where = hole["where"]
+    if where["component"]:
+        at = f"your list of {where['place']}" if where["place"] else "a list of yours that names no place"
+        return " ".join(filter(None, (at, "holds", where["component"], where["version"]))) + f" ({hole['how']})"
+    if where["finding"]:
+        return f"your open finding {where['finding']} names it"
+    return "a list of yours holds a component without a name that matches it"
 
 
 def _fix(hole: dict, fix: dict) -> str:

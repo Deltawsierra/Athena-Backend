@@ -75,11 +75,11 @@ CATALOGUE: tuple[Kind, ...] = (
     # --- what a system's record is made of
     *_of_a_system(
         "AboutDeployment AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AuthorityChain "
-        "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord ConnectorBinding CopyTable CorrelationGroup CostsTogether "
+        "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord CompanyConfirmation CompanyTotal ConnectorBinding CopyTable CorrelationGroup CostsTogether "
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
-        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence IdentityEvidence LatentCondition LegalReviewOwed LossEntry LossForecast MeasuredRun "
+        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence IdentityEvidence LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime "
         "OtherNames OwnedList PairedRun PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding RemediationOption RepairList RetestRequirement ScenarioBuild ScenarioOccurrence "
         "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown ValueFromTest WorkflowChainOutcome",
         "deployment",

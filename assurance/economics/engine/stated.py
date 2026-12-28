@@ -2,7 +2,9 @@
 of a forecast.
 
 :func:`tolerance` reads "we accept a chance of P that a year costs more than X".
-:func:`loss` reads one real incident: what it cost and what came back. :func:`forecast_period`
+:func:`loss` reads one real incident: what it cost and what came back, and where it is known the
+day it was found, how it was classified, its report's number, its cost by year and its times.
+:func:`measured_time` reads one time of a drill, an exercise or a replica. :func:`forecast_period`
 reads the quarter or the year a forecast is fixed for, and :func:`period_complete` that such a
 period is complete. Each returns the one document that is stored, every amount a decimal
 string at no more digits than its currency has.
@@ -18,8 +20,9 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from itertools import pairwise
 from types import MappingProxyType
 
 from .currency import minor_units
@@ -59,6 +62,16 @@ EVENTS_MAX = 10_000
 SOURCES = ("invoice", "accounts", "bank_statement", "settlement", "decision_of_an_authority", ESTIMATE, "other")
 PAYERS = ("insurer", "supplier", "tax", "other")
 TEXT_MAX, AMOUNTS_MAX = 2000, 50
+#: What an entry of the ledger may hold beside its cost, once it is known.
+AFTERWARDS = ("found_on", "classified", "report_reference", "cost_by_year", "times")
+#: The moments an incident is timed by, in their order.
+MOMENTS = ("began", "noticed", "stopped", "back")
+MINUTE = "%Y-%m-%dT%H:%MZ"
+#: What is timed: until it was noticed, from there until it was stopped, from there until the
+#: service was back, and the whole of it.
+STAGES = NOTICE, STOP, BACK, WHOLE = ("notice", "stop", "back", "whole")
+TIMED_IN = STOP_DRILL, EXERCISE, REPLICA = ("stop_drill", "exercise", "replica")
+HOURS_MAX = 87_600
 _ADDRESS = re.compile(r"[^\s@]@\s*[^\s@]|\(at\)|\[at\]", re.IGNORECASE)
 
 
@@ -163,7 +176,7 @@ def _amounts(value, path: str, named: str, words=None) -> list[dict]:
 
 def loss(body, today: date) -> dict:
     """The stored document of one real loss, or of one near miss."""
-    _fields(body, "the loss", {"kind", "what", "happened_on", "state"}, {"near_miss", "period", "costs", "recovered"})
+    _fields(body, "the loss", {"kind", "what", "happened_on", "state"}, {"near_miss", "period", "costs", "recovered", *AFTERWARDS})
     near = body.get("near_miss", False)
     if type(near) is not bool:
         raise StatedRefused("stated_malformed", "near_miss is true or false")
@@ -182,8 +195,9 @@ def loss(body, today: date) -> dict:
         held["period"] = {end: day(period[end], f"period.{end}") for end in ("from", "to")}
         if held["period"]["from"] > held["period"]["to"]:
             raise StatedRefused("stated_malformed", "the period ends after it begins")
+    held.update(_afterwards(body, held, today))
     if near:
-        if "costs" in body or "recovered" in body:
+        if {"costs", "recovered", "cost_by_year"} & set(body):
             raise StatedRefused("stated_malformed", "a near miss cost nought and got nothing back: it states no amounts")
         return {**held, "costs": [], "recovered": NONE}
     for name in ("costs", "recovered"):
@@ -194,6 +208,98 @@ def loss(body, today: date) -> dict:
         body["recovered"] if body["recovered"] in (UNKNOWN, NONE)
         else _amounts(body["recovered"], "recovered", "from", PAYERS)
     )
+    if body.get("cost_by_year") is not None:
+        held["cost_by_year"] = _by_year(body["cost_by_year"], held)
+    return held
+
+
+def _afterwards(body: Mapping, held: Mapping, today: date) -> dict:
+    """What may be known of an incident later: the day it was found, how it was classified and by
+    which role, its report's number, and the moments it can be timed by. Only what is stated is
+    there, so an entry without them reads as it always did."""
+    found: dict = {}
+    if body.get("found_on") is not None:
+        found["found_on"] = day(body["found_on"], "found_on")
+        if not held["happened_on"] <= found["found_on"] <= today.isoformat():
+            raise StatedRefused("stated_malformed", "found_on is a day from happened_on to today")
+    if body.get("classified") is not None:
+        said = _fields(body["classified"], "classified", {"major", "by"})
+        if type(said["major"]) is not bool:
+            raise StatedRefused("stated_malformed", "classified.major is true or false")
+        found["classified"] = {"major": said["major"], "by": text(said["by"], "classified.by")}
+    if body.get("report_reference") is not None:
+        found["report_reference"] = text(body["report_reference"], "report_reference")
+    if body.get("times") is not None:
+        found["times"] = _times(body["times"], {**held, **found}, today)
+    return found
+
+
+def minute(value: str) -> datetime:
+    return datetime.strptime(value, MINUTE).replace(tzinfo=UTC)
+
+
+def _times(value, held: Mapping, today: date) -> dict:
+    said = _fields(value, "times", {MOMENTS[0]}, set(MOMENTS[1:]))
+    if len(said) < 2:
+        raise StatedRefused("stated_malformed", f"times holds began and one more of {list(MOMENTS[1:])}")
+    read = []
+    for name in (one for one in MOMENTS if one in said):
+        try:
+            read.append((name, minute(said[name])))
+        except (TypeError, ValueError):
+            raise StatedRefused("stated_malformed", f"times.{name} is a minute in UTC, as 2026-03-04T09:30Z") from None
+    if any(a[1] > b[1] for a, b in pairwise(read)) or read[-1][1].date() > today:
+        raise StatedRefused("stated_malformed", f"the times are in the order {list(MOMENTS)}, and none is in the future")
+    at = {name: when.date().isoformat() for name, when in read}
+    if at["began"] != held["happened_on"] or at.get("noticed", held.get("found_on")) != held.get("found_on", at.get("noticed")):
+        raise StatedRefused("stated_malformed", "began is on happened_on, and noticed on found_on")
+    return {name: when.strftime(MINUTE) for name, when in read}
+
+
+def _by_year(value, held: Mapping) -> list[dict]:
+    """What of the cost, and of what came back, fell into which calendar year. No year before the
+    incident, each year and currency once, and all of them never more than the whole."""
+    if not isinstance(value, list) or not 1 <= len(value) <= AMOUNTS_MAX:
+        raise StatedRefused("stated_malformed", f"cost_by_year is a list of 1 to {AMOUNTS_MAX} years")
+    found: dict[tuple[str, str], dict] = {}
+    for at, one in enumerate(value):
+        path = f"cost_by_year[{at}]"
+        one = _fields(one, path, {"year", "currency", "cost", "recovered"})
+        year = one["year"]
+        if not isinstance(year, str) or not re.fullmatch(r"[12][0-9]{3}", year) or year < held["happened_on"][:4]:
+            raise StatedRefused("stated_malformed", f"{path}.year is a year as 2026, not before the incident")
+        back = one["recovered"]
+        row = {"year": year, "currency": one["currency"],
+               "cost": decimal_text(_figure(one["cost"], one["currency"], f"{path}.cost")),
+               "recovered": UNKNOWN if back == UNKNOWN else decimal_text(_figure(back, one["currency"], f"{path}.recovered"))}
+        if (year, one["currency"]) in found:
+            raise StatedRefused("stated_malformed", f"{path}: this year and currency are there already")
+        found[(year, one["currency"])] = row
+    rows = [found[key] for key in sorted(found)]
+    for name, whole in (("cost", held["costs"]), ("recovered", held["recovered"])):
+        if whole == UNKNOWN:
+            continue
+        for currency in {row["currency"] for row in rows}:
+            most = sum((ends(one)[1] for one in (whole if isinstance(whole, list) else []) if one["currency"] == currency), Decimal(0))
+            if sum((Decimal(row[name]) for row in rows if row["currency"] == currency and row[name] != UNKNOWN), Decimal(0)) > most:
+                raise StatedRefused("stated_malformed", f"cost_by_year: the years hold more {currency} under {name} than the whole")
+    return rows
+
+
+def measured_time(body, today: date) -> dict:
+    """The stored document of one time that was measured where nothing real had happened: in a
+    drill of the stop, in an exercise, or on a replica. What an incident took is in the ledger."""
+    _fields(body, "the time", {"what", "how", "hours", "on", "said"})
+    try:
+        hours = parse_decimal(body["hours"], "hours")
+    except MoneyRefused:
+        raise StatedRefused("stated_malformed", "hours is a decimal string, as 0.25") from None
+    if not 0 <= hours <= HOURS_MAX or len(decimal_text(hours)) > 14:
+        raise StatedRefused("stated_malformed", f"hours is from 0 to {HOURS_MAX}")
+    held = {"what": _one_of(body["what"], STAGES, "what"), "how": _one_of(body["how"], TIMED_IN, "how"),
+            "hours": decimal_text(hours), "on": day(body["on"], "on"), "said": text(body["said"], "said")}
+    if held["on"] > today.isoformat():
+        raise StatedRefused("stated_malformed", "on is not in the future")
     return held
 
 
@@ -247,5 +353,6 @@ def ends(amount: Mapping) -> tuple[Decimal, Decimal]:
 
 __all__ = [
     "AFTER_INSURANCE", "BEFORE_INSURANCE", "ESTIMATE", "FINAL", "MADE_UP", "MEASURES", "NONE", "OPEN", "PAYERS", "REAL",
-    "REFUSALS", "SOURCES", "UNKNOWN", "StatedRefused", "ends", "forecast_period", "loss", "period_complete", "tolerance",
+    "REFUSALS", "SOURCES", "UNKNOWN", "StatedRefused", "ends", "forecast_period", "loss", "measured_time", "minute",
+    "period_complete", "tolerance",
 ]

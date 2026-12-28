@@ -2420,7 +2420,7 @@ def run(
     if s.insurance is not None:
         record["insurance"] = _insurance_record(p, s, scenario_record, severe)
     if p.together is not None:
-        record["together"] = _together_record(p, s, scenario_record, apart)
+        record["together"] = _together_record(p, s, scenario_record, apart, severe)
     vectors = {label: _readonly(vector) for label, vector in ordered}
     return ScenarioSimulation(
         record=MappingProxyType(record),
@@ -2566,21 +2566,42 @@ def _headline_inputs(p: _Plan) -> list[Resolved]:
     return found + [p.resolved[name] for name in p.terms.values()] + p.frequencies()
 
 
-def _apart(p: _Plan, seed: int, draws: int, severe, check_time: Callable[[str], None]) -> dict | None:
-    """The headline line of the same run without the statement: the same seed, the same years and
-    the same value of every figure, each in its own order. None where nothing is stated, and for a
-    residual run: what the statement does is asked of the scenario as it is."""
-    if p.together is None or p.remediation is not None:
-        return None
-    sample = _sample(replace(p, together=None, falling=frozenset()), seed, draws, check_time)
+def _headline_with(p: _Plan, together, seed: int, draws: int, severe, check_time: Callable[[str], None]) -> dict:
+    """The headline line of the same run with ``together`` in the statement's place: the same seed,
+    the same years and the same value of every figure, in another order."""
+    sample = _sample(replace(p, together=together, falling=p.falling if together else frozenset()), seed, draws, check_time)
     vector = (sample.annual if p.annual else sample.scenario)[RETAINED_CASH if p.si.insured else GROSS_CASH]
     del sample
     found = _block(vector, currency=p.si.currency, severe=severe, annual=p.annual, inputs=_headline_inputs(p))
-    check_time("the costs apart")
+    found["worst_years"] = None if found["mean"] is None else _worst(vector, severe)
     return found
 
 
-def _together_record(p: _Plan, s: _Sample, scenario: Mapping, apart: Mapping | None) -> dict:
+def _worst(vector: np.ndarray, severe) -> str:
+    """The average of the draws past the severe percentile."""
+    k = math.ceil(Fraction(vector.size) * (1 - Fraction(severe) / 100))
+    return dist.float_text(sim._fsum(np.partition(vector, vector.size - k)[vector.size - k:]) / k)
+
+
+def _apart(p: _Plan, seed: int, draws: int, severe, check_time: Callable[[str], None]) -> tuple[dict, dict | None] | None:
+    """The headline line without the statement, and with every cost it names in lockstep. None where
+    nothing is stated, and for a residual run: what the statement does is asked of the scenario as it is."""
+    if p.together is None or p.remediation is not None:
+        return None
+    named = _named(p.si)
+
+    def never_linked(a: str, b: str) -> bool:
+        both = [c for c in p.components if c.estimated and {a, b} <= set(c.reads.values())]
+        return any(_multiplied(c, a, b, named) for c in both) or (p.annual and p.resolved[a].variation != p.resolved[b].variation)
+
+    without = _headline_with(p, None, seed, draws, severe, check_time)
+    check_time("the costs apart")
+    worst = _headline_with(p, tg.lockstep(p.together, never_linked), seed, draws, severe, check_time)
+    check_time("the costs in lockstep")
+    return without, worst
+
+
+def _together_record(p: _Plan, s: _Sample, scenario: Mapping, apart: tuple[dict, dict] | None, severe) -> dict:
     """What was stated, how often each linked pair was far out in one draw, and the figures of
     the same run with and without the statement."""
     pairs = []
@@ -2607,8 +2628,11 @@ def _together_record(p: _Plan, s: _Sample, scenario: Mapping, apart: Mapping | N
             "statement": tg.APART,
         },
         "headline": scenario["headline"],
-        "with_it": {key: with_it.get(key) for key in figures},
-        "without_it": None if apart is None else {key: apart.get(key) for key in figures},
+        "with_it": {**{key: with_it.get(key) for key in figures}, "worst_years": None if with_it.get("mean") is None else _worst(
+            (s.annual if p.annual else s.scenario)[scenario["headline"]], severe)},
+        "without_it": None if apart is None else {key: apart[0].get(key) for key in (*figures, "worst_years")},
+        "in_lockstep": None if apart is None else {key: apart[1].get(key) for key in (*figures, "worst_years")},
+        "in_lockstep_means": tg.LOCKSTEP,
     }
 
 

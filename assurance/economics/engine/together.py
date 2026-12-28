@@ -256,6 +256,24 @@ def structure(pairs) -> tuple[Block, ...]:
     return tuple(blocks)
 
 
+def lockstep(together: Together, apart) -> Together | None:
+    """The same figures in complete lockstep: each at its own rank of one common order, whatever was
+    stated of how far. ``apart(a, b)``: two figures that may not be linked (one cost multiplies them, or
+    they are drawn differently). Their blocks then stay two, each in lockstep. ``None`` for no block."""
+    groups: list[list[str]] = []
+    for block in together.blocks:
+        for group in groups:
+            if not any(apart(a, b) for a in group for b in block.figures):
+                group += block.figures
+                break
+        else:
+            groups.append(list(block.figures))
+    # A root whose rows are all (1, 0, 0, ...) gives every figure the first one's own number.
+    blocks = tuple(Block(tuple(sorted(group)), tuple(tuple(float(j == 0) for j in range(i + 1)) for i in range(len(group))))
+                   for group in groups)
+    return Together(together.pairs, blocks, together.document) if blocks else None
+
+
 def parse(body) -> Together:
     """The statement ``body`` gives, held to every rule of its form, or refused. Whether its
     figures are the scenario's is the run's (:func:`.scenario_simulation.plan`)."""
@@ -278,5 +296,10 @@ def parse(body) -> Together:
     return Together(pairs, structure(pairs), {"schema": SCHEMA, "links": [said for said, _ in read]})
 
 
-__all__ = ["APART", "LEVELS", "LEVEL_WORDS", "REFUSALS", "SCHEMA", "VERSION", "Block", "Pair", "Together",
-           "TogetherRefused", "parse", "structure"]
+LOCKSTEP = (
+    "every cost named in the statement in complete lockstep: the worst that linking them alone can do to the worst years. It is a "
+    "bound and no estimate, and a cost nobody named stays on its own"
+)
+
+__all__ = ["APART", "LEVELS", "LEVEL_WORDS", "LOCKSTEP", "REFUSALS", "SCHEMA", "VERSION", "Block", "Pair", "Together",
+           "TogetherRefused", "lockstep", "parse", "structure"]
