@@ -177,14 +177,15 @@ def _as_of_of(inputs, build) -> date | None:
     return date.fromisoformat(max(dates)) if dates else None
 
 
-def _release(normalized: bool = False, stated: bool = False, policies: bool = False) -> dict:
+def _release(normalized: bool = False, stated: bool = False, policies: bool = False, together: bool = False) -> dict:
     """The engine release a run's figures and its card rest on, apart from the
     formulas a run names by version (a recorded formula version never changes): the
     run's engine versions and limits, the sensitivity method, the grade and the card
     (``validity_service.release_record``). ``normalized``: the run read a figure its
     build normalized, so its versions name the rule and its grade is v4 (spec, section
     36.5). ``stated``: the run's events, or a level of oversight, are stated, and its
-    versions name that rule; ``policies``: its insurance is listed as policies, likewise.
+    versions name that rule; ``policies``: its insurance is listed as policies, likewise;
+    ``together``: its costs are stated to rise together, likewise.
     Every other run's release is as it was. Imports the engine."""
     from types import SimpleNamespace
 
@@ -195,7 +196,7 @@ def _release(normalized: bool = False, stated: bool = False, policies: bool = Fa
     # and whether it holds a normalized figure or a statement (only that it does, never which).
     versions = dict(ss.versions(SimpleNamespace(
         events=(), normalizations=(normalized,) if normalized else (), occurrence=stated or None,
-        insurance=policies or None)))
+        insurance=policies or None, together=together or None)))
     versions.pop("formulas", None)
     return validity_service.release_record(versions)
 
@@ -417,20 +418,21 @@ class Now:
             lambda: feeds.states_for([key], deployment=self.deployment_id, as_of=as_of, parameters=parameters)[key],
         )
 
-    def release(self, *, normalized: bool = False, stated: bool = False, policies: bool = False
-                ) -> tuple[str | None, dict | None, str]:
+    def release(self, *, normalized: bool = False, stated: bool = False, policies: bool = False,
+                together: bool = False) -> tuple[str | None, dict | None, str]:
         """``(digest, record, "")`` of the engine release (a normalized run's when
-        ``normalized``, one of stated events when ``stated``, one under listed ``policies``:
+        ``normalized``, one of stated events when ``stated``, one under listed ``policies``,
+        one whose costs rise ``together``:
         :func:`_release`), or ``(None, None, why)``."""
 
         def read():
             try:
-                record = _release(normalized, stated, policies)
+                record = _release(normalized, stated, policies, together)
             except Exception as error:  # noqa: BLE001 - an engine that will not import is a reason, never a raise
                 return None, None, type(error).__name__
             return canonical_digest(record), record, ""
 
-        return self._once(("release", normalized, stated, policies), read)
+        return self._once(("release", normalized, stated, policies, together), read)
 
 
 def _source_entry(state: dict) -> dict:
@@ -470,7 +472,8 @@ def capture(scenario: FinancialScenario, inputs, *, now: Now | None = None) -> d
     normalized = bool((inputs or {}).get("normalizations"))
     stated = "occurrence" in (inputs or {})  # likewise: the entry says so, and only then
     policies = "insurance" in (inputs or {})
-    digest, record, why = now.release(normalized=normalized, stated=stated, policies=policies)
+    together = "together" in (inputs or {})
+    digest, record, why = now.release(normalized=normalized, stated=stated, policies=policies, together=together)
     # The source versions the run's normalized figures read (spec, section 36.8): each a
     # dependency, compared on the run's as-of date (``source_superseded``). Only a run
     # that reads a normalized figure has the part, so every other map is as it was.
@@ -499,7 +502,7 @@ def capture(scenario: FinancialScenario, inputs, *, now: Now | None = None) -> d
         "sources": sources,
         "release": {"digest": digest, "record": record, "unavailable": why or None,
                     **({"normalized": True} if normalized else {}), **({"stated": True} if stated else {}),
-                    **({"policies": True} if policies else {})},
+                    **({"policies": True} if policies else {}), **({"together": True} if together else {})},
         **({"normalization_sources": {"as_of": None if as_of is None else as_of.isoformat(),
                                        "versions": normalization_sources}} if normalization_sources else {}),
     }
@@ -812,7 +815,8 @@ def _financial_reasons(recorded: dict, now: Now, parameters=None) -> list[dict]:
 def _release_reasons(recorded: dict, now: Now) -> list[dict]:
     held = recorded.get("release") or {}
     digest, current, why = now.release(
-        normalized=held.get("normalized") is True, stated=held.get("stated") is True, policies=held.get("policies") is True)
+        normalized=held.get("normalized") is True, stated=held.get("stated") is True, policies=held.get("policies") is True,
+        together=held.get("together") is True)
     if digest is None or held.get("digest") is None:
         return [_reason(
             "release_unverifiable", "release",

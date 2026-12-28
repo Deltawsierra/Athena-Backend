@@ -938,6 +938,25 @@ NOT_STOPS = {
     },
     "deployment-economics-duties": _get(),
     "deployment-economics-dates-ahead": _get(),
+    # Which costs rise together, a value from a money test, and what the news from outside means for
+    # one deployment (assurance.economics.together_api, .money_tests_api, .reading.concerns_api). Spec
+    # sections 50 to 52. Nothing a stop runs through reads a row of them.
+    "deployment-economics-scenario-together": {
+        "GET": _READ,
+        "POST": "records a scenario version's one statement of which costs rise together: an economics record, "
+        "append-only; it starts and stops nothing",
+    },
+    "deployment-economics-measured-values": {
+        "GET": _READ,
+        "POST": "records one value of a money test that a person chose for a deployment: an economics record, "
+        "append-only; it changes no figure, and starts and stops nothing",
+    },
+    "deployment-economics-concerns": _get(),
+    "deployment-economics-other-names": {
+        "GET": _READ,
+        "POST": "records the other names a person states for a deployment's suppliers: an append-only record; it changes "
+        "no figure, and starts and stops nothing",
+    },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

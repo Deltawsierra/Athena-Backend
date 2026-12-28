@@ -65,6 +65,8 @@ fixtures and the tests all read the same codes:
 - :mod:`.concentration` (spec section 46): what one outage costs where many losses depend on
   one provider; :mod:`.insurance_check` (spec section 47): what a policy says about AI, beside
   its stated terms;
+- :mod:`.together` and :mod:`.together_draws` (spec section 50): which costs rise together, as
+  a person states it, and the order the draws of such a run take (the second with numpy);
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a

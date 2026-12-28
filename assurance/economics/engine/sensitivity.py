@@ -735,6 +735,7 @@ def analyse(
     yearly, came_means = sample.yearly, None
     if p.occurrence is not None:
         came_means = [math.fsum(ss.od.yearly_of(came, counts).tolist()) / draws for came in sample.moments.came]
+    order = sample.order  # where costs are stated to rise together: as the run drew them
     del sample, output
     check_time("sensitivity output")
 
@@ -769,11 +770,11 @@ def analyse(
             continue
         if annual and r.variation == ss.PER_OCCURRENCE:
             per_occurrence.append(name)
-            drawn = np.asarray(ss._draw(r, sim.RunRandom(seed), occurrences), dtype=np.float64)
+            drawn = np.asarray(ss.draw_in_order(r, sim.RunRandom(seed), occurrences, order), dtype=np.float64)
             values[name] = sim.quantile(np.sort(drawn), P50)
             del drawn
             continue
-        drawn = np.asarray(ss._draw(r, sim.RunRandom(seed), draws), dtype=np.float64)
+        drawn = np.asarray(ss.draw_in_order(r, sim.RunRandom(seed), draws, order), dtype=np.float64)
         rank(name, drawn, r)
         del drawn
         check_time(f"sensitivity {name}")

@@ -96,5 +96,33 @@ class AboutDeployment(_Marked):
         return f"statement about a deployment {self.uuid}"
 
 
+class OtherNames(_Marked):
+    """The other names ONE person states for the suppliers and providers a deployment's records
+    name (:func:`.watch_words.other_names`), so that an incident that names one of them is found
+    (:mod:`.concerns`). It is never changed: a newer statement takes its place. It moves no
+    figure, and no stop, claim or release reads it."""
+
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "author": self.author_username}
+
+    def check_new(self) -> None:
+        from .watch_words import other_names
+
+        self.said = _read_stated(other_names, self.said)
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"other names {self.uuid}"
+
+
 #: Every table here, for the command that marks the rows recorded before there was a row key.
-MARKED = (WatchDraft, WatchEntry, AboutDeployment)
+MARKED = (WatchDraft, WatchEntry, AboutDeployment, OtherNames)

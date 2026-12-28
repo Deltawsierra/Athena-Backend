@@ -215,6 +215,21 @@ def _object(value, path: str, required: frozenset, optional: frozenset) -> dict:
     return value
 
 
+#: What the evidence of a value measured in a money test begins with, and the only two values
+#: such a test gives (spec, section 51). It never says how often somebody tries.
+MONEY_TEST_EVIDENCE = "money-test:"
+MONEY_TEST_VALUES = ("success_rate", "ai_spending_cap")
+
+
+def check_money_test(name: str, source: str, evidence: str, path: str) -> None:
+    """Refuse the evidence of a money test under any other name than the two it measures, and as
+    anything but an estimate: it was seen on a copy, and is never a frequency."""
+    if evidence.strip().casefold().startswith(MONEY_TEST_EVIDENCE) and (
+        name.rpartition(".")[2] not in MONEY_TEST_VALUES or source != SourceType.EXPERT_ESTIMATE.value
+    ):
+        raise ParameterRefused("money_test_not_a_frequency", path)
+
+
 def _parameter(name: str, unit: Unit, entry, path: str) -> Parameter:
     entry = _object(entry, path, _ENTRY_REQUIRED, _ENTRY_OPTIONAL)
     stated = entry["unit"]
@@ -249,6 +264,7 @@ def _parameter(name: str, unit: Unit, entry, path: str) -> Parameter:
     source = entry["source_type"]
     if not isinstance(source, str):
         raise ParameterRefused("source_type_unrecognised", f"{path}.source_type {source!r}")
+    check_money_test(name, source, evidence, path)
     fresh = entry.get("fresh_until")
     return Parameter(
         name=name,
