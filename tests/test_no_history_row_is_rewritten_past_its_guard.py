@@ -105,7 +105,7 @@ from assurance.claim_footing import FootingIsAppendOnly
 from assurance.customer_data.models import CustomerRemovalOrder, CustomerRemovalRewriteRefused, CustomerRemovalStep
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.records import fixed_lists, run_inputs, runs
-from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun
+from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun, PeopleCount
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -143,6 +143,7 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    PeopleCount: AssuranceRecordRewriteRefused,
     CustomerRemovalOrder: CustomerRemovalRewriteRefused,
     CustomerRemovalStep: CustomerRemovalRewriteRefused,
     **{
@@ -455,6 +456,13 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _people_count(w, n, dep=None):
+    return PeopleCount(
+        deployment=dep or w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={"n": n},
+        content_digest="sha256:" + "ab" * 32, recorded_by_ref=f"user:{n}",
+    )
+
+
 def _removal_order(w, n):
     return CustomerRemovalOrder(named={"engagements": [n], "systems": []}, reason="other", asked_by_ref=f"user:{n}")
 
@@ -490,6 +498,7 @@ RECORDS = {
     ListAnswer: (_list_answer, "answer", "no"),
     # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
     MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
+    PeopleCount: (_people_count, "reason", "nothing changed"),
     CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
     CustomerRemovalStep: (_removal_step, "kind", "finished"),
 }

@@ -188,3 +188,41 @@ class MeasuredRun(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"{self.family} run {self.uuid}"
+
+
+class PeopleCount(AssuranceRecord):
+    """One version of how many people an incident affects: the sources read, the sources
+    missing, what was taken out as double, and the fewest and the most people it can be.
+    Append-only: a new count is the next version, with why it changed, and the ones before
+    it are kept.
+
+    ``document`` is what ``tools/count_people.py`` prints (``mythos.people-count/1``), and
+    :mod:`assurance.records.people` refuses one whose numbers do not come to its total. It
+    holds counts and the names of sources, and nobody's identifier."""
+
+    deployment = deployment_key()
+    #: The incident, as its finding's uuid.
+    finding_ref = models.CharField(max_length=36)
+    version = models.PositiveIntegerField()
+    #: The digest of the version before this one; null at version 1.
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    #: Why the number changed; "" where the first version gives none.
+    reason = models.CharField(max_length=500, blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "finding_ref", "version"], name="uq_people_count_version"),
+            models.CheckConstraint(
+                condition=Q(version=1, supersedes__isnull=True)
+                | (Q(version__gt=1, supersedes__isnull=False) & ~Q(reason="")),
+                name="people_count_says_why_from_the_second",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"people of {self.finding_ref} v{self.version}"

@@ -1448,6 +1448,20 @@ class World:
             }},
             format="json",
         ).status_code
+        # A count of the people the same incident affects, why a source is missing carrying one.
+        signals["people_count"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/people-counts/",
+            "deployment-people-counts",
+            data={"finding": str(rests_on.finding.uuid), "count": {
+                "schema": "mythos.people-count/1", "counted_at": "2026-11-02T09:00:00+00:00",
+                "sources": [{"name": "crm", "sha256": "0" * 64, "told_apart_by": ["id"], "rows": 2,
+                             "rows_that_name_nobody": 0, "people": 2}],
+                "missing": [{"name": "calls", "why": f"kept under {CANARY['tenant.evidence']}"}],
+                "doubles": {"within_a_source": 0, "between_sources": 0, "most_rows_of_one_person": 1},
+                "people": {"at_least": 2, "at_most": 2},
+            }},
+            format="json",
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2062,6 +2076,7 @@ ROUTES.update(
         "deployment-fixed-lists": _READ,
         "deployment-fixed-list-answers": _READ,
         "deployment-measured-runs": _READ,
+        "deployment-people-counts": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2617,6 +2632,7 @@ def test_every_path_ran(observed):
     assert (s["records"]["legal_obligation"], s["records"]["legal_supersede"]) == (201, 201), s["records"]
     assert (s["records"]["fixed_list"], s["records"]["fixed_list_answer"]) == (201, 201), s["records"]
     assert s["records"]["measured_run"] == 201, s["records"]
+    assert s["records"]["people_count"] == 201, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

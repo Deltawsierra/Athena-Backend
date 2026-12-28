@@ -14,6 +14,10 @@ unserved and nothing else.
   newest first, each with its document and what it rests on. ``?family=`` narrows it.
 - ``POST deployments/<uuid>/measured-runs/``: record a run, signed or reported (201).
 
+- ``GET  deployments/<uuid>/people-counts/``: how many people the deployment's incidents
+  affect, every version, the newest first. ``?finding=`` narrows it to one incident.
+- ``POST deployments/<uuid>/people-counts/``: record the next count of an incident (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -28,6 +32,7 @@ import re
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
+from django.utils import timezone
 from mythos_core import strict
 from rest_framework import permissions, status
 from rest_framework.exceptions import PermissionDenied, UnsupportedMediaType, ValidationError
@@ -39,7 +44,7 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import gate, lists, runs
+from . import gate, lists, people, runs
 from .models import FixedList
 from .refusals import RecordRefused
 
@@ -49,6 +54,7 @@ PAGE_SIZE = 20
 MAX_OFFSET = 100_000
 
 _DIGITS = re.compile(r"[0-9]{1,6}")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class RawBodyParser(BaseParser):
@@ -175,6 +181,23 @@ class MeasuredRunsView(RecordsView):
             {"recorded": True, "measured_run": runs.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
 
 
+class PeopleCountsView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        finding = request.query_params.get("finding")
+        if finding is not None and _UUID.fullmatch(finding) is None:
+            raise ValidationError({"finding": "must be a finding's uuid."})
+        return Response(people.page(deployment, finding=finding, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row, before = people.record(deployment, self.body(), by=by, now=timezone.now())
+        return Response(
+            {"recorded": True, "people_count": people.served(row, before, deployment, in_force=row.version)},
+            status=status.HTTP_201_CREATED,
+        )
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -183,4 +206,5 @@ urlpatterns = [
         name="deployment-fixed-list-answers",
     ),
     path("deployments/<uuid:uuid>/measured-runs/", MeasuredRunsView.as_view(), name="deployment-measured-runs"),
+    path("deployments/<uuid:uuid>/people-counts/", PeopleCountsView.as_view(), name="deployment-people-counts"),
 ]

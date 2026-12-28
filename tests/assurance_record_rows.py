@@ -6,10 +6,12 @@ from __future__ import annotations
 
 import itertools
 
+from django.utils import timezone
+
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, run_inputs, runs
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
+from assurance.records import lists, people, run_inputs, runs
+from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun, PeopleCount
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -35,6 +37,7 @@ class Rows:
         self.evidence = [{"kind": "evidence", "ref": str(
             Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
         self.answered = self.fixed_list()
+        self.incident, self.last_count = str(finding.uuid), None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -57,8 +60,32 @@ class Rows:
         }
         return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
 
+    def people_count(self) -> PeopleCount:
+        """The next count of one incident, with as many sources as one may name."""
+        body = {"finding": self.incident, "count": counted(people.MOST_SOURCES, rows=next(_numbers))}
+        if self.last_count is not None:
+            body |= {"supersedes": self.last_count.content_digest, "reason": "read again"}
+        self.last_count, _before = people.record(self.deployment, body, by=self.by, now=timezone.now())
+        return self.last_count
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
+        return {
+            FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
+            PeopleCount: self.people_count,
+        }[table]
+
+
+def counted(sources: int = 1, rows: int = 3) -> dict:
+    """A count of a person in each of the ``rows`` of each of ``sources``, no two the same."""
+    return {
+        "schema": people.SCHEMA, "counted_at": "2026-11-02T09:00:00+00:00", "missing": [],
+        "sources": [
+            {"name": f"source {at}", "sha256": f"{at:064x}", "told_apart_by": ["id"], "rows": rows,
+             "rows_that_name_nobody": 0, "people": rows} for at in range(sources)
+        ],
+        "doubles": {"within_a_source": 0, "between_sources": 0, "most_rows_of_one_person": 1},
+        "people": {"at_least": rows * sources, "at_most": rows * sources},
+    }
 
 
 def words(monkeypatch) -> None:
