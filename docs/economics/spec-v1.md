@@ -10450,5 +10450,6 @@ No name of a person who entered something is given on. No stop, claim or release
 | `changes_currency_differs` | the two runs are in two currencies: none is converted here |
 | `changes_not_a_year` | a run says nothing of how often its events come: it has no average year |
 | `changes_too_many` | more than 60 changes, asked for one by one |
+| `frequency_missing` | the inputs of the two runs mixed say nothing of how often an event comes |
 | `changes_order_wrong` | the run compared with is not older than the other |
 | `report_incident_unknown` | no incident of this deployment that stands has this id |

@@ -522,11 +522,15 @@ def test_the_readers_load_no_django_and_the_app_loads_only_the_tables():
                 named.append(getattr(node, "module", "") or "")
                 if any("advisories" in str(name).split(".") for name in named):
                     loaded.setdefault(path.stem, []).append(sorted(set(named)))
-    assert loaded.pop("models") == [["advisories", "models"]]
+    # The tables, and for the records of the reading desk the bounded form alone, which loads neither.
+    assert sorted(loaded.pop("models")) == [["advisories", "models"], ["assurance.advisories", "packing"]]
     assert loaded.pop("apps") == [["advisories", "signals"]]
     assert set(loaded) == {
         "import_owned_list", "import_secrets_found", "list_due_promises", "load_advisory_copy", "read_owned_lists",
         "urls",
+        # The loss figures' reading of exploited holes, whose routes are imported guarded as the
+        # advisories' own are; and the reading desk's rounds, which take the bounded form alone.
+        "outside_evidence", "rounds",
     }
 
 
