@@ -249,6 +249,7 @@ def test_the_declared_label_is_the_label_and_the_effective_class_is_capped():
 #: anywhere else -- assigned to a name, compared, returned, passed to a judgment --
 #: is a judgment on the vendor's word.
 _DECLARED_LABEL_ECHOES = {
+    ("assurance/customer_data/evidence.py", "_record"): {"declared_evidence_class"},
     ("assurance/bom.py", "_provider_entry"): {"evidence_class", "evidence_class_label"},
     ("assurance/boundary.py", "_assertion_map"): {"declared_evidence_class"},
     ("assurance/fingerprint.py", "_assertion_descriptor"): {"evidence_class"},
@@ -274,9 +275,14 @@ _INSTANCE_DICT_READS = {
 #: enclosing function, receiver): none can be a provider assertion's label. A new
 #: one must be added here with what it reads.
 _RUNTIME_NAMED_READS = {
+    ("assurance/advisories/signals.py", "refuse_a_reverse_that_drops_an_advisory_record", "models"):
+        "the advisory tables, by the names in TABLES",
     ("assurance/claims.py", "_adopt", "row"): "AssuranceClaim: the caller's copy brought to the row written",
     ("assurance/claims.py", "_same_reading", "claim"): "AssuranceClaim reading fields",
     ("assurance/connectors/base.py", "Connector.marker_scope", "self.config"): "connector config",
+    ("assurance/customer_data/evidence.py", "_record", "row"):
+        "each column of a row; a provider assertion's class is capped there, and tested below",
+    ("assurance/customer_data/evidence.py", "_Zip.table.lines", "row"): "links to other rows",
     ("assurance/dispatch.py", "_dispatch_one", "existing"): "dispatch row",
     ("assurance/dispatch.py", "_number_setting", "settings"): "settings",
     ("assurance/dispatch.py", "settings_problems", "settings"): "settings",
@@ -284,6 +290,9 @@ _RUNTIME_NAMED_READS = {
     ("assurance/latent.py", "_Evaluation._save", "condition"): "LatentCondition",
     ("assurance/legal.py", "_legal", "LegalStatus"): "LegalStatus choices",
     ("assurance/models.py", "_CredentialBinding.__str__", "self"): "credential binding",
+    ("assurance/records/failure_cards.py", "record", "head"): "FailureCard: what the revision in force says",
+    ("assurance/records/failure_cards.py", "record", "row"): "FailureCard: what the next revision says",
+    ("assurance/records/failure_cards.py", "serve.one", "row"): "FailureCard: its texts and what tested it",
     ("assurance/signals.py", "writes_a_decision_input", "instance"): "decision inputs",
     ("assurance/signals.py", "_follow", "instance"): "decision inputs' foreign keys",
     ("assurance/signals.py", "schedule_decision_refresh", "connection"): "connection state",
@@ -441,3 +450,12 @@ def test_no_getattr_reaches_the_label_by_a_runtime_name():
         "A getattr whose name is built at runtime, not classified here (or spelling the label):\n" + "\n".join(wrong)
     )
     assert seen == set(_RUNTIME_NAMED_READS), "a runtime-named read listed here is gone: take it off the list"
+
+
+def test_a_customer_s_own_copy_of_the_record_takes_the_capped_class_too():
+    from assurance.customer_data.evidence import _columns, _record
+
+    said = ProviderAssertion(evidence_class=EvidenceClass.CONFIGURATION_VERIFIED, source=Source.SELF_DECLARED)
+    row = _record(said, _columns("assurance.ProviderAssertion"))
+    assert row["evidence_class"] == said.effective_evidence_class == EvidenceClass.VENDOR_ASSERTED
+    assert row["declared_evidence_class"] == EvidenceClass.CONFIGURATION_VERIFIED

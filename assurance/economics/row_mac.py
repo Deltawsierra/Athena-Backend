@@ -82,12 +82,58 @@ def card_fields(card) -> tuple:
     )
 
 
+def evidence_fields(row) -> tuple:
+    """What the MAC of a frequency stated from records is taken over: its identity, its
+    author's name, its digest and the digest of the body it was asked with."""
+    return (row.uuid, row.deployment_id, row.scenario_id, row.author_username, row.evidence_digest, row.request_digest)
+
+
+def evidence_mac(row, key: bytes) -> str:
+    return _mac(key, "frequency-evidence", evidence_fields(row))
+
+
+def occurrence_fields(row) -> tuple:
+    """What a statement's MAC is taken over (how often a scenario version's events come):
+    its identity (uuid, tenant, scenario version), its author's name and its digest."""
+    return (row.uuid, row.deployment_id, row.scenario_id, row.author_username, row.occurrence_digest)
+
+
+def occurrence_mac(row, key: bytes) -> str:
+    return _mac(key, "scenario-occurrence", occurrence_fields(row))
+
+
 def result_mac(result, key: bytes) -> str:
     return _mac(key, "simulation-result", result_fields(result))
 
 
 def card_mac(card, key: bytes) -> str:
     return _mac(key, "validity-card", card_fields(card))
+
+
+def stated_mac(row, key: bytes) -> str:
+    """The MAC of a row a person stated, its confirmation, or a run's tail reading: over
+    its table, its identity, what it refers to and its digest (``mac_fields``)."""
+    return _mac(key, row._meta.model_name, row.mac_fields())
+
+
+def bind_stated_rows(*, dry_run: bool = False) -> dict:
+    """:func:`bind_stored_rows` for the tolerance lines, the losses, their confirmations and
+    the tail readings: a row whose digest fails is never bound."""
+    from . import models
+
+    key = row_key()
+    if key is None:
+        raise RuntimeError(f"{ROW_KEY_ENV} is not set (or shorter than {ROW_KEY_MIN_CHARS} characters): nothing bound")
+    counts = {"bound": 0, "left_unbound": 0}
+    for model in (models.ToleranceLine, models.LossEntry, models.StatedConfirmation, models.TailReading):
+        for row in model._base_manager.filter(row_mac="").order_by("pk").iterator():
+            if not row.digest_holds():
+                counts["left_unbound"] += 1
+                continue
+            counts["bound"] += 1
+            if not dry_run:
+                model._base_manager.filter(pk=row.pk, row_mac="").update(row_mac=stated_mac(row, key))
+    return counts
 
 
 def macs_equal(stored, expected: str) -> bool:
@@ -106,12 +152,32 @@ def bind_stored_rows(*, dry_run: bool = False) -> dict:
     and like it, it only fills an empty column. Returns the counts. Refuses
     (``RuntimeError``) without a key."""
     from . import report
-    from .models import FinancialValidityCard, SimulationResult
+    from .models import (
+        FinancialValidityCard,
+        FrequencyEvidence,
+        ScenarioOccurrence,
+        SimulationResult,
+        canonical_digest,
+    )
 
     key = row_key()
     if key is None:
         raise RuntimeError(f"{ROW_KEY_ENV} is not set (or shorter than {ROW_KEY_MIN_CHARS} characters): nothing bound")
-    counts = {"results_bound": 0, "cards_bound": 0, "left_unbound": 0}
+    counts = {"results_bound": 0, "cards_bound": 0, "statements_bound": 0, "left_unbound": 0}
+    for row in ScenarioOccurrence._base_manager.filter(row_mac="").order_by("pk").iterator():
+        if canonical_digest(row.document) != row.occurrence_digest:
+            counts["left_unbound"] += 1
+            continue
+        counts["statements_bound"] += 1
+        if not dry_run:
+            ScenarioOccurrence._base_manager.filter(pk=row.pk, row_mac="").update(row_mac=occurrence_mac(row, key))
+    for row in FrequencyEvidence._base_manager.filter(row_mac="").order_by("pk").iterator():
+        if canonical_digest(row.document) != row.evidence_digest:
+            counts["left_unbound"] += 1
+            continue
+        counts["statements_bound"] += 1
+        if not dry_run:
+            FrequencyEvidence._base_manager.filter(pk=row.pk, row_mac="").update(row_mac=evidence_mac(row, key))
     for result in SimulationResult._base_manager.filter(row_mac="").order_by("pk").iterator():
         if report.result_digest_failures(result):
             counts["left_unbound"] += 1
@@ -135,11 +201,17 @@ __all__ = [
     "MAC_PREFIX",
     "ROW_KEY_ENV",
     "ROW_KEY_MIN_CHARS",
+    "bind_stated_rows",
     "bind_stored_rows",
     "card_fields",
     "card_mac",
+    "evidence_fields",
+    "evidence_mac",
     "macs_equal",
+    "occurrence_fields",
+    "occurrence_mac",
     "result_fields",
     "result_mac",
     "row_key",
+    "stated_mac",
 ]

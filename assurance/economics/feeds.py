@@ -178,10 +178,17 @@ class OutboundTransport:
     """The feeds' lane of :mod:`safety.outbound`: no redirect, nothing from the
     environment, the key withheld from every error, its proxy only from
     ``ECONOMICS_FEED_PROXY``. Returns the answer's bytes, or raises
-    :class:`TransportFailed` with a code."""
+    :class:`TransportFailed` with a code.
+
+    ``seconds``: the most one request may take in all, for a caller that has less time than
+    :data:`FETCH_DEADLINE_SECONDS` (the reading desk): the outbound client then shuts the
+    connection down when they are over, however slowly the answer comes."""
+
+    def __init__(self, seconds: float | None = None):
+        self.seconds = seconds
 
     def send(self, request: engine.FeedRequest, key: str) -> bytes:
-        deadline = time.monotonic() + FETCH_DEADLINE_SECONDS
+        deadline = time.monotonic() + (self.seconds or FETCH_DEADLINE_SECONDS)
         proxy = _feed_proxy()
         withheld = tuple(v for v in (key, *outbound.logins_in(proxy)) if v)
         kwargs = {
@@ -190,6 +197,9 @@ class OutboundTransport:
             "stream": True,
             "also_withhold": withheld,
         }
+        if self.seconds:
+            del kwargs["stream"]
+            kwargs.update(total=self.seconds, limit=request.max_bytes)
         if proxy:
             kwargs["proxies"] = {"http": proxy, "https": proxy}
         if key and request.key_in == "header":
@@ -205,6 +215,10 @@ class OutboundTransport:
                 if key and request.key_in == "body":
                     body[request.key_name] = key
                 response = outbound.post(request.url, json=body, **kwargs)
+        except outbound.TotalDeadlineExceeded:
+            raise TransportFailed("fetch_deadline_exceeded") from None
+        except outbound.AnswerTooLarge:
+            raise TransportFailed("response_too_large") from None
         except requests.RequestException:
             raise TransportFailed("fetch_failed") from None
         try:

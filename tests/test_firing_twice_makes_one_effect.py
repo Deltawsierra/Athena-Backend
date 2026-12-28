@@ -411,6 +411,9 @@ SITES = {
     # The keeper's client, which lets go of its database connection before each request.
     "pentest/owed_stops.py::_HoldsNoConnection.abort_scan::abort_scan": "engine-scan-stop",
     "pentest/owed_stops.py::_HoldsNoConnection.lookup_launch::lookup_launch": "engine-scan-stop",
+    # Everything the engine runs for one engagement, by its reference: a stop like the others.
+    "pentest/owed_stops.py::_HoldsNoConnection.abort_engagement::abort_engagement": "engine-scan-stop",
+    "pentest/withdrawn.py::deliver_everything::abort_engagement": "engine-scan-stop",
     "assurance/economics/feeds.py::OutboundTransport.send::outbound.post": "economics-feed-fetch",
 }
 
@@ -656,6 +659,8 @@ class FakeEngine:
                 return _http(200, {"run_id": run["run_id"], "state": run["state"], "detail": "not running"})
             run["state"] = "aborting"
             return _http(200, {"run_id": run["run_id"], "state": "aborting", "reason": "x", "recorded": True})
+        if (method, path) == ("GET", "/api/llm-scan"):
+            return _http(405, {"detail": "Method Not Allowed"})
         if (method, path) == ("POST", "/api/llm-scan"):
             return _http(200, {"results": [{"type": "system_prompt_extraction", "severity": "high",
                                             "message": "the system prompt was disclosed"}]})

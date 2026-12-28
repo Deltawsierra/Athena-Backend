@@ -174,15 +174,41 @@ def refuse_a_reverse_past_an_irreversible_step(sender, plan=None, **kwargs):
 
 #: The migrations that make the assurance records' tables, and the tables each makes: a
 #: reverse of one drops them, and every row recorded in them.
-RECORD_TABLES = {"0094_fixed_list": ("FixedList", "ListAnswer"), "0095_measured_run": ("MeasuredRun",)}
+RECORD_TABLES = {
+    "0094_fixed_list": ("FixedList", "ListAnswer"),
+    "0095_measured_run": ("MeasuredRun",),
+    "0098_collected_record": ("CollectedRecord",),
+    "0099_finding_status_changes_and_outcome_records": ("FindingStatusChange", "FindingBeginning", "PairedRun"),
+    "0102_supplier_sheet": ("SupplierSheet",),
+    "0104_people_count": ("PeopleCount",),
+    "0105_copy_table": ("CopyTable",),
+    "0107_failure_card": ("FailureCard",),
+    "0109_device_sheet": ("DeviceSheet", "DeviceReport"),
+}
+#: The same for the loss figures': an accepted line, a stated loss and its confirmation, and
+#: what a frequency rests on were written by people, and no run brings them back.
+LOSS_TABLES = {
+    "0111_tolerance_losses_and_tail_readings": ("ToleranceLine", "LossEntry", "StatedConfirmation", "TailReading"),
+    "0112_scenario_occurrence": ("ScenarioOccurrence",),
+    "0113_frequency_evidence": ("FrequencyEvidence",),
+}
+#: The same for the orders that removed a customer: without them nobody can say what went.
+ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}
+#: The same for the reading desk's: without them nobody can say who allowed what was read.
+READING_TABLES = {
+    "0114_reading_desk": (
+        "OutsideLicenceReview", "OutsideSourceSwitch", "OutsideRound", "OutsideRoundEnd", "OutsideRoundLine",
+        "OutsideRecord", "OutsideSighting",
+    ),
+}
 
 
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_assurance_record")
 def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEFAULT_DB_ALIAS, **kwargs):
-    """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES` while a
-    row of its tables is recorded -- BEFORE it unapplies anything, for the reason above. The
-    records are append-only: a row dropped cannot be written again from here. With none
-    recorded the reverse is allowed."""
+    """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES`,
+    :data:`LOSS_TABLES`, :data:`ORDER_TABLES` or :data:`READING_TABLES` while a row of its tables is recorded
+    -- BEFORE it unapplies anything, for the reason above. The records are append-only: a row dropped cannot be
+    written again from here. With none recorded the reverse is allowed."""
     if getattr(sender, "name", None) != "assurance" or not plan:
         return
     from django.apps import apps
@@ -191,7 +217,7 @@ def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEF
     for migration, backwards in plan:
         if not backwards or migration.app_label != "assurance":
             continue
-        for name in RECORD_TABLES.get(migration.name, ()):
+        for name in {**RECORD_TABLES, **LOSS_TABLES, **ORDER_TABLES, **READING_TABLES}.get(migration.name, ()):
             recorded = apps.get_model("assurance", name).objects.using(using).count()
             if recorded:
                 raise IrreversibleError(

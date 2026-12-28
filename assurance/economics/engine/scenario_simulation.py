@@ -43,6 +43,12 @@ of events or of a year), and the events are summed to the scenario. The rules:
   parameter named in ``per_occurrence`` is drawn afresh for each occurrence
   instead, an explicit option that enters the input digest. Without a frequency
   the two coincide.
+- **An event at a frequency of its own** (:mod:`.occurrence`, only where the
+  scenario's owner states it; the inputs and the record then carry a schema version
+  of their own). A draw is a simulated year of moments, each with a time; at a moment
+  one leading event comes and those stated to come with it, and an event's loss is
+  counted at its own moments only. A level of oversight moves how often, by a factor
+  drawn from its range. A scenario that states neither runs exactly as before.
 - **Exact where nothing is uncertain.** A component whose every input is a point
   mass is computed once, by its Decimal formula (the source of truth); an event
   whose every component is so (and its policy's terms point masses) has its lines
@@ -77,6 +83,9 @@ import numpy as np
 
 from . import distributions as dist
 from . import figure_normalization
+from . import frequency_evidence as fe
+from . import occurrence as oc
+from . import occurrence_draws as od
 from . import simulation as sim
 from . import twins as tw
 from .formulas import COMPONENT_FAMILIES, ESTIMATED, MARKET_VALUE, Direction, LossComponent
@@ -90,6 +99,10 @@ from .taxonomy import LossFamily
 SCHEMA = "mythos.economics.scenario-simulation/v1"
 #: The canonical inputs' schema: what the input digest is taken over.
 INPUTS_SCHEMA = "mythos.economics.scenario-simulation-inputs/v1"
+#: The same two for a run whose events state how often they come, or whose owner chose
+#: a level of oversight (:mod:`.occurrence`): such a run says so by its schema.
+SCHEMA_OCCURRENCE = "mythos.economics.scenario-simulation/v2"
+INPUTS_SCHEMA_OCCURRENCE = "mythos.economics.scenario-simulation-inputs/v2"
 #: The version of this wiring: the aggregation order, the insurance step, the
 #: constant components, the record. A change that alters a figure is a new one.
 ENGINE_VERSION = 2
@@ -197,6 +210,10 @@ COMPOUND = (
 
 #: What each refusal code of this module means. Codes step 7a, the money engine
 #: and the scenario engine publish are raised as theirs, with their meaning.
+TIMED = (
+    "a simulated year of events that come at frequencies of their own: each occurrence at a time of the year, an event "
+    "stated to come with another at that other's times, every loss counted once, at the time its event comes"
+)
 REFUSALS: Mapping[str, str] = MappingProxyType(
     {
         "no_admissible_distribution": (
@@ -891,6 +908,9 @@ class ScenarioInput:
     #: The normalization record of each figure the run reads that its build normalized
     #: (spec, section 36), as stored, in figure order; empty for a run that reads none.
     normalizations: tuple[Mapping, ...] = ()
+    #: How often each event comes and how much the AI may do alone, where the
+    #: scenario's owner stated it; ``None`` keeps the run it had, to the last digit.
+    occurrence: oc.Occurrence | None = None
 
 
 def _policy_terms(policy: InsurancePolicy | None) -> list[tuple[str, Parameter]]:
@@ -928,6 +948,11 @@ def _named(si: ScenarioInput) -> dict[str, Parameter]:
         if si.frequency.name in named:
             raise ParameterRefused("duplicate_id", f"the frequency {si.frequency.name!r} is also a component's input")
         add(si.frequency)
+    if si.occurrence is not None:
+        for parameter in si.occurrence.parameters():
+            if parameter.name in named:
+                raise ParameterRefused("duplicate_id", f"{parameter.name!r} is also another figure of the scenario")
+            add(parameter)
     read = set(named)
     for name, contributors in sorted(dict(si.derived).items()):
         if name not in read or not isinstance(contributors, tuple):
@@ -1014,6 +1039,10 @@ def versions(si: ScenarioInput) -> dict:
     if si.normalizations:
         # Only a run that reads a normalized figure: every other keeps its versions.
         found["normalization"] = NORMALIZATION_VERSION
+    if si.occurrence is not None:
+        # Likewise only a run whose events, or level of oversight, are stated.
+        found["schema"] = SCHEMA_OCCURRENCE
+        found["occurrence"] = {"version": oc.VERSION, **od.limits()}
     return found
 
 
@@ -1126,6 +1155,17 @@ def canonical_inputs(si: ScenarioInput, *, severe_percentile=sim.DEFAULT_SEVERE_
         # and so the input digest, it had before remediation existed, and a residual
         # run's inputs are exactly its current run's with this one key added.
         document["remediation"] = _remediation_inputs(si, named)
+    if si.occurrence is not None:
+        oc.order_of([event.loss_event_id for event in si.events], si.occurrence.timings)
+        document["schema"] = INPUTS_SCHEMA_OCCURRENCE
+        document["occurrence"] = {
+            "digest": si.occurrence.digest,
+            "statement": json.loads(json.dumps(dict(si.occurrence.document))),
+            "figures": [parameter.name for parameter in si.occurrence.parameters()],
+        }
+        in_parts = {t.event_key: [part.name for part in t.parts] for t in si.occurrence.timings if t.parts is not None}
+        if in_parts:  # only a run that reads a frequency stated in parts
+            document["occurrence"]["parts"] = {"version": fe.VERSION, "rule": fe.RULE, "events": in_parts}
     return document
 
 
@@ -1250,6 +1290,30 @@ class _Plan:
     exact_scenario: Mapping[str, Decimal | None] | None = None
     #: A residual run's control effect, resolved; ``None`` for the scenario as it is.
     remediation: _RemedyPlan | None = None
+    #: How often each event comes, where it is stated; ``None`` for one frequency.
+    occurrence: od.Plan | None = None
+
+    @property
+    def annual(self) -> bool:
+        """Whether a draw is a simulated year."""
+        return self.frequency is not None or self.occurrence is not None
+
+    @property
+    def timed(self) -> bool:
+        """Whether some event comes at times of its own."""
+        return self.occurrence is not None and self.occurrence.timed
+
+    def how_often(self, index: int) -> list[Resolved]:
+        """The figures that decide how often event ``index`` comes."""
+        if self.occurrence is not None:
+            return self.occurrence.how_often(index)
+        return [self.frequency] if self.frequency is not None else []
+
+    def frequencies(self) -> list[Resolved]:
+        """Every figure that decides how often anything comes, once each."""
+        if self.occurrence is not None:
+            return self.occurrence.figures()
+        return [self.frequency] if self.frequency is not None else []
 
 
 @dataclass(frozen=True)
@@ -1290,7 +1354,7 @@ def _plan_remediation(si: ScenarioInput, components: list[_Component]) -> _Remed
 
     frequency = resolved(FREQUENCY_REDUCTION, rem.frequency_reduction)
     magnitude = resolved(MAGNITUDE_REDUCTION, rem.magnitude_reduction)
-    if frequency is not None and si.frequency is None:
+    if frequency is not None and si.frequency is None and si.occurrence is None:
         raise ScenarioSimulationRefused("remediation_needs_frequency", "the scenario states no frequency")
     keys = {f"{si.events[c.event].loss_event_id}/{c.component.component_id}": index
             for index, c in enumerate(components)}
@@ -1363,6 +1427,49 @@ def _direction(si: ScenarioInput, name: str) -> Direction:
     return directions.pop()
 
 
+def _plan_occurrence(si: ScenarioInput, scenario: Resolved | None) -> od.Plan:
+    """Resolve a statement's figures by the rules every figure has, and decide which
+    frequency each event comes at (:mod:`.occurrence_draws`)."""
+    stated = {name: parse_stated(form, f"{name}.distribution") for name, form in si.occurrence.distributions.items()}
+    keys = [event.loss_event_id for event in si.events]
+    timings = {t.event_key: t for t in si.occurrence.timings}
+    order = oc.order_of(keys, si.occurrence.timings)
+    leads: list[od.Lead] = []
+    if si.occurrence.reads_scenario_frequency(keys):
+        if scenario is None:
+            raise oc.OccurrenceRefused("occurrence_frequency_missing",
+                                       ", ".join(k for k in keys if k not in timings))
+        leads.append(od.Lead(od.SCENARIO, scenario, sim.FREQUENCY_STREAM))
+    elif scenario is not None:
+        raise oc.OccurrenceRefused("occurrence_frequency_unread", scenario.name)
+    events: dict[str, od.EventPlan] = {}
+    for key in order:
+        timing = timings.get(key)
+        if timing is None:
+            events[key] = od.EventPlan(0)
+        elif timing.frequency is not None:
+            resolved = resolve_frequency(timing.frequency, stated.get(timing.frequency.name))
+            leads.append(od.Lead(f"event:{key}", resolved, resolved.stream))
+            events[key] = od.EventPlan(len(leads) - 1)
+        elif timing.parts is not None:
+            parts = tuple(resolve(part, stated.get(part.name)) for part in timing.parts)
+            leads.append(od.Lead(f"event:{key}", None, "", parts))
+            events[key] = od.EventPlan(len(leads) - 1)
+        else:
+            share = None if timing.share is None else resolve(timing.share, stated.get(timing.share.name))
+            events[key] = od.EventPlan(events[timing.comes_with].lead, keys.index(timing.comes_with), share)
+    oversight = si.occurrence.oversight
+    factor = None
+    if oversight is not None:
+        factor = resolve(oversight.factor, stated.get(oversight.factor.name))
+        if factor.distribution is not None and support(factor.distribution)[0] < 1.0:
+            raise oc.OccurrenceRefused("oversight_factor_below_one", oversight.factor.name)
+    return od.Plan(
+        tuple(leads), tuple(events[key] for key in keys), tuple(keys.index(key) for key in order), bool(timings),
+        factor, None if oversight is None else oversight.level, None if oversight is None else oversight.stated_at,
+    )
+
+
 def plan(si: ScenarioInput) -> _Plan:
     """Check ``si`` and decide every distribution, twin and constant; refused
     before anything is sampled."""
@@ -1399,6 +1506,7 @@ def plan(si: ScenarioInput) -> _Plan:
     frequency = None
     if si.frequency is not None:
         frequency = resolve_frequency(si.frequency, si.stated.get(si.frequency.name))
+    occurrence = None if si.occurrence is None else _plan_occurrence(si, frequency)
     components = []
     for index, event in enumerate(si.events):
         for component in event.components:
@@ -1435,6 +1543,7 @@ def plan(si: ScenarioInput) -> _Plan:
         exact_events,
         exact_scenario,
         remedy,
+        occurrence,
     )
 
 
@@ -1506,7 +1615,7 @@ def values_held(p: _Plan, length: int, years: int | None = None) -> int:
     terms = sum(1 for name in set(p.terms.values()) if name in drawn)
     insuring = done + lines + terms + INSURANCE_TEMPORARIES
     summarising = done + lines + SUMMARY_TEMPORARIES
-    held = max(drawing, insuring, summarising) * length
+    held = max(drawing, insuring, summarising, od.TEMPORARIES if p.timed else 0) * length
     if years is not None:
         shared = sum(1 + merging[name] for name in drawn if p.resolved[name].variation == SHARED)
         held += (shared + ANNUAL_LINES + sim.YEAR_VECTORS) * years
@@ -1517,6 +1626,8 @@ def values_held(p: _Plan, length: int, years: int | None = None) -> int:
         held += REMEDIATION_TEMPORARIES * length
         if years is not None:
             held += sum(1 for r in p.remediation.resolved() if r.drawn) * years
+    if p.occurrence is not None and years is not None:
+        held += od.extra_values(p.occurrence, length, years)
     return held
 
 
@@ -1537,11 +1648,14 @@ def check_fits(si: ScenarioInput, *, seed: int, draws: int) -> int:
     sim.check_seed(seed)
     sim.check_draws(draws)
     p = plan(si)
-    if p.frequency is None:
+    if not p.annual:
         _check_budget(p, draws, None)
         return values_held(p, draws)
-    counts = np.asarray(p.frequency.distribution.sample(sim.RunRandom(seed).stream(sim.FREQUENCY_STREAM), draws),
-                        dtype=np.int64)
+    if p.occurrence is not None:
+        counts = od.yearly(p.occurrence, sim.RunRandom(seed), draws, _draw).counts
+    else:
+        counts = np.asarray(p.frequency.distribution.sample(sim.RunRandom(seed).stream(sim.FREQUENCY_STREAM), draws),
+                            dtype=np.int64)
     occurrences = int(counts.sum())
     if occurrences > sim.MAX_EVENTS:
         raise sim.SimulationRefused("events_over_limit", f"{occurrences} occurrences in {draws} years")
@@ -1629,6 +1743,9 @@ class _Sample:
     events: list[dict[str, np.ndarray | None]]
     scenario: dict[str, np.ndarray | None]
     annual: dict[str, np.ndarray | None]
+    #: Where each event states how often it comes: the years' counts and the moments.
+    yearly: od.Yearly | None = None
+    moments: od.Moments | None = None
 
 
 def _zeros(n: int) -> np.ndarray:
@@ -1686,20 +1803,28 @@ def _sample(
     *,
     random: sim.RunRandom | None = None,
     counts: np.ndarray | None = None,
+    level: str | None = None,
 ) -> _Sample:
     """One sample of the run. By default the years' counts are drawn from the
     frequency's own stream and every stream is the seed's (a run, the analysis and
     the series all sample so). The portfolio (``engine/portfolio.py``, spec section
     29) hands in its own ``random`` (one seed, a sub-stream per scenario) and the
     years' ``counts`` it drew from the scenario's frequency with its group's common
-    driver; the rest of the sample is the same code."""
+    driver; the rest of the sample is the same code. ``level`` samples a run under a
+    stated oversight at another level than the chosen one."""
     random = sim.RunRandom(seed) if random is None else random
     years = None
     occurrences = draws
-    if counts is None and p.frequency is not None:
+    yearly_counts = moments = None
+    if p.occurrence is not None:
+        if counts is not None:
+            raise oc.OccurrenceRefused("occurrence_counts_given", str(p.si.scenario_id))
+        yearly_counts = od.yearly(p.occurrence, random, draws, _draw, level)
+        counts = yearly_counts.counts
+    elif counts is None and p.frequency is not None:
         counts = np.asarray(p.frequency.distribution.sample(random.stream(sim.FREQUENCY_STREAM), draws), dtype=np.int64)
     if counts is not None:
-        if p.frequency is None or counts.shape != (draws,) or counts.dtype != np.int64 or (counts < 0).any():
+        if not p.annual or counts.shape != (draws,) or counts.dtype != np.int64 or (counts < 0).any():
             raise sim.InvariantBroken("a year's counts are one whole number at least zero per year of a run with a frequency")
         counts.flags.writeable = False
         occurrences = int(counts.sum())
@@ -1707,6 +1832,8 @@ def _sample(
             raise sim.SimulationRefused("events_over_limit", f"{occurrences} occurrences in {draws} years")
         years = draws
     _check_budget(p, occurrences, years)
+    if yearly_counts is not None:
+        moments = od.moments(p.occurrence, yearly_counts, random, draws, _draw)
     check_time("frequency")
 
     term_names = set(p.terms.values())
@@ -1747,6 +1874,8 @@ def _sample(
                 vector = np.array(np.broadcast_to(vector, (n,)), dtype=np.float64)
         if c.reduced:
             vector = vector * factor
+        if moments is not None and moments.came[c.event] is not None:
+            vector = vector * moments.came[c.event]  # its loss, at the moments its event comes only
         components[index] = _finite(vector, f"component {c.component.component_id}")
         for name in [name for name, at in last.items() if at == index]:
             values.pop(name, None)  # its last reader is evaluated: its draws are let go
@@ -1758,7 +1887,7 @@ def _sample(
     events: list[dict[str, np.ndarray | None]] = []
     for event_index in range(len(p.si.events)):
         exact = p.exact_events[event_index]
-        if exact is not None:
+        if exact is not None and (moments is None or moments.came[event_index] is None):
             # Nothing the event reads is uncertain: step 4's Decimal lines, the same in every draw.
             events.append({key: None if exact[key] is None else _full(n, exact[key]) for key in LINES})
             continue
@@ -1786,7 +1915,7 @@ def _sample(
         events.append(line)
     if len(events) == 1:
         scenario = dict(events[0])  # one event: its lines are the scenario's
-    elif p.exact_scenario is not None:
+    elif p.exact_scenario is not None and not p.timed:
         scenario = {key: None if value is None else _full(n, value) for key, value in p.exact_scenario.items()}
     else:
         scenario = {}
@@ -1809,7 +1938,7 @@ def _sample(
         for key, vector in scenario.items():
             annual[key] = None if vector is None else _finite(sim.compound_annual(counts, vector), f"a year's {key}")
         check_time("years")
-    return _Sample(counts, occurrences, limit, components, events, scenario, annual)
+    return _Sample(counts, occurrences, limit, components, events, scenario, annual, yearly_counts, moments)
 
 
 def _ordered_vectors(p: _Plan, s: _Sample) -> list[tuple[str, np.ndarray]]:
@@ -1817,6 +1946,11 @@ def _ordered_vectors(p: _Plan, s: _Sample) -> list[tuple[str, np.ndarray]]:
     ordered: list[tuple[str, np.ndarray]] = []
     if s.counts is not None:
         ordered.append(("counts", s.counts))
+    if s.moments is not None and s.moments.times is not None:
+        ordered.append(("times", s.moments.times))
+        for event, came in zip(p.si.events, s.moments.came, strict=True):
+            if came is not None:
+                ordered.append((f"came/{event.loss_event_id}", came))
     for index, c in enumerate(p.components):
         if c.estimated:
             ordered.append((f"component/{p.si.events[c.event].loss_event_id}/{c.component.component_id}",
@@ -1918,7 +2052,7 @@ def run(
     inputs = canonical_inputs(si, severe_percentile=severe)
     input_digest = digest_of(inputs)
     p = plan(si)
-    if p.frequency is None:
+    if not p.annual:
         _check_budget(p, draws, None)
 
     # Reproducibility, enforced as 7a enforces it: the run is sampled twice from
@@ -1927,6 +2061,9 @@ def run(
     first = _sample(p, seed, draws, check_time)
     first_digest = outcomes_digest(_ordered_vectors(p, first))
     del first
+    # The other levels of a stated oversight, each sampled and let go before the run's
+    # own sample is held, so the peak stays one sample's.
+    others = _other_levels(p, seed, draws, severe, check_time)
     s = _sample(p, seed, draws, check_time)
     ordered = _ordered_vectors(p, s)
     digest_of_outcomes = outcomes_digest(ordered)
@@ -1934,7 +2071,7 @@ def run(
         raise sim.InvariantBroken("the same seed and inputs gave different draws: the run is not reproducible")
 
     currency = si.currency
-    annual = p.frequency is not None
+    annual = p.annual
     lines = s.annual if annual else s.scenario
     resolved = p.resolved
     term_inputs = [resolved[name] for name in p.terms.values()]
@@ -1948,9 +2085,9 @@ def run(
     def yearly(vector: np.ndarray) -> np.ndarray:
         return sim.compound_annual(s.counts, vector) if annual else vector
 
-    freq_inputs = [p.frequency] if p.frequency is not None else []
     events_record = []
     for event_index, (event, line) in enumerate(zip(si.events, s.events, strict=True)):
+        freq_inputs = p.how_often(event_index)
         mine = [c for c in p.components if c.event == event_index]
         cash = [c for c in mine if c.cash]
         market = [c for c in mine if not c.cash and c.estimated]
@@ -2006,6 +2143,7 @@ def run(
         )
         check_time(f"summary {event.loss_event_id}")
 
+    freq_inputs = p.frequencies()
     all_cash = reads([c for c in p.components if c.cash]) + freq_inputs
     all_market = [c for c in p.components if not c.cash and c.estimated]
     exact = p.exact_scenario or dict.fromkeys(LINES)
@@ -2029,7 +2167,7 @@ def run(
         "aggregate_limit_exceeded_share": _limit_share(p, s),
         "per_occurrence": None,
     }
-    if annual and s.occurrences >= sim.MIN_DRAWS:
+    if annual and not p.timed and s.occurrences >= sim.MIN_DRAWS:
         scenario_record["per_occurrence"] = {
             GROSS_CASH: summarise(
                 s.scenario[GROSS_CASH], reads([c for c in p.components if c.cash]), per_year=False,
@@ -2054,7 +2192,7 @@ def run(
         "basis": ANNUAL_BASIS if annual else PER_OCCURRENCE_BASIS,
         "occurrences": {
             "total": s.occurrences,
-            "statement": COMPOUND if annual else ONE_OCCURRENCE,
+            "statement": TIMED if p.timed else COMPOUND if annual else ONE_OCCURRENCE,
         },
         "frequency": None
         if p.frequency is None
@@ -2074,6 +2212,14 @@ def run(
     }
     if p.remediation is not None:
         record["remediation"] = _remediation_record(p)
+    if p.occurrence is not None:
+        record["schema"] = SCHEMA_OCCURRENCE
+        record["expert_parameters"] = sorted(
+            set(record["expert_parameters"]) | {r.name for r in p.frequencies() if r.expert}
+        )
+        record["occurrence"] = _occurrence_record(p, s, scenario_record["headline"], severe)
+        if p.occurrence.factor is not None:
+            record["oversight"] = _oversight_record(p, s, scenario_record, others)
     vectors = {label: _readonly(vector) for label, vector in ordered}
     return ScenarioSimulation(
         record=MappingProxyType(record),
@@ -2082,6 +2228,151 @@ def run(
         inputs=MappingProxyType(inputs),
         vectors=MappingProxyType(vectors),
     )
+
+
+def _share_text(part: float, whole: float) -> str | None:
+    """``part`` of ``whole`` to six places; ``None`` where there is no whole to share."""
+    if whole <= 0.0 or not math.isfinite(whole):
+        return None
+    return decimal_text((Decimal(part) / Decimal(whole)).quantize(Decimal("0.000001")))
+
+
+def _occurrence_record(p: _Plan, s: _Sample, headline: str, severe: Decimal) -> dict:
+    """For each event: how it is stated to come, how often it came in the simulated
+    years (its mean with the simulation's own interval, never a measurement), the
+    share of years it came in, the median day of its first time in those, and how much
+    it makes of the headline line's total and of its bad years: the years at and beyond
+    the severe percentile. A share is ``None`` where there is no loss to share, or
+    where the event's or the total's mean is infinite."""
+    keys = [event.loss_event_id for event in p.si.events]
+    draws = s.counts.size
+    total = s.annual[headline]
+    worst = math.ceil(Fraction(draws) * (1 - Fraction(severe) / 100))
+    bad = np.argsort(total, kind="stable")[draws - worst:]
+    whole, whole_bad = sim._fsum(total), sim._fsum(total[bad])
+    inputs = [p.resolved[name] for c in p.components if c.cash and c.estimated for name in c.reads.values()]
+    inputs += [p.resolved[name] for name in p.terms.values()]
+    infinite, _ = _defined(inputs)
+    year_of = None if s.moments.times is None else np.repeat(np.arange(draws), s.counts)
+    events = []
+    for index, plan_of in enumerate(p.occurrence.events):
+        came = s.moments.came[index]
+        counts = od.yearly_of(came, s.counts)
+        times = sim._fsum(counts.astype(np.float64))
+        mean = times / draws
+        spread = math.sqrt(sim._fsum(counts.astype(np.float64), mean) / (draws - 1) / draws)
+        loss = sim.compound_annual(s.counts, s.events[index][headline])
+        first = None
+        if year_of is not None and times:
+            at = np.arange(year_of.size) if came is None else np.flatnonzero(came)
+            of = year_of[at]
+            firsts = np.flatnonzero(np.concatenate([[True], of[1:] != of[:-1]]))
+            first = math.floor(float(np.median(s.moments.times[at[firsts]])) * 365) + 1
+        lead = p.occurrence.leads[plan_of.lead]
+        events.append({
+            "event_key": keys[index],
+            "comes": oc.TOGETHER if plan_of.with_event is not None
+            else oc.WITH_SCENARIO if lead.key == od.SCENARIO else oc.OWN if lead.parts is None else oc.IN_PARTS,
+            "comes_with": None if plan_of.with_event is None else keys[plan_of.with_event],
+            "share": None if plan_of.share is None else plan_of.share.name,
+            "frequency": " x ".join(r.name for r in lead.figures()),
+            "times": int(times),
+            "times_a_year": dist.float_text(mean),
+            "times_a_year_interval": [dist.float_text(max(0.0, mean - sim._Z * spread)),
+                                      dist.float_text(mean + sim._Z * spread)],
+            "years_it_came_in": _share_text(float(np.count_nonzero(counts)), float(draws)),
+            "median_first_day": first,
+            "share_of_total": None if infinite else _share_text(sim._fsum(loss), whole),
+            "share_of_bad_years": None if infinite else _share_text(sim._fsum(loss[bad]), whole_bad),
+        })
+    evidence = fe.shown(p.si.occurrence)
+    return {
+        **({} if evidence is None else {"evidence": evidence}),
+        "schema": oc.SCHEMA,
+        "version": oc.VERSION,
+        "digest": p.si.occurrence.digest,
+        "line": headline,
+        "statement": "how often each event came in the simulated years, from the stated figures; not a count of anything "
+        "that happened",
+        "bad_years": {"severe_percentile": decimal_text(severe), "years": worst, "of": draws},
+        "shares_undefined": infinite or None,
+        "events": events,
+        "figures": {r.name: r.record() for r in p.frequencies()},
+    }
+
+
+#: The refusals one level beside the chosen one may meet: that level then has no figure
+#: and says why, and the chosen level's stands.
+LEVEL_REFUSALS = frozenset({"values_over_budget", "events_over_limit", "out_of_range"})
+#: Said beside the levels of a run that reads a frequency stated in parts, and only there.
+HELD_TO_ONE = (
+    "for an event stated in three parts a level moves the share of successes that do harm, and never past one: where "
+    "that share is already high, the times as often shown here are more than the event's own"
+)
+LEVEL_FIGURES = ("expected_annual_exposure", "p50", "p90", "severe_plausible")
+
+
+def _other_levels(p: _Plan, seed: int, draws: int, severe, check_time: Callable[[str], None]) -> dict:
+    """The headline line at every level of oversight but the chosen one: the same seed,
+    the same years and the same drawn factor, each sampled once. ``{level: (summary,
+    refusal)}``: a level whose run does not fit has no figure and says why. None where
+    no level is stated, and none for a residual run: what an approval is worth is asked
+    of the scenario as it is."""
+    if p.occurrence is None or p.occurrence.factor is None or p.remediation is not None:
+        return {}
+    line = GROSS_CASH if p.si.policy is None else RETAINED_CASH
+    inputs = [p.resolved[name] for c in p.components if c.cash and c.estimated for name in c.reads.values()]
+    inputs += [p.resolved[name] for name in p.terms.values()]
+    found = {}
+    for level in oc.ORDER:
+        if level == p.occurrence.level:
+            continue
+        try:
+            sample = _sample(p, seed, draws, check_time, level=level)
+            vector = sample.annual[line]
+            del sample
+            found[level] = (_block(vector, currency=p.si.currency, severe=severe, annual=True, inputs=inputs), None)
+            del vector
+        except (ScenarioSimulationRefused, sim.SimulationRefused) as why:
+            if why.code not in LEVEL_REFUSALS:
+                raise
+            found[level] = (None, {"code": why.code, "detail": why.detail})
+        check_time(f"oversight {level}")
+    return found
+
+
+def _oversight_record(p: _Plan, s: _Sample, scenario: Mapping, others: Mapping) -> dict:
+    """The headline line at the chosen level and at every other, side by side."""
+    plan_of, stated = p.occurrence, p.si.occurrence.oversight
+    line = scenario["headline"]
+    levels = []
+    for level in oc.ORDER:
+        if level != plan_of.level and level not in others:
+            continue
+        block, refused = (scenario[line], None) if level == plan_of.level else others[level]
+        ratios = np.sort(np.broadcast_to(od.ratio(s.yearly.factor, plan_of.stated_at, level), s.counts.shape))
+        levels.append({
+            "level": level,
+            "words": oc.LEVELS[level],
+            "chosen": level == plan_of.level,
+            "stated_at": level == plan_of.stated_at,
+            "standing": oc.AT_AN_END if level in oc.ENDS else oc.BETWEEN,
+            "times_as_often": {key: dist.float_text(sim.quantile(ratios, q)) for key, q in (
+                ("p10", Fraction(1, 10)), ("p50", Fraction(1, 2)), ("p90", Fraction(9, 10)))},
+            "figures": None if block is None else {key: block[key] for key in LEVEL_FIGURES},
+            "refused": refused,
+        })
+    return {
+        "level": plan_of.level,
+        "stated_at": plan_of.stated_at,
+        "line": line,
+        "moves_the_figure": plan_of.moves,
+        "condition": oc.IF,
+        "factor": {"name": plan_of.factor.name, "from_study": stated.from_study, **plan_of.factor.record()},
+        "study": {**oc.STUDY, "does_not_show": list(oc.STUDY["does_not_show"])} if stated.from_study else None,
+        "levels": levels,
+        **({} if all(lead.parts is None for lead in plan_of.leads) else {"held_to_one": HELD_TO_ONE}),
+    }
 
 
 def _readonly(vector: np.ndarray) -> np.ndarray:

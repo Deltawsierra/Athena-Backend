@@ -15,6 +15,10 @@ class AssuranceConfig(AppConfig):
         # data-model work remains outstanding under this phase.
         from . import signals  # noqa: F401
 
+        # A reverse that would drop a recorded component list, advisory copy or reading is
+        # refused before anything is unapplied. It listens to the migrate command alone.
+        from .advisories import signals as advisory_signals  # noqa: F401
+
         # Wire the tracing exporter. This was defined and never called, which
         # is worse than not having it: with a collector configured in the
         # environment, `status()` reported `exporting: False` and the detail

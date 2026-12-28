@@ -54,5 +54,6 @@ def test_the_two_files_pin_one_version_of_what_both_name():
 def test_production_names_a_version_of_everything_and_nothing_that_left():
     production = _pins("requirements.txt")
     others = [line for line in _lines("requirements.txt") if not re.fullmatch(r"[A-Za-z0-9_.-]+==[0-9]\S*", line)]
-    assert [line.split()[0] for line in others] == ["mythos-core"], others
+    # gunicorn has a version too, and does not run on Windows.
+    assert [line.split()[0] for line in others] == ["gunicorn==26.2.0", "mythos-core"], others
     assert not LEFT & set(production)

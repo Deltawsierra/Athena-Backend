@@ -58,6 +58,7 @@ from . import row_mac as _row_mac
 from .engine import cost_index, figure_normalization, formulas, fx, governance, money, parameters
 from .engine import pack_inputs as pack_schemas
 from .engine import parameter_set as pset
+from .engine import stated as engine_stated
 from .engine import loss as engine_loss
 from .engine.provenance import LicenseClass, SourceType, TrustTier
 
@@ -111,6 +112,28 @@ REMEDIATION_RECORD_REFUSALS = {
         "a remediation option row holds its option's document in the one spelling, held to every rule of its form; "
         "its digest the document's for its scenario version; and its title, currency, days and citations the "
         "document's"
+    ),
+    "occurrence_held": (
+        "a scenario version holds ONE statement of how often its events come and how much the AI may do alone: another "
+        "is a new scenario version that supersedes it, append-only"
+    ),
+    "occurrence_after_run": (
+        "the scenario version has a run made without this statement, and that run stands: state it on a new version "
+        "that supersedes this one"
+    ),
+    "evidence_held": (
+        "a scenario version holds ONE statement of a frequency from records: another is a new scenario version that "
+        "supersedes it, append-only"
+    ),
+    "evidence_after_run": (
+        "the scenario version has a run made without this statement, and that run stands: state it on a new version "
+        "that supersedes this one"
+    ),
+    "evidence_record_malformed": (
+        "the statement of a frequency from records does not hold to its form, its digest or its MAC"
+    ),
+    "occurrence_record_malformed": (
+        "the stored statement of how often the events come no longer holds to its form, its digest or its MAC"
     ),
     "remediation_option_held": (
         "a scenario version holds ONE remediation option: another option is a new scenario version that supersedes "
@@ -4127,6 +4150,165 @@ class RemediationOption(_AppendOnly):
 
 
 # ---------------------------------------------------------------------------
+# FrequencyEvidence -- how often an event comes, counted from the deployment's records
+# ---------------------------------------------------------------------------
+
+
+class FrequencyEvidence(_AppendOnly):
+    """ONE statement of ONE scenario version: for some of its events, the yearly frequency
+    as attempts a year x share that succeeds x share that does harm, with the counts, the
+    records they were read from (uuid and digest) and who stated it
+    (:mod:`assurance.economics.engine.frequency_evidence`). No figure is stored but the
+    counts: the ranges are made from them on every read.
+
+    As its neighbour :class:`ScenarioOccurrence`: append-only, one per version
+    (``evidence_held``), only before the version's first completed run
+    (``evidence_after_run``), and it goes with its deployment. A version without one runs
+    as it always did."""
+
+    id = models.BigAutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, db_index=True)
+    # No reverse accessors: see CustomerParameterSet.deployment.
+    deployment = models.ForeignKey("assurance.Deployment", on_delete=models.CASCADE, related_name="+")
+    scenario = models.OneToOneField(FinancialScenario, on_delete=models.CASCADE, related_name="+")
+    document = models.JSONField()
+    evidence_digest = models.CharField(max_length=71)
+    # The digest of the body it was asked with: the same body again is the same statement.
+    request_digest = models.CharField(max_length=71)
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    author_username = models.CharField(max_length=150, blank=True, default="", editable=False)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    # The row's MAC under the row key (:mod:`.row_mac`); empty where there was none.
+    row_mac = models.CharField(max_length=80, blank=True, default="")
+
+    class Meta:
+        ordering = ["scenario", "id"]
+
+    def failures(self) -> list[str]:
+        """What of this stored row no longer holds: ``evidence_digest`` or ``evidence_mac``."""
+        failed = [] if canonical_digest(self.document) == self.evidence_digest else ["evidence_digest"]
+        key = _row_mac.row_key()
+        if key is not None and not _row_mac.macs_equal(self.row_mac, _row_mac.evidence_mac(self, key)):
+            failed.append("evidence_mac")
+        return failed
+
+    def _read(self):
+        from .engine import frequency_evidence as engine_evidence
+
+        try:
+            return engine_evidence.parse(self.document)
+        except money.MoneyRefused as refused:
+            raise EconomicsRefused("evidence_record_malformed", f"{refused.code}: {refused.detail}") from None
+
+    def statement(self):
+        """The statement as the engine reads it; refused where the row no longer holds."""
+        failed = self.failures()
+        if failed:
+            raise EconomicsRefused("evidence_record_malformed", ", ".join(failed))
+        return self._read()
+
+    def check_new(self) -> None:
+        scenario = FinancialScenario._base_manager.filter(pk=self.scenario_id).values_list("deployment_id", flat=True)
+        if list(scenario) != [self.deployment_id]:
+            raise EconomicsRefused("cross_tenant_reference", "the statement's scenario is another deployment's")
+        parsed = self._read()
+        if dict(parsed.document) != self.document or parsed.digest != self.evidence_digest:
+            raise EconomicsRefused("evidence_record_malformed", "the document is not in its one spelling")
+        if FrequencyEvidence._base_manager.filter(scenario_id=self.scenario_id).exists():
+            raise EconomicsRefused("evidence_held", f"scenario {self.scenario_id}")
+        if SimulationResult._base_manager.filter(scenario_id=self.scenario_id, status=SIMULATION_COMPLETED).exists():
+            raise EconomicsRefused("evidence_after_run", f"scenario {self.scenario_id}")
+        self.author_username = _signed_in(self.author).username
+        key = _row_mac.row_key()
+        self.row_mac = "" if key is None else _row_mac.evidence_mac(self, key)
+
+    def __str__(self) -> str:
+        return f"frequency evidence of scenario {self.scenario_id}"
+
+
+# ---------------------------------------------------------------------------
+# ScenarioOccurrence -- how often each event of a scenario version comes, and how
+# much the AI may do alone
+# ---------------------------------------------------------------------------
+
+
+class ScenarioOccurrence(_AppendOnly):
+    """ONE statement of ONE scenario version: which of its events come at a frequency
+    of their own, which come with another, and the level of oversight its owner chose,
+    each with its source (:mod:`assurance.economics.engine.occurrence`). The document is
+    held to its form on save, in its one spelling, with its digest; a run names that
+    digest, and holds the whole statement, in its canonical inputs.
+
+    A version without one runs as it always did. Append-only, ONE per version
+    (``occurrence_held``), and only before the version's first completed run
+    (``occurrence_after_run``), so every run of a version reads the same. It names its
+    author as a scenario does, and goes with its deployment."""
+
+    id = models.BigAutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, db_index=True)
+    # No reverse accessors: see CustomerParameterSet.deployment.
+    deployment = models.ForeignKey("assurance.Deployment", on_delete=models.CASCADE, related_name="+")
+    scenario = models.OneToOneField(FinancialScenario, on_delete=models.CASCADE, related_name="+")
+    document = models.JSONField()
+    occurrence_digest = models.CharField(max_length=71)
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    author_username = models.CharField(max_length=150, blank=True, default="", editable=False)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    # The row's MAC under the row key (:mod:`.row_mac`); empty where there was none.
+    row_mac = models.CharField(max_length=80, blank=True, default="")
+
+    class Meta:
+        ordering = ["scenario", "id"]
+
+    def failures(self) -> list[str]:
+        """What of this stored row no longer holds: ``occurrence_digest`` or ``occurrence_mac``."""
+        failed = [] if canonical_digest(self.document) == self.occurrence_digest else ["occurrence_digest"]
+        key = _row_mac.row_key()
+        if key is not None and not _row_mac.macs_equal(self.row_mac, _row_mac.occurrence_mac(self, key)):
+            failed.append("occurrence_mac")
+        return failed
+
+    def statement(self):
+        """The statement as the engine reads it; refused where the row no longer holds."""
+        from .engine import occurrence as engine_occurrence
+
+        failed = self.failures()
+        if failed:
+            raise EconomicsRefused("occurrence_record_malformed", ", ".join(failed))
+        try:
+            return engine_occurrence.parse(self.document)
+        except money.MoneyRefused as refused:
+            raise EconomicsRefused("occurrence_record_malformed", f"{refused.code}: {refused.detail}") from None
+
+    def check_new(self) -> None:
+        from .engine import occurrence as engine_occurrence
+
+        scenario = FinancialScenario._base_manager.filter(pk=self.scenario_id).values_list("deployment_id", flat=True)
+        if list(scenario) != [self.deployment_id]:
+            raise EconomicsRefused("cross_tenant_reference", "the statement's scenario is another deployment's")
+        try:
+            parsed = engine_occurrence.parse(self.document)
+        except money.MoneyRefused as refused:
+            raise EconomicsRefused("occurrence_record_malformed", f"{refused.code}: {refused.detail}") from None
+        if dict(parsed.document) != self.document or parsed.digest != self.occurrence_digest:
+            raise EconomicsRefused("occurrence_record_malformed", "the document is not in its one spelling")
+        if ScenarioOccurrence._base_manager.filter(scenario_id=self.scenario_id).exists():
+            raise EconomicsRefused("occurrence_held", f"scenario {self.scenario_id}")
+        if SimulationResult._base_manager.filter(scenario_id=self.scenario_id, status=SIMULATION_COMPLETED).exists():
+            raise EconomicsRefused("occurrence_after_run", f"scenario {self.scenario_id}")
+        self.author_username = _signed_in(self.author).username
+        key = _row_mac.row_key()
+        self.row_mac = "" if key is None else _row_mac.occurrence_mac(self, key)
+
+    def __str__(self) -> str:
+        return f"occurrence statement of scenario {self.scenario_id}"
+
+
+# ---------------------------------------------------------------------------
 # Continuous financial assurance (E6): a run's dependency map, a staleness and the
 # refresh that closes it (spec, section 34)
 # ---------------------------------------------------------------------------
@@ -4825,3 +5007,242 @@ def insert_checked_rows(rows: BuildRows) -> None:
         if not isinstance(row, _BUILD_ROW_MODELS):
             raise EconomicsRewriteRefused(f"A build writes no {type(row).__name__}.")
         row._insert_checked()
+
+
+# ---------------------------------------------------------------------------
+# What a person states by hand, and its second person: tolerance lines, real losses
+# (engine.stated); and how a run's years are spread (engine.tail_shapes)
+# ---------------------------------------------------------------------------
+
+
+class _Marked(_AppendOnly):
+    """A row that carries its own digest and, where there is a row key, its mark
+    (:func:`.row_mac.stated_mac`). :meth:`holds` is asked before a row is read for a
+    figure: a row changed past the rules is named and never used."""
+
+    id = models.BigAutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    deployment = models.ForeignKey("assurance.Deployment", on_delete=models.CASCADE, related_name="+")
+    content_digest = models.CharField(max_length=71, editable=False)
+    recorded_at = models.DateTimeField(default=timezone.now, editable=False)
+    row_mac = models.CharField(max_length=80, blank=True, default="", editable=False)
+
+    class Meta:
+        abstract = True
+
+    def content(self) -> dict:
+        raise NotImplementedError
+
+    def mac_fields(self) -> tuple:
+        return (self.uuid, self.deployment_id, self.recorded_at.isoformat(), self.content_digest)
+
+    def digest_holds(self) -> bool:
+        try:
+            return canonical_digest(self.content()) == self.content_digest
+        except (TypeError, ValueError):
+            return False
+
+    def holds(self) -> bool:
+        key = _row_mac.row_key()
+        return self.digest_holds() and (
+            key is None or _row_mac.macs_equal(self.row_mac, _row_mac.stated_mac(self, key))
+        )
+
+    def _mark(self) -> None:
+        self.recorded_at = timezone.now()
+        self.content_digest = canonical_digest(self.content())
+        key = _row_mac.row_key()
+        self.row_mac = "" if key is None else _row_mac.stated_mac(self, key)
+
+    def _own_scenario(self) -> str | None:
+        """The named scenario version's uuid, refused where it is another deployment's."""
+        if self.scenario_id is None:
+            return None
+        row = FinancialScenario._base_manager.filter(pk=self.scenario_id).values_list("deployment_id", "uuid").first()
+        if row is None or row[0] != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", "scenario")
+        return str(row[1])
+
+    def _own_earlier(self, field: str) -> None:
+        """The entry this one takes the place of: the same deployment's, and not yet replaced."""
+        earlier = self._meta.get_field(field).value_from_object(self)
+        if earlier is None:
+            return
+        rows = type(self)._base_manager
+        if rows.filter(pk=earlier).values_list("deployment_id", flat=True).first() != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", field)
+        if rows.filter(**{f"{field}_id": earlier}).exists():
+            raise _stated_refused("stated_replaced", field)
+
+
+def _stated_refused(code: str, detail: str = "") -> EngineRefused:
+    return EngineRefused(code, engine_stated.REFUSALS[code], detail)
+
+
+def _read_stated(read, *args) -> dict:
+    try:
+        return read(*args)
+    except engine_stated.StatedRefused as refused:
+        raise _stated_refused(refused.code, refused.detail) from None
+
+
+class ToleranceLine(_Marked):
+    """ONE line an owner accepts: "a chance of P that a year costs more than X", for the
+    deployment or for one scenario (with every version of it), who set it, why and from when.
+    It counts only once a second person confirmed it. It is never changed: another line
+    ``replaces`` it, once, and the line before holds until the new one is confirmed and its day
+    has come. It decides nothing: no release, claim or stop reads this table."""
+
+    scenario = models.ForeignKey(FinancialScenario, on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    replaces = models.OneToOneField("self", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "scenario": self.scenario_id, "replaces": self.replaces_id,
+                "author": self.author_username}
+
+    def check_new(self) -> None:
+        self.said = _read_stated(engine_stated.tolerance, self.said)
+        self._own_scenario()
+        self._own_earlier("replaces")
+        if self.replaces_id is not None:
+            before = type(self)._base_manager.filter(pk=self.replaces_id).values_list("scenario_id", flat=True).first()
+            if (before is None) != (self.scenario_id is None):
+                raise _stated_refused("stated_malformed", "a line is replaced by one for the same system or scenario")
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"tolerance line {self.uuid}"
+
+
+class LossEntry(_Marked):
+    """ONE real incident: its kind (one of the fifteen), when, what it cost and what came
+    back, each amount exact or a range with its source; or a near miss, whose loss is nought.
+    It counts only once a second person confirmed it and it is final. A correction is a new
+    entry that ``corrects`` this one, once; this one stays. With it is kept which result was in
+    force on its date (:func:`assurance.economics.losses.in_force_on`): its id and digest and
+    nothing more. It holds no name of a person or a payer."""
+
+    scenario = models.ForeignKey(FinancialScenario, on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    corrects = models.OneToOneField("self", on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    said = models.JSONField()
+    result_in_force = models.JSONField(null=True, blank=True, editable=False)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+        verbose_name_plural = "loss entries"
+
+    def content(self) -> dict:
+        return {"said": self.said, "scenario": self.scenario_id, "corrects": self.corrects_id,
+                "result_in_force": self.result_in_force, "author": self.author_username}
+
+    def check_new(self) -> None:
+        from .losses import in_force_on
+
+        self.said = _read_stated(engine_stated.loss, self.said, timezone.now().date())
+        self._own_scenario()
+        self._own_earlier("corrects")
+        self.result_in_force = in_force_on(self.scenario_id, self.said["happened_on"])
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"loss entry {self.uuid}"
+
+
+class StatedConfirmation(_Marked):
+    """The second person of ONE tolerance line or ONE loss entry: a signed-in account other
+    than the one who entered it, and one whose role was not given by them or after it (as an
+    override's approver, T9b). Once each; what a newer entry replaced is confirmed no more."""
+
+    line = models.OneToOneField(ToleranceLine, on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    loss = models.OneToOneField(LossEntry, on_delete=models.CASCADE, null=True, blank=True, related_name="+")
+    confirmer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    confirmer_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(line__isnull=True, loss__isnull=False) | Q(line__isnull=False, loss__isnull=True),
+                name="ck_econ_confirmation_of_one",
+            ),
+        ]
+
+    def content(self) -> dict:
+        return {"line": self.line_id, "loss": self.loss_id, "confirmer": self.confirmer_username}
+
+    def check_new(self) -> None:
+        model, field, key = (
+            (ToleranceLine, "replaces_id", self.line_id) if self.line_id else (LossEntry, "corrects_id", self.loss_id)
+        )
+        row = None if (self.line_id and self.loss_id) else model._base_manager.filter(pk=key).first()
+        if row is None or row.deployment_id != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", "a confirmation is of one entry of its deployment")
+        author = governance.Person(id=row.author_id, username=row.author_username)
+        confirmer = _signed_in(self.confirmer)
+        if not confirmer.named or governance.same_person(author, confirmer):
+            raise SecondPersonRefused(
+                "stated_second_person_required", engine_stated.REFUSALS["stated_second_person_required"]
+            )
+        _refuse(
+            _role_grant_refusal(confirmer.id, asked_by=[author], approver=confirmer, asked_at=row.recorded_at),
+            SeparationOfDutiesRefused,
+        )
+        if not row.holds():
+            raise _stated_refused("stated_not_verified")
+        if model._base_manager.filter(**{field: key}).exists():
+            raise _stated_refused("stated_replaced")
+        if type(self)._base_manager.filter(line_id=self.line_id, loss_id=self.loss_id).exists():
+            raise _stated_refused("stated_confirmed_already")
+        self.confirmer_username = confirmer.username
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"confirmation {self.uuid}"
+
+
+class SecondPersonRefused(EngineRefused, SeparationOfDutiesRefused):
+    """Somebody confirming what they entered themselves, or nobody confirming."""
+
+
+class TailReading(_Marked):
+    """How the simulated years of ONE completed result are spread, and its bad-year figure
+    under a lighter and a heavier tail (:mod:`.engine.tail_shapes`), made on the run's own
+    draws, once per result. Nothing in it is a float. It goes with its deployment."""
+
+    simulation = models.OneToOneField(SimulationResult, on_delete=models.CASCADE, related_name="+")
+    reading = models.JSONField()
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"simulation": self.simulation_id, "reading": self.reading}
+
+    def check_new(self) -> None:
+        run = SimulationResult._base_manager.filter(pk=self.simulation_id).first()
+        if run is None or run.deployment_id != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", "the reading's simulation is another deployment's")
+        if run.status != SIMULATION_COMPLETED:
+            raise EconomicsRefused("charts_record_malformed", "a refused run has no years to read")
+        reading = self.reading
+        named = tuple(reading.get(k) for k in ("seed", "draws", "input_digest", "outcomes_sha256"))
+        if named != (run.seed, run.draws, run.input_digest, run.record.get("outcomes_sha256")) or _has_float(reading):
+            raise EconomicsRefused("charts_record_malformed", "the reading is not this result's, or holds a float")
+        if type(self)._base_manager.filter(simulation_id=self.simulation_id).exists():
+            raise EconomicsRefused("duplicate_id", "a reading of this simulation result is recorded")
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"tail reading of simulation {self.simulation_id}"

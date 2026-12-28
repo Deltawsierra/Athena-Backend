@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 
 from django.db import models, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from assurance.append_only import HistoryQuerySet, insert_only
@@ -140,6 +140,93 @@ class ListAnswer(AssuranceRecord):
         return f"{self.item_id}: {self.answer}"
 
 
+class SupplierSheet(AssuranceRecord):
+    """One version of what one supplier holds of a deployment's customer data: its copies,
+    each with the names of its fields, what it is for, who receives it, how long it is kept
+    and who holds its key. No value of a field is ever here. Append-only: a change is the
+    next version, and one whose row no longer has its ``content_digest`` reads as unreadable
+    (:mod:`assurance.records.suppliers`)."""
+
+    deployment = deployment_key()
+    key = models.CharField(max_length=64)
+    supplier = models.CharField(max_length=120)
+    version = models.PositiveIntegerField()
+    #: The digest of the version before this one; null at version 1.
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    copies = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "key", "version"], name="uq_supplier_sheet_version"),
+            models.CheckConstraint(
+                condition=Q(version=1, supersedes__isnull=True) | Q(version__gt=1, supersedes__isnull=False),
+                name="supplier_sheet_supersedes_from_the_second",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.key} v{self.version}"
+
+
+class DeviceSheet(AssuranceRecord):
+    """One version of what a device should be set to, who owns its open questions and by when
+    they are looked at again (:mod:`assurance.records.devices`). Append-only: a change is the
+    next version. A password or a code is never here, only that a setting is one."""
+
+    deployment = deployment_key()
+    key = models.CharField(max_length=64)
+    version = models.PositiveIntegerField()
+    #: The digest of the version before this one; null at version 1.
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    said = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "key", "version"], name="uq_device_sheet_version"),
+            models.CheckConstraint(
+                condition=Q(version=1, supersedes__isnull=True) | Q(version__gt=1, supersedes__isnull=False),
+                name="device_sheet_supersedes_from_the_second",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.key} v{self.version}"
+
+
+class DeviceReport(AssuranceRecord):
+    """What somebody read at a device, or a test of its alarm, as a person or a tool of the
+    customer handed it in. Append-only: a mistake is put right by another report of the same
+    time, which is read instead."""
+
+    KINDS = (("reading", "Reading"), ("alarm_test", "Alarm test"))
+
+    deployment = deployment_key()
+    #: The key of the device's sheet: a report is of the device, whatever version its sheet is at.
+    device = models.CharField(max_length=64)
+    kind = models.CharField(max_length=16, choices=KINDS)
+    #: When it was read or tested, by the word of whoever handed it in.
+    at = models.DateTimeField()
+    said = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "device", "-at", "-id"], name="device_report_latest")]
+
+    def __str__(self) -> str:
+        return f"{self.device} {self.kind}"
+
+
 class MeasuredRun(AssuranceRecord):
     """What one run measured of one case family: its counts as they were posted or signed
     (``inputs``, ``mythos.measured-run/v1``) and the metric-set document they make.
@@ -198,3 +285,248 @@ class MeasuredRun(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"{self.family} run {self.uuid}"
+
+
+class FindingBeginning(AssuranceRecord):
+    """What a named person states of one finding that no record here can: when the weakness
+    began, as a span with its evidence, and who found it first. Append-only: the latest
+    statement of a finding is the one read, and the ones before it are kept."""
+
+    KINDS = (("stated", "Stated"), ("exercise", "The start of an exercise"))
+    FOUND_FIRST_BY = (
+        ("us", "Us"), ("customer", "The customer"), ("somebody_else", "Somebody else"), ("not_known", "Not known"))
+
+    deployment = deployment_key()
+    #: The finding, by its uuid.
+    finding_ref = models.CharField(max_length=36)
+    #: "" for a statement that says only who found it first.
+    kind = models.CharField(max_length=16, choices=KINDS, blank=True, default="")
+    earliest_at = models.DateTimeField(null=True, blank=True)
+    latest_at = models.DateTimeField(null=True, blank=True)
+    found_first_by = models.CharField(max_length=16, choices=FOUND_FIRST_BY)
+    #: ``[{"kind": ..., "ref": ...}, ...]``; empty only where no beginning is stated.
+    evidence = models.JSONField()
+    stated_at = models.DateTimeField(default=timezone.now)
+    stated_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "finding_ref"], name="finding_beginning_finding")]
+        constraints = [
+            models.CheckConstraint(
+                condition=Q(kind="", earliest_at__isnull=True, latest_at__isnull=True)
+                | (~Q(kind="") & Q(earliest_at__isnull=False, latest_at__isnull=False)),
+                name="finding_beginning_is_a_whole_span",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"beginning of {self.finding_ref}"
+
+
+class PairedRun(AssuranceRecord):
+    """One fixed list of cases, each run on the version before a change and on the version
+    after it (``inputs``, ``mythos.paired-run/v1``). What it shows is made from the inputs on
+    every read and never stored, so no figure is typed. ``basis`` is ``simulated`` for a run
+    in a lab and ``reported`` for any other: nobody signs one."""
+
+    BASES = (("reported", "Reported"), ("simulated", "Simulated"))
+
+    deployment = deployment_key()
+    case_set = models.CharField(max_length=64)
+    inputs = models.JSONField()
+    inputs_digest = models.CharField(max_length=71)
+    basis = models.CharField(max_length=16, choices=BASES)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "inputs_digest"], name="uq_paired_run_inputs"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.case_set} before and after"
+
+
+class CollectedRecord(AssuranceRecord):
+    """One thing a collector saw or a person said, as its own key signed it: that a copy of
+    some software ran some bytes at one moment, or stopped being there.
+
+    ``save`` checks the row against its document before the insert opens its transaction, so
+    no column says something else than what was signed. ``basis`` is ``observed`` where a
+    signature stands behind the document and ``reported`` where none does. A record posted
+    twice is one row. Nothing here is corrected: the next record says what is so now."""
+
+    KINDS = (("running_copy", "Running copy"), ("approval", "Approval"), ("credential", "Credential"))
+    BASES = (("observed", "Observed"), ("reported", "Reported"))
+
+    #: What refuses a row that is not what its document says. :mod:`assurance.records.collected`
+    #: sets it when it is loaded, and until then no row is written.
+    check_row = None
+
+    deployment = deployment_key()
+    kind = models.CharField(max_length=32, choices=KINDS)
+    #: What the record is about, and what that is one of: a copy, and the software it runs.
+    subject = models.CharField(max_length=200)
+    belongs_to = models.CharField(max_length=200, blank=True, default="")
+    event = models.CharField(max_length=32)
+    document = models.JSONField()
+    document_digest = models.CharField(max_length=71)
+    basis = models.CharField(max_length=16, choices=BASES)
+    #: The signed envelope that names ``document_digest``, and whose key signed it.
+    envelope = models.JSONField(null=True, blank=True)
+    signer = models.CharField(max_length=200, blank=True, default="")
+    key_id = models.CharField(max_length=80, blank=True, default="")
+    #: When it happened, where the document says so, and when whoever signed it saw it.
+    occurred_at = models.DateTimeField(null=True, blank=True)
+    observed_at = models.DateTimeField()
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "kind", "document_digest"], name="uq_collected_record_document"),
+            models.CheckConstraint(
+                condition=~Q(basis="observed") | (~Q(signer="") & ~Q(key_id="")), name="collected_observed_is_signed"
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["deployment", "kind", "belongs_to", "subject", "observed_at"], name="collected_record_latest"),
+        ]
+
+    def save(self, *args, **kwargs):
+        insert_only(self, kwargs, AssuranceRecordRewriteRefused(REWRITTEN))
+        if self.check_row is None:
+            raise AssuranceRecordRewriteRefused(
+                "a collected record is written by assurance.records.collected, which checks it")
+        self.check_row()
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.subject}: {self.event}"
+
+
+class PeopleCount(AssuranceRecord):
+    """One version of how many people an incident affects: the sources read, the sources
+    missing, what was taken out as double, and the fewest and the most people it can be.
+    Append-only: a new count is the next version, with why it changed, and the ones before
+    it are kept.
+
+    ``document`` is what ``tools/count_people.py`` prints (``mythos.people-count/1``), and
+    :mod:`assurance.records.people` refuses one whose numbers do not come to its total. It
+    holds counts and the names of sources, and nobody's identifier."""
+
+    deployment = deployment_key()
+    #: The incident, as its finding's uuid.
+    finding_ref = models.CharField(max_length=36)
+    version = models.PositiveIntegerField()
+    #: The digest of the version before this one; null at version 1.
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    #: Why the number changed; "" where the first version gives none.
+    reason = models.CharField(max_length=500, blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "finding_ref", "version"], name="uq_people_count_version"),
+            models.CheckConstraint(
+                condition=Q(version=1, supersedes__isnull=True)
+                | (Q(version__gt=1, supersedes__isnull=False) & ~Q(reason="")),
+                name="people_count_says_why_from_the_second",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"people of {self.finding_ref} v{self.version}"
+
+
+class CopyTable(AssuranceRecord):
+    """A table of copies as a tool wrote it (:mod:`assurance.records.copy_cells`): for each
+    made-up value that was planted, whether each copy a workflow makes holds no more of it than
+    a rule gives. No planted value is in it, and no copy is kept: each file's digest and size.
+
+    ``content_digest`` is over the whole table and its deployment, and a row that no longer has
+    it reads as unreadable, never as empty."""
+
+    deployment = deployment_key()
+    build = models.TextField()
+    collected_on = models.DateField()
+    table = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "content_digest"], name="uq_copy_table_content"),
+        ]
+
+    def __str__(self) -> str:
+        return f"copies of {self.build} on {self.collected_on}"
+
+
+class FailureCard(AssuranceRecord):
+    """One revision of the card of one failure: what brings it about, what goes wrong, who
+    mends it and who looks after the customer. Append-only: a change is the next revision,
+    and the highest of a subject is the one in force.
+
+    The subject is named as text, a finding's uuid or a chain outcome's. The two owners are
+    ``user:<id>`` and the name each had when the card was recorded, never a key to an account,
+    and the database refuses one person as both. "" says that a text is not recorded, and an
+    empty list that nothing is recorded as having tested it."""
+
+    SUBJECTS = (("finding", "Finding"), ("chain_outcome", "Chain outcome"))
+    CLASSES = (
+        ("authority", "Authority"),
+        ("control", "Control"),
+        ("detection", "Detection"),
+        ("evidence", "Evidence"),
+        ("availability", "Availability"),
+        ("recovery", "Recovery"),
+        ("undetermined", "Undetermined"),
+    )
+
+    deployment = deployment_key()
+    subject_kind = models.CharField(max_length=16, choices=SUBJECTS)
+    subject_ref = models.CharField(max_length=36)
+    revision = models.PositiveIntegerField()
+    #: The uuid of the revision before this one; null at revision 1.
+    supersedes = models.CharField(max_length=36, null=True, blank=True)
+    failure_class = models.CharField(max_length=16, choices=CLASSES, default="undetermined")
+    engineering_owner_ref = models.CharField(max_length=40)
+    engineering_owner_name = models.CharField(max_length=150)
+    customer_owner_ref = models.CharField(max_length=40)
+    customer_owner_name = models.CharField(max_length=150)
+    trigger = models.TextField(blank=True, default="")
+    effect = models.TextField(blank=True, default="")
+    noticed_by = models.TextField(blank=True, default="")
+    #: ``[{"kind": ..., "ref": ...}, ...]``.
+    tested_by = models.JSONField(default=list, blank=True)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["deployment", "subject_kind", "subject_ref", "revision"], name="uq_failure_card_revision"),
+            models.CheckConstraint(
+                condition=Q(revision=1, supersedes__isnull=True) | Q(revision__gt=1, supersedes__isnull=False),
+                name="failure_card_supersedes_from_the_second",
+            ),
+            models.CheckConstraint(
+                condition=~Q(engineering_owner_ref=F("customer_owner_ref")), name="failure_card_names_two_people"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.subject_kind} {self.subject_ref} r{self.revision}"

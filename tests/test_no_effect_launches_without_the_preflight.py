@@ -65,6 +65,10 @@ _RECORD = (
     "to ask about. A failed write fails closed (safety.degraded's HOLD: nothing proceeds)"
 )
 _SIGN_IN = "issues a token on a password: no engine, no target. A failed read fails closed (HOLD)"
+_SIGN_IN_BY_STATEMENT = (
+    "issues a token on an identity provider's statement: no engine, no target. A failed read of the "
+    "provider's keys or of the account fails closed (HOLD)"
+)
 _NOTHING = "returns a suggested plan and writes nothing: no engine, no target"
 _SIGNED = (
     "asks the engine to sign a document of this backend's and records it: it aims the engine at no "
@@ -77,6 +81,9 @@ _SIGNED = (
 #: only, as _RECORD says, and is not listed by name.
 EFFECTS = {
     ("token_obtain_pair", "POST"): _SIGN_IN,
+    ("gateway-records", "POST"): _RECORD,
+    ("gateway-signatures", "POST"): _RECORD,
+    ("accounts:provider-sign-in", "POST"): _SIGN_IN_BY_STATEMENT,
     ("accounts:user-list", "POST"): _RECORD,
     ("accounts:user-detail", "PUT"): _RECORD,
     ("accounts:user-detail", "PATCH"): _RECORD,
@@ -114,11 +121,30 @@ EFFECTS = {
     ("deployment-economics-mitigation-simulate", "POST"): _RECORD,
     ("deployment-economics-portfolio-simulate", "POST"): _RECORD,
     ("deployment-economics-portfolio-groups", "POST"): _RECORD,
+    ("deployment-economics-tolerance", "POST"): _RECORD,
+    ("deployment-economics-tolerance-confirm", "POST"): _RECORD,
+    ("deployment-economics-losses", "POST"): _RECORD,
+    ("deployment-economics-loss-confirm", "POST"): _RECORD,
+    ("deployment-economics-scenario-occurrence", "POST"): _RECORD,
+    ("deployment-economics-scenario-frequency-evidence", "POST"): _RECORD,
+    ("economics-reading-licence-reviews", "POST"): _RECORD,
+    ("economics-reading-switch", "POST"): _RECORD,
     ("deployment-legal-obligations", "POST"): _RECORD,
     ("deployment-legal-obligation-supersede", "POST"): _RECORD,
     ("deployment-fixed-lists", "POST"): _RECORD,
     ("deployment-fixed-list-answers", "POST"): _RECORD,
     ("deployment-measured-runs", "POST"): _RECORD,
+    ("deployment-finding-beginnings", "POST"): _RECORD,
+    ("deployment-paired-runs", "POST"): _RECORD,
+    ("deployment-supplier-sheets", "POST"): _RECORD,
+    ("deployment-collected-records", "POST"): _RECORD,
+    ("deployment-people-counts", "POST"): _RECORD,
+    ("deployment-copy-tables", "POST"): _RECORD,
+    ("deployment-fix-promises", "POST"): _RECORD,
+    ("deployment-fix-promise-looks", "POST"): _RECORD,
+    ("deployment-failure-cards", "POST"): _RECORD,
+    ("deployment-devices", "POST"): _RECORD,
+    ("deployment-device-reports", "POST"): _RECORD,
     ("claims-file-versions", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,
     ("deployment-record-bom-drift", "POST"): _RECORD,
@@ -409,6 +435,9 @@ class _Answers:
 
     def attestation_check(self, *_args, **_kwargs):
         return {"verdict": "unchanged"}
+
+    def serves_llm_scans(self):
+        return True
 
     def run_llm_scan(self, payload):  # replaced by _post
         raise AssertionError("not patched")

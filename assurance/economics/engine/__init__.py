@@ -45,8 +45,17 @@ fixtures and the tests all read the same codes:
   confidence grade its evidence mix gives, weighted by that importance;
 - :mod:`.charts` (MVP step 6): a stored run's chart-ready series, each line's
   exceedance curve and histogram, on the run's own draws (numpy too);
+- :mod:`.tail_shapes`: a stored run's bad-year figure under a lighter and a heavier tail,
+  and how its years are spread, on the run's own draws (numpy too);
+- :mod:`.stated`: what a person states by hand, a tolerance line and a real loss, read
+  strictly;
 - :mod:`.remediation` (MVP step 13): a remediation option's form and digest, and its
   economics from two stored runs;
+- :mod:`.occurrence` and :mod:`.occurrence_draws` (spec section 41): how often each event
+  of a scenario comes and how much the AI may do alone, as its owner states it, and the
+  draws of such a run (the second with numpy);
+- :mod:`.frequency_evidence` (spec section 41.4): an event's yearly frequency as attempts
+  a year x share that succeeds x share that does harm, made from counted records;
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a

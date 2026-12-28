@@ -15,7 +15,8 @@ FINDING = "finding"
 UNKNOWN = "unknown"
 CHAIN_OUTCOME = "chain_outcome"
 EFFECT_RECEIPT = "effect_receipt"
-KINDS = (EVIDENCE, FINDING, UNKNOWN, CHAIN_OUTCOME, EFFECT_RECEIPT)
+COPY_TABLE = "copy_table"
+KINDS = (EVIDENCE, FINDING, UNKNOWN, CHAIN_OUTCOME, EFFECT_RECEIPT, COPY_TABLE)
 #: What a measured run may name besides: an artifact whoever measured it holds, by its
 #: digest. It is no record here, and nothing here says whether it stands.
 ARTIFACT = "artifact"
@@ -51,7 +52,12 @@ def malformed(named: object, kinds: tuple[str, ...] = KINDS) -> str | None:
 
 def pairs(named: object) -> list[tuple[str, str]]:
     """The records ``named`` names, as recorded; none where it cannot be read."""
-    return [] if malformed(named) is not None else [(one["kind"], one["ref"]) for one in named]
+    return [] if malformed(named) is not None else pairs_of(named)
+
+
+def pairs_of(named: list[dict]) -> list[tuple[str, str]]:
+    """The kind and ref of each record of a list :func:`malformed` has nothing against."""
+    return [(one["kind"], one["ref"]) for one in named]
 
 
 def _signed_outcomes(deployment, refs) -> set[str]:
@@ -81,6 +87,15 @@ def _receipts(deployment, refs) -> set[str]:
     }
 
 
+def _copy_tables(deployment, refs) -> set[str]:
+    """The tables of copies of ``refs`` that are as they were recorded."""
+    from . import copy_tables
+    from .models import CopyTable
+
+    rows = CopyTable.objects.filter(deployment_id=deployment.pk, uuid__in=refs).select_related("deployment")
+    return {str(row.uuid) for row in rows if copy_tables.as_recorded(row)}
+
+
 def standing(deployment, named: Iterable[tuple[str, str]]) -> set[tuple[str, str]]:
     """Those of ``named``, kind and ref, that are a record of ``deployment`` and stand now."""
     from assurance.models import Evidence, Finding, Unknown
@@ -94,6 +109,7 @@ def standing(deployment, named: Iterable[tuple[str, str]]) -> set[tuple[str, str
         UNKNOWN: lambda refs: uuids(Unknown.objects.filter(deployment_id=deployment.pk, uuid__in=refs)),
         CHAIN_OUTCOME: lambda refs: _signed_outcomes(deployment, refs),
         EFFECT_RECEIPT: lambda refs: _receipts(deployment, refs),
+        COPY_TABLE: lambda refs: _copy_tables(deployment, refs),
     }
     asked: dict[str, set[str]] = {}
     for kind, ref in named:

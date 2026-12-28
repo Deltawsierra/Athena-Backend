@@ -45,6 +45,7 @@ from django.utils import timezone
 
 from .graph_refs import in_graph
 from .component_identity import by_identity, component_key
+from .finding_history import changed_by_rule
 from .models import RESOLVED_FINDING_STATUSES, Asset, Deployment, Finding
 
 # The severity an UNDECLARED (shadow) observed component carries, by kind. A
@@ -75,6 +76,8 @@ _MISSING_SEVERITY = "low"
 # The finding types this module owns. The stale-sweep and the claim deriver key
 # off this prefix, so every machine-managed drift finding starts with it.
 _FINDING_PREFIX = "bom_drift."
+#: The name a status this module moves by itself is written down to (assurance.finding_history).
+_RULE = "bom_drift"
 _UNDECLARED_COMPONENT = "bom_drift.undeclared_component"
 _UNDECLARED_PROVIDER = "bom_drift.undeclared_provider"
 _DECLARED_NOT_OBSERVED = "bom_drift.declared_not_observed"
@@ -296,7 +299,8 @@ def _reconcile_finding(deployment, *, fingerprint, finding_type, title, severity
         finding.status = Finding.Status.OPEN
         fields.append("status")
         outcome = "reopened"
-    finding.save(update_fields=fields)
+    with changed_by_rule(_RULE):
+        finding.save(update_fields=fields)
     return outcome
 
 
@@ -395,7 +399,8 @@ def record_bom_drift_findings(deployment) -> dict:
         raw["auto_resolved"] = True
         finding.raw = raw
         finding.last_seen = now
-        finding.save(update_fields=["status", "raw", "last_seen", "updated_at"])
+        with changed_by_rule(_RULE):
+            finding.save(update_fields=["status", "raw", "last_seen", "updated_at"])
         counts["resolved"] += 1
 
     counts["drift_detected"] = assessment["drift_detected"]

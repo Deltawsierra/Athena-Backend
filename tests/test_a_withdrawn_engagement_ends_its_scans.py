@@ -109,7 +109,8 @@ def test_a_withdrawal_stops_the_open_scans_of_that_engagement_and_no_other(engin
 
     assert _until(lambda: _aborted(engine, scan))
     assert _until(lambda: not PentestScan.objects.get(pk=scan.pk).stop_owed)
-    assert engine.aborts() == [f"/api/scans/{scan.engine_run_id}/abort"]
+    # Everything of the engagement is asked beside it (the test of that has the rest), and no other scan's run.
+    assert [path for path in engine.aborts() if path != "/api/engagements/abort"] == [f"/api/scans/{scan.engine_run_id}/abort"]
     for left in (untouched, ended):
         left.refresh_from_db()
         assert left.stop_requested_at is None
@@ -372,6 +373,8 @@ def test_a_launch_against_a_model_endpoint_is_not_sent_either(engine, monkeypatc
     analyst = _analyst()
     engagement = _engagement(analyst)
     sent = []
+    # An engine that tests assistants: where none does, nothing is started and none is recorded.
+    monkeypatch.setattr(CyberEngineClient, "serves_llm_scans", lambda self: True)
     monkeypatch.setattr(CyberEngineClient, "run_llm_scan", lambda self, payload: sent.append(payload))
     monkeypatch.setattr("pentest.views.preflight.check",
                         lambda client, tenant_id=None: _withdraw_by_request(engagement) and {"verdict": "unchanged"})

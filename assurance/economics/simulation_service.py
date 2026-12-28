@@ -56,9 +56,11 @@ from .models import (
     EconomicsRefused,
     FinancialParameter,
     FinancialScenario,
+    FrequencyEvidence,
     LossEvent,
     RemediationOption,
     ScenarioBuild,
+    ScenarioOccurrence,
     SimulationResult,
 )
 
@@ -128,10 +130,10 @@ def load_input_of(result: SimulationResult):
     option = None
     if result.remediation_id is not None:
         option = RemediationOption.objects.get(pk=result.remediation_id)
-    return load_input(scenario, remediation=option)
+    return load_input(scenario, remediation=option, occurrence="occurrence" in result.inputs)
 
 
-def load_input(scenario: FinancialScenario, *, remediation: RemediationOption | None = None):
+def load_input(scenario: FinancialScenario, *, remediation: RemediationOption | None = None, occurrence: bool = True):
     """The scenario version as one run reads it (a ``ScenarioInput``): its events
     in key order, each component recomputed from the rows it cites; the policy of
     the parameter-set version it was built from; every cited row's stated
@@ -144,7 +146,11 @@ def load_input(scenario: FinancialScenario, *, remediation: RemediationOption | 
     normalized (spec, section 36) is read as its normalized parameter, a policy term
     among them, and its record is in the input (``normalizations``). For a residual run,
     ``remediation`` is the option whose control effect it applies (spec, section
-    28); every other input is exactly the current run's."""
+    28); every other input is exactly the current run's. How often each event comes, and
+    the level of oversight, are read where the scenario's owner stated them
+    (``ScenarioOccurrence``, and ``FrequencyEvidence`` for one counted from records;
+    ``occurrence`` False for a stored run made without); the
+    scenario's own frequency is then read only where some event still comes at it."""
     _, _, ss, _ = _engine()
     build_row = ScenarioBuild.objects.filter(scenario=scenario).first()
     events = tuple(row.as_engine() for row in LossEvent.objects.filter(scenario=scenario).order_by("event_key"))
@@ -164,6 +170,15 @@ def load_input(scenario: FinancialScenario, *, remediation: RemediationOption | 
                     "the scenario and the parameter-set version it was built from each state a frequency",
                 )
             frequency_row = stated_by_set
+    stated_row = ScenarioOccurrence.objects.filter(scenario=scenario).first() if occurrence else None
+    statement = None if stated_row is None else stated_row.statement()
+    evidence_row = FrequencyEvidence.objects.filter(scenario=scenario).first() if occurrence else None
+    if evidence_row is not None:
+        from .engine import frequency_evidence as engine_evidence
+
+        statement = engine_evidence.joined(statement, evidence_row.statement())
+    if statement is not None and not statement.reads_scenario_frequency(event.loss_event_id for event in events):
+        frequency_row = None
     frequency = frequency_row.as_engine() if frequency_row is not None else None
 
     cited = {
@@ -208,6 +223,7 @@ def load_input(scenario: FinancialScenario, *, remediation: RemediationOption | 
         derived=derived,
         remediation=None if remediation is None else remediation_of(remediation),
         normalizations=run_normalization.normalization_records(scenario),
+        occurrence=statement,
     )
 
 

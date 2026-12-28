@@ -112,6 +112,7 @@ def _at(address, user=None):
 #: What each read is asked at, for the ways that need a row named in their path.
 READS = {
     "accounts:user-me": "/api/accounts/users/me/",
+    "gateway-mode": "/api/audit/gateway/",
     "accounts:user-list": "/api/accounts/users/",
     "accounts:user-detail": "/api/accounts/users/7/",
     "claim-list": "/api/assurance/claims/",
@@ -129,7 +130,8 @@ READS = {
     "pentest:pentest_scan_status": f"/api/pentest/scans/{U}/status/",
 }
 SIGN_IN = ("token_obtain_pair", "POST", "/api/token/", {"username": "op", "password": "x"}, {})
-WAYS = [SIGN_IN, *((name, "GET", path, None, {}) for name, path in READS.items())]
+BY_STATEMENT = ("accounts:provider-sign-in", "POST", "/api/accounts/provider-sign-in/", {"id_token": "x"}, {})
+WAYS = [SIGN_IN, BY_STATEMENT, *((name, "GET", path, None, {}) for name, path in READS.items())]
 NAMED = {"ids": [f"{name}-{method}-{i}" for i, (name, method, *_) in enumerate([*STOP_REQUESTS, *WAYS])]}
 
 
@@ -360,7 +362,7 @@ def test_the_engine_is_told_what_a_request_stands_before(configure, engine):  # 
     for sample in WAYS:
         app(_request(*sample[1:4], {"REMOTE_ADDR": FREE}))
     told = {(asked["path"], asked["stands_before"]) for asked in _asked(engine, len(WAYS))}
-    assert told == {(path, "sign_in" if name == "token_obtain_pair" else "what_to_stop") for name, _m, path, *_ in WAYS}
+    assert told == {(path, "sign_in" if name in stops.SIGN_IN_ROUTES else "what_to_stop") for name, _m, path, *_ in WAYS}
     engine.asked.clear()
     app(_request("POST", "/api/pentest/scan/", {"url": "https://x.test"}, {"REMOTE_ADDR": FREE}))
     app(_request("GET", "/no/such/route/", None, {"REMOTE_ADDR": FREE}))

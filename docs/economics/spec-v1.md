@@ -126,6 +126,10 @@ The owner's decision 12 (1 Nov 2026), on step 6's report and section 30's read r
 
 38. [The deployment's economic-exposure report](#38-the-deployments-economic-exposure-report)
 
+Beside the exposure, from the customer's own figures and one approved run:
+
+39. [What abuse costs, in four columns](#39-what-abuse-costs-in-four-columns)
+
 ## 1. Status and scope
 
 | | |
@@ -476,6 +480,12 @@ operator runs; any other writer is a defect.
 | `FinancialExposureReceipt` (step 8) | one simulation result's signed receipt: the `mythos.financial-exposure-receipt/v1` document, its DSSE envelope, the key id, its card; one per result and per card (section 26.5) | the receipt service only (`receipt_service.issue_receipt`, section 26) |
 | `SimulationCharts` (step 6) | one completed simulation result's chart-ready series: the exceedance curve and histogram of each line, made on the run's own draws, and their digest; one per result (section 27.4) | the chart service only (`charts_service.issue_charts`, section 27), which the simulate route calls |
 | `RemediationOption` (step 13) | the ONE remediation option of a scenario version: its document and digest, its costs, its control effect and what it cites, and its author (section 28) | an admin or analyst, through the option route (`remediation_service.record_option`) |
+| `ToleranceLine` | ONE accepted line, "a chance of P that a year costs more than X", for the deployment or one scenario, with who set it, why and from when, and the line it replaces (section 40) | an admin or analyst, through the tolerance route |
+| `LossEntry` | ONE real incident or near miss: its kind, its dates, what it cost and what came back, the entry it corrects, and the id and digest of the result in force on its date (section 40) | an admin or analyst, through the losses route |
+| `StatedConfirmation` | the second person of one line or one entry (section 40) | an admin or analyst who did not enter it, through the two confirm routes |
+| `TailReading` | one completed result's spread of simulated years and its bad-year figure under two other tails, and its digest (section 40) | the simulate and refresh routes (`tail_service.issue_reading`) |
+| `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
+| `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
 | `PortfolioResult` (E5) | one portfolio of a deployment's scenarios: its seed, draws, canonical inputs and record with their digests, or the refusal's code (section 33) | the portfolio service only (`portfolio.simulate_portfolio`), which the portfolio simulate route calls |
 | `ExposureDependencies` (E6) | what one completed exposure run depends on, read before the run, and its digest; one per run (section 34.1) | the simulation service only, with the run (`continuous_service.record_dependencies`) |
@@ -5994,8 +6004,9 @@ stop included, wherever the host runs three workers or more. Below three it is 1
 least that still lets economics run: one run can then take the only spare worker. A
 server that also runs threads per worker (`gunicorn --threads`) serves
 `workers x threads` requests at once; set `ATHENA_ECONOMICS_RUN_CAP` to that less two.
-This repository holds no Procfile, gunicorn configuration, Dockerfile or Fly
-configuration, so the worker count is taken from the environment, never assumed.
+`serve.sh` starts gunicorn with three processes of eight threads unless
+`WEB_CONCURRENCY` says otherwise, and keeps two threads of each for stops whatever this
+cap is. The worker count is taken from the environment, never assumed.
 
 ### 32.4 Safety
 
@@ -9327,3 +9338,293 @@ run), `rule`, `period`, `basis`, `kinds` (each kind shown, in the core's words),
 statement "inputs the model reads, as the customer, an expert, a benchmark or an observation states them: not measures of loss or exposure; each is shown as recorded, with no kind, and is never added to any figure", and each input as recorded), `not_measured` (every gap)
 and `digest`. It computes nothing, and uses none of the words clean, resolved, secure or
 safe. `tests/test_the_exposure_report_has_a_json_format.py` holds the schema.
+
+## 39. What abuse costs, in four columns
+
+Whoever runs a service that is open to bots and agents asks what abuse costs, and is
+usually given one number. There are four answers of four kinds, and a sum of them means
+nothing. This document sets them side by side for one period and adds nothing.
+
+| | |
+|---|---|
+| Code | `assurance/economics/abuse_costs.py` (the request, the columns, the document), `AbuseCostsView` in `abuse_costs_api.py`, mounted in a guard of its own |
+| Route | `POST deployments/<uuid>/economics/abuse-costs/` (`deployment-economics-abuse-costs`) |
+| Format | `mythos.economics.abuse-costs/v1`: canonical JSON with its own `sha256:` digest, answered `no-store` and `nosniff` |
+| Tests | `tests/test_what_abuse_costs_is_four_columns_never_added.py`; the route tables of section 27 |
+
+| Column | What it holds | Lines a request may state |
+|---|---|---|
+| `money_spent`, money really spent | one amount from the customer's own records | `abusive_use_billed`, `paid_out_to_abuse` (`confirmed_loss`); `response_work` (`remediation_expense`) |
+| `load_avoided`, load avoided | work the service did not do, in units of that work | `requests_not_served`, `messages_not_sent`, `model_units_not_used` (counts); `machine_hours_not_run` (hours) |
+| `modeled_loss`, loss from the model | the figures of one approved scenario version's own run (`modeled_exposure`) | none: it is never stated |
+| `defence_cost`, what the defence costs | what was paid, what is planned, and the people it held up by mistake | `subscriptions`, `work_on_the_defence` (`remediation_expense` as booked, `planned_expense` otherwise); `people_held_up_by_mistake` (a count) |
+
+**The request.** `period` (its `start` and `end`, both included), and any of the three columns
+that may be stated, each line an entry of the parameter set's document (section 19): the same
+fields, the same parser and the same refusals. `scenario` names the version whose run is read.
+Nothing is recorded: no row is written, no engine is asked, nothing is signed, and the same
+request over the same stored run gives the same bytes. An analyst or an admin may ask; a viewer
+may not (403).
+
+**What is refused, with its code.**
+
+- `not_money_spent`: a range, an estimate, a benchmark, a calculation or a figure of unknown
+  source, stated as money spent. The same entry is taken as what the defence is planned to
+  cost, where it reads `planned_expense` and `estimated`.
+- `load_is_not_money`: an amount of money, or a price for one blocked request, stated as load
+  avoided. What a blocked request would have cost is not known, and a price times a count
+  would read as money saved.
+- `modeled_loss_is_not_stated`: a loss from the model in the request.
+- An amount said to be observed by the service is `observed_source_not_observable`, as in the
+  parameter set, and a figure from after the period is `date_inversion`.
+
+**The loss from the model** is read under the selection rule of section 38, for the version
+named: approved now by someone who may approve it, with a completed run whose stored rows
+verify (`exposure_report.read_version`). The figures are the ones the exposure report shows of
+that run, unchanged. Any other version reads not known, with the reason, whoever asks.
+
+**Nothing is added.** The document holds no total, no difference, no ratio and no return, not
+over two columns and not within one. For each two columns `beside` gives the reason: the core's
+own code where both hold money (`modeled_with_booked`, `kind_mismatch`, `overlapping_periods`),
+`not_both_money` where one is a count, and `not known` where one has no figure.
+
+**Not known is said.** A line nobody gave a figure for reads `known: false` with the reason. It
+is never zero and never left out, it is named under `not_known`, and the document reads
+`AUDIT_INCOMPLETE` while one is. A zero somebody stated, with its evidence, is a figure. A
+figure past its last fresh day is shown, marked stale and named there too.
+
+**Rounding and evidence words** are the engine's and the report's: an amount is shown at its
+currency's minor unit, a tie going to the even digit, beside the amount as stated; and every
+amount of money is a `mythos_core.measures` measure of a named kind, or says why it is not one.
+A stated amount rests on `reported`: the customer states it, and nobody here saw the booking.
+So it never reads `measured` (section 38.2).
+
+**What it does not do.** It does not look up the evidence a figure names, does not count blocked
+requests itself, converts no currency, and does not say what abuse would have cost without the
+defence. The core has no kind of its own for the running cost of a defence: a booked one is held
+as `remediation_expense`, the core's kind for an expense, as the ROI document holds a cost
+(section 28.11).
+
+## 40. Accepted lines, the shape of the tail, and the ledger of real losses
+
+**In force.** Code: `stated_api.py` (four routes), `tolerance.py`, `losses.py`, `tail_service.py`,
+`engine/stated.py` (pure) and `engine/tail_shapes.py` (pure; imports numpy). Migration
+`0111_tolerance_losses_and_tail_readings.py`: four new tables, after 0109, and nothing else changed.
+Its reverse is refused while a row is recorded. No stop, claim or release reads any of it.
+
+| Route | What it does |
+|---|---|
+| `GET`, `POST deployments/<uuid>/economics/tolerance/` | the lines and each scenario's latest run held against them; a new line |
+| `POST deployments/<uuid>/economics/tolerance/<uuid>/confirm/` | the second person of a line |
+| `GET`, `POST deployments/<uuid>/economics/losses/` | the entries and their sums; a new entry |
+| `POST deployments/<uuid>/economics/losses/<uuid>/confirm/` | the second person of an entry |
+
+**Every row** carries its digest and, where there is a row key, its MAC (section 35.9), checked
+before it is used. `bind_economics_rows` binds the rows recorded without one.
+
+**A line** counts from its day, once somebody other than its author confirmed it. The line it
+replaces holds until then. The chance found is the share of simulated years above the amount,
+with its Wilson interval at 0.95. The verdict is over where the interval lies above the accepted
+chance, under where it lies at or below it, and cannot be said otherwise. It also cannot be said for a
+result of one incident, for a result that reads under with an unknown part, and for a line in a
+currency the result did not itself convert.
+
+**The shape of the tail.** `severe_plausible` is made twice more with the run's seed, years and
+counts. An expert's range keeps its least, most likely and greatest value, and the weight on the
+most likely is doubled (lighter) or halved (heavier). A cost with a stated distribution keeps every
+draw up to the stated high; beyond it stands a generalized Pareto tail with today's median excess
+and a tail index a quarter lower or higher than today's (Pickands). Known single values, counts,
+stated shares, the frequency and a remediation's effect are kept, and named. The run's own figure is
+never replaced. It is made last in a simulate request, in that request's run slot and deadline;
+where it was not made the report says so. A fault that has no code of its own is `reading_failed`.
+
+**A loss** is a sum's only when confirmed and final; of an entry and its corrections the newest
+confirmed one counts. Sums are by the year it happened, kind and currency. What is left out is
+counted beside them. An amount that is not known is never a nought.
+
+**The report** (section 38) shows the lines and the shapes beside the figures, and its JSON holds
+them as `tolerance` and `tail_shapes`.
+
+**Refusals:** `stated_malformed`, `stated_text_is_an_address`, `stated_amount_malformed`,
+`stated_estimate_is_exact`, `stated_nought_is_a_near_miss`, `stated_chance_out_of_range` (400);
+`stated_second_person_required` (403); `stated_replaced`, `stated_confirmed_already`,
+`stated_not_verified`, `stated_raced` (409); `economics_busy` (503).
+
+## 41. How often each event comes, and how much the AI may do alone
+
+A scenario has one frequency for all of its events: each time it occurs, every event
+occurs. The owner of a scenario version may state otherwise, once, in a
+`ScenarioOccurrence` (`assurance/economics/engine/occurrence.py`, schema
+`mythos.economics.scenario-occurrence/v1`). A version without one keeps its inputs, its
+digest and its result, to the byte.
+
+### 41.1 Each event's own timing
+
+- `frequency`: a range, a source and a count distribution of events a year, held to the
+  frequency's own rule (section 25.1); or
+- `comes_with` another event, always, or in a stated `share` of that event's cases.
+- An event that states nothing comes at the scenario's frequency, with every other event
+  that states nothing.
+
+A simulated year is then a set of moments. Every leading frequency draws its count from a
+stream of its own, every occurrence a time of the year, and the moments are put in the
+order of their times. An event's loss, and the policy's terms on it, are counted at the
+moments the event comes and at no other, so two events that come together share one
+moment and no loss is counted twice. The inputs and the record carry the schema versions
+`mythos.economics.scenario-simulation-inputs/v2` and `mythos.economics.scenario-simulation/v2`.
+The record says for each event how often it came (with the simulation's own interval), in
+which share of the years, on which day first (the median), and how much it makes of the
+total and of the bad years, those at and beyond the severe percentile.
+
+In the grade's level (section 26.1) a year is frequency x severity as before, each event at
+its own base count, and the frequency's half is shared equally among the figures that
+decide how often the event comes.
+
+A portfolio draws one count a year for a whole scenario. It leaves out a scenario with a
+statement by name (`events_at_own_frequencies`), and its engine refuses one
+(`occurrence_counts_given`).
+
+### 41.2 The level of oversight
+
+| Level | In words | The factor's exponent |
+| --- | --- | --- |
+| `approves_each_step` | a person approves each step | 0 |
+| `approves_what_is_costly` | a person approves what is costly | 1/3 |
+| `can_stop_it` | a person can stop it | 2/3 |
+| `nobody_looks` | nobody looks | 1 |
+
+The scenario's author, or an admin, chooses the level with a source, and says for which
+level the stated frequencies hold (`stated_at`). Every frequency is multiplied by the
+factor to the power of the difference. The factor is drawn from its range once per
+simulated year, never used as one number. Its starting range is a published study's: in 203
+incidents of finance (1998 to 2025, sorted by keywords), a failure turned into harm 5.76
+times as often with high automation as with human supervision, bootstrap 95 percent
+interval 1.53 to 8.37 (https://openreview.net/forum?id=FFgKOHOcpl). What it measured is the
+share of failures that turn into harm, P(harm | failure, automation level). So the factor
+cannot hold in full where more than about one failure in six already turns into harm under
+supervision: a share cannot exceed one. The study is exploratory and shows
+no cause, and it measured the two ends only: the two levels between are an assumption. So
+the factor is an `EXPERT_ESTIMATE`, drawn from PERT(1.53, 5.76, 8.37), and lowers the grade as
+one. The report shows the headline line at all four levels, for the same seed, the same
+years and the same drawn factor, with the words "if the study holds here". A level whose
+run does not fit the engine's budget has no figure and says why.
+
+### 41.3 The route and the codes
+
+`POST` and `GET deployments/<uuid>/economics/scenarios/<scenario uuid>/occurrence/`
+(`deployment-economics-scenario-occurrence`): recorded 201, the same statement again 200,
+another one 409. It is not a stop, and no stop reads what it writes.
+
+| Code | Meaning |
+| --- | --- |
+| `occurrence_after_run` | the version has a completed run made without the statement: state it on a new version |
+| `occurrence_circle` | events that come with each other in a circle never begin |
+| `occurrence_counted_twice` | an event states a frequency of its own OR the event it comes with, never both: its loss would be counted twice |
+| `occurrence_counts_given` | a portfolio draws one count a year for a whole scenario: it does not yet total a scenario whose events come at frequencies of their own, or that states a level of oversight |
+| `occurrence_empty` | a statement gives events their own timing, or a level of oversight, or both |
+| `occurrence_event_twice` | each event is stated once |
+| `occurrence_event_unknown` | a statement names only events of its scenario version |
+| `occurrence_frequency_missing` | an event that states nothing comes at the scenario's frequency, and the scenario states none: state how often it comes (an unknown frequency is never zero) |
+| `occurrence_frequency_unread` | every event states how it comes: the scenario's own frequency would be read by none |
+| `occurrence_held` | a scenario version holds one statement: another is a new version |
+| `occurrence_record_malformed` | the stored statement no longer holds to its form, its digest or its MAC |
+| `oversight_factor_below_one` | the factor is at least one: more left to the AI never makes harm rarer |
+| `oversight_level_unrecognised` | a level is one of approves_each_step, approves_what_is_costly, can_stop_it, nobody_looks |
+| `oversight_source_missing` | the level is chosen with a source: what shows that the AI runs at it |
+
+### 41.4 A frequency counted from the customer's own records
+
+A further way to state an event's frequency: `attempts a year x share of attempts that
+succeed x share of successes that do harm`, one `FrequencyEvidence` per scenario version
+(`assurance/economics/engine/frequency_evidence.py`, schema
+`mythos.economics.frequency-evidence/v1`; the records are read in
+`assurance/economics/frequency_evidence.py`). A version without one keeps its inputs, its
+digest and its result, to the byte.
+
+| Part | Counted from | Drawn, once per simulated year, from |
+| --- | --- | --- |
+| attempts a year | measured runs made in the deployment, of one case family, each with its window: attacks blocked, allowed and of unknown outcome | Gamma(count + 1, 365 / recorded days) |
+| share that succeeds | finished attack tests of the same family (runs that name a set of cases) | Beta(1 + successes, 1 + tries - successes) |
+| share that does harm | findings recorded as incidents, first seen in the window, of the successes the same runs hold; or an estimate with its author and source | Beta(1 + incidents, 1 + the rest); the estimate as any `EXPERT_ESTIMATE` |
+
+The year's events are then a Poisson of the product. A part's low and high are the 5th and
+95th percentile of what it is drawn from and its base the mean, so no attempts in the window
+reads at most about 3 divided by the window, never zero. Only counts are stored, each with
+its records' uuid and digest: every figure is made from them on every read.
+
+- At least 30 recorded days. A gap in the records is refused without a reason; with one it
+  is marked, and its days are not counted.
+- Tests of another version, or of one the run does not name, count only with a reason, and
+  the part then rests on `EXPERT_ESTIMATE`: that it holds here is a person's judgment.
+- Every finished run of the window, and every finished test of the version, is named, or the
+  statement is refused with the one left out. A corrected, unreadable or stopped run is not
+  counted. A record of another customer or system is refused by name, in the words of one
+  that does not exist.
+- The gateway's own counts are of the whole service, and an uploaded detection is of a file:
+  neither names a deployment, so neither is counted.
+- A signed run rests on `MYTHOS_OBSERVED`, any other on `CUSTOMER_PROVIDED`. In the grade the
+  three parts are one figure, as good as the weakest of them.
+- A level of oversight (section 41.2) moves the third part, which is what the study measured,
+  and never past one.
+
+Attempts that nobody noticed are not in the count, and a test's success rate is that of our
+attacks, not of every attacker. The report says both, and shows the three parts side by side:
+which are measured, which are a guess, and the frequency with each at its low and its high.
+
+`POST` and `GET deployments/<uuid>/economics/scenarios/<scenario uuid>/frequency-evidence/`
+(`deployment-economics-scenario-frequency-evidence`): recorded 201, the same body again 200,
+another one 409. It is not a stop, and no stop reads what it writes.
+
+| Code | Meaning |
+| --- | --- |
+| `attempts_gap` | the records do not cover the whole window: say why (gaps_because), and the days missing are marked and not counted, or state the window they cover |
+| `attempts_window_short` | a rate a year is read from at least 30 recorded days, never stretched from fewer |
+| `evidence_after_run` | the scenario version has a run made without this statement, and that run stands: state it on a new version that supersedes this one |
+| `evidence_empty` | a statement gives at least one event its three parts |
+| `evidence_event_stated` | an event states its frequency one way: its three parts, or the scenario's other statement |
+| `evidence_held` | a scenario version holds ONE statement of a frequency from records: another is a new scenario version that supersedes it, append-only |
+| `evidence_record_malformed` | the statement of a frequency from records does not hold to its form, its digest or its MAC |
+| `harms_impossible` | an estimated share is above zero at its base: an event that never does harm is no event |
+| `harms_more_than_successes` | more incidents that did harm than successes the records of the window hold |
+| `harms_not_recorded` | no recorded incident to count, or no recorded success to count it among: state an estimate, with its author and source, and it is marked as a guess |
+| `record_corrected` | another run has corrected this one: name the one that did |
+| `record_counted_twice` | two records of the same time, or one named twice, would count the same attempts twice |
+| `record_counts_nothing` | the run holds no count of attacks in the unit the statement names |
+| `record_is_a_test` | the run is of a set of cases, so it is our own attack test and no attempt somebody made |
+| `record_left_out` | the window, or the version, holds a finished run the statement does not name: every one is counted |
+| `record_no_incident` | neither a scope nor a recovery is on record for this finding, so it is a weakness and no incident |
+| `record_no_test` | the run names no set of cases, so it is no attack test |
+| `record_no_window` | the run records no window, so no rate can be read from it |
+| `record_not_counted` | attempts and tests are counted from measured runs, and harm from findings recorded as incidents: the gateway's own counts are of the whole service, and an uploaded detection is of a file, and neither names a system |
+| `record_not_found` | a statement counts only records of its own system, of the kind and case family it names: this is none |
+| `record_outside_window` | the record lies outside the stated window |
+| `record_unfinished` | the run was stopped before it ended, so its counts are not whole |
+| `record_unreadable` | the run is not as it was recorded |
+| `succeeds_no_tries` | no finished try is counted: the share that succeeds is not known, and an unknown share is never zero |
+| `succeeds_other_version` | a test of another version, or of one its record does not name, counts only where somebody says why it holds here (other_version_because), and it lowers the grade |
+| `version_not_in_use` | the stated version is the one the system ran as in the newest record of the window |
+
+## 44. The reading desk
+
+`GET economics/reading/sources/`, `rounds/` and `records/` show the fixed list of outside
+sources, the rounds and what was read, to an analyst or an admin. `POST
+economics/reading/sources/<key>/licence-reviews/` and `.../switch/` record an admin's act
+with its reason. No route starts a round or accepts a proposal; `manage.py
+read_outside_sources` goes through the list once. A source is read only where its licence
+was reviewed and allows it, an admin switched it on and live reading is on. No route is a
+stop, and no stop reads what they write.
+
+| Code | Meaning |
+| --- | --- |
+| `licence_not_reviewed` | nobody has reviewed the licence of this source |
+| `licence_forbidden` | the licence was reviewed and does not allow it |
+| `licence_needs_permission` | the licence was reviewed: it takes the publisher's permission, which is not on record |
+| `licence_of_another_address` | the licence was reviewed for another address than the list names now |
+| `source_switched_off` | no admin has switched this source on, or one switched it off again |
+| `live_reading_off` | live reading is switched off for this installation (ECONOMICS_LIVE_FEEDS_ENABLED is not True) |
+| `request_limit_reached` | the most requests of a day to this source were sent |
+| `round_out_of_time` | the round had used up its time before it came to this source |
+| `not_recorded` | the database did not take what was read; what it did take stands, and the next round reads it again |
+| `unexpected` | something unexpected happened while this source was read; the program's log names its kind |
+| `source_unknown` | the list holds no source of that key |
+| `field_malformed` | the request does not say what this route takes |

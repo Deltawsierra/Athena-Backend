@@ -247,11 +247,12 @@ def _demotion(request, read):
     return current != roles.VIEWER
 
 
-def _authority_withdrawn(request, read):
+def _authority_withdrawn(request, read, smaller=None):
     """An edit that only withdraws a scan's authority: the status moved off
     running, the scope emptied or made smaller, the window closed now or earlier.
     A widening, or any other field, is not a stop. Each stops the scans it no
-    longer authorises (:mod:`pentest.withdrawn`)."""
+    longer authorises (:mod:`pentest.withdrawn`). Whether a scope is smaller is asked of
+    ``smaller``, and of the store (:func:`_smaller_scope`) where none is handed in."""
     data = _fields(read(), "pentest:engagement_detail")
     if data is None:
         return False
@@ -262,11 +263,20 @@ def _authority_withdrawn(request, read):
         status = data["status"]
         if not isinstance(status, str) or status not in choices or status == "running":
             return False
-    if "scope_hosts" in data and data["scope_hosts"] != [] and not _smaller_scope(request, data["scope_hosts"]):
+    if "scope_hosts" in data and data["scope_hosts"] != [] and not (smaller or _smaller_scope)(
+        request, data["scope_hosts"]
+    ):
         return False
     if "testing_window_end" in data and not _closed_by(data["testing_window_end"]):
         return False
     return True
+
+
+def may_withdraw_authority(request):
+    """Whether an edit of an engagement is a withdrawal as far as its words alone tell, with
+    nothing read: one that names a scope may make it smaller. For whose turn a request is
+    (:mod:`safety.serving`), never for what it may do."""
+    return _authority_withdrawn(request, lambda: _body(request), smaller=lambda _request, _hosts: True)
 
 
 def _smaller_scope(request, hosts):
@@ -437,6 +447,10 @@ STOP_ROUTES = {
     # access away -- as an operator removed or demoted does. The dashboard sends it
     # when a person's session ends (T6: it signs each person in as themselves).
     "token_revoke": {"POST": _valid_revoke},
+    # The gateway's blocking turned off, by one person (audit.gateway_api). It only takes a
+    # power to refuse away, and it must never be put to the gateway it turns off: one that
+    # wrongly refuses an office would refuse the request to stop it. The body is not read.
+    "gateway-watch": {"POST": always},
 }
 
 #: Not stops, but what an operator needs in order to make one, exempt the same
@@ -476,6 +490,7 @@ SHOWN_BY = {
         "deployment-list", "deployment-economics-scenarios", "deployment-economics-scenario-overrides",
     ),
     "token_revoke": (),
+    "gateway-watch": ("gateway-mode",),
 }
 
 #: URL name -> methods: what a person goes through to reach a stop. Signing in, being told
@@ -485,9 +500,14 @@ SHOWN_BY = {
 #: who is signed out at an address the engine holds.
 WAYS_TO_A_STOP = {
     "token_obtain_pair": frozenset({"POST"}),
+    # The one way in for a person whose account has no password.
+    "accounts:provider-sign-in": frozenset({"POST"}),
     "accounts:user-me": frozenset({"GET"}),
     **{read: frozenset({"GET"}) for reads in SHOWN_BY.values() for read in reads},
 }
+
+#: The two sign-ins among them.
+SIGN_IN_ROUTES = frozenset({"token_obtain_pair", "accounts:provider-sign-in"})
 
 _READ = "a read: it returns data and changes no running work and no authority"
 _CONFIG = "configures a deployment's settings: it starts and stops nothing"
@@ -525,13 +545,30 @@ NOT_STOPS = {
         "POST": "creates an operator account: it grants access and withdraws none",
     },
     "accounts:user-me": _get(),
+    "accounts:provider-sign-in": {
+        "POST": (
+            "signs in by an identity provider's statement: it issues a token and stops nothing. A person "
+            "whose account has no password needs it to reach a stop, so the gateway counts it and never "
+            "refuses it (WAYS_TO_A_STOP); refused statements are limited per address "
+            "(safety.provider_sign_in)"
+        )
+    },
     "accounts:user-detail": {
         "GET": _READ,
         "PUT": "edits an account, but every field of its serializer is read-only, so it changes nothing",
         "PATCH": "edits an account, but every field of its serializer is read-only, so it changes nothing",
     },
     "audit_log_list": _get(),
+    "gateway-mode": _get("reads whether the gateway blocks or watches, and who turned it on: it changes nothing"),
+    "gateway-records": {
+        "POST": "draws up a record that two people may sign: it turns nothing on, and stops nothing"
+    },
+    "gateway-signatures": {
+        "POST": "takes one person's signature on a record: two turn the gateway's blocking on, which is start-direction "
+        "and no stop"
+    },
     "export_pdf": _get("renders a page of the stop trail as a PDF: a read that changes nothing"),
+    "gateway_no_answer": _get(),
     "asset-detail": _get(),
     "asset-list": _get(),
     "claim-list": _get(),
@@ -728,6 +765,20 @@ NOT_STOPS = {
         "economics_capacity at once when none is free; no stop takes a slot",
     },
     "deployment-economics-scenario-roi": _get(),
+    # How often each event of a scenario comes, and how much the AI may do alone
+    # (assurance.economics.occurrence_api): a statement recorded, or read.
+    "deployment-economics-scenario-occurrence": {
+        **_get(),
+        "POST": "records a scenario version's one statement of how often its events come and the level of oversight its "
+        "owner chose: an economics record, append-only; it changes no approval and starts and stops nothing",
+    },
+    # An event's yearly frequency counted from the deployment's own records
+    # (assurance.economics.frequency_evidence_api): a statement recorded, or read.
+    "deployment-economics-scenario-frequency-evidence": {
+        **_get(),
+        "POST": "records a scenario version's one statement of how often an event comes, counted from the deployment's own "
+        "records: an economics record, append-only; it reads those records, changes none, and starts and stops nothing",
+    },
     # The data-health route (assurance.economics.health_api, step 10): feed sources'
     # freshness read. Economics records only, and it writes nothing.
     "deployment-economics-data-health": _get(),
@@ -752,6 +803,45 @@ NOT_STOPS = {
         "POST": "records an authored version of a deployment's correlation group, or returns the one recorded the "
         "same: economics records, append-only; it starts and stops nothing",
     },
+    # What abuse costs, in four columns (assurance.economics.abuse_costs_api, spec section
+    # 39): a POST because the customer's figures come in its body. It writes no row.
+    "deployment-economics-abuse-costs": {
+        "POST": "returns the figures a customer states for a period beside an approved scenario version's own run, "
+        "in four columns that are never added; it writes nothing, and starts and stops nothing",
+    },
+    # What people state by hand (assurance.economics.stated_api): the lines an owner accepts
+    # and the ledger of real losses. Economics records only; no stop, claim or release reads them.
+    "deployment-economics-tolerance": {
+        "GET": _READ,
+        "POST": "records a line an owner accepts, which counts only once a second person confirms it: economics "
+        "records, append-only; nothing decides by it, and it starts and stops nothing",
+    },
+    "deployment-economics-tolerance-confirm": {
+        "POST": "records the second person of an accepted line: economics records, append-only; it starts and stops "
+        "nothing",
+    },
+    "deployment-economics-losses": {
+        "GET": _READ,
+        "POST": "records what a real incident cost, or a correction of it: economics records, append-only; it "
+        "starts and stops nothing",
+    },
+    "deployment-economics-loss-confirm": {
+        "POST": "records the second person of a loss entry: economics records, append-only; it starts and stops "
+        "nothing",
+    },
+    # The reading desk (assurance.economics.reading.api): what is read from outside for the
+    # economics part. No route starts a round, and nothing a stop runs through reads a row.
+    "economics-reading-sources": _get(),
+    "economics-reading-rounds": _get(),
+    "economics-reading-records": _get(),
+    "economics-reading-licence-reviews": {
+        "POST": "records what an admin found in the licence of a published source: an append-only record, checked "
+        "first and written by one insert; it sends nothing, and starts and stops nothing",
+    },
+    "economics-reading-switch": {
+        "POST": "records whether an admin lets a published source be read by the next round: an append-only record, "
+        "checked first and written by one insert; it sends nothing, and starts and stops no engine and no scan",
+    },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through
@@ -769,6 +859,10 @@ NOT_STOPS = {
         "every bound deployment's current claims for a materiality review, one deployment per short transaction, "
         "judging none: legal records, append-only; it starts and stops nothing",
     },
+    # The rule map (assurance.rule_map_api): a file a person put here, read by an admin. No
+    # stop reads it, and it reads no table.
+    "rule-map": _get("reads the rule map kept in memory and the state of each rule today: a read that changes nothing"),
+    "rule-map-export": _get("renders the rule map as a PDF or JSON document: a read that changes nothing"),
     # The assurance records (assurance.records.api): lists fixed before they are answered,
     # their answers, and what a run measured. Read by any role, written by an admin. No stop reads, writes or
     # waits for one (tests/test_no_stop_waits_on_an_assurance_record.py).
@@ -787,12 +881,81 @@ NOT_STOPS = {
         "POST": "records what a run measured, as its counts: an append-only record, checked first and written by one "
         "insert; it starts and stops no run, and the release decision does not read it",
     },
+    "deployment-people-counts": {
+        "GET": _READ,
+        "POST": "records how many people an incident affects, as counts: an append-only record, checked first and "
+        "written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-outcome-measures": _get(
+        "reads time to find, time to answer and wrong alarms from what is recorded: it writes nothing, and starts and "
+        "stops nothing"
+    ),
+    "deployment-finding-beginnings": {
+        "GET": _READ,
+        "POST": "records when a person says a finding's weakness began, or who found it first: an append-only record, "
+        "checked first and written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-paired-runs": {
+        "GET": _READ,
+        "POST": "records a list of cases run on two versions: an append-only record, checked first and written by one "
+        "insert; it starts and stops no run, and the release decision does not read it",
+    },
+    "deployment-supplier-sheets": {
+        "GET": _READ,
+        "POST": "records what one supplier holds of a customer's data: an append-only record, checked first and written "
+        "by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-supplier-sheet-text": {"GET": _READ},
+    "deployment-supplier-fields": {"GET": _READ},
+    "deployment-collected-records": {
+        "GET": _READ,
+        "POST": "records what a collector saw a copy of some software run, as it was signed: an append-only record, "
+        "checked first and written by one insert; it starts and stops nothing, and the release decision does not "
+        "read it",
+    },
+    "deployment-remediation-receipt": _get(),
+    "deployment-copy-tables": {
+        "GET": _READ,
+        "POST": "records which copies of a planted value were read and what each holds: an append-only record, checked "
+        "first and written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-copy-table": {"GET": _READ},
+    "deployment-failure-cards": {
+        "GET": _READ,
+        "POST": "records who mends a failure and who looks after the customer: an append-only record, checked first and "
+        "written by one insert; it moves no finding, starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-devices": {
+        "GET": _READ,
+        "POST": "records what a device should be set to: an append-only record, checked first and written by one insert; "
+        "nothing is sent to a device, and it starts and stops nothing",
+    },
+    "deployment-device-reports": {
+        "GET": _READ,
+        "POST": "records what somebody read at a device, or a test of its alarm: an append-only record, checked first and "
+        "written by one insert; nothing is asked of a device, and it starts and stops nothing",
+    },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).
     "claims-file-versions": {
         "POST": "records the next signed version of a claims file, which says what may be said outward: "
         "an append-only record, checked first and written by one insert; it starts and stops nothing",
+    },
+    # What is on record of a deployment's AI parts and of the secrets found in what was
+    # handed in; reads.
+    "deployment-ai-stack": _get(),
+    # Promised fixes, watched to their day (assurance.advisories.watch). No stop reads,
+    # writes or waits for one.
+    "deployment-fix-promises": {
+        "GET": _READ,
+        "POST": "records what somebody said of when a fix will be out: an append-only record, checked first and "
+        "written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-fix-promise-looks": {
+        "GET": _READ,
+        "POST": "records what a person saw when they looked for a promised fix: an append-only record, checked first "
+        "and written by one insert; it starts and stops nothing, and the release decision does not read it",
     },
     "claims-file-version": _get(),
     "claims-file-current": _get(),
@@ -834,6 +997,8 @@ NOT_STOPS = {
     # incident's steps as recorded. GET only; it records, derives and repairs nothing.
     "deployment-recovery-records": _get(),
     "deployment-coverage-manifest-view": _get(),
+    # Until when each kind of record arrived (assurance.watched). GET only; it writes nothing.
+    "deployment-watched": _get(),
     "deployment-revalidation-plan": _get(),
     "deployment-check-invalidations": {
         "POST": (
@@ -865,6 +1030,7 @@ NOT_STOPS = {
     # evidence; it closes nothing. The engine is read before and outside any transaction,
     # and the write is one row of its own table.
     "finding-retest-checks": _get(),
+    "finding-status-changes": _get(),
     "finding-retest-checks-collect": {
         "POST": (
             "collects a finished retest run's verdict from the engine and records it: a read of the engine "
@@ -1208,7 +1374,7 @@ def stands_before(request):
     None for any other request. (``stop`` is the engine's third word. No stop is put to it.)"""
     if not is_way_to_a_stop(request):
         return None
-    return "sign_in" if view_name(request) == "token_obtain_pair" else "what_to_stop"
+    return "sign_in" if view_name(request) in SIGN_IN_ROUTES else "what_to_stop"
 
 
 def answer_in_json(request):

@@ -45,12 +45,14 @@ from __future__ import annotations
 import html
 import io
 import re
+from decimal import Context
 
 from mythos_core import status as core_status
 from mythos_core.persona import lint as persona_lint
 
 from . import exposure_measures as em
 from . import report
+from . import share_text
 from .models import (
     SIMULATION_COMPLETED,
     FinancialScenario,
@@ -62,6 +64,9 @@ from .models import (
 )
 
 TITLE = "Economic exposure report"
+TOLERANCE_HEADING = "The lines you accept"
+SHAPES_HEADING = "How much rests on the shape of the tail"
+DECIDES = "Nothing. A line is what somebody accepts, set beside the result: no release, no claim and no stop reads it."
 SELECTION_RULE = (
     "the most recent approved scenario version with a completed run whose integrity checks verify; a draft or "
     "unverified figure is never shown"
@@ -87,6 +92,9 @@ FIGURE_LABELS = (
 TOTAL_HEADING = "Deployment total"
 EXPOSURE_HEADING = "Exposure"
 RESIDUAL_HEADING = "Residual exposure after controls"
+OCCURRENCE_HEADING = "How often each event comes"
+EVIDENCE_HEADING = "Where the frequency comes from"
+OVERSIGHT_HEADING = "How much the AI may do alone"
 ASSUMPTIONS_HEADING = "Assumptions and their sources"
 #: The section that states what kind of figure each amount is (section 38.2).
 MEASURES_HEADING = "What kind of figure each amount is"
@@ -96,7 +104,7 @@ MEASURES_HEADING = "What kind of figure each amount is"
 JSON_SCHEMA = "mythos.economics.exposure-report/v1"
 #: Every key of the JSON document, in order.
 JSON_FIELDS = ("schema", "deployment", "title", "status", "scenario", "input_digest", "rule", "period", "basis",
-               "kinds", "measures", "assumptions", "not_measured", "digest")
+               "kinds", "measures", "assumptions", "not_measured", "tolerance", "tail_shapes", "digest")
 #: The keys of an assumption, as stated (the JSON document's ``assumptions.inputs``).
 INPUT_FIELDS = ("name", "unit", "currency", "low", "base", "high", "source_type", "evidence_ref", "effective_date",
                 "withheld")
@@ -128,6 +136,8 @@ NOT_TOTALLED = {
     "stale": ("its latest result is stale: something it rests on changed since it ran; it is not totalled until a "
               "refresh of it stands"),
     "not_totalled": "the rule every total applies (report.may_be_totalled) refuses its latest result's report",
+    "events_at_own_frequencies": ("its events come at frequencies of their own, or its owner states a level of "
+                                  "oversight: the total does not yet hold such a scenario"),
     "no_annual_loss": ("its run states no frequency: a draw is one occurrence, not a simulated year, so it has no "
                        "annual loss to sum"),
     "inputs_changed": "its stored rows no longer give the inputs its latest result was run on",
@@ -199,30 +209,69 @@ def _named(version: FinancialScenario) -> str:
     return f"scenario version “{version.title}” ({version.uuid})"
 
 
+def read_version(version: FinancialScenario) -> tuple[dict | None, str | None]:
+    """``(its latest completed run's report, None)`` where ``version`` is approved now and that
+    run's stored rows verify, or ``(None, why not)``: the selection rule for one version."""
+    why = _approval(version)
+    if why is not None:
+        return None, f"{_named(version)} is not approved: {_quoted(why)}"
+    run = (SimulationResult.objects.exposure_runs()
+           .filter(scenario=version, deployment=version.deployment_id, status=SIMULATION_COMPLETED)
+           .order_by("-id").first())
+    if run is None:
+        return None, f"{_named(version)} is approved, but no completed run is recorded for it"
+    built = report.build_report(run)
+    integrity = built["integrity"]
+    if not (report.verifies(built) and integrity["verified"] is True and built["residual_of"] is None
+            and built["status"] == SIMULATION_COMPLETED):
+        failed = ", ".join(integrity["failed"]) or "its digest"
+        return None, (f"{_named(version)} is approved, but the stored rows of its latest completed run "
+                      f"do not verify: integrity checks failed: {failed}")
+    return built, None
+
+
 def select(deployment) -> tuple[tuple[FinancialScenario, dict] | None, list[str]]:
     """``((version, its run's report), passed_over)`` under the selection rule, or
     ``(None, passed_over)``: ``passed_over`` says why each newer version is not shown."""
     passed_over = []
     for version in FinancialScenario.objects.filter(deployment=deployment).order_by("-id"):
-        why = _approval(version)
-        if why is not None:
-            passed_over.append(f"{_named(version)} is not approved: {_quoted(why)}")
-            continue
-        run = (SimulationResult.objects.exposure_runs()
-               .filter(scenario=version, deployment=deployment, status=SIMULATION_COMPLETED).order_by("-id").first())
-        if run is None:
-            passed_over.append(f"{_named(version)} is approved, but no completed run is recorded for it")
-            continue
-        built = report.build_report(run)
-        integrity = built["integrity"]
-        if not (report.verifies(built) and integrity["verified"] is True and built["residual_of"] is None
-                and built["status"] == SIMULATION_COMPLETED):
-            failed = ", ".join(integrity["failed"]) or "its digest"
-            passed_over.append(f"{_named(version)} is approved, but the stored rows of its latest completed run "
-                               f"do not verify: integrity checks failed: {failed}")
-            continue
-        return (version, built), passed_over
+        built, why = read_version(version)
+        if built is not None:
+            return (version, built), passed_over
+        passed_over.append(why)
     return None, passed_over
+
+
+def _beside(built: dict, gaps: list[str], held: list[em.Figure]) -> list[tuple[str, list[tuple[str, str]]]]:
+    """The accepted lines beside the figures, and the figure under two other shapes."""
+    lines, shapes = built["tolerance"], built["tail_shapes"]
+    code, run = built["currency"]["code"], em.scenario_run(built)
+    rows = [("What a line decides", DECIDES)]
+    if "not_reported" in lines:
+        gaps.append(f"{TOLERANCE_HEADING}: not measured: {_quoted(lines['not_reported'])}")
+    for line in lines.get("lines", []):
+        rows.append((f"Line of {line['set_by']}, confirmed by {line['confirmed_by']}, from {line['from']}",
+                     f"{line['verdict']}. {line['sentence']} Why this line: {_quoted(line['why'])}"))
+        if line["verdict"] == "cannot be said":
+            gaps.append(f"{TOLERANCE_HEADING}: not measured: {_quoted(line['reason'])}")
+    if not lines.get("lines"):
+        rows.append(("Lines", "no accepted line is in force for this scenario"))
+    rows += [("Not counted", f"line {left['line']}: {left['why']}") for left in lines.get("not_counted", [])]
+    tail = []
+    if "not_reported" in shapes:
+        gaps.append(f"{SHAPES_HEADING}: not measured: {_quoted(shapes['not_reported'])}")
+        tail.append(("", shapes["not_reported"]))
+    for line, name in LINE_LABELS.items():
+        block = (shapes.get("lines") or {}).get(line)
+        if block is None:
+            continue
+        for key, label in (("lighter", "with a lighter tail"), ("figure", "as reported"),
+                           ("heavier", "with a heavier tail")):
+            label = f"{name}, P{shapes['severe_percentile']}: {label}"
+            _typed(run, SHAPES_HEADING, label, block[key], label, gaps, held)
+            tail.append((label, f"{code} {block[key]}"))
+        tail.append((f"{name}: what this says", block["sentence"]))
+    return [(TOLERANCE_HEADING, rows), (SHAPES_HEADING, tail)]
 
 
 def _typed(run: em.ModelRun, section: str, label: str, value: str, named: str, gaps: list[str],
@@ -257,6 +306,17 @@ def _lines(summary: dict, label: str, gaps: list[str], run: em.ModelRun, section
                 _typed(run, section, f"{name}: {figure}", value, f"{label}{name}, {figure}", gaps, held)
             rows.append((f"{name}: {figure}", "not measured" if value is None else f"{code} {value}"))
     return rows
+
+
+def run_figures(built: dict, section: str) -> tuple[list[em.Figure], list[str]]:
+    """Every amount the report shows of one run, held as a measure or with the reason it is
+    not, and the gaps it names: a run's own figures, for another document to show unchanged."""
+    gaps: list[str] = []
+    held: list[em.Figure] = []
+    if built["banner"]:
+        gaps.append(f"{built['banner']}: {_quoted(built['banner_reason'])}")
+    _lines({**built["summary"], "currency": built["currency"]["code"]}, "", gaps, em.scenario_run(built), section, held)
+    return held, gaps
 
 
 def _residual(
@@ -421,6 +481,77 @@ def _total(deployment, gaps: list[str], typed: list[em.Figure], said: dict[str, 
     return rows
 
 
+def _how_often(occurrence: dict) -> list[tuple[str, str]]:
+    """For each event of a scenario whose events come at frequencies of their own: how
+    often it came in the simulated years, and how much of the figure it makes."""
+    bad = occurrence["bad_years"]
+    rows = [("What these are", f"Estimates: {occurrence['statement']}. A bad year is one of the "
+             f"{bad['years']} worst of {bad['of']} simulated years.")]
+    for event in occurrence["events"]:
+        how = {"own_frequency": "at a frequency of its own", "measured_parts": "at the product of its three parts", "scenario_frequency": "at the scenario's frequency",
+               "together": f"with {event['comes_with']}" + (", in a stated share of its cases" if event["share"] else ", always")
+               }[event["comes"]]
+        low, high = (share_text.times_a_year(value) for value in event["times_a_year_interval"])
+        rows.append((event["event_key"], f"comes {how}: simulated {share_text.times_a_year(event['times_a_year'])} "
+                     f"times a year (the simulation's own interval {low} to {high}); came in "
+                     f"{share_text.per_cent(event['years_it_came_in'])} of the years; makes {share_text.per_cent(event['share_of_total'])} of the "
+                     f"expected figure and {share_text.per_cent(event['share_of_bad_years'])} of the bad years"))
+    return rows
+
+
+def _short(value: str) -> str:
+    """A figure of a part to three significant digits: more would read as known."""
+    return f"{+Context(prec=3).create_decimal(value):f}"
+
+
+def _evidence(evidence: dict) -> list[tuple[str, str]]:
+    """The three parts of each frequency counted from records, side by side."""
+    what = ("A frequency is attempts a year x the share that succeeds x the share of those that does harm. Each is drawn "
+            "from its range, never used as one number; 9 in 10 draws of a measured one lie between low and high.")
+    rows = [("What these are", what)]
+    for event in evidence["events"]:
+        for part in event["parts"]:
+            low, base, high = (_short(part[point]) for point in ("low", "base", "high"))
+            said = f"{part['standing']}: {base} ({low} to {high}); {part['rests_on']}"
+            if part["author"]:
+                said += f"; estimated by {part['author']}"
+            said += f"; stated by {part['stated_by'] or 'not known'}"
+            said += "".join(f"; {mark}" for mark in part["marks"])
+            said += (f". With this part at its low the event comes {_short(part['frequency_at_low'])} times a year, at its "
+                     f"high {_short(part['frequency_at_high'])}")
+            rows.append((f"{event['event_key']}: {part['words']}", said))
+        together = f"{_short(event['times_a_year_at_base'])} times a year; for the grade it is as good as its weakest part"
+        rows.append((f"{event['event_key']}: the three together", together))
+    rows.append(("What this does not say", "; ".join(evidence["does_not_say"])))
+    return rows
+
+
+def _oversight(oversight: dict, currency: str) -> list[tuple[str, str]]:
+    """The figure at the chosen level of oversight and at the others, side by side."""
+    condition, study = oversight["condition"], oversight["study"]
+    stated = next(level["words"] for level in oversight["levels"] if level["stated_at"]) if any(
+        level["stated_at"] for level in oversight["levels"]) else oversight["stated_at"]
+    rows = [("What these are", f"Estimates, {condition}. The stated frequencies hold where {stated}; every other level "
+             "multiplies them by a factor drawn from a range, never by one number.")]
+    for level in oversight["levels"]:
+        figures, often = level["figures"], level["times_as_often"]
+        said = f"no figure: {level['refused']['code']}" if figures is None else (
+            f"expected a year {figures['expected_annual_exposure'] or 'not known'} {currency}, one year in ten above "
+            f"{figures['p90']} {currency}, bad year {figures['severe_plausible']} {currency}")
+        times = [share_text.times_as_often(often[key]) for key in ("p10", "p50", "p90")]
+        rows.append((level["words"] + (" (chosen)" if level["chosen"] else ""),
+                     f"{condition}: {said}; {times[1]} times as often ({times[0]} to {times[2]}); {level['standing']}"))
+    if oversight.get("held_to_one"):
+        rows.append(("Where the factor stops", oversight["held_to_one"]))
+    if study is None:
+        rows.append(("Where the factor comes from", "stated by the owner, with the source named under the assumptions"))
+    else:
+        rows.append(("Where the factor comes from", f"{study['title']} ({study['where']}, {study['address']}): "
+                     f"{study['incidents']} incidents, {study['finding']}, range {study['low']} to {study['high']}"))
+        rows.append(("What the study does not show", "; ".join(study["does_not_show"])))
+    return rows
+
+
 def _pairs(held: list[em.Figure]) -> list[str]:
     """The figures this report sets beside each other -- gross and net, cash and
     market value, the exposure and its residual, the scenario and the deployment
@@ -468,7 +599,8 @@ def document(deployment) -> dict:
     selected, passed_over = select(deployment)
     gaps: list[str] = list(passed_over)
     held: list[em.Figure] = []
-    scenario, inputs = None, []
+    scenario, inputs, occurrence = None, [], None
+    beside = {"tolerance": None, "tail_shapes": None}
     sections = []
     versions = []
     for version in FinancialScenario.objects.filter(deployment=deployment).order_by("id"):
@@ -501,8 +633,17 @@ def document(deployment) -> dict:
         exposure = [("Basis", summary["basis"]), ("Currency", f"{built['currency']['code']} ({built['currency']['rounding']})")]
         sections.append((EXPOSURE_HEADING, exposure + _lines(summary, "", gaps, em.scenario_run(built),
                                                              EXPOSURE_HEADING, held)))
+        beside = {"tolerance": built["tolerance"], "tail_shapes": built["tail_shapes"]}
+        sections += _beside(built, gaps, held)
         sections.append((RESIDUAL_HEADING, _residual(version, gaps, held, said)
                          or [("", "not measured: named under \u201cWhat is not measured\u201d")]))
+        occurrence = built.get("occurrence")
+        if occurrence is not None:
+            sections.append((OCCURRENCE_HEADING, _how_often(occurrence)))
+            if occurrence.get("evidence") is not None:
+                sections.append((EVIDENCE_HEADING, _evidence(occurrence["evidence"])))
+            if occurrence["oversight"] is not None:
+                sections.append((OVERSIGHT_HEADING, _oversight(occurrence["oversight"], built["currency"]["code"])))
         integrity, receipt = built["integrity"], built["receipt"]
         checks = f"{len(integrity['checks'])} checks of the stored rows ({', '.join(integrity['checks'])})"
         proof = [
@@ -541,7 +682,7 @@ def document(deployment) -> dict:
     sections.append(("What is not measured", [("", gap) for gap in gaps] or [("", "nothing this report covers")]))
     return {"title": f"{TITLE}: {deployment.name}", "status": status, "sections": sections,
             "measures": em.served(held), "deployment": str(deployment.uuid), "scenario": scenario,
-            "assumptions": inputs, "not_measured": list(gaps)}
+            "assumptions": inputs, "not_measured": list(gaps), "occurrence": occurrence, **beside}
 
 
 def json_document(served: dict) -> dict:
@@ -565,7 +706,12 @@ def json_document(served: dict) -> dict:
         "measures": served["measures"],
         "assumptions": {"statement": em.ASSUMPTIONS_ARE, "inputs": served["assumptions"]},
         "not_measured": served["not_measured"],
+        "tolerance": served.get("tolerance"),
+        "tail_shapes": served.get("tail_shapes"),
     }
+    if served.get("occurrence") is not None:
+        # Only where the scenario shown states how often its events come.
+        document["occurrence"] = served["occurrence"]
     document["digest"] = report.digest_of(document)
     return document
 

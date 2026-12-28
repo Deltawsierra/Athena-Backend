@@ -138,6 +138,8 @@ EXPECTED_STOPS = {
     # T6: sign-out, a person's refresh token revoked (safety.revoke). It only takes
     # access away, as an operator removed or demoted does.
     "token_revoke": {"POST"},
+    # The gateway's blocking turned off by one person: it only takes a power to refuse away.
+    "gateway-watch": {"POST"},
 }
 
 #: Not stops, exempt the same way: how an operator stays able to make one.
@@ -224,6 +226,7 @@ STOP_REQUESTS = [
     ("deployment-economics-override-revoke", "POST", OVERRIDE_REVOKE, {"reason": "approved in error"}, {}),
     ("token_refresh", "POST", "/api/token/refresh/", _fresh_refresh, {}),
     ("token_revoke", "POST", "/api/token/revoke/", _fresh_refresh, {}),
+    ("gateway-watch", "POST", "/api/audit/gateway/watch/", {}, {}),
 ]
 
 MULTIPART = "multipart/form-data; boundary=zz"
@@ -621,6 +624,7 @@ EXPECTED_STOP_PERMISSIONS = {
     "deployment-economics-override-revoke": {"rest_framework.permissions.IsAuthenticated"},
     "token_refresh": set(),
     "token_revoke": set(),
+    "gateway-watch": {"accounts.permissions.IsAdminOrAnalyst"},
 }
 #: SHA-256 of the WSGI and ASGI entry points, as reviewed: each wraps Django's
 #: handler to start the owed-dispatch sweeper (#303), and a limit added in
@@ -893,7 +897,7 @@ def test_what_each_stop_view_reads_of_a_body_is_what_the_stop_set_says_it_reads(
     assert set(stops.EXEMPT_ROUTES) - set(stops.STOP_FIELDS) == {
         "failsafe:state", "failsafe:command-detail", "failsafe:submit-signature", "failsafe:cancel-command",
         "failsafe:pending", "pentest:stop_pentest_scan", "accounts:user-detail",
-        "deployment-economics-override-revoke", "token_refresh", "token_revoke",
+        "deployment-economics-override-revoke", "token_refresh", "token_revoke", "gateway-watch",
     }
 
 
@@ -1399,7 +1403,8 @@ def test_the_same_routes_are_still_enforced_when_the_request_is_not_a_stop(confi
     content-type, promotion, switch-on and widening cases here past the gateway
     to its view (A1-A7 of the adversary report)."""
     _label, method, path, body, content_type, extra = sample
-    configure(DEFENDER_MONITOR_ONLY=False, FAILSAFE_POLL_TOKEN=POLL_TOKEN)
+    # The verdict is asked for here, not its speed: past the deadline the gateway fails open.
+    configure(DEFENDER_MONITOR_ONLY=False, FAILSAFE_POLL_TOKEN=POLL_TOKEN, DEFENDER_TIMEOUT_SECONDS=60)
     post = _engine_answers({"allow": False, "action": "block", "reason": "x"})
     with mock.patch("audit.middleware.outbound.post", post):
         response = DefenderMiddleware(lambda request: HttpResponse("the view ran"))(
@@ -1529,11 +1534,12 @@ def test_a_call_that_cannot_start_gives_its_slot_back(enforcing, monkeypatch, co
     assert problems == ["engine call could not start: RuntimeError"] * 2
 
 
-def test_an_error_that_is_not_a_request_failure_is_raised_as_before(enforcing, monkeypatch):
+def test_an_error_that_is_not_a_request_failure_is_no_decision_like_any_other(enforcing, monkeypatch):
+    """It was raised into the request, which answered a 500 that nobody chose."""
     app, problems = enforcing
     monkeypatch.setattr("audit.middleware.outbound.post", mock.Mock(side_effect=ValueError("a bug")))
-    with pytest.raises(ValueError, match="a bug"):
-        app(_request("GET", "/api/failsafe/audit/", None, {}))
+    assert app(_request("GET", "/api/failsafe/audit/", None, {})).status_code == 200
+    assert problems == ["engine call failed in this gateway: ValueError"]
     assert app._slots.acquire(timeout=0)
     app._slots.release()
 
@@ -1665,6 +1671,18 @@ def operator_key(configure):
     return key
 
 
+def _blocking_ended(client) -> int:
+    """The press that ends the gateway's blocking. What this process remembers of it is put
+    back, so that whatever a test asks next still meets the gateway it built."""
+    from safety import gateway
+
+    before = gateway._OFF[0]
+    try:
+        return client.post("/api/audit/gateway/watch/", {}, format="json").status_code
+    finally:
+        gateway._OFF[0] = before
+
+
 def _every_stop(client, operator, operator_key, anonymous=APIClient):
     """Every kind of stop an operator makes, each on its own row, the three
     stop-lane reads, the engine's poll, and the refresh that keeps an operator
@@ -1725,6 +1743,7 @@ def _every_stop(client, operator, operator_key, anonymous=APIClient):
         "admin demoted to analyst": client.patch(f"/api/accounts/users/{deputy.pk}/set_role/", {"role": "analyst"}, format="json").status_code,
         "operator removed": client.delete(f"/api/accounts/users/{leaver.pk}/").status_code,
         "override revoked": client.post(f"{base}/deployments/{held.uuid}/economics/overrides/{override.uuid}/revoke/", {"reason": "approved in error"}, format="json").status_code,
+        "blocking ended": _blocking_ended(client),
         "poll": _poll(anonymous()).status_code,
         "refresh": anonymous().post("/api/token/refresh/", {"refresh": str(RefreshToken.for_user(operator))}, format="json").status_code,
         "sign out": anonymous().post("/api/token/revoke/", {"refresh": str(RefreshToken.for_user(operator))}, format="json").status_code,
@@ -1752,6 +1771,7 @@ EVERY_STOP = {
     "admin demoted to analyst": ("accounts:user-set-role", "PATCH", 200),
     "operator removed": ("accounts:user-detail", "DELETE", 204),
     "override revoked": ("deployment-economics-override-revoke", "POST", 200),
+    "blocking ended": ("gateway-watch", "POST", 200),
     "poll": ("failsafe:pending", "GET", 200),
     "refresh": ("token_refresh", "POST", 200),
     "sign out": ("token_revoke", "POST", 200),

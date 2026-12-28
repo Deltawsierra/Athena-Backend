@@ -25,6 +25,13 @@ WHAT IS EMITTED.
   ``exp`` (the session the sign-in opened, before any refresh); ``assertion_digest``
   is :func:`assertion_digest` -- ``sha256:`` over the deployment and a digest of that
   refresh token -- so the token itself never enters a record.
+* On each sign-in by an identity provider's statement (:mod:`safety.provider_sign_in`):
+  the same record, whose ``person`` is ``oidc:<issuer>#<subject>``, as the provider
+  names them, whose ``principal`` is the account here they are linked to, and whose
+  ``identity_provider`` is that issuer with protocol ``oidc``. The provider's statement
+  is in it nowhere. A keyring entry that BINDS this backend's sign-in key to issuers
+  refuses it, since the principal is an account here and no subject of theirs; unbound,
+  as it is delivered, it proves the hop from the person to the account.
 * On each role promotion that names who granted it: a ``mythos.delegation/v1`` record
   of the grant -- ``principal`` the granter (kind ``user``), ``agent`` the promoted
   account (both by :func:`account_ref`), scope ``athena-backend:role:<role>`` (and
@@ -247,6 +254,11 @@ def account_ref(username: str) -> str:
     return f"{ISSUER}:{username}"
 
 
+def provider_ref(person) -> str:
+    """How a record names a person of an identity provider: ``oidc:<issuer>#<subject>``."""
+    return identity_evidence.SUBJECT_SCHEME.format(issuer=person.issuer) + person.subject
+
+
 def authentication_document(
     deployment_uuid: str,
     username: str,
@@ -254,14 +266,19 @@ def authentication_document(
     authenticated_at: datetime,
     expires_at: datetime,
     observed_at: datetime,
+    person=None,
 ) -> dict:
-    """The ``mythos.authentication/v1`` document of one sign-in to this backend."""
+    """The ``mythos.authentication/v1`` document of one sign-in to this backend.
+    ``person``: who an identity provider said signed in, where that is how they did."""
     return {
         "schema": identity_evidence.AUTHENTICATION_SCHEMA,
         "deployment": deployment_uuid,
-        "person": account_ref(username),
+        "person": account_ref(username) if person is None else provider_ref(person),
         "principal": account_ref(username),
-        "identity_provider": {"issuer": ISSUER, "protocol": PROTOCOL},
+        "identity_provider": (
+            {"issuer": ISSUER, "protocol": PROTOCOL} if person is None
+            else {"issuer": person.issuer, "protocol": identity_evidence.SUBJECT_PROTOCOL}
+        ),
         "assertion_digest": digest,
         "authenticated_at": _stamp(authenticated_at),
         "expires_at": _stamp(expires_at),
@@ -429,9 +446,10 @@ def _emit(
     return _emit_documents(kind, what, run_id, key, documents_for)
 
 
-def emit_sign_in(refresh_token: str) -> int:
+def emit_sign_in(refresh_token: str, person=None) -> int:
     """Emit the sign-in that issued ``refresh_token`` as a signed ``authentication``
-    record on every deployment. How many were recorded; never raises."""
+    record on every deployment. How many were recorded; never raises. ``person``: who an
+    identity provider said signed in (:class:`safety.provider_sign_in.Person`)."""
     key = _key_or_none(AUTHENTICATION, "a sign-in")
     if key is None:
         return 0
@@ -470,6 +488,7 @@ def emit_sign_in(refresh_token: str) -> int:
             authenticated_at,
             expires_at,
             now,
+            person,
         )
 
     principal = account_ref(str(username))

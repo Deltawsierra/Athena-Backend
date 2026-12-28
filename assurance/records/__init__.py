@@ -1,5 +1,6 @@
 """Records an assessment is read from beside its findings: lists fixed before they are
-answered, and what a run measured.
+answered, what a run measured, what a supplier holds, what each copy of a planted value
+holds, who looks after a failure, and what a device is set to.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -10,9 +11,27 @@ answered, and what a run measured.
 - :mod:`~assurance.records.run_inputs`: a run's counts, and the metric-set document they
   make. Pure.
 - :mod:`~assurance.records.runs`: a measured run recorded, signed or reported, and read.
+- :mod:`~assurance.records.outcome_measures`: what time to find, time to answer and wrong
+  alarms read as, and what a list of cases run on two versions shows. Pure.
+- :mod:`~assurance.records.paired_inputs`: such a list as it is posted. Pure.
+- :mod:`~assurance.records.outcomes`: the three read from a deployment's records, and a
+  finding's stated beginning and a list run on two versions recorded.
 - :mod:`~assurance.records.acceptance`: acceptance criteria, and what the runs made under
   them say of each. Pure.
 - :mod:`~assurance.records.gate`: criteria agreed to by another administrator, and read.
+- :mod:`~assurance.records.copies`: which running copies of some software an update reached.
+  Pure.
+- :mod:`~assurance.records.collected`: what a collector saw, taken in as it was signed.
+- :mod:`~assurance.records.receipts`: the receipt of an emergency update, read from both.
+- :mod:`~assurance.records.suppliers`: what a supplier's sheet says and reads as. Pure.
+- :mod:`~assurance.records.sheets`: a supplier's sheet recorded, and read.
+- :mod:`~assurance.records.copy_cells`: a table of copies, field by copy, read. Pure.
+- :mod:`~assurance.records.copy_tables`: such a table recorded, and coverage by copy.
+- :mod:`~assurance.records.failure_cards`: a card for one failure, recorded and read, and
+  the open failures that have none.
+- :mod:`~assurance.records.devices`: what a device should be set to, what it was read as,
+  by whom, and whether an alarm of its own would sound. Pure.
+- :mod:`~assurance.records.equipment`: a device's sheet and its reports recorded, and read.
 - :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).

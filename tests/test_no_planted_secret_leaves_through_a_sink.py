@@ -1455,6 +1455,128 @@ class World:
             }},
             format="json",
         ).status_code
+        # A count of the people the same incident affects, why a source is missing carrying one.
+        signals["people_count"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/people-counts/",
+            "deployment-people-counts",
+            data={"finding": str(rests_on.finding.uuid), "count": {
+                "schema": "mythos.people-count/1", "counted_at": "2026-11-02T09:00:00+00:00",
+                "sources": [{"name": "crm", "sha256": "0" * 64, "told_apart_by": ["id"], "rows": 2,
+                             "rows_that_name_nobody": 0, "people": 2}],
+                "missing": [{"name": "calls", "why": f"kept under {CANARY['tenant.evidence']}"}],
+                "doubles": {"within_a_source": 0, "between_sources": 0, "most_rows_of_one_person": 1},
+                "people": {"at_least": 2, "at_most": 2},
+            }},
+            format="json",
+        ).status_code
+        # When a person says a finding's weakness began, and a list run on two versions whose
+        # change carries a canary; read_everything reads both, and the measures made of them.
+        signals["finding_beginning"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/finding-beginnings/",
+            "deployment-finding-beginnings",
+            data={"finding": str(rests_on.finding.uuid), "found_first_by": "customer"}, format="json",
+        ).status_code
+        signals["paired_run"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/paired-runs/",
+            "deployment-paired-runs",
+            data={"inputs": {
+                "schema": "mythos.paired-run/v1", "deployment": str(self.deployment.uuid), "run": "canary-pairs",
+                "case_set": {"name": "ordinary-requests", "version": "1"}, "setting": "deployment",
+                "before": {"name": "build 1", "digest": "sha256:" + "a" * 64},
+                "after": {"name": "build 2", "digest": "sha256:" + "b" * 64},
+                "change": f"a rule {CANARY['tenant.evidence']}", "other_differences": [],
+                "cases": [{"id": "one", "kind": "ordinary", "used_for_the_change": False,
+                           "before": {"runs": 1, "alarms": 1}, "after": {"runs": 1, "alarms": 0}}],
+            }},
+            format="json",
+        ).status_code
+        # A device's sheet and a reading of it, each carrying a canary.
+        at = f"/api/assurance/deployments/{self.deployment.uuid}/devices/"
+        signals["device_sheet"] = self.call(
+            docs, "api.answers", admin, "post", at, "deployment-devices",
+            data={"key": "cooler", "name": f"Cooler {CANARY['tenant.evidence']}", "owner": "The store", "review_by": "2999-01-01",
+                  "settings": [{"id": "target", "what": "Target temperature", "should_be": "4"}]},
+            format="json",
+        ).status_code
+        signals["device_report"] = self.call(
+            docs, "api.answers", admin, "post", at + "cooler/reports/", "deployment-device-reports",
+            data={"kind": "reading", "at": "2026-12-01T10:00:00Z", "said": {
+                "values": {"target": f"4 {CANARY['tenant.evidence']}"}, "read_by": "Night shift", "how": "read off the panel"}},
+            format="json",
+        ).status_code
+        # A supplier's sheet whose words carry a canary: read_everything reads its three routes.
+        signals["supplier_sheet"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/supplier-sheets/",
+            "deployment-supplier-sheets",
+            data={"key": "printer", "supplier": "Example Print", "copies": [
+                {"id": "ledger", "what": f"The ledger {CANARY['tenant.evidence']}", "fields": ["account_id"]}]},
+            format="json",
+        ).status_code
+        # The copies an update must reach, the word for where the list came from carrying a
+        # canary, and one signed sighting; read_everything reads the receipt and the record.
+        from assurance import observed_outcomes
+        from tests import assurance_record_rows as record_rows
+
+        signals["running_copies"] = self.call(
+            docs, "api.answers", admin, "post", lists, "deployment-fixed-lists",
+            data={"purpose": "running_copies", "key": "fix-1", "items": [{"id": "copy-1", "text": "The first copy"}],
+                  "terms": {"update": "The fix", "software": "payments-api", "artifact": record_rows.NEW,
+                            "began_at": record_rows.at(-60), "max_age_hours": 24,
+                            "listed_from": f"the inventory {CANARY['tenant.evidence']}"}},
+            format="json",
+        ).status_code
+        with mock.patch.object(observed_outcomes, "load_keyring", record_rows.keys):
+            signals["collected_record"] = self.call(
+                docs, "api.answers", admin, "post",
+                f"/api/assurance/deployments/{self.deployment.uuid}/collected-records/", "deployment-collected-records",
+                data=record_rows.collected_body(record_rows.sighting(self.deployment)), format="json",
+            ).status_code
+        # A table of copies whose build carries a canary; read_everything reads it whole.
+        from tests.assurance_record_rows import copies_table
+
+        signals["copy_table"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/copy-tables/",
+            "deployment-copy-tables",
+            data=copies_table(
+                [{"copy": "answer", "reader": "owner", "read": True, "files": [{"file": "answer.txt"}]}],
+                [("tax number", True, [("shown", "as the rule says")])], build=f"b1 {CANARY['tenant.evidence']}"),
+            format="json",
+        ).status_code
+        # A promised fix about that finding, and a look for it, through the API; read_everything
+        # reads both routes.
+        promises = f"/api/assurance/deployments/{self.deployment.uuid}/fix-promises/"
+        promised = self.call(
+            docs, "api.answers", admin, "post", promises, "deployment-fix-promises",
+            data={"finding": str(rests_on.finding.uuid), "said_by": "The maintainer", "said_where": "their tracker",
+                  "said_on": "2026-09-01", "words": "next month", "look_again_on": "2026-10-01"},
+            format="json",
+        )
+        signals["fix_promise"] = promised.status_code
+        if promised.status_code == 201:
+            signals["fix_promise_look"] = self.call(
+                docs, "api.answers", admin, "post", f"{promises}{promised.json()['promise']['uuid']}/looks/",
+                "deployment-fix-promise-looks",
+                data={"looked_on": "2026-10-01", "found": "not_out", "saw": "Nothing yet.", "where": "their tracker",
+                      "look_again_on": "2026-11-01"},
+                format="json",
+            ).status_code
+        # A failure's card, its texts carrying a canary; read_everything reads the route.
+        from accounts.models import CustomUser
+
+        mends, looks_after = (
+            CustomUser.objects.create_user(name, password=None, role="analyst")
+            for name in ("canary-mends", "canary-looks-after"))
+        signals["failure_card"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/failure-cards/",
+            "deployment-failure-cards",
+            data={
+                "subject": {"kind": "finding", "ref": str(rests_on.finding.uuid)}, "failure_class": "control",
+                "engineering_owner": f"user:{mends.pk}", "customer_owner": f"user:{looks_after.pk}",
+                "trigger": f"a request naming {CANARY['tenant.evidence']}",
+                "tested_by": [{"kind": "evidence", "ref": str(rests_on.uuid)}],
+            },
+            format="json",
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -1672,6 +1794,14 @@ class World:
         signals["portfolio"] = self.call(
             docs, "api.answers", admin, "get", portfolio_url, "deployment-economics-portfolio",
         ).status_code
+        # What abuse costs (spec, section 39): no figure stated, and a scenario version nobody
+        # approved, whose title its answer names (200).
+        signals["abuse_costs"] = self.call(
+            docs, "api.answers", admin, "post",
+            f"/api/assurance/deployments/{self.deployment.uuid}/economics/abuse-costs/",
+            "deployment-economics-abuse-costs",
+            data={"period": {"start": "2026-10-01", "end": "2026-12-31"}, "scenario": scenario_uuid}, format="json",
+        ).status_code
         # The read routes the dashboard needs (spec, section 30): the deployment's
         # scenario versions listed (200), each with its title, which carries the
         # tenant's canaries; and a completed exposure run receipted -- signed by the
@@ -1872,9 +2002,16 @@ ROUTES: dict[str, str] = {
     "accounts:user-list": _READ,
     "accounts:user-detail": _READ,
     "accounts:user-me": _READ,
+    "accounts:provider-sign-in": _DOCS + "a sign-in: answers the pair it issued and the account's name, and nothing from stored records",
     "accounts:user-set-role": _DOCS + "a role change: answers the user it changed, as user-detail reads it",
     "audit_log_list": _READ,
+    # How the gateway stands: words of its own list, counts by route name, and signed records.
+    "gateway-mode": _READ,
+    "gateway-records": _DOCS + "draws up a record; answers it, as gateway-mode reads it",
+    "gateway-signatures": _DOCS + "takes a signature; answers how the gateway stands, as gateway-mode reads it",
+    "gateway-watch": _DOCS + "turns blocking off (a stop); answers only that it did, from nothing stored",
     "export_pdf": "exports",
+    "gateway_no_answer": _DOCS + "counts of requests by hour, reason and class; no path, body or address is in them",
     "detection:cve-classify": _READ,
     "detection:cve-detail": _READ,
     "detection:cve-email": _DOCS + "e-mails the CVE report, searched as mail when sent",
@@ -1943,6 +2080,8 @@ ROUTES: dict[str, str] = {
     # -- the engine's detail, the target's login withheld -- and the finding's unchanged
     # closure standing; the list answers every check of the finding.
     "finding-retest-checks": _READ,
+    # Each recorded move of a finding's status: two words, an instant, and who by reference.
+    "finding-status-changes": _READ,
     "finding-retest-checks-collect": _READ,
     "finding-vendor-packet": "api.packs",
     "provider-assertion-detail": _READ,
@@ -1962,7 +2101,7 @@ _DEPLOYMENT_READS = (
     "latent-conditions", "list", "metadata-logging", "operational-assurance", "operational-risk",
     "personal-context", "posture", "repo-posture", "retest-requirements", "revalidation-plan",
     "ripple-effect", "route-map", "secrets-posture", "training-reuse", "vendor-assurance",
-    "vendor-packet-candidates", "connector-config", "posture-config", "approval-in-force",
+    "vendor-packet-candidates", "watched", "connector-config", "posture-config", "approval-in-force",
     # The histories behind approved-workflows, authority-chains and decision-support
     # (field guide G10): searched like them, over every deployment the paths made.
     "approval-history", "tool-contracts", "tool-contract-bindings", "decision-history",
@@ -2054,6 +2193,24 @@ ROUTES.update(
         "deployment-economics-portfolio": _READ,
         "deployment-economics-portfolio-simulate": _READ,
         "deployment-economics-portfolio-groups": _READ,
+        # What abuse costs (spec, section 39): the figures in its own body, and a named scenario
+        # version's title where its run is not read. It records nothing.
+        "deployment-economics-abuse-costs": _READ,
+        "deployment-economics-tolerance": _DOCS + "reads or records an accepted line; answers what its author stated",
+        "deployment-economics-tolerance-confirm": _DOCS + "records a line's second person; answers who and when",
+        "deployment-economics-losses": _DOCS + "reads or records a real loss; answers what its author stated",
+        "deployment-economics-loss-confirm": _DOCS + "records a loss entry's second person; answers who and when",
+        "deployment-economics-scenario-occurrence": _DOCS + "reads or records how often a scenario's events come and "
+        "the level of oversight; answers what its author stated",
+        "deployment-economics-scenario-frequency-evidence": _DOCS + "reads or records a frequency counted from the "
+        "deployment's own records; answers the counts, those records' ids and digests, and what its author stated",
+        "economics-reading-sources": _READ,
+        "economics-reading-rounds": _READ,
+        "economics-reading-records": _READ,
+        "economics-reading-licence-reviews": _DOCS + "records what an admin found in a licence; answers that act, "
+        "as economics-reading-sources reads it",
+        "economics-reading-switch": _DOCS + "switches a source on or off; answers that act, as "
+        "economics-reading-sources reads it",
         # Continuous financial assurance (E6, spec section 34): a run's freshness, the
         # deployment's assurance and its check, and a stale scenario's refresh.
         "deployment-economics-scenario-freshness": _READ,
@@ -2069,6 +2226,28 @@ ROUTES.update(
         "deployment-fixed-lists": _READ,
         "deployment-fixed-list-answers": _READ,
         "deployment-measured-runs": _READ,
+        # A deployment's AI parts, and the secrets found in what was handed in, by place.
+        "deployment-ai-stack": _READ,
+        # The rule map: a file a person put on this installation, and no record of a run.
+        "rule-map": _READ,
+        "rule-map-export": _READ,
+        "deployment-outcome-measures": _READ,
+        "deployment-finding-beginnings": _READ,
+        "deployment-paired-runs": _READ,
+        "deployment-supplier-sheets": _READ,
+        "deployment-supplier-sheet-text": _READ,
+        "deployment-supplier-fields": _READ,
+        "deployment-collected-records": _READ,
+        "deployment-remediation-receipt": _READ,
+        "deployment-people-counts": _READ,
+        "deployment-copy-tables": _READ,
+        "deployment-copy-table": _READ,
+        # The promised fixes of a deployment, and what was seen of one.
+        "deployment-fix-promises": _READ,
+        "deployment-fix-promise-looks": _READ,
+        "deployment-failure-cards": _READ,
+        "deployment-devices": _READ,
+        "deployment-device-reports": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2151,6 +2330,14 @@ def _readable_urls(world):
 
                 keys = sorted(set(CustomerParameterSet.objects.values_list("set_key", flat=True))) or ["canary-set"]
                 options = [{**o, "set_key": key} for o in options for key in keys[:2]]
+            if name == "deployment-copy-table":
+                from assurance.records.models import CopyTable
+
+                options = [
+                    {**o, "table": str(row.uuid)}
+                    for o in options
+                    for row in CopyTable.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
             if name == "deployment-fixed-list-answers":
                 from assurance.records.models import FixedList
 
@@ -2158,6 +2345,38 @@ def _readable_urls(world):
                     {**o, "fixed_list": str(row.uuid)}
                     for o in options
                     for row in FixedList.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-supplier-sheet-text":
+                from assurance.records.models import SupplierSheet
+
+                options = [
+                    {**o, "sheet": str(row.uuid)}
+                    for o in options
+                    for row in SupplierSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-remediation-receipt":
+                from assurance.records.models import FixedList
+
+                options = [
+                    {**o, "fixed_list": str(row.uuid)}
+                    for o in options
+                    for row in FixedList.objects.filter(deployment__uuid=o["uuid"], purpose="running_copies")[:2]
+                ]
+            if name == "deployment-fix-promise-looks":
+                from assurance.advisories.models import FixPromise
+
+                options = [
+                    {**o, "promise": str(row.uuid)}
+                    for o in options
+                    for row in FixPromise.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-device-reports":
+                from assurance.records.models import DeviceSheet
+
+                options = [
+                    {**o, "key": row.key}
+                    for o in options
+                    for row in DeviceSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
             if name == "deployment-legal-obligation":
                 options = [
@@ -2434,7 +2653,24 @@ COMMANDS: dict[str, str] = {
     # Prints the subject, version and digest it recorded, or a refusal's codes and
     # sentences, which repeat no text of the file.
     "record_claims_file": "commands: records a signed claims file; prints its subject, version and digest, or why not",
+    # Take in a file a person carried: a customer's component list, which the reader keeps no
+    # path, address or login of (tests/test_a_component_list_is_read_to_products_and_versions.py),
+    # and a public advisory file. A refusal repeats nothing of the file.
+    "import_owned_list": "commands: records a component list; prints its uuid and counts, or why not",
+    "load_advisory_copy": "commands: takes in a public advisory file; prints its uuid, count, day and digest, or why not",
+    "read_owned_lists": "commands: reads the recorded lists against the advisory copies; prints uuids and counts, and "
+    "names no component",
+    "list_due_promises": "commands: lists the promised fixes that are overdue or due a look; prints uuids, states and "
+    "days, and names no product",
+    # Achilles' own document of a file a customer handed in, held to kinds, keyed names and
+    # places before it is recorded (tests/test_an_ai_stack_is_told_from_what_is_on_record.py).
+    "import_secrets_found": "commands: records "  # pragma: allowlist secret
+    "which kinds of secret a file holds and where; prints a uuid and counts, or why not",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
+    # Reads a rule map a person made, before it is switched on: prints each rule's name and
+    # state, counts of rows and two digests, or the field at fault. It reads no record.
+    "check_rule_map": "commands: reads a rule map file; prints its rules' names and states, counts and digests, "
+    "or the field it would be refused for",
     # Review round 1 of #169 (spec, section 35.9): binds rows recorded before the row
     # key; prints counts only.
     "bind_economics_rows": "commands",
@@ -2453,6 +2689,28 @@ COMMANDS: dict[str, str] = {
     # and who acknowledged it (the --by name and the account) and when.
     "acknowledge_worker_reports": "commands: lists or acknowledges the workers' reports; prints ids, states, "
     "host, pid, ages and whole-number counts, and who acknowledged which when",
+    # Counts one customer's rows by kind; prints ids, counts and fixed sentences.
+    "customer_holdings": "commands: counts what is held about one customer; prints ids, run ids, counts and fixed "
+    "sentences, never a name, a host or a finding",
+    # Records, approves, carries out and shows an order that removes one customer: prints
+    # the order's uuid, what the count above prints, and the order's list.
+    "remove_customer": "commands: removes one customer on two administrators' order; prints ids, run ids, counts, "
+    "digests and fixed sentences, never a name, a host or a finding",
+    # Writes one customer's whole record to a new zip (FILE_WRITERS, below): prints counts,
+    # the names of report files it could not read, and the manifest's digest.
+    # The reading desk's round: counts and codes, never a word of an answer.
+    "read_outside_sources": "commands: reads the listed sources a person allowed; prints each source's key, lane, "
+    "outcome, code and counts, and the round's number, never a word of an answer",
+    "take_out_evidence": "commands: writes one customer's record to a new file; prints counts, a scan's uuid where "
+    "its report could not be read, and a digest",
+    # What was taken of the operator's limits on costly work: a limit's id and unit as the
+    # operator's own file names them, "everybody" or an account's number, and counts.
+    "work_limits": "commands: prints the limits on costly work by their id, whom each counts by an account's number, "
+    "and counts",
+    # Which person of the identity provider signs in to which account: the provider's names
+    # for itself and for the person, as they were typed, never a statement or a password.
+    "provider_identity": "commands: links a person of the identity provider to an account, or ends that; prints the "
+    "account's name, the issuer, the subject, the day and who linked them",
     # AB-STOP-STAYS-SERVED: lists the historic failsafe stops that are not in force (a
     # dry run), and puts in force only those named: prints each stop's engine id,
     # action, uuid, drafting and readiness times and status, and the uuid of a later
@@ -2494,12 +2752,22 @@ FILE_WRITERS: dict[str, str] = {
     "assurance/economics/capacity.py": "files: the economics run slots, empty lock files in "
     "ATHENA_ECONOMICS_SLOT_DIR (run-<i>.lock, tenant-<sha256 of a deployment uuid>-<i>.lock), never written to; "
     "they carry no byte of any request",
+    # Not under MEDIA_ROOT either. Public files from an advisory database, byte for byte as a
+    # person brought them, each named by its own digest.
+    "assurance/advisories/holdings.py": "files: the copies of public advisory files in ATHENA_ADVISORY_DIR "
+    "(<sha256>.zip, and incoming-<random>.part while one is read); they carry no byte of any request",
     # Not under MEDIA_ROOT either. Each report holds a fixed set of fields, and its counts
     # are whole numbers (tests/test_health_counts_every_worker.py,
     # test_a_report_carries_its_workers_identity_and_whole_number_counts_only).
     "assurance/worker_reports.py": "files: the workers' reports in ATHENA_WORKER_REPORT_DIR (<random id>.json: "
     "host, pid, publication time, the exited flag and whole-number counts; acknowledged/<id>-<time>.json adds the "
     "--by name, the account and the time); they carry no byte of any request",
+    # A new file where the operator names it, for the customer it is about. The columns that
+    # hold a stored credential or an address are never read into it, and a scan's texts are
+    # said without its target's login (tests/test_a_customer_takes_the_whole_record_and_
+    # checks_it_alone.py, which plants one in each).
+    "assurance/customer_data/evidence.py": "files: one customer's whole record, a zip readable by its owner alone at "
+    "the path the operator names (manage.py take_out_evidence); no stored credential, login or recipient's address",
 }
 
 
@@ -2618,6 +2886,14 @@ def test_every_path_ran(observed):
     assert (s["records"]["fixed_list"], s["records"]["fixed_list_answer"]) == (201, 201), s["records"]
     assert s["records"]["fixed_list_set_aside"] == 201, s["records"]
     assert s["records"]["measured_run"] == 201, s["records"]
+    assert s["records"]["people_count"] == 201, s["records"]
+    assert (s["records"]["finding_beginning"], s["records"]["paired_run"]) == (201, 201), s["records"]
+    assert s["records"]["supplier_sheet"] == 201, s["records"]
+    assert (s["records"]["running_copies"], s["records"]["collected_record"]) == (201, 201), s["records"]
+    assert s["records"]["copy_table"] == 201, s["records"]
+    assert (s["records"]["fix_promise"], s["records"]["fix_promise_look"]) == (201, 201), s["records"]
+    assert s["records"]["failure_card"] == 201, s["records"]
+    assert (s["records"]["device_sheet"], s["records"]["device_report"]) == (201, 201), s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],
@@ -2630,7 +2906,8 @@ def test_every_path_ran(observed):
         s["records"]["scenario_roi"],
         s["records"]["portfolio_simulate"],
         s["records"]["portfolio"],
-    ) == (400, 201, 200, 201, 503, 200, 201, 201, 200, 201, 200), s["records"]
+        s["records"]["abuse_costs"],
+    ) == (400, 201, 200, 201, 503, 200, 201, 201, 200, 201, 200, 200), s["records"]
     # The industry-pack registry is read, and its answer searched (E7).
     assert s["records"]["packs"] == 200, s["records"]
     # The read routes the dashboard needs: the list read, a receipt issued and its bytes read.

@@ -5,11 +5,37 @@ to one rule. A table with no writer here fails
 from __future__ import annotations
 
 import itertools
+import uuid
+from datetime import UTC, datetime, timedelta
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from django.utils import timezone
+from mythos_core import outcome as oc
+
+from assurance import observed_outcomes
+from accounts.models import CustomUser
 from assurance.models import Evidence, Finding
+from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, run_inputs, runs
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
+from assurance.records import (
+    copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, paired_inputs, people, run_inputs, runs,
+    sheets, suppliers,
+)
+from assurance.records.models import (
+    AssuranceRecord,
+    CollectedRecord,
+    CopyTable,
+    DeviceReport,
+    DeviceSheet,
+    FailureCard,
+    FindingBeginning,
+    FixedList,
+    ListAnswer,
+    MeasuredRun,
+    PairedRun,
+    PeopleCount,
+    SupplierSheet,
+)
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -18,6 +44,45 @@ TEMPLATE = fl.Template(
     items=tuple({"id": f"item-{n:03d}", "text": f"Item {n} of the list. " + "x" * 400} for n in range(fl.MAX_ITEMS)),
 )
 _numbers = itertools.count(1)
+
+#: A collector's key, the name it is filed under, and what some copies run.
+COLLECTOR = Ed25519PrivateKey.generate()
+SIGNER = collected.SIGNERS[0]
+NEW, OLD = "sha256:" + "a1" * 32, "sha256:" + "b2" * 32
+
+
+def keys(**filed) -> observed_outcomes.Keyring:
+    """A keyring with the collector's key, and each of ``filed`` under its name."""
+    named = {SIGNER: COLLECTOR, **filed}
+    raw = {name: oc.raw_public_key(key) for name, key in named.items()}
+    return observed_outcomes.Keyring({oc.key_id_for(public): oc.TrustedKey(public, name) for name, public in raw.items()})
+
+
+def at(minutes: float = 0) -> str:
+    """An instant so many minutes from now, spelled as a document spells it."""
+    return (datetime.now(UTC) + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def sighting(deployment, copy="copy-1", artifact=NEW, seen_at=None, **over) -> dict:
+    return {
+        "schema": copies.SCHEMA, "deployment": str(deployment.uuid), "software": "payments-api", "copy": copy,
+        "event": copies.GONE if artifact is None else copies.RUNNING, "artifact": artifact, "seen_at": seen_at or at(),
+        **over,
+    }
+
+
+def signed(document, *, key=COLLECTOR, signer=SIGNER, **over) -> dict:
+    """``document`` as a collector signs it."""
+    return oc.sign_outcome({
+        "schema": oc.OUTCOME_SCHEMA, "outcome_id": uuid.uuid4().hex, "deployment": document["deployment"],
+        "workflow": collected.WORKFLOW, "status": oc.HELD, "observed_at": document["seen_at"],
+        "evidence_digest": oc.evidence_digest_of(document),
+        "observer": {"engine": signer, "version": "1.0", "run_id": "sweep-1"}, "reason": "", **over,
+    }, key)
+
+
+def collected_body(document, **over) -> dict:
+    return {"kind": collected.RUNNING_COPY, "document": document, "envelope": signed(document, **over)}
 
 
 def tables() -> set[type]:
@@ -32,9 +97,15 @@ class Rows:
         self.deployment, self.by = deployment, by
         finding = Finding.objects.create(
             deployment=deployment, fingerprint="assurance-records", finding_type="x", title="x", severity="low")
+        self.finding = finding
         self.evidence = [{"kind": "evidence", "ref": str(
             Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
+        self.finding, self.card = finding, None
+        self.owners = [
+            CustomUser.objects.create_user(f"owner-{next(_numbers)}", password=None, role="analyst") for _ in range(2)]
         self.answered = self.fixed_list()
+        self.incident, self.last_count = str(finding.uuid), None
+        self.device = self.device_sheet()
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -57,10 +128,134 @@ class Rows:
         }
         return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
 
+    def people_count(self) -> PeopleCount:
+        """The next count of one incident, with as many sources as one may name."""
+        body = {"finding": self.incident, "count": counted(people.MOST_SOURCES, rows=next(_numbers))}
+        if self.last_count is not None:
+            body |= {"supersedes": self.last_count.content_digest, "reason": "read again"}
+        self.last_count, _before = people.record(self.deployment, body, by=self.by, now=timezone.now())
+        return self.last_count
+
+    def finding_beginning(self) -> FindingBeginning:
+        said = (self.finding.first_seen - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        return outcomes.state_beginning(
+            self.deployment,
+            {"finding": str(self.finding.uuid), "found_first_by": "us", "kind": "stated", "earliest_at": said,
+             "latest_at": said, "evidence": self.evidence}, by=self.by)
+
+    def paired_run(self) -> PairedRun:
+        """A list with as many cases in it as one may hold."""
+        return outcomes.record_pairs(
+            self.deployment, {"inputs": pairs(self.deployment, f"run-{next(_numbers)}", [
+                case(f"case-{n:03d}", "ordinary", (1, 0), (1, 0)) for n in range(paired_inputs.MAX_CASES)])}, by=self.by)
+
+    def supplier_sheet(self) -> SupplierSheet:
+        """A sheet with as many copies, and fields in each, as one may name."""
+        fields = [f"field_{n}" for n in range(suppliers.MAX_FIELDS)]
+        copies = [{"id": f"copy-{n}", "what": "x" * suppliers.MAX_TEXT, "fields": fields} for n in range(suppliers.MAX_COPIES)]
+        return sheets.record(
+            self.deployment, {"key": f"supplier-{next(_numbers)}", "supplier": "Example", "copies": copies}, by=self.by)
+
+    def collected_record(self) -> CollectedRecord:
+        return collected.record(
+            self.deployment, collected_body(sighting(self.deployment, copy=f"copy-{next(_numbers)}")), by=self.by)
+
+    def copy_table(self) -> CopyTable:
+        """A table about as large as a body may be."""
+        copies = [{"copy": f"copy {n}", "reader": "owner", "read": True, "files": [{"file": f"{n}.txt"}]} for n in range(20)]
+        return copy_tables.record(self.deployment, copies_table(copies, [
+            (f"field {n}", True, [("shown", copy_cells.AS_RULED)] * 20) for n in range(20)
+        ], build=f"build {next(_numbers)}"), by=self.by)
+
+    def failure_card(self) -> FailureCard:
+        """The next revision of one failure's card, its texts as long as they may be."""
+        body = {
+            "subject": {"kind": "finding", "ref": str(self.finding.uuid)},
+            "supersedes": None if self.card is None else str(self.card.uuid),
+            "engineering_owner": f"user:{self.owners[0].pk}", "customer_owner": f"user:{self.owners[1].pk}",
+            "trigger": f"{next(_numbers)} ".ljust(failure_cards.MAX_TEXT, "x"),
+            "effect": "x" * failure_cards.MAX_TEXT, "noticed_by": "x" * failure_cards.MAX_TEXT, "tested_by": self.evidence,
+        }
+        self.card = failure_cards.record(self.deployment, body, by=self.by)
+        return self.card
+
+    def device_sheet(self) -> DeviceSheet:
+        """A sheet with as many settings as one may have."""
+        settings = [{"id": f"setting-{n}", "what": "x" * 300, "should_be": "4"} for n in range(devices.MAX_SETTINGS)]
+        return equipment.record(self.deployment, {
+            "key": f"device-{next(_numbers)}", "name": "Cooler", "settings": settings, "owner": "The store",
+            "review_by": "2999-01-01"}, by=self.by)
+
+    def device_report(self) -> DeviceReport:
+        # Its sheet is read first, as the route reads it.
+        return equipment.report(self.deployment, equipment.head(self.deployment, self.device.key), {
+            "kind": "reading", "at": "2026-12-01T10:00:00Z", "said": {
+                "values": {f"setting-{n}": "4" for n in range(devices.MAX_SETTINGS)}, "read_by": "Night shift",
+                "how": "read off the panel"}}, by=self.by)
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
+        return {
+            FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
+            FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
+            CollectedRecord: self.collected_record, PeopleCount: self.people_count, CopyTable: self.copy_table,
+            FailureCard: self.failure_card, DeviceSheet: self.device_sheet, DeviceReport: self.device_report,
+        }[table]
+
+
+def case(name: str, kind: str, before, after, *, used: bool = False) -> dict:
+    """One case of a paired run: each side ``(runs, alarms)``, or None for one not read."""
+    sides = [None if side is None else {"runs": side[0], "alarms": side[1]} for side in (before, after)]
+    return {"id": name, "kind": kind, "used_for_the_change": used, "before": sides[0], "after": sides[1]}
+
+
+def pairs(deployment, run: str, cases: list[dict], **changes) -> dict:
+    """The inputs of a paired run of ``deployment``."""
+    return {
+        "schema": paired_inputs.SCHEMA, "deployment": str(deployment.uuid), "run": run,
+        "case_set": {"name": "ordinary-requests", "version": "1"}, "setting": "deployment",
+        "before": {"name": "build 1", "digest": "sha256:" + "a" * 64},
+        "after": {"name": "build 2", "digest": "sha256:" + "b" * 64},
+        "change": "A quoted name no longer raises an alarm", "other_differences": [], "cases": cases, **changes,
+    }
+
+
+def counted(sources: int = 1, rows: int = 3) -> dict:
+    """A count of a person in each of the ``rows`` of each of ``sources``, no two the same."""
+    return {
+        "schema": people.SCHEMA, "counted_at": "2026-11-02T09:00:00+00:00", "missing": [],
+        "sources": [
+            {"name": f"source {at}", "sha256": f"{at:064x}", "told_apart_by": ["id"], "rows": rows,
+             "rows_that_name_nobody": 0, "people": rows} for at in range(sources)
+        ],
+        "doubles": {"within_a_source": 0, "between_sources": 0, "most_rows_of_one_person": 1},
+        "people": {"at_least": rows * sources, "at_most": rows * sources},
+    }
+
+
+def copies_table(copies, fields, *, build="helpdesk 4.2", collected_on="2026-01-05", unnamed=()) -> dict:
+    """A table of copies as the tool writes one: ``copies`` as they stand in it, and ``fields``
+    as (name, planted, [(rule, reading) for each copy])."""
+    said = {
+        copy_cells.MORE: {"how": "as it is", "file": "export.csv", "line": 2},
+        copy_cells.NOT_READ: {"why": "app.log: it is not in the folder"},
+    }
+    rows = []
+    for name, planted, cells in fields:
+        made = [
+            {"copy": copy["copy"], "reader": copy["reader"], "rule": rule, "reads": reads, **said.get(reads, {})}
+            for copy, (rule, reads) in zip(copies, cells, strict=True)]
+        rows.append({"field": name, "planted": planted, "reads": copy_cells.field_reads(made), "copies": made})
+    table = {
+        "format": copy_cells.FORMAT, "build": build, "collected_on": collected_on, "plan_sha256": "ab" * 32,
+        "fields": rows, "copies": copies, "named_by_no_copy": list(unnamed),
+        "not_looked_for": ["a value that is reworded, or spread over sentences"], "said": ["One sentence of the tool."],
+    }
+    return {**table, "counts": copy_cells.counts(table)}
 
 
 def words(monkeypatch) -> None:
-    """:data:`TEMPLATE` as the checklist's words, for one test."""
+    """:data:`TEMPLATE` as the checklist's words, and the collector's key as one this service
+    trusts, for one test."""
     monkeypatch.setitem(fl.TEMPLATES, fl.CHECKLIST, TEMPLATE)
+    monkeypatch.setattr(observed_outcomes, "load_keyring", keys)
+    monkeypatch.setattr(observed_outcomes, "trusted_keyring", keys)

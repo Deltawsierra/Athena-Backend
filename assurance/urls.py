@@ -23,11 +23,12 @@ from .views import (
 logger = logging.getLogger(__name__)
 
 # Economic Exposure's route modules (docs/economics/spec-v1.md, sections 2, 19 and 24,
-# section 27 for step 6's, section 28 for step 13's, section 29 for step 10's and
-# section 33 for the portfolio's): the customer parameter-set routes, the scenario
-# builder's, the scenario endpoints with the report, the remediation option with its
-# ROI, the data routes (data health, and step 12's normalization, section 12.9) and
-# the portfolio's, none of them a stop. Each is imported GUARDED,
+# section 27 for step 6's, section 28 for step 13's, section 29 for step 10's,
+# section 33 for the portfolio's and section 39 for what abuse costs): the customer
+# parameter-set routes, the scenario builder's, the scenario endpoints with the report,
+# the remediation option with its ROI, the data routes (data health, and step 12's
+# normalization, section 12.9), the portfolio's, the abuse-costs route and the reading
+# desk's (assurance.economics.reading), none of them a stop. Each is imported GUARDED,
 # in a guard of its own. This module is the root URLconf's, and an import that
 # raised here would take the URLconf down, and every
 # route with it: the scan's Stop, every other stop, and the URL check
@@ -71,6 +72,22 @@ except Exception:
     )
     economics_remediation_urlpatterns = []
 try:
+    from .economics.occurrence_api import urlpatterns as economics_occurrence_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's occurrence route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_occurrence_urlpatterns = []
+try:
+    from .economics.frequency_evidence_api import (
+        urlpatterns as economics_frequency_evidence_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's frequency-evidence route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_frequency_evidence_urlpatterns = []
+try:
     from .economics.health_api import urlpatterns as economics_health_urlpatterns
 except Exception:
     logger.exception(
@@ -85,6 +102,27 @@ except Exception:
         "Economic Exposure's portfolio routes could not be loaded; they are not served, and nothing else is"
     )
     economics_portfolio_urlpatterns = []
+try:
+    from .economics.abuse_costs_api import urlpatterns as economics_abuse_costs_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's abuse-costs route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_abuse_costs_urlpatterns = []
+try:
+    from .economics.stated_api import urlpatterns as economics_stated_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's tolerance and loss routes could not be loaded; they are not served, and nothing else is"
+    )
+    economics_stated_urlpatterns = []
+try:
+    from .economics.reading.api import urlpatterns as economics_reading_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's reading-desk routes could not be loaded; they are not served, and nothing else is"
+    )
+    economics_reading_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -101,6 +139,21 @@ try:
 except Exception:
     logger.exception("The assurance records' routes could not be loaded; they are not served, and nothing else is")
     record_urlpatterns = []
+# The advisories' routes (assurance.advisories): the AI stack, read, and the promised fixes.
+# Not a stop, and GUARDED like the rest, in a guard of its own.
+try:
+    from .advisories.api import urlpatterns as advisory_urlpatterns
+except Exception:
+    logger.exception("The advisories' routes could not be loaded; they are not served, and nothing else is")
+    advisory_urlpatterns = []
+# The rule map (assurance.rule_map): which records could be evidence for a part of a published
+# rule, for administrators, switched off as delivered. Not a stop, and GUARDED like the rest,
+# in a guard of its own.
+try:
+    from .rule_map_api import urlpatterns as rule_map_urlpatterns
+except Exception:
+    logger.exception("The rule map's routes could not be loaded; they are not served, and nothing else is")
+    rule_map_urlpatterns = []
 
 router = DefaultRouter()
 router.register(r"deployments", DeploymentViewSet, basename="deployment")
@@ -140,8 +193,15 @@ urlpatterns = (
     + economics_report_urlpatterns
     + economics_revoke_urlpatterns
     + economics_remediation_urlpatterns
+    + economics_occurrence_urlpatterns
+    + economics_frequency_evidence_urlpatterns
     + economics_health_urlpatterns
     + economics_portfolio_urlpatterns
+    + economics_abuse_costs_urlpatterns
+    + economics_stated_urlpatterns
+    + economics_reading_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
+    + advisory_urlpatterns
+    + rule_map_urlpatterns
 )

@@ -44,7 +44,9 @@ def _state(database) -> tuple:
 
 def test_every_table_of_the_records_is_one_a_reverse_is_refused_for():
     made = {name for names in signals.RECORD_TABLES.values() for name in names}
-    assert made == {table.__name__ for table in given.tables()}
+    # A change of a finding's status is made in the same migration as two of the records, and
+    # is history too, though it is a table of the findings and not one of the records.
+    assert made == {table.__name__ for table in given.tables()} | {"FindingStatusChange"}
     loader = MigrationLoader(None, ignore_no_migrations=True)
     for migration, names in signals.RECORD_TABLES.items():
         created = {
@@ -88,3 +90,18 @@ def test_the_refusal_reads_the_plan_for_a_backwards_step_of_these_migrations_alo
         receiver(apps.get_app_config("auth"), plan=[(step, True)], using="default")
     receiver(assurance, plan=[(another, True)], using="default")
     receiver(assurance, plan=[], using="default")
+
+
+@pytest.mark.parametrize("group", ["LOSS_TABLES", "ORDER_TABLES", "READING_TABLES"])
+def test_the_other_groups_name_every_table_their_migrations_make_and_refuse_alike(group, monkeypatch):
+    loader = MigrationLoader(None, ignore_no_migrations=True)
+    recorded = type("Recorded", (), {"objects": property(lambda self: self), "using": lambda self, _: self, "count": lambda self: 1})()
+    assurance = apps.get_app_config("assurance")
+    for migration, names in getattr(signals, group).items():
+        step = loader.get_migration("assurance", migration)
+        made = {operation.name for operation in step.operations if type(operation).__name__ == "CreateModel"}
+        assert made == set(names), migration
+        with monkeypatch.context() as patched:
+            patched.setattr(apps, "get_model", lambda *_: recorded)
+            with pytest.raises(IrreversibleError, match="recorded row"):
+                signals.refuse_a_reverse_that_drops_an_assurance_record(assurance, plan=[(step, True)], using="default")

@@ -14,6 +14,53 @@ unserved and nothing else.
   newest first, each with its document and what it rests on. ``?family=`` narrows it.
 - ``POST deployments/<uuid>/measured-runs/``: record a run, signed or reported (201).
 
+- ``GET  deployments/<uuid>/people-counts/``: how many people the deployment's incidents
+  affect, every version, the newest first. ``?finding=`` narrows it to one incident.
+- ``POST deployments/<uuid>/people-counts/``: record the next count of an incident (201).
+
+- ``GET  deployments/<uuid>/outcome-measures/``: time to find, time to answer and wrong
+  alarms, for the findings first recorded in one window: ``?from=`` and ``?to=``, two days,
+  the first in it and the last not; the last 90 days where neither is named.
+- ``GET  deployments/<uuid>/finding-beginnings/``: what people stated of when a finding's
+  weakness began and who found it first, the newest first.
+- ``POST deployments/<uuid>/finding-beginnings/``: state one (201).
+- ``GET  deployments/<uuid>/paired-runs/``: lists of cases run on two versions, the newest
+  first, each with what it shows.
+- ``POST deployments/<uuid>/paired-runs/``: record one (201).
+
+- ``GET  deployments/<uuid>/supplier-sheets/``: what each supplier holds of the customer's
+  data, every version, the newest first. ``?key=`` narrows it to one supplier.
+- ``POST deployments/<uuid>/supplier-sheets/``: record the next version of a sheet (201).
+- ``GET  deployments/<uuid>/supplier-sheets/<sheet uuid>/text/``: one version as a page of
+  plain text.
+- ``GET  deployments/<uuid>/supplier-fields/``: which supplier holds which field, over the
+  sheets in force.
+
+- ``GET  deployments/<uuid>/collected-records/``: what collectors saw, the last recorded
+  first, each with whether its signature verifies now. ``?belongs_to=`` and ``?subject=``
+  narrow it.
+- ``POST deployments/<uuid>/collected-records/``: record one signed sighting (201).
+- ``GET  deployments/<uuid>/remediation-receipts/<list uuid>/``: which copies of a
+  ``running_copies`` list an update reached.
+
+- ``GET  deployments/<uuid>/copy-tables/``: the tables of copies, the last recorded first, each
+  with its counts, and coverage by copy as the newest one makes it.
+- ``POST deployments/<uuid>/copy-tables/``: record one, as the tool wrote it (201).
+- ``GET  deployments/<uuid>/copy-tables/<table uuid>/``: one table, whole.
+
+- ``GET  deployments/<uuid>/failure-cards/``: the cards of the deployment's failures, every
+  revision, the newest first, and the count of open failures with and without one.
+  ``?subject=`` narrows it to one failure's.
+- ``POST deployments/<uuid>/failure-cards/``: record the next revision of a card (201).
+
+- ``GET  deployments/<uuid>/devices/``: each device with its four answers, by key, from the
+  version of its sheet in force. ``?key=`` narrows it to one.
+- ``POST deployments/<uuid>/devices/``: record the next version of a device's sheet (201).
+- ``GET  deployments/<uuid>/devices/<key>/reports/``: what was handed in of one device, the
+  latest read first.
+- ``POST deployments/<uuid>/devices/<key>/reports/``: hand in a reading, or a test of its
+  alarm (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -24,10 +71,12 @@ on a stop's path (``safety.stops.NOT_STOPS``).
 from __future__ import annotations
 
 import re
+from datetime import UTC, date, datetime, time
 
-from django.http import QueryDict
+from django.http import Http404, HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
+from django.utils import timezone
 from mythos_core import strict
 from rest_framework import permissions, status
 from rest_framework.exceptions import PermissionDenied, UnsupportedMediaType, ValidationError
@@ -39,8 +88,8 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import gate, lists, runs
-from .models import FixedList
+from . import collected, copy_tables, equipment, failure_cards, gate, lists, outcomes, people, receipts, runs, sheets
+from .models import CopyTable, FixedList, SupplierSheet
 from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
@@ -49,6 +98,8 @@ PAGE_SIZE = 20
 MAX_OFFSET = 100_000
 
 _DIGITS = re.compile(r"[0-9]{1,6}")
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class RawBodyParser(BaseParser):
@@ -175,6 +226,191 @@ class MeasuredRunsView(RecordsView):
             {"recorded": True, "measured_run": runs.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
 
 
+class PeopleCountsView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        finding = request.query_params.get("finding")
+        if finding is not None and _UUID.fullmatch(finding) is None:
+            raise ValidationError({"finding": "must be a finding's uuid."})
+        return Response(people.page(deployment, finding=finding, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row, before = people.record(deployment, self.body(), by=by, now=timezone.now())
+        return Response(
+            {"recorded": True, "people_count": people.served(row, before, deployment, in_force=row.version)},
+            status=status.HTTP_201_CREATED,
+        )
+
+
+def _day(request, name: str) -> datetime | None:
+    """The start of the day ``name`` asks for, in UTC, or None where it is not asked for."""
+    asked = request.query_params.get(name)
+    if asked is None:
+        return None
+    try:
+        day = date.fromisoformat(asked) if _DAY.fullmatch(asked) else None
+    except ValueError:
+        day = None
+    if day is None:
+        raise ValidationError({name: "must be a day, YYYY-MM-DD."})
+    return datetime.combine(day, time.min, tzinfo=UTC)
+
+
+class OutcomeMeasuresView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(outcomes.reading(deployment, opened=_day(request, "from"), closed=_day(request, "to")))
+
+
+class FindingBeginningsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(outcomes.beginnings_page(self.deployment(uuid), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = outcomes.state_beginning(deployment, self.body(), by=by)
+        return Response({"recorded": True, "beginning": outcomes.served_beginning(row)}, status=status.HTTP_201_CREATED)
+
+
+class PairedRunsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(outcomes.pairs_page(self.deployment(uuid), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = outcomes.record_pairs(deployment, self.body(), by=by)
+        return Response({"recorded": True, "paired_run": outcomes.served_pairs(row)}, status=status.HTTP_201_CREATED)
+
+
+class SupplierSheetsView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        key = request.query_params.get("key")
+        if key is not None and fl.NAME.fullmatch(key) is None:
+            raise ValidationError({"key": "must be 1 to 64 of a-z, 0-9, dot, dash and underscore."})
+        return Response(sheets.page(deployment, key=key, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = sheets.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "supplier_sheet": sheets.served(row, deployment, {row.pk})}, status=status.HTTP_201_CREATED)
+
+
+class SupplierSheetTextView(RecordsView):
+    def get(self, request, uuid, sheet):
+        deployment = self.deployment(uuid)
+        row = get_object_or_404(SupplierSheet.objects.filter(deployment_id=deployment.pk), uuid=sheet)
+        answer = HttpResponse(sheets.text(row, deployment), content_type="text/plain; charset=utf-8")
+        answer["X-Content-Type-Options"] = "nosniff"
+        return answer
+
+
+class SupplierFieldsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(sheets.fields(self.deployment(uuid)))
+
+
+class CollectedRecordsView(RecordsView):
+    def _named(self, name: str) -> str | None:
+        value = self.request.query_params.get(name)
+        if value is not None and fl.NAME.fullmatch(value) is None:
+            raise ValidationError({name: "must be 1 to 64 of a-z, 0-9, dot, dash and underscore."})
+        return value
+
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(collected.page(
+            deployment, belongs_to=self._named("belongs_to"), subject=self._named("subject"), offset=self.offset(),
+            page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = collected.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "collected_record": collected.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
+
+
+class RemediationReceiptView(RecordsView):
+    def get(self, request, uuid, fixed_list):
+        deployment = self.deployment(uuid)
+        lists_of_copies = FixedList.objects.filter(deployment_id=deployment.pk, purpose=fl.RUNNING_COPIES)
+        return Response(receipts.receipt(deployment, get_object_or_404(lists_of_copies, uuid=fixed_list)))
+
+
+class CopyTablesView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response({
+            **copy_tables.page(deployment, offset=self.offset(), page_size=PAGE_SIZE),
+            "coverage": copy_tables.coverage(deployment),
+        })
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = copy_tables.record(deployment, self.body(), by=by)
+        return Response({"recorded": True, "copy_table": copy_tables.head(row)}, status=status.HTTP_201_CREATED)
+
+
+class CopyTableView(RecordsView):
+    def get(self, request, uuid, table):
+        rows = CopyTable.objects.filter(deployment_id=self.deployment(uuid).pk).select_related("deployment")
+        return Response(copy_tables.served(get_object_or_404(rows, uuid=table)))
+
+
+class FailureCardsView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        subject = request.query_params.get("subject")
+        if subject is not None and _UUID.fullmatch(subject) is None:
+            raise ValidationError({"subject": "must be the uuid of a finding or of a chain outcome."})
+        return Response(failure_cards.page(deployment, subject=subject, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = failure_cards.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "failure_card": failure_cards.serve(deployment, [row])[0]},
+            status=status.HTTP_201_CREATED)
+
+
+class DevicesView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        key = request.query_params.get("key")
+        if key is not None and fl.NAME.fullmatch(key) is None:
+            raise ValidationError({"key": "must be 1 to 64 of a-z, 0-9, dot, dash and underscore."})
+        return Response(equipment.page(deployment, key=key, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = equipment.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "device": equipment.served(row, deployment)}, status=status.HTTP_201_CREATED)
+
+
+class DeviceReportsView(RecordsView):
+    def _device(self, deployment, key):
+        sheet = equipment.head(deployment, key)
+        if sheet is None:
+            raise Http404
+        return sheet
+
+    def get(self, request, uuid, key):
+        deployment = self.deployment(uuid)
+        return Response(equipment.reports_page(
+            deployment, self._device(deployment, key), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid, key):
+        deployment, by = self.deployment(uuid), self.writer()
+        sheet = self._device(deployment, key)
+        row = equipment.report(deployment, sheet, self.body(), by=by)
+        return Response(
+            {"recorded": True, "report": str(row.uuid), "device": equipment.served(sheet, deployment)},
+            status=status.HTTP_201_CREATED)
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -183,4 +419,29 @@ urlpatterns = [
         name="deployment-fixed-list-answers",
     ),
     path("deployments/<uuid:uuid>/measured-runs/", MeasuredRunsView.as_view(), name="deployment-measured-runs"),
+    path("deployments/<uuid:uuid>/people-counts/", PeopleCountsView.as_view(), name="deployment-people-counts"),
+    path("deployments/<uuid:uuid>/outcome-measures/", OutcomeMeasuresView.as_view(), name="deployment-outcome-measures"),
+    path(
+        "deployments/<uuid:uuid>/finding-beginnings/", FindingBeginningsView.as_view(), name="deployment-finding-beginnings"
+    ),
+    path("deployments/<uuid:uuid>/paired-runs/", PairedRunsView.as_view(), name="deployment-paired-runs"),
+    path("deployments/<uuid:uuid>/supplier-sheets/", SupplierSheetsView.as_view(), name="deployment-supplier-sheets"),
+    path(
+        "deployments/<uuid:uuid>/supplier-sheets/<uuid:sheet>/text/",
+        SupplierSheetTextView.as_view(),
+        name="deployment-supplier-sheet-text",
+    ),
+    path("deployments/<uuid:uuid>/supplier-fields/", SupplierFieldsView.as_view(), name="deployment-supplier-fields"),
+    path(
+        "deployments/<uuid:uuid>/collected-records/", CollectedRecordsView.as_view(), name="deployment-collected-records"),
+    path(
+        "deployments/<uuid:uuid>/remediation-receipts/<uuid:fixed_list>/",
+        RemediationReceiptView.as_view(),
+        name="deployment-remediation-receipt",
+    ),
+    path("deployments/<uuid:uuid>/copy-tables/", CopyTablesView.as_view(), name="deployment-copy-tables"),
+    path("deployments/<uuid:uuid>/copy-tables/<uuid:table>/", CopyTableView.as_view(), name="deployment-copy-table"),
+    path("deployments/<uuid:uuid>/failure-cards/", FailureCardsView.as_view(), name="deployment-failure-cards"),
+    path("deployments/<uuid:uuid>/devices/", DevicesView.as_view(), name="deployment-devices"),
+    path("deployments/<uuid:uuid>/devices/<str:key>/reports/", DeviceReportsView.as_view(), name="deployment-device-reports"),
 ]

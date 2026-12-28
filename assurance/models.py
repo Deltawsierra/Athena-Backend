@@ -21,7 +21,7 @@ from __future__ import annotations
 import uuid
 
 from django.conf import settings
-from django.db import models, router
+from django.db import models, router, transaction
 from django.db.models import Q
 from django.utils import timezone
 from mythos_core import evidence as core_evidence
@@ -29,7 +29,10 @@ from mythos_core import status as core_status
 
 from . import composition
 from .append_only import HistoryForeignKey, HistoryQuerySet, insert_only
+from .advisories import models as advisory_models  # noqa: F401 -- the advisory tables are this app's
+from .customer_data import models as customer_data_models  # noqa: F401 -- a removal order's tables are this app's
 from .economics import models as economics_models  # noqa: F401 -- Economic Exposure's models are this app's
+from .economics.reading import models as reading_models  # noqa: F401 -- the reading desk's tables are this app's
 from .records import models as record_models  # noqa: F401 -- the assurance records' tables are this app's
 
 # ---------------------------------------------------------------------------
@@ -896,7 +899,17 @@ class Finding(models.Model):
 
         enforce_contract(self, kwargs.get("update_fields"))
         enforce(self, kwargs.get("update_fields"))
-        super().save(*args, **kwargs)
+        # Who moved the status, from what and when, in the same transaction as the move
+        # (assurance.finding_history). A save that leaves the status alone is as it was.
+        from . import finding_history
+
+        moved_from = finding_history.moving(self, kwargs.get("update_fields"))
+        if moved_from is None:
+            super().save(*args, **kwargs)
+            return
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+            finding_history.note(self, moved_from)
 
     @property
     def evidence_class(self) -> str:
@@ -1035,6 +1048,51 @@ class RemediationEvent(models.Model):
 
     def __str__(self) -> str:
         return f"{self.from_state or '∅'} → {self.to_state} on finding {self.finding_id}"
+
+
+class FindingStatusChangeRewriteRefused(ValueError):
+    """A recorded change of a finding's status was asked to change or go away."""
+
+
+class FindingStatusChangeQuerySet(HistoryQuerySet):
+    refused = FindingStatusChangeRewriteRefused
+    rewritten = "A recorded change of a finding's status is history and is never rewritten."
+    deleted = "A recorded change of a finding's status is history and is never deleted."
+
+
+class FindingStatusChange(models.Model):
+    """One move of :attr:`Finding.status`: from what, to what, when, and who or which machine
+    rule made it (:mod:`assurance.finding_history`, its only writer).
+
+    ``changed_by_ref`` is ``user:<id>``, text and never a key to the account, so it outlives
+    the account and removing one runs nothing here. Both it and ``rule`` are "" where the
+    save did not say whose it was. Append-only: it goes only with its finding."""
+
+    id = models.BigAutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, unique=True)
+    finding = HistoryForeignKey(Finding, on_delete=models.CASCADE, related_name="status_changes")
+    #: "" for a finding that was made in ``to_status``.
+    from_status = models.CharField(max_length=24, choices=Finding.Status.choices, blank=True)
+    to_status = models.CharField(max_length=24, choices=Finding.Status.choices)
+    changed_by_ref = models.CharField(max_length=40, blank=True, default="")
+    rule = models.CharField(max_length=64, blank=True, default="")
+    changed_at = models.DateTimeField(default=timezone.now)
+
+    objects = FindingStatusChangeQuerySet.as_manager()
+
+    class Meta:
+        ordering = ["finding_id", "id"]
+        indexes = [models.Index(fields=["finding", "changed_at"], name="finding_status_change_at")]
+
+    def save(self, *args, **kwargs):
+        refusal = FindingStatusChangeRewriteRefused(FindingStatusChangeQuerySet.rewritten)
+        super().save(*args, **insert_only(self, kwargs, refusal))
+
+    def delete(self, *args, **kwargs):
+        raise FindingStatusChangeRewriteRefused(FindingStatusChangeQuerySet.deleted)
+
+    def __str__(self) -> str:
+        return f"{self.from_status or 'made'} to {self.to_status} on finding {self.finding_id}"
 
 
 # ---------------------------------------------------------------------------

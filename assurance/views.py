@@ -58,7 +58,7 @@ from .business_impact import build_business_impact
 from .capability import assess_capabilities
 from .compliance import build_compliance_map
 from .data_lifecycle import assess_data_lifecycle
-from .coverage import coverage_manifest
+from .coverage import copies_section, coverage_manifest
 from .decision import (
     CLAIM_CAPS,
     TransactionLostInHook,
@@ -106,6 +106,7 @@ from .models import (
     WorkflowChainOutcome,
 )
 from .chain_registry import ChainBirthRefused, register_birth, registry_posture
+from .finding_history import changed_by
 from ai_engine.services.cyberengine_client import CyberEngineClient, EngineError
 from idempotency.layer import idempotent
 
@@ -149,6 +150,7 @@ from .serializers import (
     DeclaredComponentSerializer,
     DeploymentSerializer,
     FindingSerializer,
+    FindingStatusChangeSerializer,
     ProviderAssertionSerializer,
     ProviderSerializer,
     RemediationEventSerializer,
@@ -3336,8 +3338,27 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         deployment with no declared baseline -- there is nothing to be short of, and
         calling that complete would turn a missing declaration into a clean bill.
 
+        ``copies`` stands beside them and enters no verdict: which copies of a planted
+        value were read, and which hold more than a rule gives.
+
         A read, like the other assurance reads; it computes and persists nothing."""
-        return Response(coverage_manifest(self.get_object()))
+        deployment = self.get_object()
+        return Response({**coverage_manifest(deployment), "copies": copies_section(deployment)})
+
+    @action(detail=True, methods=["get"], url_path="watched")
+    def watched(self, request, uuid=None):
+        """Until when each kind of record about this deployment arrived
+        (:mod:`assurance.watched`): gate decisions, carried-out actions, sign-ins, rights
+        given, scans, assistant tests and retests, and for an admin or an analyst whether the
+        engines still ask for their commands.
+
+        It judges nothing: a kind that has gone quiet is shown with its last instant, and
+        whether it should have arrived since is not known here. A read; it writes nothing."""
+        from .watched import watched as until_when
+
+        return Response(until_when(
+            self.get_object(), engines=IsAdminOrAnalyst().has_permission(request, self)
+        ))
 
     @action(detail=True, methods=["get"], url_path="revalidation-plan")
     def revalidation_plan(self, request, uuid=None):
@@ -3765,7 +3786,7 @@ class FindingViewSet(
         # refused by the save itself (assurance.retest_closure); the row is left as
         # it was and the caller is told which fixture class or pattern is missing.
         try:
-            with transaction.atomic():
+            with transaction.atomic(), changed_by(self.request.user):
                 finding = serializer.save()
                 _refresh_stored_decision(finding.deployment)
         except ClosureRefused as exc:
@@ -3862,6 +3883,18 @@ class FindingViewSet(
         if page is not None:
             return self.get_paginated_response(RetestCheckSerializer(page, many=True).data)
         return Response(RetestCheckSerializer(checks, many=True).data)
+
+    @action(detail=True, methods=["get"], url_path="status-changes")
+    def status_changes(self, request, uuid=None):
+        """Every recorded change of this finding's status (:mod:`assurance.finding_history`),
+        newest first, paginated as the API's lists are: from what, to what, when, and who or
+        which machine rule made it, each empty where the change did not say. A read, open to
+        whoever can see the finding. A change made before these were kept is not here."""
+        changes = self.get_object().status_changes.order_by("-id")
+        page = self.paginate_queryset(changes)
+        if page is not None:
+            return self.get_paginated_response(FindingStatusChangeSerializer(page, many=True).data)
+        return Response(FindingStatusChangeSerializer(changes, many=True).data)
 
     @action(
         detail=True,

@@ -35,8 +35,10 @@ from .composition import (
     ROUTE_CURRENT,
     ROUTE_MOVED,
     ROUTE_UNRECORDED,
+    VIOLATED,
     ChainOutcome,
     Composition,
+    _surviving,
     compose,
     explain,
 )
@@ -58,8 +60,26 @@ def read_chain_outcomes(deployment, keyring=observed_outcomes.READ_KEYRING) -> l
     # computed under must have been computed under exactly that one.
     if keyring is observed_outcomes.READ_KEYRING:
         keyring = observed_outcomes.trusted_keyring()
-    deployment_uuid = str(deployment.uuid)
+    return _outcomes_of(deployment, list(deployment.chain_outcomes.all()), keyring)
+
+
+def violations_in_force(deployment) -> list:
+    """The recorded outcomes of ``deployment`` that read violated and that no later verdict
+    has displaced, as their rows: the ones the rule composes its answer over
+    (:func:`assurance.composition.compose`), and never a second reading of which stand."""
     rows = list(deployment.chain_outcomes.all())
+    outcomes = _outcomes_of(deployment, rows, observed_outcomes.trusted_keyring())
+    _standing, _superseded, surviving = _surviving(outcomes)
+    # By identity: two rows may say the same thing word for word.
+    kept = {id(outcome) for survivors in surviving.values() for outcome in survivors}
+    return [
+        row for row, outcome in zip(rows, outcomes, strict=True) if outcome.status == VIOLATED and id(outcome) in kept
+    ]
+
+
+def _outcomes_of(deployment, rows, keyring) -> list[ChainOutcome]:
+    """``rows``, recorded outcomes of ``deployment``, as the rule reads them, in their order."""
+    deployment_uuid = str(deployment.uuid)
     # The route serving now, read once, and only when there is an outcome to compare
     # with it: a deployment with no chains reads no assets here.
     serving = serving_route_now(deployment) if rows else ""

@@ -3,6 +3,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from .decision import recompute_decision
+from .finding_history import changed_by
 from .revision import in_force_of, logged_head
 from .models import (
     Asset,
@@ -212,7 +213,8 @@ class FindingAdmin(_RefreshesTheStoredDecision, admin.ModelAdmin):
             obj.risk_accepted_severity = ""
         elif changed & {"status", "risk_accepted_until"}:
             obj.risk_accepted_severity = obj.severity or ""
-        super().save_model(request, obj, form, change)
+        with changed_by(request.user):
+            super().save_model(request, obj, form, change)
 
 
 @admin.register(RemediationEvent)

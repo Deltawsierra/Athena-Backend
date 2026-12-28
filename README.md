@@ -32,8 +32,11 @@ pip install -r requirements-dev.txt      # enough to run and test the backend
 cp .env.example .env                     # then fill in DJANGO_SECRET_KEY
 export $(grep -v '^#' .env | xargs)
 python manage.py migrate
-python manage.py runserver
+python manage.py runserver               # for development only
 ```
+
+`runserver` is for development only. To serve it to anybody else, start it with
+`./serve.sh` ("Serving it", under "Before deploying").
 
 In a second terminal:
 
@@ -110,7 +113,52 @@ instead (`signer_unavailable`). It is read by that literal name, and needs the s
 of settings line as the economics signer key.
 
 `DEFENDER_MONITOR_ONLY` defaults to on: block and throttle decisions are logged
-but not enforced. Turning enforcement on is a deliberate go-live step.
+but not enforced. Turning it off is not enough to block: that takes a record two people
+signed, below.
+
+### Who turns blocking on
+
+The gateway is delivered watching. It blocks only while a record is in force that names what
+it may refuse and that two people have each signed, with a key of their own.
+
+1. Both people make a key on their own machine (`python -m mythos_core.approval_statement
+   keygen --out dana`) and are enrolled, by the public half alone, in the file of approvers
+   (`achilles.approvers/1`, one customer to a gateway), each with the obligation
+   `gateway-enforcement`. `ATHENA_GATEWAY_APPROVERS` names that file, and
+   `ATHENA_GATEWAY_TENANT` the customer where it holds more than one. A key that also stops
+   the engine is refused there.
+2. The gateway watches. What the engine's rules matched is counted by type and by route.
+3. An admin draws up a record: `POST /api/audit/gateway/records/` with `blocks`, a list of
+   `sql_injection`, `xss`, `command_injection`, `path_traversal` and `request_rate`, and
+   `days`, 90 at most. It is refused until those rules were watched on 14 different days, and
+   it turns nothing on. The answer has a draft for each approver, with what was seen.
+4. Each signs their own draft (`... sign --key dana.key --decision approve --draft draft.json`)
+   and the `envelope` it prints is posted to `records/<uuid>/signatures/`.
+5. With the second signature the gateway refuses what is listed, where the setting lets it,
+   until the day the record ends. No other type, no learned score, no held address and no
+   request without an address is refused, and an engine that does not answer by the list
+   blocks nothing.
+
+`GET /api/audit/gateway/` says how it stands: whether it blocks, why, who signed, until when, what
+was seen, and every change recorded with who made it. Anything missing, ended, changed or
+unreadable is watching, and it says which. A pause, a stand-down or a terminate of the engine
+ends the record too: two people sign again.
+
+**One person turns it off, at once.** One press of an admin or an analyst ends blocking:
+`POST /api/audit/gateway/watch/`, which asks for no body, no reason and no second person. It is a
+stop, so neither the gateway nor a throttle holds it, and the failsafe service token may send it.
+The process that takes it watches from its next answer, before anything is read or written; every
+other process follows within about a second. It lasts over a restart, whatever the setting says,
+and no one person undoes it: only two signatures made after it do. When the database does not let
+the press in, the answer is a 503 that says this process watches and the others do not yet; the
+press is kept and written as soon as it can be (`safety/gateway.py`,
+`tests/test_one_person_turns_blocking_off.py`).
+
+**An installation that blocked before records were kept** goes on as it was. It is logged as
+an error at every start and once a day, because no named person approved it, until two people
+sign, a person turns it off, or the day its operator names in
+`ATHENA_GATEWAY_RECORD_REQUIRED_FROM` (YYYY-MM-DD) comes. A new installation needs a record
+from its first day.
 
 The gateway sends the engine the first `DEFENDER_MAX_BODY_BYTES` (64 KiB) of a body.
 At most 80 Ki characters are sent whatever the setting says, and a higher setting is
@@ -139,6 +187,25 @@ refuses 413 before parsing), one on a route or method that declares no bound, an
 whose route's bound cannot be read count toward the alert exactly as before, as does
 every other reason a body could not be fully inspected. Stops are judged before any
 of this and never reach it (`tests/test_a_body_within_its_routes_bound_is_not_hidden.py`).
+
+### Requests the gateway got no decision for
+
+The gateway lets a request go on when the engine gives no decision. Each one is counted
+(`audit/unanswered.py`), by hour, by why there was none, and by the class
+`safety/degraded.py` gives its route, for the last 48 hours. There are seven reasons:
+`no_answer`, `late`, `error_code`, `unreadable`, `says_neither` (an answer without a yes
+or a no, which used to pass for a yes and for a healthy engine), `no_free_call` and
+`not_asked`. `GET /api/audit/gateway/no-answer/` serves the counts to an admin, with what
+asking the engine adds to a request, and with how many of these requests would have waited
+had the gateway been told to hold what it cannot judge: the ones that change something,
+signing in excepted. It holds none of them. Each worker process counts for itself, and a
+restart begins the counts again; the answer says both.
+
+Somebody who is signed in sees it on the answer itself: `X-Athena-Gateway: not-judged;
+reason=late`. A caller who is not signed in is not told. A stop is never put to the engine,
+so it is never counted, held or marked here. Nor is a way to a stop, which waits for no
+answer: the sign-in and the reads that show what to stop
+(`tests/test_a_request_without_a_decision_is_counted_and_said.py`).
 
 ### What a scan's PDF report draws
 
@@ -269,6 +336,23 @@ ever taken if it is free. A stop that finds it busy is served without a hold, an
 hold let go while it is busy is counted by the next caller
 (`tests/test_no_stop_waits_on_its_own_collector_hold.py`).
 
+### An allowance for costly work
+
+A scan, a simulation or a printed report costs far more than a page, and the throttles
+count them alike. The operator can say what such work costs and how much of it may be
+done in a span of time, for everybody together and for each account, in the JSON file
+`ATHENA_LIMITS_FILE` names (`safety/work_limits.py` has the form and the routes it may
+name). The price is taken before the work starts, from every limit that covers it or from
+none, over all processes, and is not given back. The request never sets it.
+
+It watches first: work over its allowance is served, logged and counted, and
+`python manage.py work_limits` shows what was taken and what went over. With
+`ATHENA_LIMITS_ENFORCE=1` such a request is answered 429 with the limit's name, what was
+used and when to ask again, and costly work whose count cannot be read is answered 503:
+an unknown count is never read as zero. No stop is counted, refused or asked about, and
+a file that names a stop's route is refused whole. Work that is running is never ended,
+and what no limit names is not counted.
+
 ### The failsafe service token
 
 A stop client should not need a password sign-in to stop: failed guesses can lock
@@ -326,6 +410,16 @@ left: from that address, a name that never signed in there waits for the flood t
 end, and so does the very name it is guessing at. Both can sign in from another
 address, and a stop sent with the failsafe service token needs no sign-in. During a
 flood the answers tell somebody at that address which names use it.
+
+Somebody who signs in to the console through the operator's own identity provider
+(OpenID Connect) is signed in here by the provider's statement in place of a password:
+`POST /api/accounts/provider-sign-in/` with `{"id_token": ...}`, which the console sends
+once. Off until `ATHENA_OIDC_ISSUER` and `ATHENA_OIDC_CLIENT_ID` hold what the console's
+own do. This backend checks the statement itself with the keys the provider publishes,
+takes each once, and signs in the account an administrator linked to that person
+(`manage.py provider_identity link`), with that account's own role; a person nobody
+linked is answered 403. No stop asks the provider or waits for it, and a refused
+statement counts against the address's limit above (`safety.provider_sign_in`).
 
 A stop draft is never refused and never throttled. Drafted again by the same
 account while its identical draft (same engine, same action, same reason) is
@@ -1131,6 +1225,24 @@ Card yet. Until one does, every result is recorded as informational and grades
 nothing. Until an `achilles-scan` key is in the keyring, every post is refused as
 `unsigned` and recorded.
 
+## Until when each kind of record arrived
+
+`GET /api/assurance/deployments/<uuid>/watched/` (`assurance/watched.py`) lists the kinds
+of record this service takes in about a deployment and says for each whether one ever
+arrived, when the last one did by this service's clock, and which instant that one is about:
+gate decisions, actions a provider was seen to carry out, sign-ins, rights given, scans,
+assistant tests and retests. Only a record that was checked when it came moves a row. An
+outcome a person typed in is counted apart.
+
+It judges nothing. A kind that has gone quiet and a collector that has died look the same,
+and the answer says so. Which kinds have to arrive, and how often, is the customer's to
+write down; until that exists nothing here is called complete or missing.
+
+An admin and an analyst also see whether the engines still ask for their commands, since a
+pause reaches an engine only when it asks. Where no record of the polls is kept, that row
+reads `cannot_be_told`. The read is on no stop's path
+(`tests/test_each_kind_of_record_says_until_when_it_arrived.py`).
+
 ## Claim confidence
 
 Every assurance claim the API serves (`/api/assurance/claims/`, and each
@@ -1199,8 +1311,8 @@ next version, which is answered from nothing, and the version before it keeps it
   `not_checked` or `not_applicable`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`.
   `not_applicable` needs a `reason`, one line of at most 500 characters, and may name no
   record; no other answer takes a reason. A kind is
-  `evidence`, `finding`, `unknown`, `chain_outcome` or `effect_receipt`, and each must be a
-  record of this deployment that stands now; another deployment's is refused as one that
+  `evidence`, `finding`, `unknown`, `chain_outcome`, `effect_receipt` or `copy_table`, and
+  each must be a record of this deployment that stands now; another deployment's is refused as one that
   does not exist. A `not_checked` names the record that says why.
 
 | What is on record | `release` |
@@ -1225,9 +1337,59 @@ Until then the owner's acceptance is refused (409 `follow_through_open`), nothin
 recorded, and the refusal names each line that has no answer. A line answered `no`,
 `not_checked` or `not_applicable` refuses nothing. The incident's `recovery-record` shows
 its lists under `follow_through` with their counts, and where there is none says that no
-follow-through was declared. A `running_copies` list cannot be fixed yet, and nobody types an answer to
-one, nor to `acceptance_criteria`, which the measured runs answer (below). Every role that sees the deployment reads; only an admin writes. A refusal
+follow-through was declared. Nobody types an answer to `acceptance_criteria`, which the measured
+runs answer, nor to `running_copies`, which what collectors saw answers (both below). Every role that sees the deployment reads; only an admin writes. A refusal
 has a `code` and `"recorded": false`.
+
+What each supplier holds of the customer's data is recorded beside them, one sheet to a
+supplier (`assurance/records/suppliers.py`):
+
+- `python tools/export_fields.py customers.csv`, run on the customer's own machine on an
+  export the customer made: prints the names of its fields, its rows and its sha256. It
+  needs only Python, reads CSV, JSON and JSON Lines, and sends nothing. A file with no line
+  of names whose first record is plain words cannot be told from one with names, so the
+  person reads the list before passing it on.
+- `POST /api/assurance/deployments/<uuid>/supplier-sheets/` records the next version of a
+  sheet (201): `key`, `supplier`, `copies` and, after version 1, `supersedes`. A copy has
+  `id`, `what` and `fields`, and where they are known `purpose`, `receiver`, `kept`,
+  `key_holder` (`customer`, `supplier`, `both`, or `none` for a copy that is not
+  encrypted), `export` as the tool prints it, and `trials`: pieces of work run with some
+  fields left out (`without`, `work`, `ran`, `on`).
+- `GET` on the same route: every version, the newest first, 20 to a page (`?offset=`,
+  `?key=`), each with its `reading`. What nobody recorded is in `open` for that copy.
+  `ran_without` is the one trial that left out most and still ran; two trials are never
+  added up, and one whose fields hold those of a trial that did not run is not named.
+- `GET .../supplier-sheets/<sheet uuid>/text/`: one version as a short page of plain text.
+- `GET .../supplier-fields/`: which supplier holds which field, over the sheets in force,
+  by the name as written. `whole` is false where a sheet cannot be read, where there are
+  more than 200, and where there is none.
+
+A sheet is what an administrator recorded. Nothing here reads a supplier's systems or
+checks a sheet against them, and every reading says so. A field name that reads like a
+value (an address, a long number, a date) is refused, and the refusal does not repeat it.
+A trial is the customer's own word: this service does not run the work.
+
+What a device is set to, a cooling controller for one, is kept as four answers that are
+never taken for one another (`assurance/records/devices.py`): what it should be set to, what
+it was read as, who read it and when, and whether an alarm apart from the device would sound.
+
+- `POST /api/assurance/deployments/<uuid>/devices/` records the next version of a device's
+  sheet (201): `key`, `name`, `settings` (`id`, `what`, `should_be`, `unit`), the `owner` of
+  its open questions, the day they are looked at again (`review_by`), and where they apply
+  `place`, `fresh_days` (how old a reading may be) and `supersedes`.
+- `POST .../devices/<key>/reports/` hands in a `reading` (`values`, `read_by`, `how`) or an
+  `alarm_test` (`alarm`, `sounded`, `separate`, `tested_by`, `how`), each with `at`, when it
+  was read or tested. A mistake is put right by another report of the same time.
+- `GET .../devices/`: each device by the sheet in force, 20 to a page (`?offset=`, `?key=`),
+  with its `reading`. A setting reads `as it should be`, `different` or `not known`; an alarm
+  `would_sound` `yes`, `no` or `not known`. `closed` is true only when every setting was read
+  as it should be and a tested alarm stands apart from the device.
+- `GET .../devices/<key>/reports/`: what was handed in, the latest read first. The four
+  answers are read from the latest 200 reports, and `older_reports_not_read` says so.
+
+Nothing here asks a device, a gateway or a maker's service anything. Who read a device, when
+and how is the word of whoever handed it in. The value of a password or a code is refused: a
+setting marked `secret` holds only whether it was as it was set (`as_set`, `not_as_set`).
 
 What a run measured is recorded beside them, as its counts and never as a figure:
 
@@ -1254,6 +1416,95 @@ the workflow `measured-run`. Its key is filed in `ASSURANCE_OUTCOME_KEYRING` und
 engine signs one yet. A run a stop ended is recorded too, and must count the cases it did
 not reach as unknown, so it reads `INCOMPLETE`. A correction is a new row, from whoever
 measured the run, of the same family, setting and criteria; both rows stay.
+
+How many people an incident affects is recorded beside them, one version after another:
+
+- `python tools/count_people.py --source crm=crm.csv:customer_id,email --source mail=mail.csv:email
+  --missing "call recordings=no export yet" > count.json` makes the count where the exports
+  are. It needs Python 3.9 or later and nothing else, sends nothing, and prints counts, the
+  names of the sources and the digest of each file, never an identifier. Two rows are one
+  person where they share an identifier in a column of the same name, straight or through
+  other rows.
+- `POST /api/assurance/deployments/<uuid>/people-counts/` records it (201). The body is
+  `finding`, the incident; `count`, what the script printed; and from the second version
+  `supersedes`, the `content_digest` of the one in force, and `reason`, why the number
+  changed. A count whose sources and doubles do not come to its total is refused, so nobody
+  types a total. So is a name or a reason with an address or a long number in it.
+- `GET` on the same route serves every version, the newest first, 20 to a page (`?offset=`,
+  and `?finding=` for one incident), each with what changed since the one before.
+
+`people` is a range. `at_most` is everybody told apart in the sources read. `at_least` is the
+most that any one column tells apart: where one source has customer numbers, another has only
+addresses and nothing ties them, nobody can say who is in both. A count reads `complete` only
+where no source is missing, every row names somebody and the two are one number; otherwise it
+is `incomplete`, and `says` tells what is not known. `most_rows_of_one_person` is there to look
+at: a shared address or a filler value joins people who are not one. The count is `reported`:
+this service sees the numbers and never the exports.
+
+### Time to find, time to answer, and wrong alarms
+
+`GET /api/assurance/deployments/<uuid>/outcome-measures/` reads three measures from what is
+recorded, for the findings first recorded from the day `?from=` up to, and not on, the day
+`?to=` (the last 90 days where neither is named, 366 at most). Every role that sees the
+deployment reads them. Every figure has its count, and what was not measured reads
+`not known`, never 0.
+
+- **Time to find** ends when this service first recorded the finding. When a weakness began
+  is in no record, so there are three beginnings, each with its own figure: the last full
+  scan of the same target that did not report it (with the time between the two scans beside
+  it, since scanning more often shortens it by itself), a beginning a person stated, and the
+  start of an exercise. Every other finding is counted in `beginning_not_known`. That scan
+  ran every check it could, and it may still have missed the place: it does not say that the
+  weakness began in between.
+- **Time to answer** begins there and has three ends, never averaged into one: `answered`
+  (the first step a person took), `held_back` (a person marked it contained) and
+  `not_seen_on_retest`, which is an absence on a retest that looked and never a fix. At 1, 7
+  and 30 days only findings that are old enough are judged. One not answered by then counts
+  against the figure. One too new is counted in `too_new_to_judge`.
+- **Wrong alarms**: of the findings a named person has decided, how many were called a false
+  positive, with the undecided beside it. `before_and_after` is the newest list of cases run
+  on two versions (below), or null.
+
+A share has an interval from 20 cases on. Every end of it holds at 95 percent, so the two
+together are a 90 percent interval.
+
+Three records feed them, each append-only:
+
+- Every change of a finding's status: from what, to what, when, and who or which machine
+  rule made it. `GET /api/assurance/findings/<uuid>/status-changes/`. One made before these
+  were kept is counted as not recorded, and given to nobody.
+- `POST /api/assurance/deployments/<uuid>/finding-beginnings/` (an admin): `finding`,
+  `found_first_by` (`us`, `customer`, `somebody_else`, `not_known`), and where a beginning is
+  stated `kind` (`stated` or `exercise`), `earliest_at`, `latest_at` and its `evidence`. The
+  latest statement of a finding is the one read.
+- `POST /api/assurance/deployments/<uuid>/paired-runs/` (an admin): one list of cases, each
+  run on the version before a change and the version after it
+  (`assurance/records/paired_inputs.py` names every field). "Fewer wrong alarms" is said only
+  where the cases that changed show it, which takes six of them all one way, and no fewer
+  attacks are caught. A case the people who made the change had used is shown apart.
+
+A live share of wrong alarms moves without any change of ours, since new alarms come from new
+places, so nothing here compares two windows.
+
+Which copies of a planted value were read is recorded beside them. Made-up values are planted
+in a test system, every copy its workflow makes is collected (the answer, the export, the
+support view, the log), and Achilles' copy check writes one table, field by copy, of whether
+each copy holds no more than the rule gives whoever reads it:
+
+- `POST /api/assurance/deployments/<uuid>/copy-tables/` records that table as the tool wrote
+  it (201), at most 64 KiB. One that contradicts itself is refused (400 `table_refused`): a
+  cell its own rule rules out, a field that reads better than its cells, a count they do not
+  make. The table holds no planted value.
+- `GET` on the same route lists the tables, the last recorded first, with their counts, and
+  gives `coverage`. `GET .../copy-tables/<table uuid>/` gives one whole.
+
+`coverage` is read from the table collected last, and `GET .../coverage-manifest/` has it
+under `copies`. It says how many of the copies listed were read and how many of those hold
+more than a rule gives, always both, and names each. It is `complete` only where every copy
+listed was read, every value was judged in each, no file was left over, and no copy that an
+earlier table named is missing now. A table is posted by an admin and signed by nobody, so it
+reads `reported`; it makes no finding, and the release decision does not read it. A reworded
+value, and a copy nobody listed, are not looked for, and the answer says so.
 
 Acceptance criteria are written before the run they judge, by one admin, and agreed to by
 another. The same routes take them:
@@ -1284,6 +1535,66 @@ passed over for one that does: the way on is a new version of the criteria, whic
 A run is judged only by the version it names (`criteria`, its `content_digest`), and only
 when it opened after that version was agreed to and before a later one was. Every other run
 that names it is listed under `not_judged` with why.
+
+After an emergency update, a receipt shows which running copies it reached, as they were
+seen and never as somebody says:
+
+- `POST .../fixed-lists/` with `purpose` `running_copies`, a `key`, `items` (1 to 500 copies,
+  each the `id` a collector knows it by and a `text`) and `terms`, which are exactly:
+  `update`, its name; `software`; `artifact`, the `sha256:` digest a repaired copy runs;
+  `began_at`; `listed_from`, where the list of copies came from; and `max_age_hours`, how long
+  a sighting counts, 1 to 720.
+- `POST /api/assurance/deployments/<uuid>/collected-records/` records one sighting (201):
+  `kind` `running_copy`, its `document` (`mythos.running-copy/v1`: `deployment`, `software`,
+  `copy`, `event` `running` or `gone`, `artifact`, `seen_at`) and the `envelope` that signs it.
+  One that nobody signed is refused. `GET` lists them, 20 to a page (`?belongs_to=` the
+  software, `?subject=` the copy, `?offset=`).
+- `GET /api/assurance/deployments/<uuid>/remediation-receipts/<list uuid>/`: the receipt.
+
+| A copy reads | When its last sighting |
+|---|---|
+| `committed` | shows it running the expected artifact |
+| `failed` | shows it running any other |
+| `gone` | shows it there no longer; it is counted apart |
+| `unknown` | is missing, is from before the update began or older than `max_age_hours`, has a signature that does not verify now, or is at odds with another of the same moment |
+
+`release` is `PASS` only where every listed copy is `committed` or `gone`, at least one still
+runs, and no copy that is on no list runs anything else or is unknown. Copies on no list are
+named under `unlisted`, one seen shortly before the update and never since included; at most
+100 are read, and where there are more, `all_seen_copies_read` is false and the receipt is
+never `PASS`. The receipt gives the number of copies expected and `listed_from`, since the
+list is the word of whoever fixed it, and says `"signed": false`. It is read again on every
+request. A job that finished, a provider that took the order and an operator's word are not
+inputs, and no route takes one.
+
+A sighting's envelope is the platform's signed outcome, `held`, with the workflow
+`running-copy`, whose evidence digest names the document and whose `observed_at` is its
+`seen_at`. Its key is filed in `ASSURANCE_OUTCOME_KEYRING` under `running-copy-collector`, a
+name that signs nothing else. No collector signs one yet: until one does and its key is
+filed, every receipt reads `NOT_RUN`. Nothing here asks a copy what it runs, starts an update
+or shows that the update closes the weakness it is for.
+
+Every failure can have a card: what brings it about, what goes wrong, who mends it and who
+looks after the customer meanwhile (`assurance/records/failure_cards.py`).
+
+- `GET /api/assurance/deployments/<uuid>/failure-cards/`: the cards, every revision, the
+  newest first, 20 to a page (`?offset=`, and `?subject=` for one failure's). Beside them,
+  `open_failures` counts the deployment's open failures, those with a card by kind, and
+  those without one, which it names. A missing card is never read as a kind.
+- `POST` on the same route records a card's next revision (201). The body is `subject`
+  (`{"kind", "ref"}`, a `finding`, or a `chain_outcome` that says violated),
+  `engineering_owner` and `customer_owner` as `user:<id>`, and what is known of
+  `failure_class`, `trigger`, `effect`, `noticed_by` and `tested_by`. After revision 1 it is
+  also `supersedes`, the `uuid` of the revision in force.
+
+`failure_class` is `authority`, `control`, `detection`, `evidence`, `availability`,
+`recovery` or `undetermined`, which is what it is when nobody says. The two owners are two
+people with active accounts: one person as both is refused (400 `owners_are_one_person`), by
+the database too. Someone whose account is removed later stays on the card by name, with
+"no longer an active account". What was not recorded is `null` and listed under
+`not_recorded`, and there is no score. `tested_by` names records of this deployment, and
+each says whether it stands now. A finding is open until somebody settled it, and a chain
+outcome that says violated until a later verdict displaces it.
 
 Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
 waits for it. Each write is checked first and is then one insert, and a row's deployment
@@ -1399,6 +1710,49 @@ reason, and the URLconf-walking test (`tests/test_no_control_holds_back_a_stop.p
 classifies them. Not covered: binding a version already recorded to a second
 deployment (it is 409 here), and changing an obligation's own `legal_review_status`.
 A new version starts `unreviewed`. Tests: `tests/test_legal_obligation_routes.py`.
+
+## Evidence beside the rules: the rule map
+
+For a part of a published rule: which records of ours could be evidence for it, what each
+record leaves out, and what the customer does (`assurance.rule_map`). A part we hold
+nothing for says "Nothing of ours", and a rule we hold nothing at all for says that. It
+never says that anyone meets a rule, and the reader refuses a map whose rows do.
+
+**It is switched off as delivered, and this repository holds no map.** A map is one JSON
+file (`mythos.rule-map/v1`) a person puts on the installation. Two variables switch it on,
+and either one alone shows nothing and says which is missing:
+
+- `ATHENA_RULE_MAP_FILE`: the file's path. A plain file on a local disk, read once.
+- `ATHENA_RULE_MAP_SHA256`: the SHA-256 of its bytes, as `sha256sum` prints it. A file
+  whose bytes are not that digest is not shown.
+
+`python manage.py check_rule_map <file>` reads a file before it is switched on: what it
+would show today, or the field it would be refused for, and the digest to set.
+
+Administrators only:
+
+- `GET /api/assurance/rule-map/`: the map, and each rule's state today.
+- `GET /api/assurance/rule-map/export/?output=pdf|json`: the same as a document. Every PDF
+  page and every JSON row carries the notice and the rule's version. The file's name begins
+  with `DRAFT-`. One export is made at a time in a process; another asked for meanwhile is
+  answered 503 with `Retry-After`.
+
+Until a lawyer is named in the file, with the digest of the content they read, every answer
+says "DRAFT. No lawyer has read this." One changed letter makes it a draft again.
+
+A rule's state is worked out on each read from the file and today's date in UTC. Nothing
+here asks a publisher:
+
+- `out_of_date`: a reading in the file found another version or another text, or a change
+  already adopted has reached its date. An export leaves that rule's rows out and says why.
+- `not_checked`: the next reading is overdue (31 days at most), or a date to look at has
+  passed. If nobody looks, the date alone brings a rule here.
+- `draft`, `read_by_counsel`: neither.
+
+A new reading, or a new map, is a new file and a new digest, and the processes are started
+again with it. Neither route is a stop, reads a table or writes one, and a fault in the
+module leaves both unserved and every stop served. Tests:
+`tests/test_the_rule_map_says_what_it_leaves_out.py`.
 
 ## Retest-gated closure
 
@@ -2325,6 +2679,20 @@ string, so the FRED key reaches no log. The adapters are tested against format-f
 fixtures, not recorded responses, in `tests/fixtures/economics_feeds/`, under a socket
 guard; none of it is a stop.
 
+### The reading desk
+
+What is read from outside for the economics part comes in through one fixed list
+(`assurance/economics/reading/`). A source is read only when a person reviewed its licence
+and allowed it, an admin switched it on, and `ECONOMICS_LIVE_FEEDS_ENABLED` is on; every
+source begins as not reviewed. Three lanes: official figures go where the feeds above
+already go; penalties and losses are kept as proposals, which change no figure and which
+nothing accepts yet; the rest is to read only and reaches no figure. `manage.py
+read_outside_sources` goes through the list once and says for each source what was read,
+unchanged, refused or failed; nothing schedules it. A text from outside is kept as data:
+cut to what the licence allows, without the characters nobody sees, and marked where it
+looks as if it spoke to an AI. `GET /api/assurance/economics/reading/sources/`, `rounds/`
+and `records/` show it; an admin records a licence review or a switch there, with a reason.
+
 ### The primary source, and sources that disagree (step 12)
 
 A normalization (event-date FX, cost index, valuation-date FX; spec, section 12) reads
@@ -2458,6 +2826,34 @@ free economics run slot (`@capacity.capped`): when none is free it answers 503
 Access, tenancy, strict JSON, 64 KiB, the 503 while the currency table cannot be read
 and the one 120 s deadline are step 6's. No route here is a stop, and a fault in this
 module leaves only these three unserved.
+
+### What abuse costs, in four columns
+
+One more route module (`assurance/economics/abuse_costs_api.py`), imported guarded in a guard
+of its own, answers what abuse costs with four figures and not with one
+(`docs/economics/spec-v1.md` section 39):
+
+- `POST /api/assurance/deployments/<uuid>/economics/abuse-costs/`: for one `period`, the
+  figures the caller states and, where the body names a `scenario` version, that version's own
+  run, as `mythos.economics.abuse-costs/v1`:
+  - **money really spent**: what the customer's own records show was billed, paid out or spent.
+    A range, an estimate or a benchmark is refused there (`not_money_spent`);
+  - **load avoided**: requests not served, messages not sent, model units not used, machine
+    hours not run. Counts and hours only: an amount of money, or a price for one blocked
+    request, is refused (`load_is_not_money`);
+  - **loss from the model**: the figures of the named version's run, read only where that
+    version is approved now and the run's stored rows verify, as the exposure report reads
+    them. It is never taken from the request (`modeled_loss_is_not_stated`);
+  - **what the defence costs**: what was paid, what is planned, and the people it held up by
+    mistake, who are counted and not priced.
+
+The columns are never added: the document holds no total, difference or ratio, and says for each
+two columns why they do not add. A line nobody gave a figure for reads "not known", never zero,
+and the document reads `AUDIT_INCOMPLETE` while one does. A stated amount is the customer's own
+word, so it never reads `measured`; the evidence it names is not looked up. Each figure is an
+entry of the parameter set's document, with its parser, its refusals and its rounding. The route
+records nothing and signs nothing, is answered `no-store`, is no stop, and may be asked by an
+analyst or an admin, not by a viewer (403).
 
 ## When a dependency fails
 
@@ -2866,6 +3262,82 @@ or answers: an engine's refusal may quote the launch back. It is never withheld
 from the engine's answer before it is read, so a login can never rewrite the run
 id a Stop names.
 
+## Taking one customer out of this service
+
+Two administrators order it and one command carries it out (`assurance/customer_data/`). A
+customer is what the order names: permissions to test, by id, and systems, by uuid. Nothing
+is guessed from a name.
+
+```bash
+python manage.py customer_holdings --engagement 12          # only reads: kinds and counts
+python manage.py remove_customer ask --engagement 12 --reason customer_asked --as first
+python manage.py remove_customer approve ORDER --as second  # never the one who asked
+python manage.py remove_customer run ORDER --as second      # one of the two; prints the list
+python manage.py remove_customer show ORDER
+```
+
+Each account's password is typed at the terminal. An order lapses after seven days.
+
+- **The list** says of every kind of row how many there were, how many were removed, how many
+  stay without what they held, how many could not be read, and how many are kept and why. It
+  holds counts, ids, digests and fixed sentences, and no name, host or finding. It is complete
+  only when nothing is left open. `assurance/customer_data/catalogue.py` names every table of
+  this service with what a removal does to it, and a new table that is not there fails a test.
+- **What stays, and why.** The permission to test, which shows that a test was allowed. The
+  records of stops, the log of who did what, accounts, and answers kept for a repeated
+  request. A signed claims file. A scan that was asked to stop keeps its row and its Stop,
+  without its target, its results and its report; a paused system keeps its row and its pause,
+  without its name. Tables that name no customer (uploaded logs, flaw lookups) are searched for
+  the customer's names and hosts, and the list says how many rows a person has to look at.
+- **What it does not reach:** the engines' own records (the list names the run ids), the
+  console, tickets and mails that were sent, log files and backups.
+- **Signed papers.** The digest of each exposure and recovery receipt stays in the list, so the
+  customer can still show that the one in their hands is the one that was issued.
+- **Another customer's rows are never touched.** A system recorded under a permission that is
+  not named, or fed by a scan of one, is refused by its number.
+- **No stop waits for it.** It is refused while a scan may still run, while a Stop is still
+  owed, or while a permission is open. It removes a few rows in each transaction and holds
+  nothing between two (`assurance/short_writes.py`). Ended half way, it says how far it came,
+  and the same order goes on.
+
+On SQLite the database is asked to write over what is removed (`secure_delete`), and the list
+says whether it does. What the write-ahead log or a copy of the file still holds is not
+reached. `tests/test_one_customer_is_removed_and_the_list_says_what_stayed.py` holds all of
+this with two customers in every table.
+
+## A customer takes the whole record out, and checks it alone
+
+```bash
+python manage.py take_out_evidence --engagement 12 --out /srv/handover/evidence.zip
+```
+
+One zip, readable by its owner alone and never written over a file that is there:
+
+- `records/`: one file for each kind of record and one line of JSON for each record, times in
+  UTC, links by id. The tables are the ones a removal goes by, so what an order would remove
+  can be taken out first. `records/shared/` holds the rows for everybody that the customer's
+  lead to, such as a provider, and of an account its number and name.
+- `reports/`: the report files. `signed/`: the exposure and recovery receipts, as they were
+  signed. Their digests are the ones a removal's list keeps.
+- `manifest.json`: every file with its size and SHA-256, every kind with its columns, and what
+  was left out and why. A stored credential, a scan's recipient and a target's login are never
+  in it.
+- `check_evidence.py`: the check. It needs Python 3.9 or later, nothing else, and no network.
+
+```bash
+python check_evidence.py evidence.zip --digest THE_NUMBER --keyring KEYRING.json
+```
+
+It finds a file that was changed, lost or added, a count that does not fit, and a link that
+leads out of the evidence, which it counts. The command prints the digest of the manifest:
+give that number to the customer another way than the file, because a whole that was made again
+fits itself. `--keyring` takes public keys that the customer has from the signer, and checks
+the signatures where the `cryptography` package is installed; without either it says that no
+signature was checked. It shows that nothing was changed, not that a finding is right.
+
+The evidence is read while the service works, with nothing held: the manifest says between
+which two times. It does not hold what the engines and the console keep of their own.
+
 ## Before deploying
 
 ```bash
@@ -2884,10 +3356,41 @@ refuses `DEBUG=True`.
 Point the load balancer's readiness check at `/api/health/ready/`, and its liveness
 check at `/api/health/` ("Liveness and readiness", above).
 
-Run at least three workers, and set `WEB_CONCURRENCY` to the worker count (gunicorn
-reads it as its `--workers` default), or `ATHENA_ECONOMICS_RUN_CAP` explicitly: the
-economics run cap is derived from it, so long simulations always leave two workers
-free for a stop ("Economics runs at once: the cap", above). Unset, the cap is 1.
+### Serving it
+
+```bash
+./serve.sh
+```
+
+That is how this backend is served: gunicorn, three processes of eight threads, on
+`127.0.0.1:8000`. `ATHENA_BIND` moves it, `WEB_CONCURRENCY` sets the number of
+processes, and a proxy that ends TLS stands in front, since it speaks plain HTTP/1.1.
+It runs on Linux.
+
+Serve it no other way: what is said of a stop in this document holds for a stop that has
+reached a thread, and `serve.sh` is what sees that it does, however many callers there are
+and however slowly they send. What it does for that:
+
+- a thread is given a whole request. A request's head has 10 s and 16 KiB, and a body of
+  up to 64 KiB is collected first, within 30 s. A larger one is read only from a caller
+  with a known key;
+- two threads of each process are kept for stops, and a stop goes first. Which request is
+  one is told by `safety/serving.py`, by the judgement the gateway makes
+  (`safety/stops.py`). It is an order and no permission;
+- past 1,000 connections in a process, the one open longest that has shown no known key is
+  closed. The log says how many were closed, why, and where most came from;
+- a request that finds no thread for 30 s is answered 503. A stop never is;
+- nothing a process writes is waited for by its requests, and there is no access log.
+
+A browser session of the admin site is not a known key here, so its requests wait behind
+the others when threads are short, and it cannot send a body of more than 64 KiB.
+
+The worker (`mythos_core.served_connections`) is written for the gunicorn version
+`requirements.txt` pins, and a test fails when the two part.
+
+Run at least three processes, as `serve.sh` does: the economics run cap is derived from
+`WEB_CONCURRENCY`, or set `ATHENA_ECONOMICS_RUN_CAP` explicitly ("Economics runs at once:
+the cap", above).
 
 ## Connector dispatch that a stop owes
 
@@ -3163,8 +3666,12 @@ reconcile is asked for by an admin or analyst who can see the scan, and is judge
 a launch is: the engagement must still authorise the target, the target must still
 be in bounds, and the preflight gate is asked again. Otherwise nothing is sent and
 the scan stays `unknown`. A reconcile mails no report. Only `unknown` scans are
-reconciled. Not covered: the LLM scan's launch (`/api/llm-scan`, a route athena-engine
-does not serve) carries no engine key and is not reconciled.
+reconciled. Not covered: the LLM scan's launch (`/api/llm-scan`) carries no engine key and
+is not reconciled. Athena-Engine does not serve that route: Achilles tests assistants. The
+engine is asked first, by a GET that launches nothing, and where it has no such route the
+launch is refused (501, `engine_tests_no_assistants`) before a scan is recorded. Start the
+test in Achilles and send its signed result to
+`POST /api/assurance/deployments/<uuid>/achilles-scan-results/`.
 
 **While a Stop is owed on the scan, a reconcile never sends the launch.** When the
 engine never saw the first send, the resend is that launch: it would start the scan the
@@ -3222,9 +3729,23 @@ testing window that runs out by the clock, or a change made in the admin, is fou
 thread below: at the moment the window ends, or up to five seconds later for a scan it has not
 seen yet. A launch that is on its way asks once more before it is sent, and is not sent under
 an authority that was withdrawn. Giving the authority back takes no Stop back. `DELETE` of an
-engagement is refused with 409 while a scan of it is open. Two things it does not reach:
-retests, which are started at the engine and not known to this service, and a scan of a model
-endpoint, whose run the engine does not name; that one's result is not kept.
+engagement is refused with 409 while a scan of it is open. A scan of a model endpoint is not
+reached: the engine does not name its run, and its result is not kept.
+
+Where nothing is authorised any more, the engine is also asked to stop **everything it runs for
+that engagement** (`POST /api/engagements/abort`, with the engagement's number as the reference
+its scans were launched with), so a retest somebody else started under the same reference ends
+too. That Stop is owed and sent again like any other, and `engagement_stop` in the engagement's
+answer says what became of it: `owed`, `stopped`, or `not-known` for an engine that does not
+have the route. While it is owed, nothing new is launched for the engagement: delivered late, it
+would stop that as well. A scope that only got smaller stops its scans one by one and asks for
+no such stop, so a retest of a host that was taken out goes on.
+
+Every scan's launch tells the engine when its testing window ends (`testing_window_ends_at`), and
+an engine that reads it ends the run then by itself, whether or not this service can reach it. An
+engine that does not read it ignores it. A window changed later does not reach a run that is
+going on: made shorter, this service stops the scan at the new end; made longer, the engine
+still ends it at the first.
 
 **An owed Stop is sent again by itself** (`pentest/owed_stops.py`). Each process that
 serves this backend keeps one thread for it, from its start and whether or not it gets a
@@ -3237,6 +3758,22 @@ processes run, one of them takes each try. No schedule is needed: the command is
 person who wants everything owed sent now, or for a backend that is not running.
 `ATHENA_OWED_STOP_KEEPER=off` in the environment starts none, and is logged; the tests
 set it.
+
+**An owed Stop also rides on the engine's own poll** (`pentest/owed_on_the_poll.py`). An
+engine behind a link that lets it out and nobody in never gets the request above, and its scan
+goes on. So an answered poll names the runs owed a Stop at that moment, in the header
+`X-Failsafe-Owed-Stops`, and the engine's next poll says of each `aborting`, `ended` or
+`not-known`, in `X-Failsafe-Owed-Stops-Answer`. The first two settle the Stop. `not-known`
+settles nothing: which engine holds a run is not known here, so each that polls is told of
+every run. Both headers carry a MAC under a key derived from the poll token, bound to the
+engine's name. The list can stop a run this backend started and nothing else, and it is never
+among the signed commands. At most 32 runs are named at once: the newest sixteen, and sixteen
+drawn from the rest. A run is named to none any more once it has been owed a Stop for more than
+seven days and every engine that polled since the launch has said `not-known`: the scan and an
+ERROR in the log say so, the direct way goes on, and pressing Stop again names it again. While
+one of them has not answered, the run stays on the list and the scan says which one. **The poll needs TLS**: without it, somebody on the way can take
+the header away or read run ids, though not make one up. An engine from before this ignores
+the header.
 
 A Stop owed on an `unknown` launch names no run. It is delivered by asking the engine what
 came of the launch, by the launch's own key: this backend asks by itself,

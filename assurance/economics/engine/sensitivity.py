@@ -223,6 +223,27 @@ class Ranked:
     resolved: ss.Resolved | None  # None for the frequency
 
 
+def _how_often_split(p: ss._Plan, index: int) -> dict[str, Fraction]:
+    """The one half of a year that is how often event ``index`` comes, shared equally
+    among the figures that decide it: its frequency, each stated share and the oversight
+    factor where it moves (only the frequency in a run with one)."""
+    names = [r.name for r in p.how_often(index)]
+    return {name: Fraction(1, 2 * len(names)) for name in names}
+
+
+def _base_count(p: ss._Plan, index: int) -> Fraction:
+    """How many times a year event ``index`` comes at base, before the oversight factor
+    (the same multiple for every event); one in a run with one frequency, whose every
+    event comes together."""
+    if p.occurrence is None:
+        return Fraction(1)
+    found = Fraction(1)
+    for r in p.how_often(index):
+        if r is not p.occurrence.factor:
+            found *= Fraction(_base(r.parameter.base))
+    return found
+
+
 def _sources(r: ss.Resolved | None, frequency: ss.Resolved | None) -> list[str]:
     """The source type(s) a ranked parameter's draws rest on: its own, or, for a
     derived one, each contributor's."""
@@ -239,7 +260,7 @@ def _expert(r: ss.Resolved | None) -> bool:
     return r.expert or any(c.expert for c in r.contributors)
 
 
-def _gross_at(p: ss._Plan, values: Mapping[str, float]) -> float:
+def _gross_at(p: ss._Plan, values: Mapping[str, float], times: list[float] | None = None) -> float:
     """The scenario's gross cash for ONE occurrence with every parameter at the
     value given (a point mass at its own), by the formula twins, summed as the run
     sums it: each event's cash components in order, the events in order; an exact
@@ -264,7 +285,9 @@ def _gross_at(p: ss._Plan, values: Mapping[str, float]) -> float:
                 value *= ss.reduction_at(p, values)
             gross += value
         totals.append(gross)
-    if p.exact_scenario is not None and len(totals) > 1:
+    if times is not None:  # each event as often as it comes in a year
+        totals = [value * count for value, count in zip(totals, times, strict=True)]
+    elif p.exact_scenario is not None and len(totals) > 1:
         return float(p.exact_scenario[ss.GROSS_CASH])
     total = 0.0
     for value in totals:
@@ -442,9 +465,9 @@ def _retained_pieces(p: ss._Plan, components: list[dict]) -> tuple[list[dict], F
         families: dict[str, list[dict]] = {}
         for c in mine:
             if c["family"] in uncovered or (c["family"] == interruption and waiting is None):
-                held.append({"piece": c["piece"], "kind": "uncovered", "value": c["value"], "split": c["split"]})
+                held.append({"piece": c["piece"], "kind": "uncovered", "event": index, "value": c["value"], "split": c["split"]})
             elif c["family"] == interruption and waiting > 0:
-                held.append({"piece": c["piece"], "kind": "uncovered_by_waiting_period", "value": c["value"],
+                held.append({"piece": c["piece"], "kind": "uncovered_by_waiting_period", "event": index, "value": c["value"],
                              "split": _mix((half, c["split"]), (half, _alone(waiting_name)))})
             else:
                 families.setdefault(c["family"], []).append(c)
@@ -459,7 +482,7 @@ def _retained_pieces(p: ss._Plan, components: list[dict]) -> tuple[list[dict], F
             cap, cap_split = term(role), _alone(terms[role])
             if amount > cap:
                 whole = amount + cap
-                held.append({"piece": f"{event.loss_event_id}/{family}", "kind": "sublimit_excess",
+                held.append({"piece": f"{event.loss_event_id}/{family}", "kind": "sublimit_excess", "event": index,
                              "value": amount - cap, "split": _mix((amount / whole, split), (cap / whole, cap_split))})
                 capped.append((cap, cap_split))
             elif amount == cap:
@@ -476,11 +499,11 @@ def _retained_pieces(p: ss._Plan, components: list[dict]) -> tuple[list[dict], F
         else:
             kept, kept_split = covered, _mix((half, covered_split), (half, kept_split))
         if kept:
-            held.append({"piece": event.loss_event_id, "kind": "deductible", "value": kept, "split": kept_split})
+            held.append({"piece": event.loss_event_id, "kind": "deductible", "event": index, "value": kept, "split": kept_split})
         beyond = covered - deductible - limit
         if beyond > 0:
             whole = covered + deductible + limit
-            held.append({"piece": event.loss_event_id, "kind": "beyond_limit", "value": beyond,
+            held.append({"piece": event.loss_event_id, "kind": "beyond_limit", "event": index, "value": beyond,
                          "split": _mix((covered / whole, covered_split), (deductible / whole, _alone(terms["deductible"])),
                                        (limit / whole, _alone(terms["limit"])))})
         recovery = min(max(covered - deductible, Fraction(0)), limit, gross)
@@ -497,8 +520,8 @@ def _line(p: ss._Plan, line: str, pieces: list[dict], total: Fraction, reads: li
     """One line's level record: each piece's share (its base over the line's,
     times one half beside a frequency), each parameter's (the sum of its parts of
     every piece, and the frequency's one half); the shares sum to exactly one."""
-    frequency = p.frequency
-    severity = Fraction(1, 2) if frequency is not None else Fraction(1)
+    frequencies = {r.name: r for r in p.frequencies()}
+    severity = Fraction(1, 2) if frequencies else Fraction(1)
     shares: dict[str, Fraction] = dict.fromkeys(reads, Fraction(0))
     rows = []
     if why_not is None:
@@ -506,6 +529,9 @@ def _line(p: ss._Plan, line: str, pieces: list[dict], total: Fraction, reads: li
             share = severity * piece["value"] / total
             for name, weight in piece["split"].items():
                 shares[name] = shares.get(name, Fraction(0)) + share * weight
+            if frequencies:
+                for name, weight in _how_often_split(p, piece["event"]).items():
+                    shares[name] = shares.get(name, Fraction(0)) + 2 * share * weight
             row = {
                 "piece": piece["piece"],
                 "kind": piece["kind"],
@@ -519,23 +545,21 @@ def _line(p: ss._Plan, line: str, pieces: list[dict], total: Fraction, reads: li
             if "terms" in piece:
                 row["terms"] = piece["terms"]
             rows.append(row)
-        if frequency is not None:
-            shares[frequency.name] = Fraction(1, 2)
         if sum(shares.values(), Fraction(0)) != 1:
             raise sim.InvariantBroken(f"the {line} level shares sum to {sum(shares.values(), Fraction(0))}, not one")
-    elif frequency is not None:
-        shares[frequency.name] = Fraction(0)
+    else:
+        shares.update(dict.fromkeys(frequencies, Fraction(0)))
     terms = {name: role for role, name in p.terms.items()}
     entries = []
     for name in sorted(shares):
-        r = frequency if frequency is not None and name == frequency.name else p.resolved[name]
+        r = frequencies.get(name) or p.resolved[name]
         entry = {
             "name": name,
             "base": decimal_text(_base(r.parameter.base)),
             "source_type": r.parameter.source_type.value,
             "share": _text(shares[name]),
             "fixed": not r.drawn,
-            "frequency": r is frequency,
+            "frequency": name in frequencies,
             "policy_term": terms.get(name),
             "derived_from": [],
             "supplied_by": [],
@@ -546,9 +570,9 @@ def _line(p: ss._Plan, line: str, pieces: list[dict], total: Fraction, reads: li
         entries.append(entry)
     return {
         "line": line,
-        "basis": f"base-case {line.replace('_', ' ')}" + (", a year: frequency x severity" if frequency else ""),
+        "basis": f"base-case {line.replace('_', ' ')}" + (", a year: frequency x severity" if frequencies else ""),
         "base": _exact_text(total),
-        "frequency_base": None if frequency is None else decimal_text(_base(frequency.parameter.base)),
+        "frequency_base": None if p.frequency is None else decimal_text(_base(p.frequency.parameter.base)),
         "defined": why_not is None,
         "undefined_because": why_not,
         "pieces": rows,
@@ -561,28 +585,44 @@ def level_shares(p: ss._Plan) -> dict:
     the retained cash (:data:`LEVEL`): an additive decomposition at base. A line
     whose base case is zero, or a run whose frequency's base is zero, has no level
     (``defined`` false, and why)."""
-    frequency_zero = p.frequency is not None and _base(p.frequency.parameter.base) == 0
+    frequency_zero = p.annual and all(_base_count(p, index) == 0 for index in range(len(p.si.events)))
+    if p.occurrence is None:
+        frequency_zero = p.frequency is not None and _base(p.frequency.parameter.base) == 0
     cash = [c for c in p.components if c.estimated and c.cash]
     gross_reads = sorted({name for c in cash for name in c.reads.values()})
     no_level = None
     components: list[dict] = []
     try:
         components = [_component(p, c) for c in cash]
+        if p.timed:
+            # Each event at its own base count: a year's level, not one occurrence's.
+            weigh = {index: _base_count(p, index) for index in range(len(p.si.events))}
+        else:
+            weigh = None
     except _NoLevel as why:
         no_level = str(why)
-    gross = sum((c["value"] for c in components), Fraction(0))
+    def a_year(pieces: list[dict]) -> list[dict]:
+        if no_level is not None or weigh is None:
+            return pieces
+        return [{**piece, "value": piece["value"] * weigh[piece["event"]]} for piece in pieces]
+
+    yearly = a_year(components)
+    gross = sum((c["value"] for c in yearly), Fraction(0))
     if no_level is None and frequency_zero:
         no_level = "the frequency's base is zero: a base-case year holds no occurrence, so there is no level to weigh"
     why_gross = no_level
     if why_gross is None and gross == 0:
         why_gross = "the base-case gross cash is zero, or reads no figure: there is no level to weigh"
-    lines = {ss.GROSS_CASH: _line(p, ss.GROSS_CASH, components, gross, gross_reads, why_gross),
+    lines = {ss.GROSS_CASH: _line(p, ss.GROSS_CASH, yearly, gross, gross_reads, why_gross),
              ss.RETAINED_CASH: None}
     if p.si.policy is not None:
         pieces, retained, why_retained = [], Fraction(0), no_level
         if why_retained is None:
             try:
                 pieces, retained = _retained_pieces(p, components)
+                if p.timed:
+                    pieces = a_year(pieces)
+                    retained = sum((piece["value"] for piece in pieces), Fraction(0))
             except _NoLevel as why:
                 why_retained = str(why)
         if why_retained is None and retained == 0:
@@ -619,18 +659,21 @@ def analyse(
     if ss.digest_of(inputs) != input_digest:
         raise SensitivityRefused("inputs_changed", f"{ss.digest_of(inputs)}, not {input_digest}")
     p = ss.plan(si)
-    if p.frequency is None:
+    if not p.annual:
         ss._check_budget(p, draws, None)
     sample = ss._sample(p, seed, draws, check_time)
     reproduced = ss.outcomes_digest(ss._ordered_vectors(p, sample))
     if reproduced != outcomes_sha256:
         raise SensitivityRefused("result_not_reproduced", f"{reproduced}, not {outcomes_sha256}")
-    annual = p.frequency is not None
+    annual = p.annual
     output = sample.annual[OUTPUT] if annual else sample.scenario[OUTPUT]
     counts = sample.counts
     occurrences = sample.occurrences
     output_ranks, _ = centred_ranks(output)
     syy = _dot(output_ranks, output_ranks)
+    yearly, came_means = sample.yearly, None
+    if p.occurrence is not None:
+        came_means = [math.fsum(ss.od.yearly_of(came, counts).tolist()) / draws for came in sample.moments.came]
     del sample, output
     check_time("sensitivity output")
 
@@ -691,7 +734,21 @@ def analyse(
         del drawn
         check_time(f"sensitivity {r.name}")
     frequency_name = None
-    if annual:
+    if p.occurrence is not None:
+        # Each figure that decides how often an event comes: a frequency by its own
+        # yearly counts, a share and the oversight factor by their yearly draws.
+        of_lead = {lead.frequency.name: position for position, lead in enumerate(p.occurrence.leads)
+                   if lead.parts is None}
+        for r in p.frequencies():
+            if r.name in of_lead:
+                rank(r.name, yearly.by_lead[of_lead[r.name]], r)
+            elif not r.drawn:
+                fixed.append({"name": r.name, "value": decimal_text(r.point)})
+                values[r.name] = float(r.point)
+            else:
+                rank(r.name, np.asarray(ss._draw(r, sim.RunRandom(seed), draws), dtype=np.float64), r)
+            check_time(f"sensitivity {r.name}")
+    elif annual:
         frequency_name = p.frequency.name
         rank(frequency_name, counts, None)
 
@@ -704,7 +761,35 @@ def analyse(
     if annual:
         mean_count = math.fsum(counts.tolist()) / counts.size
 
-    def outcome(at: Mapping[str, float], count: float | None = None) -> str:
+    how_often = {r.name for r in p.frequencies()}
+
+    def moved_by(name: str | None, to: float) -> list[float]:
+        """Each event's mean count, with the one figure ``name`` that decides how often
+        it comes moved to ``to``."""
+        step = None if p.occurrence.factor is None else (p.occurrence.stated_at, p.occurrence.level)
+        counts_at = list(came_means)
+        for index in range(len(counts_at)):
+            if name not in {r.name for r in p.how_often(index)}:
+                continue
+            if name in of_lead:
+                held = math.fsum(yearly.by_lead[of_lead[name]].tolist()) / draws
+            elif name == ss.oc.FACTOR:
+                held = ss.od.ratio(values[name], *step)
+            else:
+                held = values[name]
+            now = ss.od.ratio(to, *step) if name == ss.oc.FACTOR else to
+            parts = p.occurrence.leads[p.occurrence.events[index].lead].parts
+            if parts is not None and p.occurrence.moves and name in (ss.oc.FACTOR, parts[2].name):
+                # The factor moves the share that does harm, and never past one.
+                harms, factor = values[parts[2].name], values[ss.oc.FACTOR]
+                held = min(1.0, harms * ss.od.ratio(factor, *step))
+                now = min(1.0, harms * now if name == ss.oc.FACTOR else to * ss.od.ratio(factor, *step))
+            counts_at[index] *= now / held if held else 0.0
+        return counts_at
+
+    def outcome(at: Mapping[str, float], count: float | None = None, swung: str | None = None) -> str:
+        if p.occurrence is not None:
+            return dist.float_text(_gross_at(p, at, moved_by(swung, at.get(swung, 0.0))))
         gross = _gross_at(p, at)
         if annual:
             gross *= mean_count if count is None else count
@@ -724,7 +809,7 @@ def analyse(
             "rule": ss.RULE_STATED if item.resolved is None else item.resolved.rule,
             "expert": _expert(item.resolved),
             "derived_from": [] if item.resolved is None else [c.name for c in item.resolved.contributors],
-            "frequency": item.resolved is None,
+            "frequency": item.resolved is None or item.name in how_often,
             "swing": None,
         }
         if position <= MAX_SWINGS:
@@ -732,8 +817,8 @@ def analyse(
             if item.resolved is None:
                 at_low, at_high = outcome(values, low), outcome(values, high)
             else:
-                at_low = outcome({**values, item.name: low})
-                at_high = outcome({**values, item.name: high})
+                at_low = outcome({**values, item.name: low}, swung=item.name)
+                at_high = outcome({**values, item.name: high}, swung=item.name)
             entry["swing"] = {
                 "p10": dist.float_text(low),
                 "p50": dist.float_text(middle),

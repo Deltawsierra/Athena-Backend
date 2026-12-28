@@ -55,7 +55,8 @@ this file runs on master and shows each write going through.)
 from __future__ import annotations
 
 import inspect
-from datetime import UTC, datetime, timedelta
+import uuid
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -66,8 +67,24 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from accounts.models import RoleGrant
+from audit.models import (
+    GatewayRecord,
+    GatewayRewriteRefused,
+    GatewaySignature,
+    GatewayWatched,
+)
 from assurance import gate_approval, incident_scope, observed_effects, recovery_record
 from assurance.economics import models as econ
+from assurance.economics.reading.models import (
+    OutsideLicenceReview,
+    OutsideRecord,
+    OutsideRound,
+    OutsideRoundEnd,
+    OutsideRoundLine,
+    OutsideSighting,
+    OutsideSourceSwitch,
+    ReadingRewriteRefused,
+)
 from assurance.models import (
     AchillesScanRefusal,
     AchillesScanResult,
@@ -86,6 +103,8 @@ from assurance.models import (
     EffectReconciliationRewriteRefused,
     Evidence,
     Finding,
+    FindingStatusChange,
+    FindingStatusChangeRewriteRefused,
     IdentityEvidence,
     IdentityEvidenceRewriteRefused,
     IncidentScopeRevision,
@@ -101,13 +120,40 @@ from assurance.models import (
     ToolContract,
     ToolContractRewriteRefused,
 )
+from assurance.advisories import packing
+from assurance.advisories.models import (
+    AdvisoryCopy,
+    AdvisoryReading,
+    AdvisoryRecordRewriteRefused,
+    FixPromise,
+    OwnedList,
+    PromiseLook,
+    SecretsFound,
+)
 from assurance.claim_footing import FootingIsAppendOnly
+from assurance.customer_data.models import CustomerRemovalOrder, CustomerRemovalRewriteRefused, CustomerRemovalStep
 from assurance.repair_contract import ContractIsAppendOnly
-from assurance.records import fixed_lists, run_inputs, runs
-from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun
+from assurance.records import collected, copies, fixed_lists, run_inputs, runs
+from assurance.records.models import (
+    AssuranceRecordRewriteRefused,
+    CollectedRecord,
+    CopyTable,
+    DeviceReport,
+    DeviceSheet,
+    FailureCard,
+    FindingBeginning,
+    FixedList,
+    ListAnswer,
+    MeasuredRun,
+    PairedRun,
+    PeopleCount,
+    SupplierSheet,
+)
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
+from safety.models import GatewayModeChange, GatewayModeRewriteRefused
+from tests import assurance_record_rows as record_rows
 from tests import repair_contracts
 from tests.test_an_observed_effect_proves_the_produces_hop import TOKEN
 from tests.test_economics_records import _fx, _index, _scenario, _source
@@ -122,8 +168,13 @@ NOW = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
 #: Every append-only record and the refusal it rewrites are refused with. The answer
 #: key: a test below finds every model that is append-only by its guard or its
 #: docstring, and holds that set to this one plus the three below.
+#: The gateway's own record: of no deployment, so no deployment's delete takes it.
+GATEWAY_ROWS = (GatewayRecord, GatewaySignature, GatewayWatched)
+
 APPEND_ONLY = {
     RoleGrant: ValueError,
+    GatewayModeChange: GatewayModeRewriteRefused,
+    **{model: GatewayRewriteRefused for model in GATEWAY_ROWS},
     RepairContract: ContractIsAppendOnly,
     RepairVerification: VerificationIsAppendOnly,
     ClaimFooting: FootingIsAppendOnly,
@@ -142,6 +193,31 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    OwnedList: AdvisoryRecordRewriteRefused,
+    AdvisoryCopy: AdvisoryRecordRewriteRefused,
+    AdvisoryReading: AdvisoryRecordRewriteRefused,
+    SecretsFound: AdvisoryRecordRewriteRefused,
+    FindingBeginning: AssuranceRecordRewriteRefused,
+    PairedRun: AssuranceRecordRewriteRefused,
+    FindingStatusChange: FindingStatusChangeRewriteRefused,
+    CollectedRecord: AssuranceRecordRewriteRefused,
+    SupplierSheet: AssuranceRecordRewriteRefused,
+    PeopleCount: AssuranceRecordRewriteRefused,
+    DeviceSheet: AssuranceRecordRewriteRefused,
+    DeviceReport: AssuranceRecordRewriteRefused,
+    CustomerRemovalOrder: CustomerRemovalRewriteRefused,
+    CustomerRemovalStep: CustomerRemovalRewriteRefused,
+    CopyTable: AssuranceRecordRewriteRefused,
+    FixPromise: AdvisoryRecordRewriteRefused,
+    PromiseLook: AdvisoryRecordRewriteRefused,
+    FailureCard: AssuranceRecordRewriteRefused,
+    **{
+        model: ReadingRewriteRefused
+        for model in (
+            OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
+            OutsideRecord, OutsideSighting,
+        )
+    },
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -154,6 +230,8 @@ APPEND_ONLY = {
             econ.FinancialExposureReceipt, econ.SimulationCharts, econ.RemediationOption,
             econ.ExposureDependencies, econ.ExposureStaleness, econ.ExposureRefresh, econ.CorrelationGroup,
             econ.PortfolioResult,
+            econ.ToleranceLine, econ.LossEntry, econ.StatedConfirmation, econ.TailReading, econ.ScenarioOccurrence,
+            econ.FrequencyEvidence,
         )
     },
 }
@@ -173,6 +251,7 @@ GUARDED = {
     (ApprovalVersion, "declared_by"): "declared_approval_versions",
     (RepairContract, "finding"): "repair_contracts",
     (RepairVerification, "finding"): "repair_verifications",
+    (FindingStatusChange, "finding"): "status_changes",
     (AchillesScanResult, "deployment"): "achilles_scan_results",
     (AchillesScanRefusal, "deployment"): "achilles_scan_refusals",
     (econ.FinancialScenario, "supersedes"): "superseded_by",
@@ -240,11 +319,28 @@ class World:
         # asset and this evidence, resolved here once so that its build reads nothing.
         self.scoped = {n: self._finding(f"fp-scoped-{n}") for n in range(1, 10)}
         self.scope = self._scope(self.finding, self.asset)
+        # The gateway's record for the signatures built, so that their build reads nothing.
+        self.gateway_record = _gateway_record(self, 900)
+        self.gateway_record.save()
         # A list for the answers built, so that their build reads nothing.
         self.fixed_list = _fixed_list(self, 900)
         self.fixed_list.save()
+        # A list for the readings built, so that their build reads nothing.
+        self.owned_list = _owned_list(self, 900)
+        self.owned_list.save()
+        # And a promise for the looks built.
+        self.promise = _fix_promise(self, 900)
+        self.promise.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
+        # The reading desk's parents, for the same reason: rounds of their own numbers,
+        # one review and one record.
+        self.reading_rounds = {n: _outside_round(self, 100 + n) for n in range(1, 10)}
+        self.licence_review = _licence_review(self, 100)
+        for row in (*self.reading_rounds.values(), self.licence_review):
+            row.save()
+        self.reading_record = _outside_record(self, 100)
+        self.reading_record.save()
         self.rows = {}
         for model, (build, _field, _value) in RECORDS.items():
             self.rows[model] = build(self, 1)
@@ -308,6 +404,14 @@ class World:
             row = _fixed_list(self, 1000 + n)
             row.save()
             return row
+        if model is OwnedList:
+            row = _owned_list(self, 1000 + n)
+            row.save()
+            return row
+        if model is FixPromise:
+            row = _fix_promise(self, 1000 + n)
+            row.save()
+            return row
         if model is econ.FinancialSource:
             return _source(source_key=f"source-{n}")
         if model is econ.FinancialScenario:
@@ -324,6 +428,10 @@ def _role_grant(w, n):
     return RoleGrant(
         account_pk=w.grantee.pk, account_username="grantee", role="analyst", granted_at=NOW - timedelta(days=30 - n)
     )
+
+
+def _gateway_record(w, n):
+    return GatewayRecord(document={"n": n}, digest="sha256:" + f"{n:03x}0" * 16, drafted_by_ref=f"user:{n}")
 
 
 def _repair_contract(w, n):
@@ -452,10 +560,190 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _people_count(w, n, dep=None):
+    return PeopleCount(
+        deployment=dep or w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={"n": n},
+        content_digest="sha256:" + "ab" * 32, recorded_by_ref=f"user:{n}",
+    )
+
+
+def _owned_list(w, n):
+    components = [{"product_id": "pkg:pypi/sample", "id_basis": "exact", "name": "sample", "version": str(n),
+                   "version_basis": "installed"}]
+    return OwnedList(
+        deployment=w.dep, place=f"host {n}", source="package_list", format="pip", total=1,
+        packed=packing.pack(components), digest=packing.digest_of(components), recorded_by_ref="user:1",
+    )
+
+
+def _advisory_copy(w, n):
+    return AdvisoryCopy(
+        source="osv", ecosystem="PyPI", state="whole", sha256=f"{n:064x}", size=n, records=n, newest_change=NOW,
+        fetched_at=NOW, brought_by="person", recorded_by_ref="user:1",
+    )
+
+
+def _advisory_reading(w, n):
+    content = {"named": [], "rest": [], "advisories": {}, "schema": f"sample/{n}"}
+    return AdvisoryReading(
+        owned_list=w.owned_list, as_of=NOW, rule="sha256:" + f"{n:064x}", copies=[], counts={},
+        packed=packing.pack(content), digest=packing.digest_of(content),
+    )
+
+
+def _secrets_found(w, n):
+    return SecretsFound(
+        deployment=w.dep, place=f"export {n}", file_sha256=f"{n:064x}", whole=True, records=n, secrets=0,
+        packed=packing.pack({}), digest=packing.digest_of({}), recorded_by_ref="user:1",
+    )
+
+
+def _finding_beginning(w, n):
+    return FindingBeginning(
+        deployment=w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", found_first_by="customer", evidence=[],
+        stated_by_ref=f"user:{n}")
+
+
+def _paired_run(w, n):
+    inputs = record_rows.pairs(w.dep, f"run-{n}", [record_rows.case("one", "ordinary", (1, 1), (1, 0))])
+    return PairedRun(
+        deployment=w.dep, case_set="ordinary-requests", inputs=inputs, inputs_digest=runs.digest(inputs),
+        basis="reported", recorded_by_ref=f"user:{n}")
+
+
+def _status_change(w, n):
+    return FindingStatusChange(
+        finding=w.finding, from_status="open", to_status="false_positive", changed_by_ref=f"user:{n}")
+
+
+def _device_sheet(w, n):
+    return DeviceSheet(
+        deployment=w.dep, key=f"device-{n}", version=1, said={"n": n}, content_digest="sha256:" + f"{n:064x}",
+        recorded_by_ref="user:1",
+    )
+
+
+def _device_report(w, n):
+    return DeviceReport(
+        deployment=w.dep, device="device-1", kind="reading", at=NOW, said={"n": n},
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
+def _supplier_sheet(w, n):
+    return SupplierSheet(
+        deployment=w.dep, key="printer", supplier="Example Print", version=n, copies=[],
+        supersedes=None if n == 1 else "sha256:" + f"{n - 1:064x}",
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref=f"user:{n}")
+
+
+def _collected_record(w, n, dep=None):
+    dep = dep or w.dep
+    seen_at = datetime(2026, 1, 5, 9, n % 60, tzinfo=UTC)
+    document = {
+        "schema": copies.SCHEMA, "deployment": str(dep.uuid), "software": "payments-api", "copy": f"copy-{n}",
+        "event": "running", "artifact": "sha256:" + "ab" * 32, "seen_at": seen_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+    }
+    return CollectedRecord(
+        deployment=dep, kind="running_copy", subject=f"copy-{n}", belongs_to="payments-api", event="running",
+        document=document, document_digest=collected.digest(document), basis="observed", envelope={"signed": True},
+        signer=collected.SIGNERS[0], key_id="kid", observed_at=seen_at, recorded_by_ref=f"user:{n}",
+    )
+
+
+def _removal_order(w, n):
+    return CustomerRemovalOrder(named={"engagements": [n], "systems": []}, reason="other", asked_by_ref=f"user:{n}")
+
+
+def _removal_step(w, n):
+    # One order for them all, written as the world is made: a build writes nothing of its own.
+    if not hasattr(w, "ordered"):
+        w.ordered = _removal_order(w, n)
+        w.ordered.save()
+    return CustomerRemovalStep(order=w.ordered, kind="stopped", recorded_by_ref=f"user:{n}")
+
+
+def _copy_table(w, n):
+    return CopyTable(
+        deployment=w.dep, build=f"build {n}", collected_on=date(2026, 1, 5), table={"n": n},
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
+def _fix_promise(w, n):
+    return FixPromise(
+        deployment=w.dep, product_id="pkg:pypi/sample", said_by=f"maintainer {n}", said_where="their tracker",
+        said_on=NOW.date(), words="next month", look_again_on=NOW.date(), recorded_by_ref="user:1",
+    )
+
+
+def _promise_look(w, n):
+    return PromiseLook(
+        promise=w.promise, looked_on=NOW.date(), found="not_out", saw=f"nothing yet ({n})", where="their tracker",
+        look_again_on=NOW.date() + timedelta(days=1), recorded_by_ref="user:1",
+    )
+
+
+def _failure_card(w, n):
+    return FailureCard(
+        deployment=w.dep, subject_kind="finding", subject_ref=f"00000000-0000-4000-8000-{n:012x}", revision=1,
+        engineering_owner_ref="user:1", engineering_owner_name="one", customer_owner_ref="user:2", customer_owner_name="two",
+        recorded_by_ref=f"user:{n}",
+    )
+
+
+def _licence_review(w, n):
+    return OutsideLicenceReview(
+        source_key=f"source-{n}", address="https://example.org/feed.xml", before="not_reviewed",
+        state="reviewed_allowed", words="reuse is allowed", reason="read whole", recorded_by_ref="user:1",
+    )
+
+
+def _source_switch(w, n):
+    return OutsideSourceSwitch(source_key=f"source-{n}", before=False, on=True, reason="wanted", recorded_by_ref="user:1")
+
+
+def _outside_round(w, n):
+    return OutsideRound(number=n, begun_at=NOW, lapses_at=NOW + timedelta(hours=1))
+
+
+def _round_end(w, n):
+    return OutsideRoundEnd(round=w.reading_rounds[n], ended_at=NOW, whole=True)
+
+
+def _round_line(w, n):
+    return OutsideRoundLine(
+        round=w.reading_rounds[n], source_key=f"source-{n}", lane="proposal", outcome="read", begun_at=NOW, ended_at=NOW,
+    )
+
+
+def _outside_record(w, n):
+    return OutsideRecord(
+        round=w.reading_rounds[1], source_key=f"source-{n}", lane="proposal", address="https://example.org/feed.xml",
+        read_at=NOW, licence_state="reviewed_allowed", licence_review=w.licence_review,
+        answer_digest="sha256:" + "a1" * 32, content_digest="sha256:" + f"{n:064x}", item_digest="sha256:" + f"{n:064x}",
+        state="waiting",
+    )
+
+
+def _sighting(w, n):
+    return OutsideSighting(round=w.reading_rounds[n], record=w.reading_record)
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
     RoleGrant: (_role_grant, "role", "admin"),
+    GatewayRecord: (_gateway_record, "drafted_by_ref", "user:99"),
+    GatewaySignature: (
+        lambda w, n: GatewaySignature(record=w.gateway_record, envelope={}, key_id=f"key-{n}", approver="dana",
+                                      received_from_ref="user:1"), "approver", "eli"),
+    GatewayModeChange: (
+        lambda w, n: GatewayModeChange(
+            change=uuid.UUID(int=n), mode="ENFORCING", why="in_force", signed_by=["dana", "eli"], started_after=n),
+        "mode", "SHADOW"),
+    GatewayWatched: (
+        lambda w, n: GatewayWatched(since=NOW, until=NOW, rules_digest="sha256:" + "b1" * 32, judged=n, matched={}), "judged", 99),
     RepairContract: (_repair_contract, "prohibited_effect", "nothing"),
     RepairVerification: (_repair_verification, "attack_retest", "failed"),
     ClaimFooting: (_claim_footing, "rests_on", ["00000000-0000-4000-8000-000000000000"]),
@@ -477,6 +765,33 @@ RECORDS = {
     ListAnswer: (_list_answer, "answer", "no"),
     # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
     MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
+    OwnedList: (_owned_list, "whole", "yes"),
+    AdvisoryCopy: (_advisory_copy, "records", 1_000),
+    AdvisoryReading: (_advisory_reading, "counts", {"affected": 0}),
+    SecretsFound: (_secrets_found, "secrets", 7),
+    FindingBeginning: (_finding_beginning, "found_first_by", "us"),
+    PairedRun: (_paired_run, "recorded_by_ref", "user:99"),
+    FindingStatusChange: (_status_change, "to_status", "open"),
+    # Nor what a collected record's document says.
+    CollectedRecord: (_collected_record, "recorded_by_ref", "user:99"),
+    SupplierSheet: (_supplier_sheet, "supplier", "Another Print"),
+    PeopleCount: (_people_count, "reason", "nothing changed"),
+    DeviceSheet: (_device_sheet, "said", {}),
+    DeviceReport: (_device_report, "said", {}),
+    CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
+    CustomerRemovalStep: (_removal_step, "kind", "finished"),
+    CopyTable: (_copy_table, "table", {}),
+    FixPromise: (_fix_promise, "words", "last month"),
+    PromiseLook: (_promise_look, "saw", "it is there"),
+    FailureCard: (_failure_card, "effect", "nothing went wrong"),
+    OutsideLicenceReview: (_licence_review, "reason", "nothing was read"),
+    OutsideSourceSwitch: (_source_switch, "on", False),
+    OutsideRound: (_outside_round, "lapses_at", NOW + timedelta(days=1)),
+    OutsideRoundEnd: (_round_end, "whole", False),
+    OutsideRoundLine: (_round_line, "requests", 99),
+    OutsideRecord: (_outside_record, "extract", "something else"),
+    # Both of its columns are keys: the upsert names the row's own uuid.
+    OutsideSighting: (_sighting, "uuid", uuid.UUID(int=1)),
 }
 
 ECONOMICS_ROWS = (
@@ -791,12 +1106,24 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             theirs = world._finding("fp-scoped-elsewhere", deployment=world.other)
             asset = Asset.objects.create(deployment=world.other, kind=Asset.Kind.MCP_SERVER, name="crm", identifier="s")
             row = _scope_revision(world, 6, theirs, world._scope(theirs, asset))
+        elif model is PromiseLook:
+            row.promise = _fix_promise(world, 901)
+            row.promise.deployment = world.other
+            row.promise.save()
         elif model is ListAnswer:
             row.list = _fixed_list(world, 901)
             row.list.deployment = world.other
             row.list.save()
         elif model is MeasuredRun:
             row = _measured_run(world, 6, world.other)
+        elif model is AdvisoryReading:
+            row.owned_list = _owned_list(world, 901)
+            row.owned_list.deployment = world.other
+            row.owned_list.save()
+        elif model is FindingStatusChange:
+            row.finding = world._finding("fp-moved-elsewhere", deployment=world.other)
+        elif model is CollectedRecord:
+            row = _collected_record(world, 6, world.other)
         elif hasattr(row, "deployment_id"):
             row.deployment = world.other
         if model is ToolContract:
@@ -809,7 +1136,17 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     gone[ListAnswer] = world.rows[ListAnswer].pk
-    assert set(gone) >= set(RECORDS) - {RoleGrant}
+    gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
+    gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
+    gone[PromiseLook] = world.rows[PromiseLook].pk
+    # A role grant is an account's, and an advisory copy the installation's. An order that
+    # removed a customer is of no deployment, and outlives them all. The gateway's rows are
+    # of the installation too.
+    of_no_deployment = {
+        RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
+        OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
+        OutsideRecord, OutsideSighting}
+    assert set(gone) >= set(RECORDS) - of_no_deployment
 
     world.dep.delete()
 

@@ -59,6 +59,7 @@ from assurance.models import (
     ProviderAssertion,
     Unknown,
 )
+from tests import assurance_record_rows as record_rows
 from tests.decision_surfaces import one_decision
 from tests.signed_chains import ENGINE_KEYS, record_signed
 
@@ -643,6 +644,133 @@ def _measure_a_run():
     return dep, lambda c: c.post(_base(dep) + "measured-runs/", {"inputs": inputs}, format="json")
 
 
+def _count_people():
+    from tests.assurance_record_rows import counted
+
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    asked = {"finding": str(finding.uuid), "count": counted()}
+    return dep, lambda c: c.post(_base(dep) + "people-counts/", asked, format="json")
+
+
+def _state_a_beginning():
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    said = {"finding": str(finding.uuid), "found_first_by": "customer"}
+    return dep, lambda c: c.post(_base(dep) + "finding-beginnings/", said, format="json")
+
+
+def _run_a_list_on_two_versions():
+    dep = _scanned()
+    recompute_decision(dep)
+    inputs = record_rows.pairs(dep, "run-1", [record_rows.case("one", "ordinary", (1, 1), (1, 0))])
+    return dep, lambda c: c.post(_base(dep) + "paired-runs/", {"inputs": inputs}, format="json")
+
+
+_DEVICE = {
+    "key": "cooler", "name": "Cooler", "owner": "The store", "review_by": "2999-01-01",
+    "settings": [{"id": "target", "what": "Target temperature", "should_be": "4"}],
+}
+
+
+def _record_a_devices_sheet():
+    dep = _scanned()
+    recompute_decision(dep)
+    return dep, lambda c: c.post(_base(dep) + "devices/", _DEVICE, format="json")
+
+
+def _report_a_device():
+    from assurance.records import equipment
+
+    dep = _scanned()
+    equipment.record(dep, _DEVICE, by=dep.owner)
+    recompute_decision(dep)
+    said = {"values": {"target": "9"}, "read_by": "Night shift", "how": "read off the panel"}
+    return dep, lambda c: c.post(
+        _base(dep) + "devices/cooler/reports/", {"kind": "reading", "at": "2026-12-01T10:00:00Z", "said": said}, format="json")
+
+
+def _record_a_suppliers_sheet():
+    dep = _scanned()
+    recompute_decision(dep)
+    copies = [{"id": "ledger", "what": "The ledger", "fields": ["account_id"]}]
+    return dep, lambda c: c.post(
+        _base(dep) + "supplier-sheets/", {"key": "printer", "supplier": "Example Print", "copies": copies}, format="json")
+
+
+def _collect_a_sighting():
+    from unittest import mock
+
+    from assurance import observed_outcomes
+    from tests import assurance_record_rows as record_rows
+
+    dep = _scanned()
+    recompute_decision(dep)
+    body = record_rows.collected_body(record_rows.sighting(dep, artifact=record_rows.OLD))
+
+    def write(client):
+        with mock.patch.object(observed_outcomes, "load_keyring", record_rows.keys):
+            return client.post(_base(dep) + "collected-records/", body, format="json")
+
+    return dep, write
+
+
+def _record_a_table_of_copies():
+    from assurance.records import copy_cells as cc
+    from tests.assurance_record_rows import copies_table
+
+    dep = _scanned()
+    copies = [
+        {"copy": "answer", "reader": "owner", "read": True, "files": [{"file": "answer.txt"}]},
+        {"copy": "nightly export", "reader": "support", "read": True, "files": [{"file": "export.csv"}]}]
+    table = copies_table(copies, [("tax number", True, [("shown", cc.AS_RULED), ("hidden", cc.MORE)])])
+    return dep, lambda c: c.post(_base(dep) + "copy-tables/", table, format="json")
+
+
+def _promised(dep, **over):
+    return {
+        "product_id": "pkg:pypi/sample", "said_by": "The maintainer", "said_where": "their tracker",
+        "said_on": "2026-09-01", "words": "next month", "promised_for": "2026-10-31", "look_again_on": "2026-10-01",
+        **over,
+    }
+
+
+def _record_a_promise():
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    about = {name: value for name, value in _promised(dep).items() if name != "product_id"}
+    return dep, lambda c: c.post(_base(dep) + "fix-promises/", {**about, "finding": str(finding.uuid)}, format="json")
+
+
+def _look_for_a_promised_fix():
+    dep = _scanned()
+
+    def write(client):
+        promise = client.post(_base(dep) + "fix-promises/", _promised(dep), format="json").json()["promise"]["uuid"]
+        return client.post(
+            _base(dep) + f"fix-promises/{promise}/looks/",
+            {"looked_on": "2026-10-01", "found": "out", "saw": "The release is there.", "where": "their tracker"},
+            format="json")
+
+    return dep, write
+
+
+def _card_a_failure():
+    dep = _scanned()
+    finding = _finding(dep)
+    mends, looks_after = (
+        User.objects.create_user(username=name, password=None, role="analyst") for name in ("mends", "looks-after"))
+    recompute_decision(dep)
+    card = {
+        "subject": {"kind": "finding", "ref": str(finding.uuid)}, "failure_class": "control",
+        "engineering_owner": f"user:{mends.pk}", "customer_owner": f"user:{looks_after.pk}",
+    }
+    return dep, lambda c: c.post(_base(dep) + "failure-cards/", card, format="json")
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1059,6 +1187,69 @@ def _economics_reviewed_scenario():
     return dep, scenario, reviewer
 
 
+def _economics_abuse_costs():
+    dep = Deployment.objects.create(name="abuse-costs")
+    body = {"period": {"start": "2026-10-01", "end": "2026-12-31"}}
+    return dep, lambda c: c.post(_base(dep) + "economics/abuse-costs/", body, format="json")
+
+
+def _economics_stated(what, *, confirm=False):
+    """A line or a loss entered, or one entered by an admin and confirmed by a second one."""
+    from assurance.economics.models import LossEntry, ToleranceLine
+
+    model, said = {
+        "tolerance": (ToleranceLine, {"chance": "0.05", "amount": "100", "currency": "EUR", "why": "x", "from": "2026-01-01"}),
+        "losses": (LossEntry, {"kind": "recovery", "what": "x", "happened_on": "2026-01-02", "state": "open",
+                               "costs": "unknown", "recovered": "unknown"}),
+    }[what]
+    dep = Deployment.objects.create(name=f"stated-{what}")
+    url = _base(dep) + f"economics/{what}/"
+    if not confirm:
+        return dep, lambda c: c.post(url, said, format="json")
+    second = _admin()
+    row = model.objects.create(deployment=dep, author=_admin(), said=said)
+    return dep, _as(second, lambda c: c.post(f"{url}{row.uuid}/confirm/", {}, format="json"))
+
+
+def _economics_occurrence():
+    dep, scenario, _reviewer = _economics_reviewed_scenario()
+    body = {"oversight": {"level": "can_stop_it", "stated_at": "approves_each_step",
+                          "source_type": "CUSTOMER_PROVIDED", "evidence_ref": "SYNTHETIC: the approval settings",
+                          "effective_date": "2026-09-01"}}
+    url = _base(dep) + f"economics/scenarios/{scenario.uuid}/occurrence/"
+    return dep, lambda c: c.post(url, body, format="json")
+
+
+def _economics_frequency_evidence():
+    """A frequency counted from two finished runs of the deployment's own, and one finished test."""
+    from assurance.economics.models import LossEvent
+    from tests.test_economics_frequency_evidence import GUESS, VERSION, _run
+
+    dep, scenario, _reviewer = _economics_reviewed_scenario()
+    admin = _admin()
+    runs = [
+        _run(dep, admin, "may", opens="2026-05-01T00:00:00.000000Z", closes="2026-06-01T00:00:00.000000Z", counts=(2, 8)),
+        _run(dep, admin, "june", opens="2026-06-01T00:00:00.000000Z", closes="2026-07-01T00:00:00.000000Z", counts=(1, 4, 1)),
+    ]
+    tried = _run(dep, admin, "test", opens="2026-06-02T00:00:00.000000Z", closes="2026-06-02T01:00:00.000000Z",
+                 counts=(3, 18), test=True)
+    body = {"events": [{
+        "event_key": LossEvent.objects.filter(scenario=scenario).first().event_key, "family": "redirect",
+        "unit": "campaign", "version": VERSION,
+        "attempts": {"from": "2026-05-01", "to": "2026-06-30", "runs": runs},
+        "succeeds": {"runs": [tried]}, "harms": GUESS}]}
+    url = _base(dep) + f"economics/scenarios/{scenario.uuid}/frequency-evidence/"
+    return dep, lambda c: c.post(url, body, format="json")
+
+
+def _economics_reading(act, body):
+    """An admin's act on the first source of the desk's list, which belongs to no deployment."""
+    from assurance.economics.reading.sources import SOURCES
+
+    url = f"/api/assurance/economics/reading/sources/{SOURCES[0].key}/{act}/"
+    return _scanned(), lambda c: c.post(url, body, format="json")
+
+
 def _economics_review():
     dep, scenario, reviewer = _economics_reviewed_scenario()
     return dep, _as(reviewer, lambda c: c.post(
@@ -1277,10 +1468,63 @@ CANNOT_MOVE = {
         "reads no list, and the answer reads the records it names, never writes them",
         _answer_a_list,
     ),
+    ("FindingBeginningsView", "post", "post"): (
+        "records when a person says a finding's weakness began, in its own append-only table; the decision reads no "
+        "statement, and the statement reads the finding, never writes it",
+        _state_a_beginning,
+    ),
+    ("PairedRunsView", "post", "post"): (
+        "records a list of cases run on two versions in its own append-only table; the decision reads none, and the "
+        "run reads no other record",
+        _run_a_list_on_two_versions,
+    ),
     ("MeasuredRunsView", "post", "post"): (
         "records what a run measured in its own append-only table, a failure included; the decision reads no measured "
         "run, and the run reads the records it names, never writes them",
         _measure_a_run,
+    ),
+    ("PeopleCountsView", "post", "post"): (
+        "records how many people an incident affects in its own append-only table; the decision reads no count, and "
+        "the count names its finding and never writes it",
+        _count_people,
+    ),
+    ("DevicesView", "post", "post"): (
+        "records what a device should be set to in its own append-only table; the decision reads no device",
+        _record_a_devices_sheet,
+    ),
+    ("DeviceReportsView", "post", "post"): (
+        "records what somebody read at a device, a wrong setting included, in its own append-only table; the decision "
+        "reads no device",
+        _report_a_device,
+    ),
+    ("SupplierSheetsView", "post", "post"): (
+        "records what one supplier holds of a customer's data in its own append-only table; the decision reads no sheet",
+        _record_a_suppliers_sheet,
+    ),
+    ("CollectedRecordsView", "post", "post"): (
+        "records what a collector saw a copy run in its own append-only table, the wrong version included; the decision "
+        "reads no collected record",
+        _collect_a_sighting,
+    ),
+    ("CopyTablesView", "post", "post"): (
+        "records which copies of a planted value hold more than a rule gives in its own append-only table, a copy "
+        "that does included; the decision reads no table of copies, and the table makes no finding",
+        _record_a_table_of_copies,
+    ),
+    ("FixPromisesView", "post", "post"): (
+        "records what somebody said of when a fix will be out in its own append-only table; the decision reads no "
+        "promise, and a promise about a finding reads that it is there and never writes it",
+        _record_a_promise,
+    ),
+    ("PromiseLooksView", "post", "post"): (
+        "records what a person saw when they looked for a promised fix in its own append-only table; the decision "
+        "reads no look",
+        _look_for_a_promised_fix,
+    ),
+    ("FailureCardsView", "post", "post"): (
+        "records who mends a failure and who looks after the customer in its own append-only table; the decision reads no "
+        "card, and the card reads the failure it is of, never writes it",
+        _card_a_failure,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "
@@ -1325,6 +1569,47 @@ CANNOT_MOVE = {
         "records an authored version of the deployment's correlation group, an economics record; the decision "
         "reads no economics record",
         _economics_portfolio_groups,
+    ),
+    ("AbuseCostsView", "post", "post"): (
+        "sets the figures in its body beside a scenario version's own run, in four columns; it writes nothing at "
+        "all, and the decision reads no economics record",
+        _economics_abuse_costs,
+    ),
+    ("ToleranceView", "post", "post"): (
+        "records a line an owner accepts, an economics record; the decision reads no economics record",
+        lambda: _economics_stated("tolerance"),
+    ),
+    ("ToleranceConfirmView", "post", "post"): (
+        "records the second person of an accepted line; the decision reads no economics record",
+        lambda: _economics_stated("tolerance", confirm=True),
+    ),
+    ("LossesView", "post", "post"): (
+        "records a real loss, an economics record; the decision reads no economics record",
+        lambda: _economics_stated("losses"),
+    ),
+    ("LossConfirmView", "post", "post"): (
+        "records the second person of a loss entry; the decision reads no economics record",
+        lambda: _economics_stated("losses", confirm=True),
+    ),
+    ("OccurrenceView", "post", "post"): (
+        "records how often a scenario version's events come and the level of oversight, an economics record; "
+        "the decision reads no economics record",
+        _economics_occurrence,
+    ),
+    ("FrequencyEvidenceView", "post", "post"): (
+        "records a frequency counted from the deployment's own records, an economics record; the decision reads no "
+        "economics record",
+        _economics_frequency_evidence,
+    ),
+    ("ReadingLicenceReviewsView", "post", "post"): (
+        "records an act on a published source in its own append-only table; the decision reads none",
+        lambda: _economics_reading("licence-reviews", {
+            "state": "reviewed_allowed", "words": "SYNTHETIC: reuse is allowed.", "extract_limit": 100,
+            "reason": "read whole"}),
+    ),
+    ("ReadingSwitchView", "post", "post"): (
+        "records an act on a published source in its own append-only table; the decision reads none",
+        lambda: _economics_reading("switch", {"on": True, "reason": "wanted"}),
     ),
     ("AssuranceView", "post", "post"): (
         "records each stale Economic Exposure run of the deployment with the refresh it owes, economics records; "

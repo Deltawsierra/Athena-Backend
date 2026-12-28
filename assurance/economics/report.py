@@ -709,6 +709,8 @@ def _parameters(inputs: Mapping, restricted: Mapping[str, str] | None = None) ->
         read_by.setdefault(parameter, []).append(f"policy.{role}")
     if inputs.get("frequency"):
         read_by.setdefault(inputs["frequency"], []).append("frequency")
+    for name in (inputs.get("occurrence") or {}).get("figures", []):
+        read_by.setdefault(name, []).append("how often an event comes")
     for derived, contributors in sorted((inputs.get("derived") or {}).items()):
         for contributor in contributors:
             read_by.setdefault(contributor, []).append(f"derived:{derived}")
@@ -844,8 +846,61 @@ def _charts(row: SimulationCharts | None, result: SimulationResult, shown: _Show
 _MONEY_UNITS = frozenset(unit.value for unit in MONEY_UNITS)
 
 
+def _occurrence(record: Mapping, shown: _Shown) -> dict:
+    """How often each event came in the simulated years and what it makes of the figure,
+    and, where a level of oversight is stated, the figure at every level side by side,
+    its money at the minor unit. Every one of them is an estimate."""
+    served = {"schema": record["schema"], **record["occurrence"]}
+    oversight = record.get("oversight")
+    served["oversight"] = None if oversight is None else {
+        **oversight,
+        "levels": [
+            {**level, "figures": None if level["figures"] is None
+             else {key: shown(value) for key, value in level["figures"].items()}}
+            for level in oversight["levels"]
+        ],
+    }
+    return served
+
+
 def _none(value) -> None:
     return None
+
+
+def _beside_the_curve(result: SimulationResult, shown: _Shown, code: str, withheld: str | None) -> dict:
+    """The accepted lines the result is held against, and its bad-year figure under two other
+    shapes of the tail. Each is read apart, and a fault in one is said in its place: neither
+    ever keeps the report from being served, and neither changes a figure of it."""
+    if result.status != SIMULATION_COMPLETED:
+        withheld = "a refused run has no figures"
+    parts = {}
+    for name, read in (("tolerance", _held_against_lines), ("tail_shapes", _tail_shapes)):
+        try:
+            parts[name] = read(result, shown, code, withheld)
+        except _currency.CurrencyTableInvalid:
+            raise
+        except Exception as error:  # noqa: BLE001 - said in its place, and the report stands
+            parts[name] = {"not_reported": f"it could not be read ({type(error).__name__})"}
+    return parts
+
+
+def _held_against_lines(result, shown, code, withheld) -> dict:
+    from . import tolerance
+
+    return tolerance.held(result, shown, code, unverified=withheld)
+
+
+def _tail_shapes(result, shown, code, withheld) -> dict:
+    from . import tail_service
+
+    return {"not_reported": withheld} if withheld is not None else tail_service.served(result, shown, code)
+
+
+def held_against_lines(result: SimulationResult) -> dict:
+    """``result`` held against the lines in force, its stored rows checked first."""
+    failed = stored_row_failures(result, None, None, FinancialScenario.objects.get(pk=result.scenario_id), None)
+    code = result.inputs.get("reporting_currency")
+    return _beside_the_curve(result, _Shown(code), code, _unverified(failed) if failed else None)["tolerance"]
 
 
 def _sensitivity(card: FinancialValidityCard | None, shown: _Shown, units: Mapping[str, str] | None = None,
@@ -1163,12 +1218,16 @@ def build_report(result: SimulationResult) -> dict:
         },
         "summary": summary,
         "charts": _charts(charts, result, shown, withheld),
+        **_beside_the_curve(result, shown, code, withheld),
         "sensitivity": _sensitivity(card, shown, units, withheld, restricted),
         "validity_card": _card(card, unverified=card_unverified),
         "receipt": _receipt(receipt),
         "limitations": list(LIMITATIONS) + pack_limitations(build, scenario),
         "unknowns": _unknowns(result, events, failed) + stale_unknowns,
     }
+    if "lines" in summary and result.record.get("occurrence"):
+        # Only a run whose events, or level of oversight, are stated.
+        report["occurrence"] = _occurrence(result.record, shown)
     report["digest"] = digest_of(report)
     return report
 

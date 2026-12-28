@@ -576,6 +576,8 @@ _SPELLINGS = {
     },
     "assurance.workflow_chains": {
         "EVIDENCE_UNCLASSIFIED", "READY", "READY_RESTRICTED", "ROUTE_CURRENT", "ROUTE_MOVED", "ROUTE_UNRECORDED",
+        # Composition's word, read there to list which recorded outcomes stand; no decision is composed of it here.
+        "VIOLATED",
     },
     "assurance.coverage": {"COMPLETE", "INCOMPLETE", "UNDECLARED"},
     "assurance.authority_chain": {

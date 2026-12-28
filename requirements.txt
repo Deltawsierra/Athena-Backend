@@ -13,6 +13,7 @@ django-cors-headers==4.7.0
 djangorestframework==3.18.3
 djangorestframework_simplejwt==5.5.1
 fonttools==4.63.0
+gunicorn==26.2.0 ; sys_platform != "win32"
 idna==3.22
 numpy==2.3.3
 packaging==25.0
@@ -602,9 +603,11 @@ zopfli==0.2.3.post1
 # the next one has to do (WAYS_OUT).
 # (2) The core asks for requests>=2.33.0 and cryptography>=50.0.0, which the versions named
 # above meet.
-# (3) mythos_core.advisories, standards_tags, served_output, request_lanes,
-# served_connections and slow_callers are new, with two standards' data. This service uses
-# none of them at this pin.
+# (3) mythos_core.served_connections is the worker serve.sh starts gunicorn with,
+# request_lanes and served_output are what safety/serving.py tells it whose turn a request is
+# and takes this process's output off its threads with, and slow_callers is the table the
+# tests hold the started server to. advisories and standards_tags are new as well, with two
+# standards' data, and are not used here.
 # (4) The diff of src/ touches also failsafe/wire.py, http/safe_http.py and stopline/: the
 # engines' paths, or words of a docstring. This service makes no safe_http request.
 # pinguard.py, templates/pin_bootstrap.py and the vector files carried here are byte for

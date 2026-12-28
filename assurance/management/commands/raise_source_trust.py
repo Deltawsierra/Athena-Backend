@@ -31,16 +31,14 @@ is on no stop path and reads nothing a stop reads.
 
 from __future__ import annotations
 
-import getpass
-import sys
 import uuid
 
-from django.contrib.auth import authenticate
 from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, OperationalError
 
 from assurance.economics.engine import governance
 from assurance.economics.models import EconomicsRefused, FinancialSource, FinancialSourceTrustRaise
+from assurance.management.signed_in import signed_in as _signed_in
 
 ACTIONS = ("request", "approve", "withdraw")
 CHANNEL = "command"
@@ -51,32 +49,6 @@ def _uuid(value: str, what: str) -> uuid.UUID:
         return uuid.UUID(str(value))
     except ValueError:
         raise CommandError(f"{value!r} is not a {what} uuid") from None
-
-
-def _typed_password(username: str) -> str:
-    """The ``--as`` account's password, typed at the terminal. Never an argument and
-    never the environment; and not a pipe either, which is how one would be read
-    from a file or a variable."""
-    if not sys.stdin.isatty():
-        raise CommandError(
-            "refused, nothing was written: the --as account's password is typed at a terminal, and stdin is not one"
-        )
-    try:
-        return getpass.getpass(f"Password for {username}: ")
-    except (EOFError, KeyboardInterrupt):
-        raise CommandError("refused, nothing was written: no password was typed") from None
-
-
-def _signed_in(username: str):
-    """The ``--as`` account, once its password authenticates it."""
-    password = _typed_password(username)
-    account = authenticate(username=username, password=password)
-    if account is None:
-        raise CommandError(
-            "refused, nothing was written: the --as account and the password typed do not authenticate "
-            "(no such account, the wrong password, or an account that is not active)"
-        )
-    return account
 
 
 def _summary(raised: FinancialSourceTrustRaise) -> str:

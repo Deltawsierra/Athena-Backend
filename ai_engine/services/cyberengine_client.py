@@ -1098,7 +1098,8 @@ class CyberEngineClient:
     @_saying_no_login_of_its_target
     def run_scan(self, target: str, engagement_ref: str | None = None, *,
                  idempotency_key: str | None = None, resend: bool = False,
-                 on_run=None, collect_seconds: float | None = None) -> dict:
+                 on_run=None, collect_seconds: float | None = None,
+                 testing_window_ends_at: str | None = None) -> dict:
         """
         Run a scan and return its findings.
 
@@ -1165,6 +1166,10 @@ class CyberEngineClient:
         as the engine names the run, and the scan is collected later
         (``POST /api/pentest/scans/<uuid>/collect/``).
 
+        ``testing_window_ends_at``, an instant in ISO 8601: the engine ends the run then by
+        itself. One that does not know the field ignores it. It is part of the launch the
+        engine compares a ``resend`` with, so a resend passes the first one's.
+
         No error this raises says the login ``target`` carries
         (``_saying_no_login_of_its_target``).
         """
@@ -1174,6 +1179,8 @@ class CyberEngineClient:
         payload = {"target": target, "wait_seconds": inline_wait}
         if engagement_ref:
             payload["engagement_ref"] = engagement_ref
+        if testing_window_ends_at:
+            payload["testing_window_ends_at"] = testing_window_ends_at
 
         try:
             resp = self._send_post(
@@ -1517,6 +1524,44 @@ class CyberEngineClient:
             run_id=run_id,
         )
 
+    def abort_engagement(self, engagement_ref: str, reason: str) -> dict:
+        """Stop everything the engine runs for one engagement: ``POST /api/engagements/abort``,
+        which reaches each queued and running run started under that reference, whoever
+        started it, and nothing started later. Sent and read as :meth:`abort_scan` is.
+
+        Returns ``{"known", "stopping", "detail"}``. ``known`` False: the engine does not have
+        this route, by its own 404 or 405, and stopped nothing. ``stopping``: the runs it
+        named, none where there were none.
+
+        Raises EngineError for anything else, one it has not recorded yet among them: the
+        Stop is still owed."""
+        path = "/api/engagements/abort"
+        resp = self._send_post(path, {"engagement_ref": engagement_ref, "reason": reason})
+        if resp.status_code in (404, 405):
+            # Only the engine's own words say so. A gateway's page says nothing about it.
+            try:
+                said = _json_of(resp, max_body=MAX_STOP_LANE_BODY)
+            except ValueError:
+                said = None
+            if isinstance(said, dict) and said.get("detail") in ("Not Found", "Method Not Allowed"):
+                return {"known": False, "stopping": [], "detail": (
+                    "This engine does not have a stop for an engagement as a whole, so nothing it runs for this one was "
+                    "stopped by it. The scans this service launched are stopped one by one. Retests are not.")}
+        if not (200 <= resp.status_code < 300):
+            raise self._refused(resp)
+        body = self._read_json(resp, path, max_body=MAX_STOP_LANE_BODY)
+        stopping = body.get("stopping")
+        if body.get("recorded") is not True or not isinstance(stopping, list) or body.get("engagement_ref") != engagement_ref:
+            raise EngineError(
+                f"The engine has not said that the stop of engagement {engagement_ref} is recorded (HTTP "
+                f"{resp.status_code}), so it is sent again.",
+                kind=ENGINE_UNREADABLE, status=resp.status_code,
+            )
+        count = len(stopping)
+        return {"known": True, "stopping": stopping, "detail": (
+            f"The engine has it in force: {count} run{'' if count == 1 else 's'} of this engagement "
+            f"{'was' if count == 1 else 'were'} going on and {'is' if count == 1 else 'are'} stopped by it.")}
+
     def lookup_launch(self, key: str) -> dict:
         """What came of the launch sent with ``key``: ``POST /api/scans/launch-lookup``.
 
@@ -1587,6 +1632,16 @@ class CyberEngineClient:
         """
         base_url = payload.get("base_url") if isinstance(payload, dict) else None
         return self._post("/api/llm-scan", payload, logins=outbound.logins_in(base_url))
+
+    def serves_llm_scans(self) -> bool:
+        """Whether this engine has the route :meth:`run_llm_scan` posts to. Athena-Engine has
+        none since the tests of an assistant moved to Achilles, and every such launch was
+        recorded here as a scan the engine had failed.
+
+        Asked with a GET, which launches nothing on any engine: one that has the route answers
+        that it takes a POST only, one that has not answers 404. An engine that cannot be asked
+        raises, as every read of it does."""
+        return self._send_get("/api/llm-scan").status_code != 404
 
     def classify_cve(self, text: str) -> dict:
         return self._post("/api/classify-cve", {"text": text})
