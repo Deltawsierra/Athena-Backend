@@ -18,13 +18,16 @@ may help to answer it, named only where there are some.
 An entry keeps the digest of the policy's terms as they were that day: a policy whose terms
 moved since is marked. The policy's renewal is the day to look again.
 
+Published changes of policies a person accepted (section 49) add questions of their own at the
+end, through :func:`.outside_evidence.published_questions`, and move nothing else here.
+
 It says of nothing that an insurer pays: every answer is by the wording entered. It writes
 nothing, draws nothing, changes no figure, and no stop reads it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from datetime import date
 from decimal import Decimal
 
@@ -210,26 +213,21 @@ def _look_again(row: PolicyWording | None, today: date) -> dict:
             else "the policy renews on this day, and its wording may change"}
 
 
-def check(deployment: Deployment, today: date) -> dict:
-    """Every policy and every scenario of ``deployment``, the unclear points with the money
-    that hangs on them, and the questions they make."""
-    entries, broken = _entries(deployment)
-    newest: dict[str, dict[str, dict]] = {}
-    scenarios, points, without = [], [], []
+def _readings(deployment: Deployment, entries: Mapping) -> Iterator[tuple]:
+    """Each current scenario version: how it is named, its parameter set, the policies that set
+    states, its kinds of cost, and one answer for each policy with the entry it rests on."""
     for scenario in FinancialScenario.objects.filter(deployment=deployment, superseded_by__isnull=True).order_by("id"):
         named = {"scenario": str(scenario.uuid), "title": scenario.title}
         build = ScenarioBuild.objects.filter(scenario=scenario).select_related("parameter_set").first()
         stated = {} if build is None else _policies(build.parameter_set)
-        if build is not None and build.parameter_set.set_key not in newest:
-            newest[build.parameter_set.set_key] = _policies(_newest(deployment.pk, build.parameter_set.set_key))
-        if not stated:
-            without.append({**named, "why": "its parameter set states no policy"})
-            continue
-        costs = set(LossComponent.objects.filter(loss_event__in=LossEvent.objects.filter(scenario=scenario))
-                    .values_list("family", flat=True)) & set(CASH_FAMILIES)
+        set_key = None if build is None else build.parameter_set.set_key
+        costs = set()
+        if stated:
+            costs = set(LossComponent.objects.filter(loss_event__in=LossEvent.objects.filter(scenario=scenario))
+                        .values_list("family", flat=True)) & set(CASH_FAMILIES)
         answers = []
         for key, terms in stated.items():
-            row = entries.get((build.parameter_set.set_key, key))
+            row = entries.get((set_key, key))
             kinds = [engine.reading(
                 kind, listed=kind in terms["covers"], excluded=kind in terms["excludes"],
                 clause=terms["clause"] if kind in terms["unclear"] else None,
@@ -237,15 +235,55 @@ def check(deployment: Deployment, today: date) -> dict:
             answer = {"policy": key, "answer": engine.overall(kinds), "kinds": kinds,
                       "terms_changed_since_the_check": None if row is None else row.terms_digest != terms["digest"]}
             answers.append(answer)
+        yield named, scenario, set_key, stated, costs, answers
+
+
+def what_rests_on(deployment: Deployment) -> dict[tuple[str, str], list[dict]]:
+    """For each stated policy the current scenarios it answers for (covered or unclear), with
+    what hangs on its paying all of those costs, the largest first within a currency."""
+    entries, _broken = _entries(deployment)
+    held: dict[tuple[str, str], list[dict]] = {}
+    for named, scenario, set_key, stated, costs, answers in _readings(deployment, entries):
+        for answer in answers:
+            kinds = {one["kind"] for one in answer["kinds"] if one["answer"] in (engine.COVERED, engine.UNCLEAR)}
+            if kinds:
+                held.setdefault((set_key, answer["policy"]), []).append({
+                    **named, "answer": answer["answer"], "kinds": sorted(kinds),
+                    "money": _money(scenario, answer["policy"], stated, kinds, costs)})
+    for rows in held.values():
+        rows.sort(key=_largest_first)
+    return held
+
+
+def _largest_first(point: Mapping) -> tuple:
+    """Across currencies amounts are not compared, so each currency stands together, and what
+    has no figure is last."""
+    money = point["money"]
+    return not money["known"], money.get("currency", ""), -Decimal(money.get("at_stake", 0)), point["scenario"]
+
+
+def check(deployment: Deployment, today: date) -> dict:
+    """Every policy and every scenario of ``deployment``, the unclear points with the money
+    that hangs on them, and the questions they make."""
+    from . import outside_evidence
+
+    entries, broken = _entries(deployment)
+    newest: dict[str, dict[str, dict]] = {}
+    scenarios, points, without = [], [], []
+    for named, scenario, set_key, stated, costs, answers in _readings(deployment, entries):
+        if set_key is not None and set_key not in newest:
+            newest[set_key] = _policies(_newest(deployment.pk, set_key))
+        if not stated:
+            without.append({**named, "why": "its parameter set states no policy"})
+            continue
+        for answer in answers:
+            key, kinds = answer["policy"], answer["kinds"]
             unclear = {one["kind"] for one in kinds if one["answer"] == engine.UNCLEAR}
             if unclear:
                 points.append({**named, **answer, "unclear_kinds": sorted(unclear),
                                "money": _money(scenario, key, stated, unclear, costs)})
         scenarios.append({**named, "policies": answers})
-    # The largest stands first; across currencies amounts are not compared, so each currency
-    # is a list of its own, and what has no figure is last.
-    points.sort(key=lambda one: (not one["money"]["known"], one["money"].get("currency", ""),
-                                 -Decimal(one["money"].get("at_stake", 0)), one["scenario"], one["policy"]))
+    points.sort(key=lambda one: (*_largest_first(one), one["policy"]))
     helps = records_that_may_help(deployment) if points else []
     policies = []
     for set_key, held in sorted(newest.items()):
@@ -254,6 +292,7 @@ def check(deployment: Deployment, today: date) -> dict:
             changed = row is not None and row.terms_digest != terms["digest"]
             policies.append({
                 "parameter_set": set_key, "policy": key, "lists": sorted(terms["covers"]), "excludes": sorted(terms["excludes"]),
+                "kind_of_policy": None if row is None else row.said.get("kind"),
                 "entry": None if row is None else {"uuid": str(row.uuid), "by": row.author_username,
                                                    "on": row.recorded_at.date().isoformat(), "passages": row.said["passages"]},
                 "terms_changed_since_the_check": changed if row is not None else None,
@@ -263,7 +302,7 @@ def check(deployment: Deployment, today: date) -> dict:
     return {
         "schema": engine.SCHEMA, "deployment": str(deployment.uuid), "policies": policies, "scenarios": scenarios,
         "without_a_policy": without, "unclear_points": points,
-        "questions": [_question(point, helps) for point in points],
+        "questions": [_question(point, helps) for point in points] + outside_evidence.published_questions(deployment, today),
         "entries_not_read": broken,
         "reads_as": f"every answer is {engine.BY_THE_WORDING}; {engine.ASK}",
         "changes_a_figure": False,

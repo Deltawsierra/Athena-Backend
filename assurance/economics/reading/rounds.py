@@ -37,7 +37,7 @@ import json
 import logging
 import time
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from datetime import time as clock
 from datetime import timezone as dt_timezone
 
@@ -337,6 +337,14 @@ def _rss_date(stated: str | None) -> datetime | None:
         return None
 
 
+def _day(stated: str, column: str) -> date:
+    """A day as a CSV listing writes it: MM/DD/YYYY, or YYYY-MM-DD with a time or without."""
+    try:
+        return datetime.fromisoformat(stated).date()
+    except ValueError:
+        return catalogs._us_date(stated, column)
+
+
 def _csv_items(source: listing.OutsideSource, raw: bytes) -> list[_Item]:
     header, *lines = engine._csv(raw)
     if tuple(header) != source.columns:
@@ -347,13 +355,13 @@ def _csv_items(source: listing.OutsideSource, raw: bytes) -> list[_Item]:
             raise engine.FeedRefused("feed_partial")
         cell = {name: value.strip() for name, value in zip(header, line, strict=True)}
         try:
-            day = catalogs._us_date(cell[source.dated], source.dated)
+            day = _day(cell[source.dated], source.dated)
         except engine.FeedRefused:
             day = None
         items.append(_Item(
             identity=json.dumps([cell[name] for name in source.identity]),
             says="; ".join(f"{name}: {value}" for name, value in cell.items() if value and name != source.linked),
             published_at=datetime.combine(day, clock(), tzinfo=dt_timezone.utc) if day else None,
-            link=cell[source.linked],
+            link=cell[source.linked] if source.linked else "",
         ))
     return items

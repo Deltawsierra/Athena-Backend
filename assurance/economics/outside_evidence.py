@@ -12,6 +12,9 @@ one it is ``not_known``.
 **Providers' outages** (:func:`provider_outages`). The provider of a deployment is the one its
 assets declare; without one, or without a history of it, the answer is ``not_known``.
 
+**Published changes of insurance** (:func:`published_questions`). The questions they make for
+a broker, as :mod:`.reading.ahead` words them.
+
 **No figure moves by itself.** A scenario shows that an event's frequency was stated before a
 hole was known to be exploited (:func:`scenario_holes`), and proposes looking at it again. What
 is offered is a source a person may name in a new statement (:data:`REF`), and
@@ -391,6 +394,14 @@ def _outage(one: dict) -> dict:
 
 
 # ---------------------------------------------------------------- named as a source
+
+
+def published_questions(deployment: Any, today: date) -> list[dict]:
+    """What to ask a broker about the published changes that fall before a policy renews, for
+    the insurance check's own list of questions."""
+    from .reading import ahead
+
+    return ahead.questions(deployment, today)
 
 
 def refuse_unknown(deployment: Any, document: Mapping) -> str | None:

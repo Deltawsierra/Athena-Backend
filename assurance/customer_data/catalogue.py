@@ -74,7 +74,7 @@ CATALOGUE: tuple[Kind, ...] = (
     ),
     # --- what a system's record is made of
     *_of_a_system(
-        "AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AuthorityChain "
+        "AboutDeployment AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AuthorityChain "
         "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord ConnectorBinding CopyTable CorrelationGroup "
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
@@ -199,6 +199,8 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.OutsideRoundLine", "what became of each source in a round"),
             ("assurance.OutsideRecord", "what was read from outside"),
             ("assurance.OutsideSighting", "what was read again unchanged"),
+            ("assurance.WatchDraft", "outside changes that wait for a person"),
+            ("assurance.WatchEntry", "published changes of insurance and duties to report"),
             ("safety.SignInCount", "sign-in counts"),
             ("safety.WorkTaken", "counts of costly work"),
             ("safety.UsedStatement", "digests of the provider's sign-in statements that were used"),

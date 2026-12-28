@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 # parameter-set routes, the scenario builder's, the scenario endpoints with the report,
 # the remediation option with its ROI, the data routes (data health, and step 12's
 # normalization, section 12.9), the portfolio's, the abuse-costs route and the reading
-# desk's with the collection of incidents (assurance.economics.reading), none of them a stop. Each is imported GUARDED,
+# desk's with the collection of incidents and the watches (assurance.economics.reading), none of them a stop. Each is imported GUARDED,
 # in a guard of its own. This module is the root URLconf's, and an import that
 # raised here would take the URLconf down, and every
 # route with it: the scan's Stop, every other stop, and the URL check
@@ -163,6 +163,22 @@ except Exception:
         "nothing else is"
     )
     economics_incident_urlpatterns = []
+try:
+    from .economics.reading.watch_api import urlpatterns as economics_watch_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of the watches over insurance and duties could not be loaded; they are not served, "
+        "and nothing else is"
+    )
+    economics_watch_urlpatterns = []
+try:
+    from .economics.reading.ahead_api import urlpatterns as economics_ahead_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of what lies ahead of a deployment could not be loaded; they are not served, and "
+        "nothing else is"
+    )
+    economics_ahead_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -245,6 +261,8 @@ urlpatterns = (
     + economics_forecast_urlpatterns
     + economics_reading_urlpatterns
     + economics_incident_urlpatterns
+    + economics_watch_urlpatterns
+    + economics_ahead_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns
