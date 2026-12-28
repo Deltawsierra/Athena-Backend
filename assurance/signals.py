@@ -186,6 +186,7 @@ RECORD_TABLES = {
     "0109_device_sheet": ("DeviceSheet", "DeviceReport"),
     "0111_tolerance_losses_and_tail_readings": ("ToleranceLine", "LossEntry", "StatedConfirmation", "TailReading"),
     "0112_scenario_occurrence": ("ScenarioOccurrence",),
+    "0113_frequency_evidence": ("FrequencyEvidence",),
 }
 #: The same for the orders that removed a customer: without them nobody can say what went.
 ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}

@@ -737,7 +737,8 @@ def analyse(
     if p.occurrence is not None:
         # Each figure that decides how often an event comes: a frequency by its own
         # yearly counts, a share and the oversight factor by their yearly draws.
-        of_lead = {lead.frequency.name: position for position, lead in enumerate(p.occurrence.leads)}
+        of_lead = {lead.frequency.name: position for position, lead in enumerate(p.occurrence.leads)
+                   if lead.parts is None}
         for r in p.frequencies():
             if r.name in of_lead:
                 rank(r.name, yearly.by_lead[of_lead[r.name]], r)
@@ -777,6 +778,12 @@ def analyse(
             else:
                 held = values[name]
             now = ss.od.ratio(to, *step) if name == ss.oc.FACTOR else to
+            parts = p.occurrence.leads[p.occurrence.events[index].lead].parts
+            if parts is not None and p.occurrence.moves and name in (ss.oc.FACTOR, parts[2].name):
+                # The factor moves the share that does harm, and never past one.
+                harms, factor = values[parts[2].name], values[ss.oc.FACTOR]
+                held = min(1.0, harms * ss.od.ratio(factor, *step))
+                now = min(1.0, harms * now if name == ss.oc.FACTOR else to * ss.od.ratio(factor, *step))
             counts_at[index] *= now / held if held else 0.0
         return counts_at
 
