@@ -126,6 +126,10 @@ EXCLUSIONS = {
         "until a refresh of it stands"
     ),
     "not_totalled": "report.may_be_totalled refuses its latest result's report",
+    "events_at_own_frequencies": (
+        "its events come at frequencies of their own, or its owner states a level of oversight: a portfolio draws one "
+        "count a year for a whole scenario and does not yet total such a one"
+    ),
     "no_annual_loss": (
         "its run states no frequency: a draw is one occurrence, not a simulated year, so it has no annual loss to sum"
     ),
@@ -645,6 +649,10 @@ def _simulate(deployment, request: PortfolioRequest, time_budget: float) -> Port
         if not report.may_be_totalled(document):
             code = _report_exclusion(document)
             excluded.append(_exclusion(scenario, code, document.get("banner_reason") or EXCLUSIONS[code], result))
+            continue
+        if document.get("occurrence") is not None:
+            excluded.append(_exclusion(scenario, "events_at_own_frequencies", EXCLUSIONS["events_at_own_frequencies"],
+                                       result))
             continue
         if (document.get("simulation") or {}).get("basis") != ss.ANNUAL_BASIS:
             excluded.append(_exclusion(scenario, "no_annual_loss", EXCLUSIONS["no_annual_loss"], result))

@@ -215,6 +215,8 @@ def _reads(inputs) -> tuple[dict[str, set[str]], list[str], list[dict]]:
             roles.setdefault(name, set()).add("policy")
     if inputs.get("frequency"):
         roles.setdefault(inputs["frequency"], set()).add("frequency")
+    for name in (inputs.get("occurrence") or {}).get("figures", []):
+        roles.setdefault(name, set()).add("frequency")
     for derived, contributors in inputs.get("derived", {}).items():
         if "cash" in roles.get(derived, set()):
             for name in contributors:

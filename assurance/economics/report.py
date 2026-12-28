@@ -709,6 +709,8 @@ def _parameters(inputs: Mapping, restricted: Mapping[str, str] | None = None) ->
         read_by.setdefault(parameter, []).append(f"policy.{role}")
     if inputs.get("frequency"):
         read_by.setdefault(inputs["frequency"], []).append("frequency")
+    for name in (inputs.get("occurrence") or {}).get("figures", []):
+        read_by.setdefault(name, []).append("how often an event comes")
     for derived, contributors in sorted((inputs.get("derived") or {}).items()):
         for contributor in contributors:
             read_by.setdefault(contributor, []).append(f"derived:{derived}")
@@ -842,6 +844,23 @@ def _charts(row: SimulationCharts | None, result: SimulationResult, shown: _Show
 
 #: The money units, as the canonical inputs spell them.
 _MONEY_UNITS = frozenset(unit.value for unit in MONEY_UNITS)
+
+
+def _occurrence(record: Mapping, shown: _Shown) -> dict:
+    """How often each event came in the simulated years and what it makes of the figure,
+    and, where a level of oversight is stated, the figure at every level side by side,
+    its money at the minor unit. Every one of them is an estimate."""
+    served = {"schema": record["schema"], **record["occurrence"]}
+    oversight = record.get("oversight")
+    served["oversight"] = None if oversight is None else {
+        **oversight,
+        "levels": [
+            {**level, "figures": None if level["figures"] is None
+             else {key: shown(value) for key, value in level["figures"].items()}}
+            for level in oversight["levels"]
+        ],
+    }
+    return served
 
 
 def _none(value) -> None:
@@ -1169,6 +1188,9 @@ def build_report(result: SimulationResult) -> dict:
         "limitations": list(LIMITATIONS) + pack_limitations(build, scenario),
         "unknowns": _unknowns(result, events, failed) + stale_unknowns,
     }
+    if "lines" in summary and result.record.get("occurrence"):
+        # Only a run whose events, or level of oversight, are stated.
+        report["occurrence"] = _occurrence(result.record, shown)
     report["digest"] = digest_of(report)
     return report
 

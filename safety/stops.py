@@ -765,6 +765,13 @@ NOT_STOPS = {
         "economics_capacity at once when none is free; no stop takes a slot",
     },
     "deployment-economics-scenario-roi": _get(),
+    # How often each event of a scenario comes, and how much the AI may do alone
+    # (assurance.economics.occurrence_api): a statement recorded, or read.
+    "deployment-economics-scenario-occurrence": {
+        **_get(),
+        "POST": "records a scenario version's one statement of how often its events come and the level of oversight its "
+        "owner chose: an economics record, append-only; it changes no approval and starts and stops nothing",
+    },
     # The data-health route (assurance.economics.health_api, step 10): feed sources'
     # freshness read. Economics records only, and it writes nothing.
     "deployment-economics-data-health": _get(),

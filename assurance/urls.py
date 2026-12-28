@@ -72,6 +72,13 @@ except Exception:
     )
     economics_remediation_urlpatterns = []
 try:
+    from .economics.occurrence_api import urlpatterns as economics_occurrence_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's occurrence route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_occurrence_urlpatterns = []
+try:
     from .economics.health_api import urlpatterns as economics_health_urlpatterns
 except Exception:
     logger.exception(
@@ -163,6 +170,7 @@ urlpatterns = (
     + economics_report_urlpatterns
     + economics_revoke_urlpatterns
     + economics_remediation_urlpatterns
+    + economics_occurrence_urlpatterns
     + economics_health_urlpatterns
     + economics_portfolio_urlpatterns
     + economics_abuse_costs_urlpatterns
