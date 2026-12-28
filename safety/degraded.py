@@ -190,6 +190,8 @@ ROUTES = {
     "deployment-economics-scenario-roi": {"GET": _A},
     "deployment-economics-repairs": {"GET": _R, "POST": _E},
     "deployment-economics-repairs-best": {"POST": _E},
+    "deployment-economics-paths": {"GET": _A},
+    "deployment-economics-measure-next": {"POST": _E},
     "deployment-economics-scenario-changes": {"GET": _A},
     "deployment-economics-report-board": {"GET": _A},
     "deployment-economics-report-ready": {"GET": _A},

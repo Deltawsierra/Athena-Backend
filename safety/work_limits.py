@@ -80,6 +80,8 @@ COSTLY = frozenset({
     "POST deployment-economics-portfolio-simulate",
     "POST deployment-economics-mitigation-simulate",
     "POST deployment-economics-repairs-best",
+    "GET deployment-economics-paths",
+    "POST deployment-economics-measure-next",
     "GET deployment-economics-scenario-changes",
     "GET deployment-economics-report-board",
     "POST deployment-economics-forecasts",

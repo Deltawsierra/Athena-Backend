@@ -1985,7 +1985,8 @@ def _sample(
     driver; the rest of the sample is the same code. ``level`` samples a run under a
     stated oversight at another level than the chosen one. ``aside``, where given, is handed
     the insurance terms and the hours of downtime the sample read, so that several repairs
-    can be worked out on the same draws (``engine/repairs_draws.py``, spec section 48)."""
+    can be worked out on the same draws (``engine/repairs_draws.py``, spec section 48); where it
+    holds ``yearly``, each cost figure's value of every year is put there too (section 56)."""
     random = sim.RunRandom(seed) if random is None else random
     years = None
     occurrences = draws
@@ -2026,6 +2027,8 @@ def _sample(
                 if p.si.insurance is not None:
                     continue  # a stated policy's term is read by the year
             values[name] = _checked_draws(r, np.repeat(yearly, counts))
+            if aside is not None and "yearly" in aside:
+                aside["yearly"][name] = yearly
             del yearly
         else:
             values[name] = draw_in_order(r, random, occurrences, order)

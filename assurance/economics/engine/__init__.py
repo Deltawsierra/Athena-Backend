@@ -70,6 +70,9 @@ fixtures and the tests all read the same codes:
   second with numpy);
 - :mod:`.together` and :mod:`.together_draws` (spec section 51): which costs rise together, as
   a person states it, and the order the draws of such a run take (the second with numpy);
+- :mod:`.paths` (spec section 55): the ways recorded weaknesses lead to a costly event, and
+  the fewest repairs that cut them; :mod:`.information` (spec section 56): what it is worth to
+  know one figure before deciding, by regression on a run's draws (numpy);
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a
