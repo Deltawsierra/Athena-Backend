@@ -1432,6 +1432,49 @@ classifies them. Not covered: binding a version already recorded to a second
 deployment (it is 409 here), and changing an obligation's own `legal_review_status`.
 A new version starts `unreviewed`. Tests: `tests/test_legal_obligation_routes.py`.
 
+## Evidence beside the rules: the rule map
+
+For a part of a published rule: which records of ours could be evidence for it, what each
+record leaves out, and what the customer does (`assurance.rule_map`). A part we hold
+nothing for says "Nothing of ours", and a rule we hold nothing at all for says that. It
+never says that anyone meets a rule, and the reader refuses a map whose rows do.
+
+**It is switched off as delivered, and this repository holds no map.** A map is one JSON
+file (`mythos.rule-map/v1`) a person puts on the installation. Two variables switch it on,
+and either one alone shows nothing and says which is missing:
+
+- `ATHENA_RULE_MAP_FILE`: the file's path. A plain file on a local disk, read once.
+- `ATHENA_RULE_MAP_SHA256`: the SHA-256 of its bytes, as `sha256sum` prints it. A file
+  whose bytes are not that digest is not shown.
+
+`python manage.py check_rule_map <file>` reads a file before it is switched on: what it
+would show today, or the field it would be refused for, and the digest to set.
+
+Administrators only:
+
+- `GET /api/assurance/rule-map/`: the map, and each rule's state today.
+- `GET /api/assurance/rule-map/export/?output=pdf|json`: the same as a document. Every PDF
+  page and every JSON row carries the notice and the rule's version. The file's name begins
+  with `DRAFT-`. One export is made at a time in a process; another asked for meanwhile is
+  answered 503 with `Retry-After`.
+
+Until a lawyer is named in the file, with the digest of the content they read, every answer
+says "DRAFT. No lawyer has read this." One changed letter makes it a draft again.
+
+A rule's state is worked out on each read from the file and today's date in UTC. Nothing
+here asks a publisher:
+
+- `out_of_date`: a reading in the file found another version or another text, or a change
+  already adopted has reached its date. An export leaves that rule's rows out and says why.
+- `not_checked`: the next reading is overdue (31 days at most), or a date to look at has
+  passed. If nobody looks, the date alone brings a rule here.
+- `draft`, `read_by_counsel`: neither.
+
+A new reading, or a new map, is a new file and a new digest, and the processes are started
+again with it. Neither route is a stop, reads a table or writes one, and a fault in the
+module leaves both unserved and every stop served. Tests:
+`tests/test_the_rule_map_says_what_it_leaves_out.py`.
+
 ## Retest-gated closure
 
 A finding with `retest_required` set owes a retest before it can be called fixed.

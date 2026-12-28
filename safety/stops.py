@@ -775,6 +775,10 @@ NOT_STOPS = {
         "every bound deployment's current claims for a materiality review, one deployment per short transaction, "
         "judging none: legal records, append-only; it starts and stops nothing",
     },
+    # The rule map (assurance.rule_map_api): a file a person put here, read by an admin. No
+    # stop reads it, and it reads no table.
+    "rule-map": _get("reads the rule map kept in memory and the state of each rule today: a read that changes nothing"),
+    "rule-map-export": _get("renders the rule map as a PDF or JSON document: a read that changes nothing"),
     # The assurance records (assurance.records.api): lists fixed before they are answered,
     # their answers, and what a run measured. Read by any role, written by an admin. No stop reads, writes or
     # waits for one (tests/test_no_stop_waits_on_an_assurance_record.py).
