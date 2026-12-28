@@ -108,6 +108,8 @@ class Side:
         self.factors: dict[int, np.ndarray] = {}
         self.hits: dict[int, frozenset[int]] = {}
         self.chances: dict[int, tuple] = {}
+        #: By option, its plan and the streams its effect is drawn from (section 56 reads them again).
+        self.effects: dict[int, tuple] = {}
         for act in acts:
             plan = ss.plan(replace(si, remediation=act.remediation)).remediation
             self.mask |= 1 << act.option
@@ -119,6 +121,7 @@ class Side:
                 # One stream each: an option's draws are never another's, nor the scenario's.
                 return sim.RunRandom(seed) if alone and act.held else ep.OwnedRandom(seed, f"repair:{scenario}:{act.key}")
 
+            self.effects[act.option] = (plan, fresh)
             self.factors[act.option] = ss._reduction_factor(replace(p, remediation=plan), fresh(), self.data.counts, draws, n)
             world = ep.OwnedRandom(seed, f"repair-world:{scenario}:{act.key}")
             stops = ss.draw_reduction(plan.frequency, world, WORLDS) if plan.keeps else None
@@ -301,7 +304,8 @@ def told_apart(first: np.ndarray, second: np.ndarray) -> bool:
     return abs(float(difference.mean())) > _T * noise
 
 
-def drawn_costs(parameters: Mapping[str, object], key: str, seed: int) -> tuple[dict[str, np.ndarray | float], list[str]]:
+def drawn_costs(parameters: Mapping[str, object], key: str, seed: int, size: int = WORLDS,
+                ) -> tuple[dict[str, np.ndarray | float], list[str]]:
     """Each cost in every world by the engine's rule for a figure stated as a range, and the names
     of those it has no rule for: they stay at their base, and the answer says so."""
     random, out, still = ep.OwnedRandom(seed, f"repair-cost:{key}"), {}, []
@@ -312,7 +316,7 @@ def drawn_costs(parameters: Mapping[str, object], key: str, seed: int) -> tuple[
             out[name] = float(ss._amount(parameter.at(ss.Point.BASE)))
             still.append(name)
             continue
-        out[name] = r.distribution.sample(random.stream(name), WORLDS) if r.drawn else float(r.point)
+        out[name] = r.distribution.sample(random.stream(name), size) if r.drawn else float(r.point)
     return out, still
 
 

@@ -8,8 +8,8 @@
 
 Each is a draft for a person to check. A field nothing here is recorded for stays OPEN and says
 "to be filled in by you": never guessed, never a nought. What can only be said by a person stays
-open whatever is recorded: whether an incident was classified as major, whether it is material, what
-the board decides. A form's total stays open while one of its rows is.
+open whatever is recorded: whether an incident is material, what the board decides. Whether one was
+classified as major is told only where the ledger holds it, with the role that did. A form's total stays open while one of its rows is.
 
 Every report names the runs it rests on with their digests, the pages it was drawn up from with the
 day they were read, and carries its own digest. Only rows of the one deployment are read, which the
@@ -265,9 +265,46 @@ def eu_costs(deployment: Deployment, today: date, *, first: date, last: date) ->
         for code in (_amounts(row.said, name) or {})
     }
     currency = next(iter(currencies)) if len(currencies) == 1 else None
+
+    def is_major(row) -> bool | None:
+        """How the incident was classified; ``None`` where the ledger does not say."""
+        held = row.said.get("classified")
+        return None if held is None else held["major"]
+
     sums: dict[str, Decimal | None] = {"costs": Decimal(0), "recovered": Decimal(0)}
 
+    calendar = first.isoformat() == f"{first.year}-01-01" and last.isoformat() == f"{first.year}-12-31"
+
+    def in_the_year(row, why, name: str) -> dict | None:
+        """What the ledger holds of this very year for the row, where it holds years and the
+        reference year is a calendar year. ``None`` where it does not say."""
+        years = row.said.get("cost_by_year")
+        if not years or not calendar:
+            return None
+        mine = [one for one in years if one["year"] == str(first.year)]
+        values = [one["cost" if name == "costs" else "recovered"] for one in mine]
+        if len(mine) > 1:
+            return opened("recorded in more than one currency for this year, none is converted here: " + ", ".join(
+                f"{value} {one['currency']}" for value, one in zip(values, mine, strict=True)))
+        if why == losses.STILL_OPEN:
+            return opened(f"the incident is still open; {', '.join(f'{value} for this year' for value in values) or 'nothing of this year'} is recorded so far")
+        if mine and values[0] == losses.UNKNOWN:
+            return opened("recorded as not known for this year")
+        if mine and currency is None:
+            return opened(f"recorded as {values[0]} {mine[0]['currency']}: the entries of the year are in more than one currency")
+        return filled(_thousands(Decimal(values[0]) if mine else Decimal(0)),
+                      "as recorded for this year" if mine else "the ledger holds its years, and none of its cost is of this one")
+
     def amount(row, why, name: str) -> dict:
+        of_year = in_the_year(row, why, name)
+        counts = is_major(row) is not False
+        if of_year is not None:
+            if of_year["open"]:
+                sums[name] = None if counts else sums[name]
+            elif counts and sums[name] is not None:
+                mine = [one for one in row.said["cost_by_year"] if one["year"] == str(first.year)]
+                sums[name] += sum((Decimal(one["cost" if name == "costs" else "recovered"]) for one in mine), Decimal(0))
+            return of_year
         held, period = _amounts(row.said, name), row.said["period"]
         cell = None
         if held is None:
@@ -297,9 +334,9 @@ def eu_costs(deployment: Deployment, today: date, *, first: date, last: date) ->
             elif low != high:
                 cell = opened(f"recorded as a range: {recorded}")
         if cell is not None:
-            sums[name] = None
+            sums[name] = None if counts else sums[name]
             return cell
-        if sums[name] is not None:
+        if counts and sums[name] is not None:
             sums[name] += low
         return filled(_thousands(low))
 
@@ -310,13 +347,20 @@ def eu_costs(deployment: Deployment, today: date, *, first: date, last: date) ->
                 str(at),
                 row.said["happened_on"],
                 f"{_kind(row.said['kind'])}: {row.said['what']}",
-                opened("yes or no"),
+                opened("yes or no") if is_major(row) is None
+                else filled("yes" if is_major(row) else "no: strike it out", f"by {row.said['classified']['by']}"),
                 opened(),
-                opened("the one used in the final report"),
+                _field(row.said.get("report_reference"), None if row.said.get("report_reference") else "the one used in the final report"),
                 amount(row, why, "costs"),
                 amount(row, why, "recovered"),
             ]
         )
+
+    unsaid = sum(is_major(row) is None for row, _ in listed)
+    struck = sum(is_major(row) is False for row, _ in listed)
+    major_so = "if every row above is a major incident" if not struck else (
+        f"without the {struck} classified as not major, and if every other row is a major incident" if unsaid
+        else f"without the {struck} classified as not major, each other one")
 
     def total(name: str) -> dict:
         if not listed:
@@ -324,7 +368,7 @@ def eu_costs(deployment: Deployment, today: date, *, first: date, last: date) ->
         return opened(
             "one of the rows is open"
             if sums[name] is None
-            else f"if every row above is a major incident with its final report in: {_thousands(sums[name])}"
+            else f"{major_so} with its final report in: {_thousands(sums[name])}"
         )
 
     table.append(
@@ -396,8 +440,11 @@ def eu_costs(deployment: Deployment, today: date, *, first: date, last: date) ->
                 "rows": table,
             },
             "text": [
-                "Only incidents classified as major belong in the form, and that is recorded nowhere here: strike out the "
-                "others. The second, third and fourth columns are not in the form.",
+                ("Only incidents classified as major belong in the form, and that is recorded nowhere here: strike out the "
+                 "others." if unsaid == len(listed) else
+                 "Only incidents classified as major belong in the form: strike out the others."
+                 + (f" For {unsaid} of {len(listed)} the ledger does not say it." if unsaid else ""))
+                + " The second, third and fourth columns are not in the form.",
                 "The amounts are those a second person confirmed. The guidelines take what stands in your financial "
                 "statements, provisions with it: hold each amount against them.",
             ],
@@ -415,10 +462,10 @@ def eu_costs(deployment: Deployment, today: date, *, first: date, last: date) ->
                     [
                         row.said["happened_on"],
                         f"{_kind(row.said['kind'])}: {row.said['what']}",
-                        opened(),
-                        opened(),
+                        in_the_year(row, why, "costs") or opened(),
+                        in_the_year(row, why, "recovered") or opened(),
                     ]
-                    for row, _ in earlier[:MOST_ROWS]
+                    for row, why in earlier[:MOST_ROWS]
                 ],
             },
             "text": [
@@ -562,8 +609,9 @@ def us_materiality(deployment: Deployment, today: date, *, incident=None) -> dic
                 ),
                 (
                     "Found on",
-                    opened(
-                        "the day it happened is below; the day it was found is not recorded here"
+                    _field(
+                        said and said.get("found_on"),
+                        None if said and said.get("found_on") else "the day it happened is below; the day it was found is not recorded here",
                     ),
                 ),
                 ("Decided to be material on", opened()),
@@ -606,6 +654,10 @@ def us_materiality(deployment: Deployment, today: date, *, incident=None) -> dic
                     "Standing of the entry",
                     _field(said and (why or "confirmed by a second person, and final")),
                 ),
+                ("Classified as major", _field(said and said.get("classified") and (
+                    f"{'yes' if said['classified']['major'] else 'no'}, by {said['classified']['by']}"),
+                    "a classification under other rules: it does not answer whether the incident is material" if said and said.get("classified") else None)),
+                ("Reference number of its report", _field(said and said.get("report_reference"))),
                 ("Systems and data concerned", opened()),
                 ("Is it still going on", opened()),
             ],

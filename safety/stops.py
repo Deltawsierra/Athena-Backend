@@ -778,6 +778,29 @@ NOT_STOPS = {
         "(assurance.economics.capacity), and is answered 503 economics_capacity at once when none is free; no stop "
         "takes a slot",
     },
+    # A first answer without an expert (assurance.economics.first_answer_api, spec section 54): where
+    # money moves by what is recorded, and guided questions. Economics records only.
+    "deployment-economics-money-places": {
+        "GET": _READ,
+        "POST": "records that a person took or dropped a place where money moves: an economics record, append-only; it "
+        "changes no figure, and starts and stops nothing",
+    },
+    "deployment-economics-guided": {
+        "GET": _READ,
+        "POST": "records that a round of questions was begun: an economics record, append-only; it starts and stops nothing",
+    },
+    "deployment-economics-guided-round": _get(),
+    "deployment-economics-guided-answers": {
+        "POST": "records one answer of a person: an economics record, append-only; it starts and stops nothing",
+    },
+    "deployment-economics-guided-confirm": {
+        "POST": "records a customer parameter set and builds a scenario from a person's answers: economics records, "
+        "append-only, in short transactions of their own; it starts no run and stops nothing",
+    },
+    "economics-range-practice": {
+        "GET": _READ,
+        "POST": "records a person's own practice in giving ranges, for that person alone; it starts and stops nothing",
+    },
     # What changed between two runs, and the ready-made reports (assurance.economics.ready_reports_api,
     # spec section 50). They record nothing.
     "deployment-economics-scenario-changes": {
@@ -790,6 +813,18 @@ NOT_STOPS = {
         "stops nothing. It runs only in a free economics run slot, taken without waiting, as above",
     },
     "deployment-economics-report-ready": _get(),
+    # Which recorded weaknesses lead to a costly event, and what to measure next
+    # (assurance.economics.paths_api and measure_next_api, spec sections 55 and 56).
+    "deployment-economics-paths": {
+        "GET": "shows which recorded weaknesses lead to a costly event and which repairs cut the ways, and records nothing; it "
+        "starts and stops nothing. It runs only in a free economics run slot, taken without waiting "
+        "(assurance.economics.capacity), and is answered 503 economics_capacity at once when none is free; no stop "
+        "takes a slot",
+    },
+    "deployment-economics-measure-next": {
+        "POST": "works out which unknown would most change a decision once it is known, and records nothing; it starts and "
+        "stops nothing. It runs only in a free economics run slot, taken without waiting, as above",
+    },
     # How often each event of a scenario comes, and how much the AI may do alone
     # (assurance.economics.occurrence_api): a statement recorded, or read.
     "deployment-economics-scenario-occurrence": {
@@ -950,6 +985,89 @@ NOT_STOPS = {
     },
     "deployment-economics-duties": _get(),
     "deployment-economics-dates-ahead": _get(),
+    # Which costs rise together, a value from a money test, and what the news from outside means for
+    # one deployment (assurance.economics.together_api, .money_tests_api, .reading.concerns_api). Spec
+    # sections 51 to 52. Nothing a stop runs through reads a row of them.
+    "deployment-economics-scenario-together": {
+        "GET": _READ,
+        "POST": "records a scenario version's one statement of which costs rise together: an economics record, "
+        "append-only; it starts and stops nothing",
+    },
+    "deployment-economics-measured-values": {
+        "GET": _READ,
+        "POST": "records one value of a money test that a person chose for a deployment: an economics record, "
+        "append-only; it changes no figure, and starts and stops nothing",
+    },
+    "deployment-economics-concerns": _get(),
+    "deployment-economics-other-names": {
+        "GET": _READ,
+        "POST": "records the other names a person states for a deployment's suppliers: an append-only record; it changes "
+        "no figure, and starts and stops nothing",
+    },
+    # What new evidence says of a figure, measured times, and several systems in one figure
+    # (assurance.economics.learning_api, .company_api). Spec sections 57 to 59. A drill's time is
+    # written down afterwards; nothing a stop runs through reads a row of them.
+    "deployment-economics-scenario-learning": {
+        "GET": _READ,
+        "POST": "records what a person decided about new evidence for a figure: an economics record, append-only; it "
+        "changes no figure, and starts and stops nothing",
+    },
+    "deployment-economics-scenario-hour-less": {
+        "POST": "draws what one hour less is worth, in an economics run slot; it records nothing, and starts and stops nothing",
+    },
+    "deployment-economics-speeds": {
+        "GET": _READ,
+        "POST": "records one time that a person measured in a drill or an exercise, after it: an append-only record; it "
+        "starts and stops nothing, and no stop waits for it",
+    },
+    "deployment-economics-company": {
+        "GET": _READ,
+        "POST": "draws several systems of one customer into one figure, in an economics run slot, and records it; it starts "
+        "and stops nothing",
+    },
+    "deployment-economics-company-confirm": {
+        "POST": "records the second person of an accepted line: an economics record; it starts and stops nothing",
+    },
+    # Published values a person took over, the releases of starting values, and what one scenario took
+    # from them (assurance.economics.reading.starting_api, assurance.economics.reading.used_api). Spec
+    # sections 61 and 62. The first two hold nothing of a deployment. Nothing a stop runs through reads a row.
+    "economics-outside-values": {
+        "GET": _READ,
+        "POST": "records a published value an admin typed in with its page: an append-only record; it sends nothing, and "
+        "starts and stops nothing",
+    },
+    "economics-outside-value-take": {
+        "POST": "records a value taken over from what was read before: an append-only record; it sends nothing, and starts "
+        "and stops nothing",
+    },
+    "economics-outside-value-beside": _get(),
+    "economics-outside-value": _get(),
+    "economics-starting-values": {
+        "GET": _READ,
+        "POST": "records a release of starting values, made from what happened to others: an append-only record; it changes "
+        "no scenario, and starts and stops nothing",
+    },
+    "economics-starting-preview": {
+        "POST": "says what such a release would hold; it records nothing, and starts and stops nothing",
+    },
+    "economics-starting-release": _get(),
+    "economics-starting-confirm": {
+        "POST": "records the second person of such a release: an append-only record; it starts and stops nothing",
+    },
+    "economics-starting-withdraw": {
+        "POST": "records that such a release was withdrawn, and why: an append-only record; it changes no scenario, and "
+        "starts and stops nothing",
+    },
+    "deployment-economics-scenario-outside-values": _get(),
+    "deployment-economics-scenario-outside-worth": {
+        "POST": "draws what a newer outside value would change, in an economics run slot; it records nothing, and starts and "
+        "stops nothing",
+    },
+    "deployment-economics-ai-prices": {
+        "GET": _READ,
+        "POST": "records which price of an AI model a scenario was reckoned with: an append-only record; it changes no "
+        "figure, and starts and stops nothing",
+    },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

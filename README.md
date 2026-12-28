@@ -2715,6 +2715,16 @@ concern the deployment, by what `about/` holds, or that it is not known; `dates-
 the next 12 months. Nothing here says that a change or a duty applies, and nothing is
 recorded as a legal obligation by itself. No figure changes, and no stop reads it.
 
+### Costs that rise together, values from a money test, and what the news means
+
+`deployments/<uuid>/economics/scenarios/<scenario>/together/` holds which costs of a scenario
+version rise together, as a person states it; the run then keeps every figure's own values and
+changes only which year gets which (spec, section 51). `deployments/<uuid>/economics/measured-values/`
+takes in one value of a money test, as an estimate and never as a frequency (section 52).
+`deployments/<uuid>/economics/concerns/` lists what the news from outside may mean for one
+deployment, only by links that are on record, and `other-names/` the other names of its
+suppliers (section 53). No stop reads any of it.
+
 ### The primary source, and sources that disagree (step 12)
 
 A normalization (event-date FX, cost index, valuation-date FX; spec, section 12) reads
@@ -3978,3 +3988,13 @@ repairs, prices, assumptions, insurance, evidence, another engine) its calculate
 draw explains is not told as a change. `reports/eu-ict-costs/`, `reports/us-materiality/`, `reports/insurer/` and
 `reports/board/` fill a form from what is recorded and leave open what is not. Each is a draft for a person to check, as
 JSON or as a page to print. They record nothing, and no stop reads them.
+
+### A first answer without an expert
+
+`deployments/<uuid>/economics/money-places/` lists where money moves in a system, or a bill can grow, by what is
+recorded of it: "seen" where a record says so, "perhaps" where only a name hints at it, and asked where nothing does.
+A person takes or drops each, with a reason. `deployments/<uuid>/economics/guided/` then asks for the figures of a
+ready scenario in plain words, the low and the high end before the likeliest. "I do not know" stays open or is marked
+as an assumption, and no figure appears before enough is answered. Confirming the draft records a parameter set and
+builds the scenario; the run is the usual one. `economics/range-practice/` holds ten practice questions, whose result
+only the person sees (spec, section 54). No stop reads any of it.

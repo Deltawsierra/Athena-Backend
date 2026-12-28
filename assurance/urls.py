@@ -102,6 +102,16 @@ except Exception:
     logger.exception("Economic Exposure's repair routes could not be loaded; they are not served, and nothing else is")
     economics_repairs_urlpatterns = []
 try:
+    from .economics.paths_api import urlpatterns as economics_paths_urlpatterns
+except Exception:
+    logger.exception("Economic Exposure's path route could not be loaded; it is not served, and nothing else is")
+    economics_paths_urlpatterns = []
+try:
+    from .economics.measure_next_api import urlpatterns as economics_measure_next_urlpatterns
+except Exception:
+    logger.exception("Economic Exposure's measure-next route could not be loaded; it is not served, and nothing else is")
+    economics_measure_next_urlpatterns = []
+try:
     from .economics.ready_reports_api import urlpatterns as economics_ready_reports_urlpatterns
 except Exception:
     logger.exception("Economic Exposure's ready-made reports could not be loaded; they are not served, and nothing else is")
@@ -189,6 +199,76 @@ except Exception:
         "nothing else is"
     )
     economics_ahead_urlpatterns = []
+try:
+    from .economics.together_api import (
+        urlpatterns as economics_together_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of costs that rise together could not be loaded; they are not served, and nothing else is"
+    )
+    economics_together_urlpatterns = []
+try:
+    from .economics.money_tests_api import (
+        urlpatterns as economics_money_tests_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of values from a money test could not be loaded; they are not served, and nothing else is"
+    )
+    economics_money_tests_urlpatterns = []
+try:
+    from .economics.learning_api import (
+        urlpatterns as economics_learning_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of learning from evidence could not be loaded; they are not served, and nothing else is"
+    )
+    economics_learning_urlpatterns = []
+try:
+    from .economics.company_api import (
+        urlpatterns as economics_company_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of the whole company could not be loaded; they are not served, and nothing else is"
+    )
+    economics_company_urlpatterns = []
+try:
+    from .economics.reading.starting_api import (
+        urlpatterns as economics_starting_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of outside values and starting values could not be loaded; they are not served, and nothing else is"
+    )
+    economics_starting_urlpatterns = []
+try:
+    from .economics.reading.used_api import (
+        urlpatterns as economics_outside_used_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of what a scenario took from outside could not be loaded; they are not served, and nothing else is"
+    )
+    economics_outside_used_urlpatterns = []
+try:
+    from .economics.reading.concerns_api import (
+        urlpatterns as economics_concerns_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of what the news means for a deployment could not be loaded; they are not served, and nothing else is"
+    )
+    economics_concerns_urlpatterns = []
+try:
+    from .economics.first_answer_api import urlpatterns as economics_first_answer_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of a first answer could not be loaded; they are not served, and nothing else is"
+    )
+    economics_first_answer_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -260,6 +340,8 @@ urlpatterns = (
     + economics_revoke_urlpatterns
     + economics_remediation_urlpatterns
     + economics_repairs_urlpatterns
+    + economics_paths_urlpatterns
+    + economics_measure_next_urlpatterns
     + economics_ready_reports_urlpatterns
     + economics_occurrence_urlpatterns
     + economics_frequency_evidence_urlpatterns
@@ -275,6 +357,14 @@ urlpatterns = (
     + economics_incident_urlpatterns
     + economics_watch_urlpatterns
     + economics_ahead_urlpatterns
+    + economics_together_urlpatterns
+    + economics_money_tests_urlpatterns
+    + economics_learning_urlpatterns
+    + economics_company_urlpatterns
+    + economics_starting_urlpatterns
+    + economics_outside_used_urlpatterns
+    + economics_concerns_urlpatterns
+    + economics_first_answer_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns

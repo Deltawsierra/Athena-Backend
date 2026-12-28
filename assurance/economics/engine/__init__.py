@@ -70,6 +70,22 @@ fixtures and the tests all read the same codes:
   second with numpy);
 - :mod:`.what_changed` (spec section 50): what moved a loss between two runs of one scenario,
   each cause with its share (numpy);
+- :mod:`.starting` (spec sections 61 and 62): a range read off amounts others lost, and an old
+  amount in today's money;
+- :mod:`.instead`: a scenario drawn once more with one newer figure in the place of the older;
+- :mod:`.together` and :mod:`.together_draws` (spec section 51): which costs rise together, as
+  a person states it, and the order the draws of such a run take (the second with numpy);
+- :mod:`.paths` (spec section 55): the ways recorded weaknesses lead to a costly event, and
+  the fewest repairs that cut them; :mod:`.information` (spec section 56): what it is worth to
+  know one figure before deciding, by regression on a run's draws (numpy);
+- :mod:`.money_places`, :mod:`.guided`, :mod:`.guided_words` and :mod:`.practice` (spec
+  section 54): which words of a record say that money moves, the questions a ready scenario
+  is asked with and the strict reading of an answer, their plain words, and ten practice
+  questions; the second imports the pack registry, so only guarded modules import it;
+- :mod:`.learning` (spec section 57): what new evidence says about a figure in force;
+- :mod:`.speeds` (spec section 58): how long it took to notice, to stop and to be back, from
+  measured times; :mod:`.company` (spec section 59): the scenarios of several systems of one
+  customer in one figure, year by year. These three import numpy;
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a

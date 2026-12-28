@@ -65,6 +65,8 @@ TIERS = ("statute", "regulation", "binding_guidance", "case_law", "advisory")
 
 ALL = "all"
 INDUSTRIES = tuple(name for name in spoken.INDUSTRIES if name != NOT_KNOWN)
+#: The most organisations, and the most other names of one, a statement holds.
+MOST_NAMES = 50
 #: What a system does, in words the people who run it can choose from.
 SYSTEMS: Mapping[str, str] = MappingProxyType(
     {
@@ -170,6 +172,32 @@ def duty(body) -> dict:
 
 
 READERS = MappingProxyType({INSURANCE: change, DUTY: duty})
+
+
+def same_name(name: str) -> str:
+    """A name as it is compared: without regard to case and spacing, and exact in all else."""
+    return " ".join(name.split()).casefold()
+
+
+def other_names(body) -> dict:
+    """The other names a person states for suppliers and providers, or refused as every stated
+    document is: ``{"names": [{"of": a name on record, "also": [other names]}]}``."""
+    body = stated._fields(body, "the statement", {"names"})
+    rows = body["names"]
+    if not isinstance(rows, list) or not 1 <= len(rows) <= MOST_NAMES:
+        raise stated.StatedRefused("stated_malformed", f"names is a list of 1 to {MOST_NAMES}")
+    found, met = [], {}
+    for i, row in enumerate(rows):
+        row = stated._fields(row, f"names[{i}]", {"of", "also"})
+        if not isinstance(row["also"], list) or not 1 <= len(row["also"]) <= MOST_NAMES:
+            raise stated.StatedRefused("stated_malformed", f"names[{i}].also is a list of 1 to {MOST_NAMES}")
+        of, also = (stated.text(row["of"], f"names[{i}].of"), [stated.text(one, f"names[{i}].also") for one in row["also"]])
+        for name in (of, *also):
+            if len(name) > 200 or not name.isprintable() or met.setdefault(same_name(name), i) != i:
+                raise stated.StatedRefused("stated_malformed", f"names[{i}]: a name is one line of at most 200 characters "
+                                           "and belongs to one organisation")
+        found.append({"of": of, "also": sorted(set(also))})
+    return {"names": sorted(found, key=lambda one: one["of"])}
 
 
 def about(body) -> dict:

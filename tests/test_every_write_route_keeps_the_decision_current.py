@@ -1344,6 +1344,267 @@ def _incident_draft(accept):
     return _scanned(), act
 
 
+def _fourth(dep, author, url, body):
+    """``body`` sent to ``url`` under the deployment's economics pages by ``author``, the set-up
+    brought into the decision first."""
+    recompute_decision(dep)
+    return dep, _as(author, lambda c: c.post(_base(dep) + f"economics/{url}", body, format="json"))
+
+
+def _said_together():
+    from tests.test_economics_report import stored
+
+    dep, author = _scanned(), _admin()
+    url = f"scenarios/{stored(dep, author).uuid}/together/"
+    client = APIClient()
+    client.force_authenticate(user=author)
+    figures = [row["figure"] for row in client.get(_base(dep) + f"economics/{url}").json()["figures"]]
+    return _fourth(dep, author, url, {"links": [{"figures": figures, "how": "strongly", "because": "x"}]})
+
+
+def _said_value_from_a_test():
+    from tests.test_a_money_test_gives_an_estimate_and_never_a_frequency import SYSTEM, _file, _run
+
+    dep = Deployment.objects.create(name="money-tested", owner=_admin(), uuid=SYSTEM)
+    file = _file("deals")
+    return _fourth(dep, _admin(), "measured-values/", {"file": file, "run": _run(file, "person"), "because": "x"})
+
+
+def _said_other_names():
+    return _fourth(_scanned(), _admin(), "other-names/", {"names": [{"of": "example", "also": ["Example Ltd"]}]})
+
+
+def _guided(upto):
+    """A tool that gives refunds, and the walk over it up to the write of the route ``upto``."""
+    from tests.test_a_first_answer_from_a_recorded_system_to_a_run import RANGES
+    from tests.test_economics_pack_builds import _finding
+
+    dep, author = _scanned(), _admin()
+    tool = Asset.objects.create(deployment=dep, kind="tool", name="desk", identifier="tool://desk",
+                                metadata={"permissions": ["refunds:create"]})
+    finding = _finding(dep)
+    client = APIClient()
+    client.force_authenticate(user=author)
+    root = _base(dep) + "economics/"
+    place = next(p for p in client.get(root + "money-places/").json()["proposals"] if p["kind"] == "refunds")
+    taken = {"place": place["place"], "record_digest": place["record_digest"], "choice": "taken", "reason": "x"}
+    if upto == "place":
+        return _fourth(dep, author, "money-places/", taken)
+    assert client.post(root + "money-places/", taken, format="json").status_code == 201
+    fit = place["fits"][0]
+    start = {"pack": fit["pack"], "template": fit["template"], "currency": "USD", "title": "x", "place": place["place"]}
+    if upto == "round":
+        return _fourth(dep, author, "guided/", start)
+    held = client.post(root + "guided/", start, format="json").json()
+    here = f"guided/{held['round']}/"
+    said = []
+    for question in [one["question"] for one in held["questions"]]:
+        if question in RANGES:
+            low, likeliest, high = RANGES[question]
+            one = {"low": low, "high": high, "likeliest": likeliest, "surprised_outside": True}
+        elif question == "hours_until_noticed":
+            one = {"not_known": "starting_value"}
+        elif question == "recovery_rate":
+            one = {"exact": "40", "stands_in": "x"}
+        else:
+            one = {"not_known": "leave_open"}
+        said.append({"question": question, **one})
+    if upto == "answer":
+        return _fourth(dep, author, here + "answers/", said[0])
+    for one in said:
+        held = client.post(root + here + "answers/", one, format="json").json()
+    body = {"digest": held["draft"]["digest"], "part": str(tool.uuid), "finding": str(finding.uuid)}
+    return _fourth(dep, author, here + "confirm/", body)
+
+
+def _said_range_practice():
+    from assurance.economics.engine import practice
+
+    given = {i: {"low": a, "high": a} for i, _, _, a, _ in practice.TEN}
+    return _scanned(), lambda c: c.post("/api/assurance/economics/range-practice/", given, format="json")
+
+
+def _said_measure_next():
+    return _fourth(_scanned(), _admin(), "measure-next/", {"seed": 7})
+
+
+def _said_learning():
+    from tests.test_new_evidence_moves_a_figure_only_through_a_person import _loss, _version
+
+    dep, author, second = _scanned(), _admin(), _admin()
+    scenario = _version(dep, author)
+    ann, ada = APIClient(), APIClient()
+    ann.force_authenticate(user=author)
+    ada.force_authenticate(user=second)
+    root = _base(dep) + "economics/"
+    lost = ann.post(root + "losses/", {"scenario": str(scenario.uuid), **_loss("2025-03-01")}, format="json")
+    assert ada.post(root + f"losses/{lost.json()['uuid']}/confirm/", {}, format="json").status_code == 201
+    url = f"scenarios/{scenario.uuid}/learning/"
+    asked = {"from": "2024-01-01", "to": "2025-12-31", "because": "x"}
+    (one,) = [p for p in ann.get(root + url, asked).json()["proposals"] if p["figure"] == "frequency"]
+    return _fourth(dep, author, url, {"figure": "frequency", "choice": "taken", "because": "x", "digest": one["digest"],
+                                      "from": asked["from"], "to": asked["to"], "watched_because": "x"})
+
+
+def _said_hour_less():
+    """A scenario with a cost that grows with the hours an operation is stopped."""
+    from assurance.economics.models import LossComponent, LossEvent
+    from tests.test_economics_portfolio import _parameter
+    from tests.test_economics_report import stored
+    from tests.test_the_best_repairs_for_a_sum_of_money import AS_OF
+
+    dep, author = _scanned(), _admin()
+    scenario = stored(dep, author)
+    rows = {key: _parameter(scenario, f"stop.{key}", unit, value, value, value, source="CUSTOMER_PROVIDED")
+            for key, unit, value in (("units_per_day", "count_per_day", "240"), ("hours", "hours", "6"),
+                                     ("affected_share", "ratio", "0.5"), ("amount_per_unit", "money_per_unit", "10"))}
+    LossComponent.objects.create(
+        loss_event=LossEvent.objects.get(scenario=scenario), component_key="stop", family="business_interruption",
+        formula_id="throughput_loss", formula_version=1, as_of=AS_OF,
+        cited_parameters={key: str(row.uuid) for key, row in rows.items()})
+    return _fourth(dep, author, f"scenarios/{scenario.uuid}/hour-less/", {"seed": 7})
+
+
+def _said_speed():
+    return _fourth(_scanned(), _admin(), "speeds/",
+                   {"what": "notice", "how": "exercise", "hours": "2", "on": "2026-02-01", "said": "x"})
+
+
+def _said_company(*, confirm=False):
+    from tests.test_economics_portfolio import made_and_simulated
+
+    # The second person holds the role before the total is asked for.
+    dep, author, second = _scanned(), _admin(), _admin()
+    scenario, _ = made_and_simulated(dep, author, title="x")
+    body = {"scenarios": [str(scenario.uuid)], "why": "x", "currency": "USD", "seed": 3, "policy": "quick_10k",
+            "line": {"chance": "0.05", "amount": "1", "currency": "USD", "why": "x", "from": "2026-01-01"}}
+    if not confirm:
+        return _fourth(dep, author, "company/", body)
+    client = APIClient()
+    client.force_authenticate(user=author)
+    total = client.post(_base(dep) + "economics/company/", body, format="json").json()
+    return _fourth(dep, second, f"company/{total['uuid']}/confirm/", {"digest": total["digest"]})
+
+
+def _outside(what):
+    """A write on the values taken over from outside, on a release of starting values, or on what one scenario took
+    from them: each set up through its own routes, so that the write itself succeeds."""
+    from django.test import override_settings
+
+    from assurance.economics.reading import desk, rounds
+    from assurance.economics.reading.models import OutsideRecord
+    from tests.test_economics_portfolio import made
+
+    dep, author = _scanned(), _admin()
+    base = "/api/assurance/economics/"
+    values, releases = f"{base}outside-values/", f"{base}starting-values/"
+    of_dep = _base(dep) + "economics/"
+    if what == "take":
+        from tests.test_an_old_amount_shows_todays_money_beside_it import ANSWERS, _Recorded
+
+        for key in ANSWERS:
+            desk.record_review(author, key, {"state": "reviewed_allowed", "words": "Reuse is allowed.",
+                                             "extract_limit": 0, "reason": "read"})
+            desk.record_switch(author, key, {"on": True, "reason": "wanted"})
+        with override_settings(ECONOMICS_LIVE_FEEDS_ENABLED=True):
+            rounds.run(_Recorded())
+        record = str(OutsideRecord.objects.filter(source_key="bls-cpi-u").get().uuid)
+        recompute_decision(dep)
+        return dep, _as(author, lambda c: c.post(f"{values}take/", {"record": record, "which": {}}, format="json"))
+
+    client = APIClient()
+    client.force_authenticate(user=author)
+
+    def sent(url, body, by=client):
+        answer = by.post(url, body, format="json")
+        assert answer.status_code < 300, answer.content
+        return answer.json()
+
+    def write(url, body, by=author):
+        recompute_decision(dep)
+        return dep, _as(by, lambda c: c.post(url, body, format="json"))
+
+    question = {"pack": "mythos.economics.ai-pack/v1", "question": "incident_response_cost"}
+    study = {"about": "study", "source": "Example Study", "address": "https://study.example.org/1",
+             "publisher": "Example Institute", "published": {"on": "2026-06-01"},
+             "licence": {"state": "not_reviewed", "extract_limit": 0, "words": ""},
+             "says": {**question, "currency": "USD", "low": "10", "base": "40", "high": "90",
+                      "range_is": "nine of ten cases lay in it", "industries": ["retail"], "sizes": ["small"],
+                      "countries": ["DE"], "from_year": 2021, "to_year": 2024, "cases": 40,
+                      "missing": "firms that did not answer"}}
+    if what == "value":
+        return write(values, study)
+    if what == "price":
+        scenario = made(dep, author, title="x")
+        return write(f"{of_dep}ai-prices/", {
+            "provider": "Example AI", "model": "large", "of": {"scenario": str(scenario.uuid)},
+            "price": {"currency": "USD", "in": "3", "out": "15"}, "on": "2026-04-01", "because": "x"})
+    second = _admin()
+    other = APIClient()
+    other.force_authenticate(user=second)
+
+    if what == "worth":
+        return _outside_worth(dep, author, client, other, sent, write)
+
+    def wish():
+        held = sent(values, study)["uuid"]
+        return {"values": [{**question, "why": "it asked the same", "study": held}]}
+
+    def made_of(wished):
+        read = sent(f"{releases}preview/", wished)
+        return {**wished, "digest": read["digest"], "note": "made up",
+                "because": {one["key"]: "x" for one in read["changes"]}}
+
+    wished = wish()
+    if what == "preview":
+        return write(f"{releases}preview/", wished)
+    body = made_of(wished)
+    if what == "publish":
+        return write(releases, body)
+    release = sent(releases, body)
+    if what == "confirm":
+        return write(f"{releases}{release['uuid']}/confirm/", {"why": "read whole"}, second)
+    sent(f"{releases}{release['uuid']}/confirm/", {"why": "read whole"}, other)
+    return write(f"{releases}{release['uuid']}/withdraw/", {"why": "x"})
+
+
+def _outside_worth(dep, author, client, other, sent, write):
+    """A scenario that begins with a release's range, and a newer release: the newer value is then drawn. The range
+    is read off incidents, which give the run a shape to draw from (a study's range states none)."""
+    from tests.test_a_release_of_starting_values_never_changes import _incident, _publish, _wish
+
+    for at in range(10):
+        _incident(client, at, str(1000 * (at + 1)))
+    first = _publish(client, other, _wish())
+    scenario = _on_a_starting_value(dep, author, first["values"][0]["entry"])
+    _incident(client, "new", "90000")
+    _publish(client, other, _wish(), because="one more incident was confirmed")
+    url = f"{_base(dep)}economics/scenarios/{scenario.uuid}/outside-values/worth/"
+    return write(url, {"figure": "pay.loss", "seed": 7})
+
+
+def _on_a_starting_value(dep, author, entry):
+    """A scenario whose one loss is stated by a release's entry."""
+    from datetime import date
+    from unittest import mock
+
+    from assurance.economics.models import FinancialParameter
+    from tests import test_economics_portfolio as portfolio_setup
+
+    plain = portfolio_setup._parameter
+
+    def stated(scenario, name, unit, *points, **more):
+        if name != "pay.loss":
+            return plain(scenario, name, unit, *points, **more)
+        return FinancialParameter.objects.create(
+            scenario=scenario, name=name, unit="money", currency="USD", source_type=entry["source_type"],
+            evidence_ref=entry["evidence_ref"], low=entry["low"], base=entry["base"], high=entry["high"],
+            effective_date=date(2026, 9, 1), distribution=entry.get("distribution"))
+
+    with mock.patch.object(portfolio_setup, "_parameter", stated):
+        return portfolio_setup.made(dep, author, title="x")
+
+
 def _economics_repairs(best=False):
     """A list of repair options for a simulated scenario of the deployment, recorded by an admin; or, with
     ``best``, the best of such a recorded list asked for a given sum."""
@@ -1816,6 +2077,94 @@ CANNOT_MOVE = {
     ("IncidentJoinView", "post", "post"): (
         "records that two such entries are one in append-only tables of its own; the decision reads none",
         lambda: _incident_of_others("join/"),
+    ),
+    ("CostsTogetherView", "post", "post"): (
+        "records which costs a person says rise together; an economics record of its own, if any; the decision reads none",
+        _said_together,
+    ),
+    ("MeasuredValuesView", "post", "post"): (
+        "records one value of a money test that a person chose; an economics record of its own, if any; the decision reads none",
+        _said_value_from_a_test,
+    ),
+    ("OtherNamesView", "post", "post"): (
+        "records the other names a person states for suppliers; an economics record of its own, if any; the decision reads none",
+        _said_other_names,
+    ),
+    ("MoneyPlacesView", "post", "post"): (
+        "records that a person took or dropped a place where money moves; an economics record of its own, if any; the decision reads none",
+        lambda: _guided("place"),
+    ),
+    ("GuidedRoundsView", "post", "post"): (
+        "records that a round of questions began; an economics record of its own, if any; the decision reads none",
+        lambda: _guided("round"),
+    ),
+    ("GuidedAnswersView", "post", "post"): (
+        "records one answer to a question; an economics record of its own, if any; the decision reads none",
+        lambda: _guided("answer"),
+    ),
+    ("GuidedConfirmView", "post", "post"): (
+        "records a parameter set and a scenario a person confirmed; an economics record of its own, if any; the decision reads none",
+        lambda: _guided("confirm"),
+    ),
+    ("RangePracticeView", "post", "post"): (
+        "records a person's own practice in giving ranges; an economics record of its own, if any; the decision reads none",
+        _said_range_practice,
+    ),
+    ("MeasureNextView", "post", "post"): (
+        "works out which unknown would change a decision and writes nothing at all; an economics record of its own, if any; the decision reads none",
+        _said_measure_next,
+    ),
+    ("LearningView", "post", "post"): (
+        "records what a person decided about new evidence; an economics record of its own, if any; the decision reads none",
+        _said_learning,
+    ),
+    ("HourLessView", "post", "post"): (
+        "works out what one hour less is worth and writes nothing at all; an economics record of its own, if any; the decision reads none",
+        _said_hour_less,
+    ),
+    ("SpeedsView", "post", "post"): (
+        "records one measured time; an economics record of its own, if any; the decision reads none",
+        _said_speed,
+    ),
+    ("CompanyView", "post", "post"): (
+        "records one total of a customer's systems; an economics record of its own, if any; the decision reads none",
+        _said_company,
+    ),
+    ("CompanyConfirmView", "post", "post"): (
+        "records the second person of a total's line; an economics record of its own, if any; the decision reads none",
+        lambda: _said_company(confirm=True),
+    ),
+    ("OutsideValuesView", "post", "post"): (
+        "records a published value a person typed in; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("value"),
+    ),
+    ("OutsideValueTakeView", "post", "post"): (
+        "records a value a person took over from the reading desk; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("take"),
+    ),
+    ("StartingReleasesView", "post", "post"): (
+        "records a release of starting values; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("publish"),
+    ),
+    ("StartingPreviewView", "post", "post"): (
+        "shows what a release would hold and records nothing; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("preview"),
+    ),
+    ("StartingConfirmView", "post", "post"): (
+        "records the second person of a release; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("confirm"),
+    ),
+    ("StartingWithdrawView", "post", "post"): (
+        "records that a release was withdrawn; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("withdraw"),
+    ),
+    ("ScenarioOutsideWorthView", "post", "post"): (
+        "draws what a newer value would change and records nothing; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("worth"),
+    ),
+    ("AiPricesView", "post", "post"): (
+        "records the price of an AI model that a person states; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("price"),
     ),
     ("RepairListsView", "post", "post"): (
         "records a list of repair options that a person typed in, an economics record; the decision reads none",

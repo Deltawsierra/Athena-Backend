@@ -44,7 +44,10 @@ REASSURANCE = re.compile(r"\b(clean(?:ed|ly)?|resolve[ds]?|secured?|safe(?:ly)?)
 #: The schema, key by key.
 TOP = ("schema", "deployment", "title", "status", "scenario", "input_digest", "rule", "period", "basis", "kinds",
        "measures", "assumptions", "not_measured", "tolerance", "tail_shapes",
-       "earlier_forecasts", "digest")
+       "earlier_forecasts", "together", "digest")
+#: Which costs rise together, where a person stated it.
+TOGETHER = {"stated", "levels", "digest", "statement", "method", "degrees_of_freedom", "pairs", "rises_as_it_falls",
+            "drawn_apart", "headline", "with_it", "without_it", "in_lockstep", "in_lockstep_means"}
 SCENARIO = {"uuid", "title", "simulation"}
 FIGURE = {"section", "label", "shown", "kind", "why", "measure", "unit", "period", "standing"}
 MEASURE = {"kind", "amount", "currency", "period", "cumulative", "basis", "source"}
@@ -102,6 +105,20 @@ def _holds_the_schema(body: dict) -> None:
         assert set(body["scenario"]) == SCENARIO and DIGEST.fullmatch(body["input_digest"])
         assert UUID.fullmatch(body["scenario"]["uuid"]) and UUID.fullmatch(body["scenario"]["simulation"])
     assert (body["rule"], body["period"], body["basis"]) == (em.RULE, em.PERIOD_RULE, em.BASIS_RULE)
+    together = body["together"]
+    if together is not None:
+        assert isinstance(together["stated"], bool)
+        if not together["stated"]:
+            assert set(together) == {"stated", "says"} and isinstance(together["says"], str) and together["says"]
+        else:
+            assert set(together) == TOGETHER
+            assert all(isinstance(together[key], dict) for key in ("levels", "statement", "drawn_apart", "with_it"))
+            assert all(isinstance(together[key], str) for key in ("method", "degrees_of_freedom", "headline",
+                                                                 "in_lockstep_means"))
+            assert isinstance(together["pairs"], list) and isinstance(together["rises_as_it_falls"], list)
+            assert DIGEST.fullmatch(together["digest"])
+            for key in ("without_it", "in_lockstep"):
+                assert together[key] is None or isinstance(together[key], dict)
     assert set(body["kinds"]) == {entry["kind"] for entry in body["measures"]}
     for kind, means in body["kinds"].items():
         assert means == em.KIND_MEANS.get(kind, exposure_report.UNKNOWN_MEANS)

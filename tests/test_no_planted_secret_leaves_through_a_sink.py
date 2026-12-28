@@ -761,6 +761,221 @@ class World:
             client.credentials(**credentials)
         return client
 
+    def economics_of_the_fourth_set(self, docs, admin, signals, colleague, third, second):
+        """Costs that rise together, a money test, news by its recorded links, where money moves and the guided
+        questions, the path to the money, what to measure next, learning, measured times and the whole company
+        (spec, sections 51 to 59). What a person types in carries a canary wherever a route takes words."""
+        from assurance.models import Asset, Deployment
+        from tests.test_a_first_answer_from_a_recorded_system_to_a_run import RANGES
+        from tests.test_a_money_test_gives_an_estimate_and_never_a_frequency import SYSTEM, _file, _run
+        from assurance.economics.models import LossComponent, LossEvent
+        from tests.test_economics_pack_builds import _finding
+        from tests.test_economics_portfolio import _parameter, made_and_simulated
+        from tests.test_the_best_repairs_for_a_sum_of_money import AS_OF
+        from tests.test_economics_report import stored
+        from tests.test_new_evidence_moves_a_figure_only_through_a_person import _loss, _version
+
+        from urllib.parse import urlencode
+
+        words, held = f"said {CANARY['request.body']}", f"held {CANARY['tenant.evidence']}"
+        answered = signals["fourth_set"] = {}
+
+        def send(route, path, data=None, *, by=admin, step=""):
+            kwargs = {} if data is None else {"data": data, "format": "json"}
+            method = "get" if data is None else "post"
+            answer = self.call(docs, "api.answers", by, method, path, route, **kwargs)
+            answered[f"{method} {route} {step}".strip()] = answer.status_code
+            return answer
+
+        economics = f"/api/assurance/deployments/{third.uuid}/economics/"
+        name = "deployment-economics-"
+
+        # A version without a run: costs are said to rise together before the first one.
+        unrun = stored(third, self.admin, set_key="canary_together", title=words)
+        together = economics + f"scenarios/{unrun.uuid}/together/"
+        figures = [row["figure"] for row in send(name + "scenario-together", together).json().get("figures", [])]
+        send(name + "scenario-together", together,
+             {"links": [{"figures": figures, "how": "strongly", "because": words}]})
+        send(name + "scenario-together", together, step="after")
+
+        send(name + "other-names", economics + "other-names/", {"names": [{"of": words, "also": [held]}]})
+        send(name + "other-names", economics + "other-names/")
+        send(name + "concerns", economics + "concerns/")
+        send(name + "paths", economics + "paths/")
+        send(name + "measure-next", economics + "measure-next/", {"seed": 7})
+        send(name + "speeds", economics + "speeds/",
+             {"what": "notice", "how": "exercise", "hours": "2", "on": "2026-02-01", "said": words})
+        send(name + "speeds", economics + "speeds/")
+        whole = Deployment.objects.create(name="canary-company", owner=self.admin)
+        alone, _ = made_and_simulated(whole, self.admin, title=words)
+        economics = f"/api/assurance/deployments/{whole.uuid}/economics/"
+        made = send(name + "company", economics + "company/", {
+            "scenarios": [str(alone.uuid)], "why": words, "currency": "USD", "seed": 3,
+            "policy": "quick_10k", "line": {"chance": "0.05", "amount": "1", "currency": "USD", "why": held,
+                                            "from": "2026-01-01"}}).json()
+        send(name + "company-confirm", economics + f"company/{made.get('uuid', uuid.uuid4())}/confirm/",
+             {"digest": made.get("digest", "")}, by=self.client(colleague))
+        send(name + "company", economics + "company/")
+        economics = f"/api/assurance/deployments/{third.uuid}/economics/"
+
+        # A cost that grows with the hours an operation is stopped, so that an hour less is worth something.
+        stopped = stored(third, self.admin, set_key="canary_stopped", title=words)
+        event = LossEvent.objects.get(scenario=stopped)
+        rows = {key: _parameter(stopped, f"stop.{key}", unit, value, value, value, source="CUSTOMER_PROVIDED")
+                for key, unit, value in (("units_per_day", "count_per_day", "240"), ("hours", "hours", "6"),
+                                         ("affected_share", "ratio", "0.5"), ("amount_per_unit", "money_per_unit", "10"))}
+        LossComponent.objects.create(
+            loss_event=event, component_key="stop", family="business_interruption", formula_id="throughput_loss",
+            formula_version=1, as_of=AS_OF,
+            cited_parameters={key: str(row.uuid) for key, row in rows.items()})
+        send(name + "scenario-hour-less", economics + f"scenarios/{stopped.uuid}/hour-less/", {"seed": 7})
+
+        learner = Deployment.objects.create(name="canary-learning", owner=self.admin)
+        figure = _version(learner, self.admin)
+        root = f"/api/assurance/deployments/{learner.uuid}/economics/"
+        lost = send(name + "losses", root + "losses/",
+                    {"scenario": str(figure.uuid), **_loss("2025-03-01", what=words)}).json()
+        send(name + "loss-confirm", root + f"losses/{lost.get('uuid', uuid.uuid4())}/confirm/", {},
+             by=self.client(colleague))
+        learning = root + f"scenarios/{figure.uuid}/learning/"
+        asked = {"from": "2024-01-01", "to": "2025-12-31", "because": words}
+        read = send(name + "scenario-learning", learning + "?" + urlencode(asked)).json()
+        offered = [one for one in read.get("proposals", []) if one["figure"] == "frequency"] or [{}]
+        send(name + "scenario-learning", learning, {
+            "figure": "frequency", "choice": "taken", "because": words, "digest": offered[0].get("digest", ""),
+            "from": asked["from"], "to": asked["to"], "watched_because": words})
+
+        system = Deployment.objects.create(name="canary-tested", owner=self.admin, uuid=SYSTEM)
+        tested = f"/api/assurance/deployments/{system.uuid}/economics/measured-values/"
+        file = _file("deals")
+        send(name + "measured-values", tested, {"file": file, "run": _run(file, "person"), "because": words})
+        send(name + "measured-values", tested)
+
+        desk = Deployment.objects.create(name="canary-desk", owner=self.admin)
+        tool = Asset.objects.create(deployment=desk, kind="tool", name=held, identifier="tool://canary-desk",
+                                    metadata={"permissions": ["refunds:create"]})
+        finding = _finding(desk)
+        root = f"/api/assurance/deployments/{desk.uuid}/economics/"
+        places = send(name + "money-places", root + "money-places/").json().get("proposals", [])
+        place = next((one for one in places if one["kind"] == "refunds"), None)
+        if place is not None:
+            send(name + "money-places", root + "money-places/", {
+                "place": place["place"], "record_digest": place["record_digest"], "choice": "taken", "reason": words})
+            fit = place["fits"][0]
+            begun = send(name + "guided", root + "guided/", {
+                "pack": fit["pack"], "template": fit["template"], "currency": "USD", "title": words,
+                "place": place["place"]}).json()
+            here = f"{root}guided/{begun.get('round', uuid.uuid4())}/"
+            for question in [one["question"] for one in begun.get("questions", [])]:
+                if question in RANGES:
+                    low, likeliest, high = RANGES[question]
+                    said = {"low": low, "high": high, "likeliest": likeliest, "surprised_outside": True}
+                elif question == "hours_until_noticed":
+                    said = {"not_known": "starting_value"}
+                elif question == "recovery_rate":
+                    said = {"exact": "40", "stands_in": words}
+                else:
+                    said = {"not_known": "leave_open"}
+                begun = send(name + "guided-answers", here + "answers/", {"question": question, **said},
+                             step=question).json()
+            send(name + "guided-round", here)
+            send(name + "guided-confirm", here + "confirm/", {
+                "digest": (begun.get("draft") or {}).get("digest", ""), "part": str(tool.uuid),
+                "finding": str(finding.uuid)})
+            send(name + "guided", root + "guided/")
+        send("economics-range-practice", "/api/assurance/economics/range-practice/")
+        outside = self.values_from_outside(send, words, held)
+        # The reads over every object take the three systems written last: these stay out of that order, so
+        # that what the earlier paths made is still read. Every one of their own pages is read above.
+        Deployment.objects.filter(pk__in=[whole.pk, learner.pk, system.pk, desk.pk, outside.pk]).update(
+            updated_at=datetime(2000, 1, 1, tzinfo=UTC))
+
+    def values_from_outside(self, send, words, held):
+        """Values taken over from outside, releases of starting values and what a scenario took from them (spec,
+        sections 61 and 62), with a canary in every text a person types in. Returns the deployment made here."""
+        from datetime import date
+        from unittest import mock
+
+        from django.contrib.auth import get_user_model
+        from django.test import override_settings
+
+        from assurance.economics.models import FinancialParameter
+        from assurance.economics.reading import desk, rounds
+        from assurance.economics.reading.models import OutsideRecord
+        from assurance.models import Deployment
+        from tests import test_economics_portfolio as portfolio_setup
+        from tests.test_a_release_of_starting_values_never_changes import _incident, _wish
+        from tests.test_an_old_amount_shows_todays_money_beside_it import ANSWERS, _Recorded
+
+        base = "/api/assurance/economics/"
+        values, releases = base + "outside-values/", base + "starting-values/"
+        # A release is confirmed by a second admin.
+        second = self.client(get_user_model().objects.create_user(username="canary-second", password="x", role="admin"))
+        for key in ANSWERS:
+            desk.record_review(self.admin, key, {"state": "reviewed_allowed", "words": words, "extract_limit": 0,
+                                                 "reason": held})
+            desk.record_switch(self.admin, key, {"on": True, "reason": words})
+        with override_settings(ECONOMICS_LIVE_FEEDS_ENABLED=True):
+            rounds.run(_Recorded())
+        record = OutsideRecord.objects.filter(source_key="bls-cpi-u").order_by("-pk").first()
+        taken = send("economics-outside-value-take", values + "take/",
+                     {"record": str(record.uuid if record else uuid.uuid4()), "which": {}}).json()
+        typed = send("economics-outside-values", values, {
+            "about": "ai_price", "source": words, "address": "https://prices.example.org/1", "publisher": held,
+            "published": {"on": "2026-06-01"}, "licence": {"state": "not_reviewed", "extract_limit": 0, "words": words},
+            "says": {"provider": "Example AI", "model": "large", "currency": "USD", "in": "2.50", "out": "15",
+                     "from": {"on": "2026-05-01"}, "look_again_after_days": 1}}).json()
+        send("economics-outside-values", values)
+        send("economics-outside-value", values + f"{typed.get('uuid', uuid.uuid4())}/")
+        send("economics-outside-value-beside",
+             values + f"beside/?amount=100&currency=USD&when=2024&index={taken.get('uuid', uuid.uuid4())}")
+
+        client = self.client(self.admin)
+        for at in range(10):
+            _incident(client, f"canary-{at}", str(1000 * (at + 1)))
+        wish = _wish()
+        wish["values"][0]["why"] = words
+
+        def release(step):
+            read = send("economics-starting-preview", releases + "preview/", wish, step=step).json()
+            made = send("economics-starting-values", releases, {
+                **wish, "digest": read.get("digest", ""), "note": held,
+                "because": {one["key"]: words for one in read.get("changes", [])}}, step=step).json()
+            at = releases + f"{made.get('uuid', uuid.uuid4())}/"
+            confirmed = send("economics-starting-confirm", at + "confirm/", {"why": words}, by=second, step=step)
+            return at, confirmed.json()
+
+        _, first = release("first")
+        deployment = Deployment.objects.create(name="canary-outside", owner=self.admin)
+        entry = first["values"][0]["entry"]
+        plain = portfolio_setup._parameter
+
+        def stated(scenario, name, unit, *points, **more):
+            if name != "pay.loss":
+                return plain(scenario, name, unit, *points, **more)
+            return FinancialParameter.objects.create(
+                scenario=scenario, name=name, unit="money", currency="USD", source_type=entry["source_type"],
+                evidence_ref=entry["evidence_ref"], low=entry["low"], base=entry["base"], high=entry["high"],
+                effective_date=date(2026, 9, 1), distribution=entry.get("distribution"))
+
+        with mock.patch.object(portfolio_setup, "_parameter", stated):
+            scenario = portfolio_setup.made(deployment, self.admin, title=words)
+        _incident(client, "canary-new", "90000")
+        at, _ = release("newer")
+        send("economics-starting-values", releases)
+        send("economics-starting-release", at)
+        root = f"/api/assurance/deployments/{deployment.uuid}/economics/"
+        name = "deployment-economics-"
+        page = root + f"scenarios/{scenario.uuid}/outside-values/"
+        send(name + "scenario-outside-values", page)
+        send(name + "scenario-outside-worth", page + "worth/", {"figure": "pay.loss", "seed": 7})
+        send(name + "ai-prices", root + "ai-prices/", {
+            "provider": "Example AI", "model": "large", "of": {"scenario": str(scenario.uuid)},
+            "price": {"currency": "USD", "in": "3", "out": "15"}, "on": "2026-04-01", "because": words})
+        send(name + "ai-prices", root + "ai-prices/")
+        send("economics-starting-withdraw", at + "withdraw/", {"why": held})
+        return deployment
+
     def call(self, docs, sink, client, method, url, route, **kwargs):
         """One request, its on-commit work run (the closure forward's send among it),
         and its answer kept under ``sink``."""
@@ -1960,6 +2175,7 @@ class World:
             f"hole {CANARY['tenant.evidence']}" in served,
             f"incident {CANARY['request.body']}" in served,
         ]
+        self.economics_of_the_fourth_set(docs, admin, signals, colleague, third, second)
         self.command(docs, "check_financial_assurance", "--deployment", str(self.deployment.uuid))
         self.command(docs, "bind_economics_rows", "--dry-run")
         # The sweep of held decisions. Every path here runs inside one transaction (the
@@ -2343,9 +2559,54 @@ ROUTES.update(
         "short lists",
         "deployment-economics-duties": _READ,
         "deployment-economics-dates-ahead": _READ,
+        # Values from outside and releases of starting values (spec, sections 61 and 62).
+        "economics-outside-values": _DOCS + "reads or records published values with the texts an admin typed in",
+        "economics-outside-value-take": _DOCS + "reads or records published values with the texts an admin typed in",
+        "economics-outside-value-beside": _DOCS + "reads or records published values with the texts an admin typed in",
+        "economics-outside-value": _DOCS + "reads or records published values with the texts an admin typed in",
+        "economics-starting-values": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "economics-starting-preview": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "economics-starting-release": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "economics-starting-confirm": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "economics-starting-withdraw": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "deployment-economics-scenario-outside-values": _DOCS + "reads or draws what a scenario took from outside",
+        "deployment-economics-scenario-outside-worth": _DOCS + "reads or draws what a scenario took from outside",
+        "deployment-economics-ai-prices": _DOCS + "reads or records stated prices with their reason",
         # Continuous financial assurance (E6, spec section 34): a run's freshness, the
         # deployment's assurance and its check, and a stale scenario's refresh.
         "deployment-economics-scenario-freshness": _READ,
+        # The fourth set (spec, sections 51 to 59).
+        "deployment-economics-scenario-together": _DOCS + "reads or records which costs a person says rise together",
+        "deployment-economics-measured-values": _DOCS + "reads or takes in one value of a money test; answers the "
+        "value, its reason and what it does not show",
+        "deployment-economics-concerns": _READ,
+        "deployment-economics-other-names": _DOCS + "reads or records other names of suppliers, as a person typed them in",
+        "deployment-economics-money-places": _DOCS + "lists or decides on places where money moves; names of records "
+        "leave with what looks like a credential taken out",
+        "deployment-economics-guided": _DOCS + "lists or begins rounds of questions; a title leaves with what looks "
+        "like a credential taken out",
+        "deployment-economics-guided-round": _DOCS + "a round's questions, answers and draft, and the names of parts "
+        "and findings, as above",
+        "deployment-economics-guided-answers": _DOCS + "records one answer; answers the round",
+        "deployment-economics-guided-confirm": _DOCS + "records a parameter set and builds a scenario; answers the round",
+        "economics-range-practice": _DOCS + "ten questions of general knowledge and the caller's own results; names "
+        "no record",
+        "deployment-economics-paths": _DOCS + "reads which findings lead to a costly event; answers their titles and "
+        "the components' names",
+        "deployment-economics-measure-next": _READ,
+        "deployment-economics-scenario-learning": _DOCS + "reads what new evidence says of a figure, or records what "
+        "a person decided and why",
+        "deployment-economics-scenario-hour-less": _DOCS + "draws what one hour less is worth; answers figures only",
+        "deployment-economics-speeds": _DOCS + "reads or records measured times, each with the text a person typed in",
+        "deployment-economics-company": _DOCS + "reads or draws several systems of one customer in one figure, with "
+        "the reasons a person typed in",
+        "deployment-economics-company-confirm": _DOCS + "records the second person of an accepted line; answers names "
+        "and times",
         "deployment-economics-assurance": _READ,
         "deployment-economics-scenario-refresh": _READ,
         # The legal-obligations routes (freeze exception 22): a deployment's obligations
@@ -3068,6 +3329,9 @@ def test_every_path_ran(observed):
     assert (s["records"]["loss_confirmed"], s["records"]["ready_reports"], s["records"]["ready_reports_typed"]) == (
         201, [200] * 10, [True] * 3
     ), s["records"]
+    # Every call of the fourth set was answered, none refused: an empty answer would be searched for nothing.
+    assert {call: code for call, code in s["records"]["fourth_set"].items() if code not in (200, 201)} == {}, s["records"]
+    assert len(s["records"]["fourth_set"]) > 30, s["records"]
     assert s["feeds"]["data_health"] == 200, s["feeds"]
     assert s["feeds"]["normalization"] == 200, s["feeds"]
     # urllib3's request-line record was searched: the channel is live, not vacuous.

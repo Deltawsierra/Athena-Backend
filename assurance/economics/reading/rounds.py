@@ -51,7 +51,7 @@ from assurance.economics.engine import feeds as engine
 from assurance.economics.engine.money import MoneyRefused
 from assurance.short_writes import in_short_writes
 
-from . import desk, exploited, outages, text
+from . import desk, exploited, outages, published_figures, text
 from . import sources as listing
 from .models import (
     ALLOWED,
@@ -299,6 +299,11 @@ def _facts(row, source, review, bounded) -> _Found:
         facts = exploited.read(raw)
         made_at, total = datetime.fromisoformat(facts["made_at"]), len(facts["holes"])
         says = f"catalogue {facts['version']}, made {facts['made_at']}: {total} holes that are being exploited"
+    elif source.form in published_figures.FORMS:
+        facts = published_figures.read(source.form, raw)
+        made_at = datetime.fromisoformat(facts["made_at"]) if facts["made_at"] else None
+        total = len(facts["values"])
+        says = f"{facts['name']}: {total} published figures"
     else:
         facts = outages.read(source.form, raw)
         made_at, total = None, len(facts["entries"])

@@ -116,7 +116,7 @@ def test_a_source_is_read_only_with_a_review_a_switch_and_live_reading(three, ad
 
 def test_nothing_in_the_list_begins_as_reviewed_and_every_address_is_a_feeds_own():
     shown = desk.sources_document()
-    assert len(shown["sources"]) == 25 and not shown["rounds_proposed"]["scheduled"]
+    assert len(shown["sources"]) == 29 and not shown["rounds_proposed"]["scheduled"]
     for source in shown["sources"]:
         assert (source["licence"], source["switched_on"], source["read"]) == ("not_reviewed", False, False)
         known = feeds.known_source(source["key"])

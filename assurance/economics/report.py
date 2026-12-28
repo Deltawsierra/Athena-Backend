@@ -76,6 +76,7 @@ from assurance.models import Deployment
 from . import row_mac, run_normalization
 from .engine import currency as _currency
 from .engine import loss as engine_loss
+from .engine import together as engine_together
 from .engine.formulas import MARKET_VALUE
 from .engine.money import Money
 from .engine.pack_inputs import SCHEMAS as INDUSTRY_PACKS
@@ -183,12 +184,19 @@ UNDER_POLICIES = (
     "the simulated one; whether an insurer would pay is not claimed"
 )
 
+#: The limitation that a run whose costs are stated to rise together answers in part.
+APART = "no dependency between parameters beyond what a simulated year shares: no copula, no shared-cause event"
+AS_STATED = (
+    "the costs a person stated to rise together are drawn so, at levels that are assumptions of ours; every other cost "
+    "is drawn as if it had nothing to do with them, and with how often an event comes"
+)
+
 #: What the report is not, stated in every report.
 LIMITATIONS = (
     "estimates of loss with their uncertainty, from the stated inputs and the rules recorded with the run; not a "
     "prediction, a valuation or advice, and not calibrated against realised losses (no calibration set exists)",
     "one reporting currency: nothing is converted inside a run, and currency uncertainty is not in the figures",
-    "no dependency between parameters beyond what a simulated year shares: no copula, no shared-cause event",
+    APART,
     "one frequency per scenario; each occurrence realises every event once",
     PER_LOSS,
     "the sensitivity tornado swings one parameter at a time; interactions are not shown",
@@ -872,6 +880,18 @@ def _occurrence(record: Mapping, shown: _Shown) -> dict:
     return served
 
 
+def _together(record: Mapping, shown: _Shown) -> dict:
+    """Which costs rise together, as stated, and what that does to the average year and to the
+    bad year. Where nobody stated anything it says so, beside the bad year."""
+    held = record.get("together")
+    if held is None:
+        return {"stated": False, "says": f"Nobody stated which costs rise together: they are {engine_together.APART}. "
+                "A bad year can then look better than it is."}
+    counts = {key: None if one is None else {name: None if value is None else shown(value) for name, value in one.items()}
+              for key, one in (("with_it", held["with_it"]), ("without_it", held["without_it"]), ("in_lockstep", held.get("in_lockstep")))}
+    return {"stated": True, "levels": dict(engine_together.LEVEL_WORDS), **held, **counts}
+
+
 def _insurance(record: Mapping, shown: _Shown) -> dict:
     """What each stated policy paid, how often its yearly maximum was used up, what stayed with
     the customer and why, and the figure on both sides of every open question, its money at
@@ -1271,6 +1291,10 @@ def build_report(result: SimulationResult) -> dict:
         # Only a run under stated policies.
         report["insurance"] = _insurance(result.record, shown)
         report["limitations"] = [UNDER_POLICIES if text == PER_LOSS else text for text in report["limitations"]]
+    if "lines" in summary:
+        report["together"] = _together(result.record, shown)
+        if result.record.get("together"):
+            report["limitations"] = [AS_STATED if text == APART else text for text in report["limitations"]]
     report["digest"] = digest_of(report)
     return report
 

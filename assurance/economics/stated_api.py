@@ -72,6 +72,7 @@ RETRY_AFTER_SECONDS = 5
 CONFLICTS = frozenset({
     "stated_replaced", "stated_confirmed_already", "stated_not_verified", "stated_read_differs",
     "forecast_none_in_force", "forecast_without_spread", "forecast_period_not_over",
+    "together_held", "together_after_run", "together_not_verified",
 })
 SCENARIOS_LIMIT = 50
 

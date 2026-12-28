@@ -56,7 +56,12 @@ REFUSED_WITHIN = 0.5
 #: a Validity Card is (#162's portfolio route's is ``simulate_portfolio``).
 RUN_ENTRY_POINTS = frozenset(
     {"simulate_scenario", "simulate_option", "simulate_portfolio", "issue_card", "issue_charts", "issue_receipt",
-     "fix_forecast", "best", "compared"}
+     "fix_forecast", "best", "compared",
+     # The ways to a costly event, the worth of knowing a figure, one hour less, and the draw of a company total
+     # (``company.state``).
+     "paths", "measure_next", "an_hour_less", "state",
+     # What a newer value from outside would change (``used.worth``).
+     "worth"}
 )
 #: The handlers that run a Monte Carlo today, each registered with ``@capacity.capped``.
 CAPPED_HANDLERS = {
@@ -72,6 +77,13 @@ CAPPED_HANDLERS = {
     "assurance.economics.repairs_api.BestRepairsView.post",
     "assurance.economics.ready_reports_api.ScenarioChangesView.get",
     "assurance.economics.ready_reports_api.BoardReportView.get",
+    # The path to the money, what to measure next, one hour less and the whole company (sections 55 to 59).
+    "assurance.economics.paths_api.PathsView.get",
+    "assurance.economics.measure_next_api.MeasureNextView.post",
+    "assurance.economics.learning_api.HourLessView.post",
+    "assurance.economics.company_api.CompanyView.post",
+    # What a newer value from outside would change, drawn with both (section 61).
+    "assurance.economics.reading.used_api.ScenarioOutsideWorthView.post",
 }
 
 
