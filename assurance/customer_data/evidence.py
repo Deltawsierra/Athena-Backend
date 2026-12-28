@@ -24,6 +24,7 @@ from pathlib import Path
 from django.db import models
 from django.utils import timezone
 
+from assurance.records.equipment import said_taken_out
 from pentest.models import target_said
 
 from .catalogue import BY_LABEL, CATALOGUE, SHARED, SIGNED, Kind
@@ -59,6 +60,7 @@ NOT_HERE = (
     "the records of stops, the log of who did what and accounts: they are not one customer's",
     "rows of uploaded logs and flaw lookups: they name no customer",
     "backups, log files, tickets and mails that were sent",
+    "the value of a device's setting that its sheet marks secret now: it reads null, also where it was recorded before",
 )
 
 README = """This is everything this service held about one customer when it was made.
@@ -144,6 +146,8 @@ def _record(row, columns) -> dict:
             **said, "evidence_class": row.effective_evidence_class,
             "declared_evidence_class": row.declared_evidence_class,
         }
+    if row._meta.label in ("assurance.DeviceSheet", "assurance.DeviceReport"):
+        said = {**said, "said": said_taken_out(row)}
     if row._meta.label == "pentest.PentestScan":
         said = {**_without_login(said, row.target_url), "target_url": row.target_shown}
     return {**said, "id": row.pk}

@@ -4,11 +4,13 @@ alarm apart from it would sound: four answers, none taken for another
 
 from __future__ import annotations
 
+import zipfile
 from datetime import UTC, datetime, timedelta
 
 import pytest
 
 from accounts.models import CustomUser
+from assurance.customer_data import evidence, holdings
 from assurance.models import Deployment
 from assurance.records import devices as dv
 from assurance.records import equipment
@@ -131,6 +133,20 @@ def test_a_password_is_never_taken_and_never_shown(world):
     assert _read(owner, base)["settings"][1]["reads"] == "not known"
     for path in (base, base + "cooler-3/reports/"):
         assert "swordfish" not in owner.get(path).content.decode()
+
+
+def test_the_customers_evidence_leaves_out_what_was_marked_secret_later(world, tmp_path):
+    dep, admin, _owner, base = world
+    remote = {"id": "remote", "what": "Changes from outside", "should_be": "swordfish"}
+    _sheet(admin, base, settings=[COOLER["settings"][0], remote])
+    before = _reading(admin, base, {"target": "4.25", "remote": "swordfish"}).json()["device"]["content_digest"]
+    remote = {"id": "remote", "what": "Changes from outside", "secret": True}
+    assert _sheet(admin, base, settings=[COOLER["settings"][0], remote], supersedes=before).status_code == 201
+    evidence.take_out(holdings.find(systems=[str(dep.uuid)]), tmp_path / "out.zip")
+    with zipfile.ZipFile(tmp_path / "out.zip") as taken:
+        said = {name: taken.read(name).decode() for name in taken.namelist()}
+    assert not [name for name, text in said.items() if "swordfish" in text]
+    assert '"remote": null' in said["records/assurance.DeviceReport.jsonl"] and "4.25" in said["records/assurance.DeviceReport.jsonl"]
 
 
 def test_a_report_that_is_not_as_it_was_recorded_makes_every_answer_unknown(world):

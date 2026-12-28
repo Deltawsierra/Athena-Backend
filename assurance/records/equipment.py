@@ -146,12 +146,28 @@ def _said(row: DeviceReport, secret: set[str]) -> dict:
         name: None if name in secret and name not in hidden else value for name, value in row.said["values"].items()}}
 
 
+def _secret(sheet: DeviceSheet) -> set[str]:
+    """The settings that ``sheet`` marks secret."""
+    return {one["id"] for one in sheet.said["settings"] if one["secret"]}
+
+
+def said_taken_out(row: DeviceSheet | DeviceReport) -> dict:
+    """What ``row`` says, as the customer's evidence has it: what was read of a setting that
+    the sheet in force marks secret is left out as :func:`reports_page` leaves it out, and so
+    is what an older version of the sheet said it should be."""
+    secret = _secret(head(row.deployment, row.key if isinstance(row, DeviceSheet) else row.device))
+    if isinstance(row, DeviceReport):
+        return _said(row, secret)
+    return {**row.said, "settings": [
+        {**one, "should_be": None} if one["id"] in secret else one for one in row.said["settings"]]}
+
+
 def reports_page(deployment, sheet: DeviceSheet, *, offset: int, page_size: int) -> dict:
     """What was handed in of one device, the latest read first."""
     rows = _reports(deployment, sheet.key)
     total = rows.count()
     shown = list(rows[offset : offset + page_size])
-    secret = {one["id"] for one in sheet.said["settings"] if one["secret"]}
+    secret = _secret(sheet)
     return {
         "deployment": str(deployment.uuid), "device": sheet.key, "basis": dv.BASIS,
         "reports": [
