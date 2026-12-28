@@ -31,6 +31,7 @@ surface on the new decision once it commits.
 
 from __future__ import annotations
 
+import json
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone as dt_timezone
 
@@ -1290,6 +1291,127 @@ def _economics_forecast(step):
     return dep, _as(second, lambda c: c.post(f"{url}complete/{made.uuid}/confirm/", {}, format="json"))
 
 
+def _incident_of_others(path="", body=None):
+    """An admin's write on the collection of incidents that happened to others, which belongs to no deployment.
+    ``path`` and ``body`` may ask the first entry for its ids."""
+    root = "/api/assurance/economics/incidents/"
+    facts = {
+        "who": {"name": "Example Company", "is": "organisation"}, "happened": "not_known", "became_known": "not_known",
+        "kind": "outage", "ai": {"part": "not_known"}, "industry": "other", "size": "not_known", "country": "not_known"}
+    report = {
+        "source": "Example News", "address": "https://news.example.org/1", "publisher": "Example News",
+        "published": "not_known", "extract": "", "states": facts,
+        "licence": {"state": "not_reviewed", "extract_limit": 0, "words": ""}}
+    dep = _scanned()
+    if not path:
+        return dep, lambda c: c.post(root, report, format="json")
+
+    def act(c):
+        first, second = (json.loads(c.post(root, report, format="json").content) for _ in range(2))
+        said = {
+            "reports/": report,
+            "facts/": {"facts": facts, "why": "read again"},
+            "join/": {"into": second["uuid"], "why": "the same"},
+            "losses/": {
+                "report": first["reports"][0]["uuid"], "standing": "reported", "said_by": "press", "amount": "not_known",
+                "holds": ["response"], "stage": "not_known", "leaves_out": "everything"}}[path]
+        return c.post(f"{root}{first['uuid']}/{path}", said, format="json")
+
+    return dep, act
+
+
+def _incident_draft(accept):
+    """A draft of a penalty the reading desk keeps, made by an admin, or accepted by one."""
+    from assurance.economics.reading.models import OutsideLicenceReview, OutsideRecord, OutsideRound
+
+    now, key = timezone.now(), "occ-enforcement-actions"
+    review = OutsideLicenceReview.objects.create(
+        source_key=key, address="https://authority.example.org/", before="not_reviewed", state="reviewed_allowed",
+        words="SYNTHETIC: reuse is allowed.", extract_limit=100, reason="read whole", recorded_by_ref="user:1")
+    record = OutsideRecord.objects.create(
+        round=OutsideRound.objects.create(number=1, begun_at=now, lapses_at=now), source_key=key, lane="proposal",
+        address=review.address, read_at=now, licence_state="reviewed_allowed", licence_review=review,
+        answer_digest="sha256:0", content_digest="sha256:0", item_digest="sha256:0", state="waiting")
+    root = "/api/assurance/economics/incidents/"
+
+    def act(c):
+        made = c.post(f"{root}drafts/", {"record": str(record.uuid)}, format="json")
+        if not accept:
+            return made
+        report = json.loads(made.content)["reports"][0]["uuid"]
+        return c.post(f"{root}reports/{report}/accept/", {"why": "read whole"}, format="json")
+
+    return _scanned(), act
+
+
+def _economics_repairs(best=False):
+    """A list of repair options for a simulated scenario of the deployment, recorded by an admin; or, with
+    ``best``, the best of such a recorded list asked for a given sum."""
+    from tests.test_the_best_repairs_for_a_sum_of_money import option, priced, send
+
+    dep = _scanned()
+    author = _admin()
+    scenario = priced(dep, {"analyst": author}, severity="medium")
+    recompute_decision(dep)
+    url = f"/api/assurance/deployments/{dep.uuid}/economics/repairs/"
+    listed = {"options": [option(scenario, "a", "0.5", "100")]}
+    if not best:
+        return dep, _as(author, lambda c: send(c, url, listed))
+
+    def act(c):
+        kept = send(c, url, listed)
+        return send(c, f"{url}{kept.json()['list']}/best/",
+                    {"budget": {"amount": "1000", "currency": "USD"}, "years": 1, "seed": 7})
+
+    return dep, _as(author, act)
+
+
+def _watch(what):
+    """An admin's write on the watches, which belong to no deployment: an entry by hand, or a draft of a proposal
+    the desk keeps, made or accepted."""
+    from assurance.economics.reading.models import OutsideLicenceReview, OutsideRecord, OutsideRound
+
+    root = "/api/assurance/economics/watches/"
+    says = {"who": "Example Mutual", "form": "EX 40 47", "what": "new_exclusion", "in_short": "Losses are left out",
+            "from": "not_known", "policy_kinds": ["cyber"], "where": "not_known", "standing": "filed"}
+    if what == "entry":
+        entry = {
+            "about": "insurance", "source": "Example Filings", "address": "https://filings.example.org/7",
+            "publisher": "Example Office", "published": {"on": "2026-01-05"}, "extract": "",
+            "licence": {"state": "not_reviewed", "extract_limit": 0, "words": ""}, "says": says}
+        return _scanned(), lambda c: c.post(root, entry, format="json")
+    now, key = timezone.now(), "federal-register-cyber-incident"
+    review = OutsideLicenceReview.objects.create(
+        source_key=key, address="https://rules.example.org/feed", before="not_reviewed", state="reviewed_allowed",
+        words="SYNTHETIC: reuse is allowed.", extract_limit=0, reason="read whole", recorded_by_ref="user:1")
+    record = OutsideRecord.objects.create(
+        round=OutsideRound.objects.create(number=1, begun_at=now, lapses_at=now), source_key=key, lane="proposal",
+        address=review.address, read_at=now, licence_state="reviewed_allowed", licence_review=review,
+        answer_digest="sha256:0", content_digest="sha256:0", item_digest="sha256:0",
+        link="https://rules.example.org/1", state="waiting")
+
+    def act(c):
+        made = c.post(f"{root}drafts/", {"record": str(record.uuid)}, format="json")
+        if what == "draft":
+            return made
+        duty = {
+            "issuer": "Example Authority", "name": "Example Incident Rule", "version": "1", "jurisdiction": "EU",
+            "tier": "regulation", "from": "not_known", "standing": "adopted",
+            "concerns": {"as_published": "Banks that use AI", "industries": ["banking"], "where": ["EU"],
+                         "systems": "all"},
+            "report": {"what": "a serious incident", "by_when": "72 hours after it is known",
+                       "to_whom": "Example Authority"}}
+        return c.post(f"{root}drafts/{json.loads(made.content)['uuid']}/accept/", {"says": duty}, format="json")
+
+    return _scanned(), act
+
+
+def _about_deployment():
+    dep = _scanned()
+    said = {"industry": "banking", "countries": ["DE"], "systems": "not_known"}
+    return dep, lambda c: c.post(f"/api/assurance/deployments/{dep.uuid}/economics/about/", said, format="json")
+
+
 def _economics_review():
     dep, scenario, reviewer = _economics_reviewed_scenario()
     return dep, _as(reviewer, lambda c: c.post(
@@ -1666,6 +1788,58 @@ CANNOT_MOVE = {
     ("ReadingSwitchView", "post", "post"): (
         "records an act on a published source in its own append-only table; the decision reads none",
         lambda: _economics_reading("switch", {"on": True, "reason": "wanted"}),
+    ),
+    ("IncidentsView", "post", "post"): (
+        "records a report about an incident of somebody else in append-only tables of its own; the decision reads none",
+        _incident_of_others,
+    ),
+    ("IncidentDraftsView", "post", "post"): (
+        "records a draft of such an entry in append-only tables of its own; the decision reads none",
+        lambda: _incident_draft(accept=False),
+    ),
+    ("IncidentAcceptView", "post", "post"): (
+        "records that a person accepted such a draft in append-only tables of its own; the decision reads none",
+        lambda: _incident_draft(accept=True),
+    ),
+    ("IncidentReportsView", "post", "post"): (
+        "records a further report about such an incident in append-only tables of its own; the decision reads none",
+        lambda: _incident_of_others("reports/"),
+    ),
+    ("IncidentLossesView", "post", "post"): (
+        "records an amount such a report states in append-only tables of its own; the decision reads none",
+        lambda: _incident_of_others("losses/"),
+    ),
+    ("IncidentFactsView", "post", "post"): (
+        "records what is known of such an incident in append-only tables of its own; the decision reads none",
+        lambda: _incident_of_others("facts/"),
+    ),
+    ("IncidentJoinView", "post", "post"): (
+        "records that two such entries are one in append-only tables of its own; the decision reads none",
+        lambda: _incident_of_others("join/"),
+    ),
+    ("RepairListsView", "post", "post"): (
+        "records a list of repair options that a person typed in, an economics record; the decision reads none",
+        _economics_repairs,
+    ),
+    ("BestRepairsView", "post", "post"): (
+        "works out the best repairs for a given sum and writes nothing at all; the decision reads no economics record",
+        lambda: _economics_repairs(best=True),
+    ),
+    ("WatchesView", "post", "post"): (
+        "records a published change that an admin read, in append-only tables of its own; the decision reads none",
+        lambda: _watch("entry"),
+    ),
+    ("WatchDraftsView", "post", "post"): (
+        "records a draft of such a change in append-only tables of its own; the decision reads none",
+        lambda: _watch("draft"),
+    ),
+    ("WatchAcceptView", "post", "post"): (
+        "records what an admin read in such a draft, in append-only tables of its own; the decision reads none",
+        lambda: _watch("accept"),
+    ),
+    ("AboutDeploymentView", "post", "post"): (
+        "records what a person states of a deployment, an economics record of its own; the decision reads none",
+        _about_deployment,
     ),
     ("AssuranceView", "post", "post"): (
         "records each stale Economic Exposure run of the deployment with the refresh it owes, economics records; "

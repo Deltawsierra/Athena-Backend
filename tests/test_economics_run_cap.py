@@ -56,7 +56,7 @@ REFUSED_WITHIN = 0.5
 #: a Validity Card is (#162's portfolio route's is ``simulate_portfolio``).
 RUN_ENTRY_POINTS = frozenset(
     {"simulate_scenario", "simulate_option", "simulate_portfolio", "issue_card", "issue_charts", "issue_receipt",
-     "fix_forecast"}
+     "fix_forecast", "best"}
 )
 #: The handlers that run a Monte Carlo today, each registered with ``@capacity.capped``.
 CAPPED_HANDLERS = {
@@ -68,6 +68,8 @@ CAPPED_HANDLERS = {
     "assurance.economics.report_api.ScenarioRefreshView.post",
     # A forecast for a quarter draws a stored run once more (spec, section 42).
     "assurance.economics.forecast_api.ForecastsView.post",
+    # The best repairs for a given sum draw each set of options once (spec, section 48).
+    "assurance.economics.repairs_api.BestRepairsView.post",
 }
 
 

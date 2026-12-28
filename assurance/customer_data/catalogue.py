@@ -185,6 +185,17 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.ProviderAssertion", "what providers say"),
         )
     ),
+    # The collection of incidents that happened to others: an admin types what reports say, and no row names a system.
+    *(
+        Kind(label, said, KEEP, searched=True, why="A row stands for every customer at once and belongs to none.")
+        for label, said in (
+            ("assurance.Incident", "incidents that happened to others"),
+            ("assurance.IncidentReport", "reports of those incidents"),
+            ("assurance.IncidentMark", "case numbers of those reports"),
+            ("assurance.IncidentAct", "what was done with those entries"),
+            ("assurance.IncidentLoss", "amounts those reports state"),
+        )
+    ),
     # --- one table for everybody, that this service fills itself
     *(
         Kind(label, said, SHARED)
@@ -199,6 +210,7 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.OutsideRoundLine", "what became of each source in a round"),
             ("assurance.OutsideRecord", "what was read from outside"),
             ("assurance.OutsideSighting", "what was read again unchanged"),
+            ("assurance.OutsideContents", "the facts of answers that were read whole"),
             ("assurance.WatchDraft", "outside changes that wait for a person"),
             ("assurance.WatchEntry", "published changes of insurance and duties to report"),
             ("safety.SignInCount", "sign-in counts"),

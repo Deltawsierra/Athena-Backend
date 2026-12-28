@@ -751,6 +751,16 @@ def test_no_economics_route_is_a_stop():
         # The reading desk (spec, section 44).
         "economics-reading-sources", "economics-reading-rounds", "economics-reading-records",
         "economics-reading-licence-reviews", "economics-reading-switch",
+        # The collection of incidents that happened to others (spec, section 45).
+        "economics-incidents", "economics-incidents-use", "economics-incident", "economics-incident-drafts",
+        "economics-incident-accept", "economics-incident-reports", "economics-incident-losses",
+        "economics-incident-facts", "economics-incident-join",
+        # The best repairs for a given sum (spec, section 48).
+        "deployment-economics-repairs", "deployment-economics-repairs-best",
+        # The watches over insurance, fines and new duties (spec, section 49).
+        "economics-watches", "economics-watch", "economics-watch-drafts", "economics-watch-accept",
+        "deployment-economics-insurance-watch", "deployment-economics-about", "deployment-economics-duties",
+        "deployment-economics-dates-ahead",
     }
     revoke = "deployment-economics-override-revoke"
     for name in set(found) - {revoke}:

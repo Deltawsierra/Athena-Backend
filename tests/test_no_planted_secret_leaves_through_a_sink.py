@@ -1781,6 +1781,18 @@ class World:
         signals["scenario_roi"] = self.call(
             docs, "api.answers", admin, "get", scenarios + f"{scenario_uuid}/roi/", "deployment-economics-scenario-roi",
         ).status_code
+        # One incident of somebody else (spec, section 45), so that the read of one entry has one to answer.
+        signals["incident"] = self.call(
+            docs, "api.answers", admin, "post", "/api/assurance/economics/incidents/", "economics-incidents",
+            data={
+                "source": f"Example News {CANARY['request.body']}", "address": "https://news.example.org/1",
+                "publisher": "Example News", "published": "not_known", "extract": "",
+                "licence": {"state": "not_reviewed", "extract_limit": 0, "words": ""},
+                "states": {
+                    "who": {"name": "Example Company", "is": "organisation"}, "happened": "not_known",
+                    "became_known": "not_known", "kind": "outage", "ai": {"part": "not_known"}, "industry": "other",
+                    "size": "not_known", "country": "not_known"}}, format="json",
+        ).status_code
         # The portfolio (E5): the deployment's scenarios totalled (201: recorded,
         # completed or refused, every scenario not totalled named with its reason)
         # and its report read back (200); read_everything reads it again. The
@@ -1871,6 +1883,29 @@ class World:
             "deployment-economics-scenario-refresh",
             data={"seed": 9, "policy": "quick_10k", "as_of": "2026-10-06"}, format="json",
         ).status_code
+        from assurance.economics import validity_service
+
+        from assurance.models import Deployment
+
+        other = Deployment.objects.create(name="canary-second", owner=self.admin)
+        current = stored_scenario(other, self.admin)
+        validity_service.issue_card(simulation_service.simulate_scenario(current, seed=7, draws=10_000).result)
+        # The best repairs for a sum (spec, section 48): one list for a scenario of a second system, built
+        # and run here so that it is current and has figures, recorded (201) and its best asked (200).
+        repairs = f"/api/assurance/deployments/{other.uuid}/economics/repairs/"
+        listed = self.call(
+            docs, "api.answers", admin, "post", repairs, "deployment-economics-repairs",
+            data={"options": [{
+                "key": "a", "scenario": str(current.uuid), "lowers_a_protection": False, "removes_a_human_approval": False,
+                "option": option_body("0.5", title=f"limit {CANARY['request.body']}")}]}, format="json",
+        )
+        signals["repairs"] = listed.status_code
+        list_uuid = listed.json()["list"] if listed.status_code == 201 else uuid.uuid4()
+        best = self.call(
+            docs, "api.answers", admin, "post", repairs + f"{list_uuid}/best/", "deployment-economics-repairs-best",
+            data={"budget": {"amount": "1000", "currency": "USD"}, "years": 1, "seed": 7}, format="json",
+        )
+        signals["repairs_best"] = best.status_code
         self.command(docs, "check_financial_assurance", "--deployment", str(self.deployment.uuid))
         self.command(docs, "bind_economics_rows", "--dry-run")
         # The sweep of held decisions. Every path here runs inside one transaction (the
@@ -2222,6 +2257,31 @@ ROUTES.update(
         "as economics-reading-sources reads it",
         "economics-reading-switch": _DOCS + "switches a source on or off; answers that act, as "
         "economics-reading-sources reads it",
+        # Incidents that happened to others (spec, section 45): what an admin entered about them, and nothing of a
+        # deployment.
+        "economics-incidents": _DOCS + "reads the collection, or records a report about one; answers what admins stated",
+        "economics-incidents-use": _READ,
+        "economics-incident": _READ,
+        "economics-incident-drafts": _DOCS + "records a draft made from a penalty the desk read; answers that entry",
+        "economics-incident-accept": _DOCS + "records who accepted a draft and why; answers that entry",
+        "economics-incident-reports": _DOCS + "records a further report; answers that entry",
+        "economics-incident-losses": _DOCS + "records an amount a report states; answers that entry",
+        "economics-incident-facts": _DOCS + "records what is known of an incident; answers that entry",
+        "economics-incident-join": _DOCS + "records that two entries are one; answers that entry",
+        # The best repairs for a given sum (spec, section 48).
+        "deployment-economics-repairs": _DOCS + "reads the lists of repair options, or records one; answers what its "
+        "author typed in",
+        "deployment-economics-repairs-best": _READ,
+        # The watches over insurance, fines and new duties (spec, section 49).
+        "economics-watches": _DOCS + "reads the watches or records an entry; answers what an admin typed in",
+        "economics-watch": _DOCS + "reads one entry of the watches",
+        "economics-watch-drafts": _DOCS + "records a draft of a published proposal; answers its extract",
+        "economics-watch-accept": _DOCS + "records what an admin read in a draft; answers what they typed in",
+        "deployment-economics-insurance-watch": _READ,
+        "deployment-economics-about": _DOCS + "reads or records what a person states of a deployment, in words of "
+        "short lists",
+        "deployment-economics-duties": _READ,
+        "deployment-economics-dates-ahead": _READ,
         # Continuous financial assurance (E6, spec section 34): a run's freshness, the
         # deployment's assurance and its check, and a stale scenario's refresh.
         "deployment-economics-scenario-freshness": _READ,
@@ -2412,6 +2472,10 @@ def _readable_urls(world):
                 from assurance.packs import _PACKS_BY_KEY
 
                 options = [{**o, "pack": pack} for o in options for pack in sorted(_PACKS_BY_KEY)[:2]]
+        elif name == "economics-incident":
+            from assurance.economics.reading.incident_models import Incident
+
+            options = [{"uuid": str(row.uuid)} for row in Incident.objects.order_by("pk")[:2]]
         elif name == "economics-source-trust-raises":
             from assurance.economics.models import FinancialSource
 

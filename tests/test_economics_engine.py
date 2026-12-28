@@ -125,8 +125,8 @@ def test_the_engine_imports_with_django_poisoned():
     # schemas, base, registry and the insurance, healthcare, SaaS, regulated-enterprise,
     # government, manufacturing and mobility packs; no numpy). Then the forecast check and its
     # quarter, the insurance terms and their draws, the AI loss pack, what falls with one provider
-    # and what a policy says about AI.
-    assert result.stdout.strip() == "imported 51", result.stdout
+    # and what a policy says about AI. Then the best repairs for a sum and their draws (numpy too).
+    assert result.stdout.strip() == "imported 53", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -197,6 +197,9 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         # What falls with one provider (section 46) and what a policy says about AI (section 47).
         "concentration.py",
         "insurance_check.py",
+        # The best repairs for a given sum (section 48); only the draws use numpy.
+        "repairs.py",
+        "repairs_draws.py",
         # Step 13's remediation option and its economics (spec, section 28).
         "remediation.py",
         # Step 10's live-feed adapters, registry and freshness table (spec, section 29).
@@ -883,8 +886,9 @@ def test_the_economics_routes_are_imported_guarded():
         "economics.insurance_check_api",
         "economics.occurrence_api", "economics.outside_evidence_api", "economics.portfolio_api",
         "economics.provider_concentration_api",
-        "economics.reading.api", "economics.remediation_api",
-        "economics.report_api", "economics.revoke_api",
+        "economics.reading.ahead_api", "economics.reading.api", "economics.reading.incident_api",
+        "economics.reading.watch_api", "economics.remediation_api",
+        "economics.repairs_api", "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
         "economics.stated_api",
     ], (
@@ -1017,6 +1021,8 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.frequency_evidence_api.urlpatterns",
         "assurance.economics.outside_evidence_api",
         "assurance.economics.outside_evidence_api.urlpatterns",
+        "assurance.economics.repairs_api",
+        "assurance.economics.repairs_api.urlpatterns",
         "assurance.economics.provider_concentration_api",
         "assurance.economics.provider_concentration_api.urlpatterns",
         "assurance.economics.insurance_check_api",
@@ -1033,6 +1039,12 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.forecast_api.urlpatterns",
         "assurance.economics.reading.api",
         "assurance.economics.reading.api.urlpatterns",
+        "assurance.economics.reading.incident_api",
+        "assurance.economics.reading.incident_api.urlpatterns",
+        "assurance.economics.reading.watch_api",
+        "assurance.economics.reading.watch_api.urlpatterns",
+        "assurance.economics.reading.ahead_api",
+        "assurance.economics.reading.ahead_api.urlpatterns",
     ]
 
 
