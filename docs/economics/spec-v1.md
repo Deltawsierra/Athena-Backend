@@ -9738,3 +9738,28 @@ world" wherever they appear.
 
 **Refusals:** `forecast_period_has_begun` (400); `forecast_none_in_force`, `forecast_without_spread`,
 `forecast_period_not_over` (409); and those of section 40.
+
+## 44. The reading desk
+
+`GET economics/reading/sources/`, `rounds/` and `records/` show the fixed list of outside
+sources, the rounds and what was read, to an analyst or an admin. `POST
+economics/reading/sources/<key>/licence-reviews/` and `.../switch/` record an admin's act
+with its reason. No route starts a round or accepts a proposal; `manage.py
+read_outside_sources` goes through the list once. A source is read only where its licence
+was reviewed and allows it, an admin switched it on and live reading is on. No route is a
+stop, and no stop reads what they write.
+
+| Code | Meaning |
+| --- | --- |
+| `licence_not_reviewed` | nobody has reviewed the licence of this source |
+| `licence_forbidden` | the licence was reviewed and does not allow it |
+| `licence_needs_permission` | the licence was reviewed: it takes the publisher's permission, which is not on record |
+| `licence_of_another_address` | the licence was reviewed for another address than the list names now |
+| `source_switched_off` | no admin has switched this source on, or one switched it off again |
+| `live_reading_off` | live reading is switched off for this installation (ECONOMICS_LIVE_FEEDS_ENABLED is not True) |
+| `request_limit_reached` | the most requests of a day to this source were sent |
+| `round_out_of_time` | the round had used up its time before it came to this source |
+| `not_recorded` | the database did not take what was read; what it did take stands, and the next round reads it again |
+| `unexpected` | something unexpected happened while this source was read; the program's log names its kind |
+| `source_unknown` | the list holds no source of that key |
+| `field_malformed` | the request does not say what this route takes |

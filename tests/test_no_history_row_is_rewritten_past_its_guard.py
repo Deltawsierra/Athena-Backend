@@ -75,6 +75,16 @@ from audit.models import (
 )
 from assurance import gate_approval, incident_scope, observed_effects, recovery_record
 from assurance.economics import models as econ
+from assurance.economics.reading.models import (
+    OutsideLicenceReview,
+    OutsideRecord,
+    OutsideRound,
+    OutsideRoundEnd,
+    OutsideRoundLine,
+    OutsideSighting,
+    OutsideSourceSwitch,
+    ReadingRewriteRefused,
+)
 from assurance.models import (
     AchillesScanRefusal,
     AchillesScanResult,
@@ -202,6 +212,13 @@ APPEND_ONLY = {
     PromiseLook: AdvisoryRecordRewriteRefused,
     FailureCard: AssuranceRecordRewriteRefused,
     **{
+        model: ReadingRewriteRefused
+        for model in (
+            OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
+            OutsideRecord, OutsideSighting,
+        )
+    },
+    **{
         model: econ.EconomicsRewriteRefused
         for model in (
             econ.FinancialSource, econ.FinancialSourceTrustRaise, econ.ModelInventoryEntry, econ.FinancialScenario,
@@ -214,6 +231,7 @@ APPEND_ONLY = {
             econ.ExposureDependencies, econ.ExposureStaleness, econ.ExposureRefresh, econ.CorrelationGroup,
             econ.PortfolioResult,
             econ.ToleranceLine, econ.LossEntry, econ.StatedConfirmation, econ.TailReading, econ.ScenarioOccurrence,
+            econ.FrequencyEvidence,
         )
     },
 }
@@ -315,6 +333,14 @@ class World:
         self.promise.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
+        # The reading desk's parents, for the same reason: rounds of their own numbers,
+        # one review and one record.
+        self.reading_rounds = {n: _outside_round(self, 100 + n) for n in range(1, 10)}
+        self.licence_review = _licence_review(self, 100)
+        for row in (*self.reading_rounds.values(), self.licence_review):
+            row.save()
+        self.reading_record = _outside_record(self, 100)
+        self.reading_record.save()
         self.rows = {}
         for model, (build, _field, _value) in RECORDS.items():
             self.rows[model] = build(self, 1)
@@ -666,6 +692,44 @@ def _failure_card(w, n):
     )
 
 
+def _licence_review(w, n):
+    return OutsideLicenceReview(
+        source_key=f"source-{n}", address="https://example.org/feed.xml", before="not_reviewed",
+        state="reviewed_allowed", words="reuse is allowed", reason="read whole", recorded_by_ref="user:1",
+    )
+
+
+def _source_switch(w, n):
+    return OutsideSourceSwitch(source_key=f"source-{n}", before=False, on=True, reason="wanted", recorded_by_ref="user:1")
+
+
+def _outside_round(w, n):
+    return OutsideRound(number=n, begun_at=NOW, lapses_at=NOW + timedelta(hours=1))
+
+
+def _round_end(w, n):
+    return OutsideRoundEnd(round=w.reading_rounds[n], ended_at=NOW, whole=True)
+
+
+def _round_line(w, n):
+    return OutsideRoundLine(
+        round=w.reading_rounds[n], source_key=f"source-{n}", lane="proposal", outcome="read", begun_at=NOW, ended_at=NOW,
+    )
+
+
+def _outside_record(w, n):
+    return OutsideRecord(
+        round=w.reading_rounds[1], source_key=f"source-{n}", lane="proposal", address="https://example.org/feed.xml",
+        read_at=NOW, licence_state="reviewed_allowed", licence_review=w.licence_review,
+        answer_digest="sha256:" + "a1" * 32, content_digest="sha256:" + f"{n:064x}", item_digest="sha256:" + f"{n:064x}",
+        state="waiting",
+    )
+
+
+def _sighting(w, n):
+    return OutsideSighting(round=w.reading_rounds[n], record=w.reading_record)
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -720,6 +784,14 @@ RECORDS = {
     FixPromise: (_fix_promise, "words", "last month"),
     PromiseLook: (_promise_look, "saw", "it is there"),
     FailureCard: (_failure_card, "effect", "nothing went wrong"),
+    OutsideLicenceReview: (_licence_review, "reason", "nothing was read"),
+    OutsideSourceSwitch: (_source_switch, "on", False),
+    OutsideRound: (_outside_round, "lapses_at", NOW + timedelta(days=1)),
+    OutsideRoundEnd: (_round_end, "whole", False),
+    OutsideRoundLine: (_round_line, "requests", 99),
+    OutsideRecord: (_outside_record, "extract", "something else"),
+    # Both of its columns are keys: the upsert names the row's own uuid.
+    OutsideSighting: (_sighting, "uuid", uuid.UUID(int=1)),
 }
 
 ECONOMICS_ROWS = (
@@ -1071,7 +1143,9 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     # removed a customer is of no deployment, and outlives them all. The gateway's rows are
     # of the installation too.
     of_no_deployment = {
-        RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS}
+        RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
+        OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
+        OutsideRecord, OutsideSighting}
     assert set(gone) >= set(RECORDS) - of_no_deployment
 
     world.dep.delete()

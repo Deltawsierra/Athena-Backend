@@ -124,7 +124,7 @@ def test_the_engine_imports_with_django_poisoned():
     # normalization record (no numpy); and E7's ten (the industry packs: their input
     # schemas, base, registry and the insurance, healthcare, SaaS, regulated-enterprise,
     # government, manufacturing and mobility packs; no numpy).
-    assert result.stdout.strip() == "imported 43", result.stdout
+    assert result.stdout.strip() == "imported 44", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -180,6 +180,7 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         # Step 6's chart series (spec, section 27).
         "charts.py",
         # How often each event comes, and how much the AI may do alone (spec, section 41).
+        "frequency_evidence.py",
         "occurrence.py",
         "occurrence_draws.py",
         # The other shapes of the tail, and what a person states by hand (spec, section 40).
@@ -866,8 +867,9 @@ def test_the_economics_routes_are_imported_guarded():
     )
     assert modules == [
         "economics.abuse_costs_api",
-        "economics.api", "economics.health_api", "economics.occurrence_api", "economics.portfolio_api",
-        "economics.remediation_api",
+        "economics.api", "economics.frequency_evidence_api", "economics.health_api", "economics.occurrence_api",
+        "economics.portfolio_api",
+        "economics.reading.api", "economics.remediation_api",
         "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
         "economics.stated_api",
@@ -920,7 +922,11 @@ def test_nothing_but_the_models_registration_imports_economics():
     (``tests/economics_fault_cases.py``). ``safety.limit`` is what every stop route
     has: how long its writes wait, and what it answers when they were not let in. Of
     this service it imports ``safety.stops`` and, as it says that a stop is owed, the
-    log that writes from a thread of its own (guarded: the answer goes out without it)."""
+    log that writes from a thread of its own (guarded: the answer goes out without it).
+
+    The reading desk adds the operator's ``manage.py read_outside_sources`` on the same
+    terms as the other commands (no first-party module imports it, checked below), and its
+    route module, ``assurance.economics.reading.api``, mounted guarded."""
     importers = set()
     command_importers = set()
     commands = (
@@ -928,6 +934,7 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.management.commands.fetch_financial_source",
         "assurance.management.commands.check_financial_assurance",
         "assurance.management.commands.bind_economics_rows",
+        "assurance.management.commands.read_outside_sources",
     )
     skip = {".git", "node_modules", "tests", "__pycache__"}
     for directory, subdirectories, files in os.walk(REPO):
@@ -955,6 +962,7 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance/management/commands/fetch_financial_source.py",
         "assurance/management/commands/check_financial_assurance.py",
         "assurance/management/commands/bind_economics_rows.py",
+        "assurance/management/commands/read_outside_sources.py",
     }
     assert command_importers == set()
     revoke = _imports(REPO / "assurance" / "economics" / "revoke_api.py", "assurance.economics")
@@ -986,6 +994,8 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.remediation_api.urlpatterns",
         "assurance.economics.occurrence_api",
         "assurance.economics.occurrence_api.urlpatterns",
+        "assurance.economics.frequency_evidence_api",
+        "assurance.economics.frequency_evidence_api.urlpatterns",
         "assurance.economics.health_api",
         "assurance.economics.health_api.urlpatterns",
         "assurance.economics.portfolio_api",
@@ -994,6 +1004,8 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.abuse_costs_api.urlpatterns",
         "assurance.economics.stated_api",
         "assurance.economics.stated_api.urlpatterns",
+        "assurance.economics.reading.api",
+        "assurance.economics.reading.api.urlpatterns",
     ]
 
 

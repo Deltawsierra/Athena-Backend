@@ -741,6 +741,11 @@ def test_no_economics_route_is_a_stop():
         "deployment-economics-abuse-costs",
         "deployment-economics-tolerance", "deployment-economics-tolerance-confirm",
         "deployment-economics-losses", "deployment-economics-loss-confirm",
+        # How often each event comes and the level of oversight (spec, section 41).
+        "deployment-economics-scenario-occurrence", "deployment-economics-scenario-frequency-evidence",
+        # The reading desk (spec, section 44).
+        "economics-reading-sources", "economics-reading-rounds", "economics-reading-records",
+        "economics-reading-licence-reviews", "economics-reading-switch",
     }
     revoke = "deployment-economics-override-revoke"
     for name in set(found) - {revoke}:

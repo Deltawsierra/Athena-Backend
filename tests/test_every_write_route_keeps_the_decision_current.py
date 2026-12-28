@@ -1211,6 +1211,45 @@ def _economics_stated(what, *, confirm=False):
     return dep, _as(second, lambda c: c.post(f"{url}{row.uuid}/confirm/", {}, format="json"))
 
 
+def _economics_occurrence():
+    dep, scenario, _reviewer = _economics_reviewed_scenario()
+    body = {"oversight": {"level": "can_stop_it", "stated_at": "approves_each_step",
+                          "source_type": "CUSTOMER_PROVIDED", "evidence_ref": "SYNTHETIC: the approval settings",
+                          "effective_date": "2026-09-01"}}
+    url = _base(dep) + f"economics/scenarios/{scenario.uuid}/occurrence/"
+    return dep, lambda c: c.post(url, body, format="json")
+
+
+def _economics_frequency_evidence():
+    """A frequency counted from two finished runs of the deployment's own, and one finished test."""
+    from assurance.economics.models import LossEvent
+    from tests.test_economics_frequency_evidence import GUESS, VERSION, _run
+
+    dep, scenario, _reviewer = _economics_reviewed_scenario()
+    admin = _admin()
+    runs = [
+        _run(dep, admin, "may", opens="2026-05-01T00:00:00.000000Z", closes="2026-06-01T00:00:00.000000Z", counts=(2, 8)),
+        _run(dep, admin, "june", opens="2026-06-01T00:00:00.000000Z", closes="2026-07-01T00:00:00.000000Z", counts=(1, 4, 1)),
+    ]
+    tried = _run(dep, admin, "test", opens="2026-06-02T00:00:00.000000Z", closes="2026-06-02T01:00:00.000000Z",
+                 counts=(3, 18), test=True)
+    body = {"events": [{
+        "event_key": LossEvent.objects.filter(scenario=scenario).first().event_key, "family": "redirect",
+        "unit": "campaign", "version": VERSION,
+        "attempts": {"from": "2026-05-01", "to": "2026-06-30", "runs": runs},
+        "succeeds": {"runs": [tried]}, "harms": GUESS}]}
+    url = _base(dep) + f"economics/scenarios/{scenario.uuid}/frequency-evidence/"
+    return dep, lambda c: c.post(url, body, format="json")
+
+
+def _economics_reading(act, body):
+    """An admin's act on the first source of the desk's list, which belongs to no deployment."""
+    from assurance.economics.reading.sources import SOURCES
+
+    url = f"/api/assurance/economics/reading/sources/{SOURCES[0].key}/{act}/"
+    return _scanned(), lambda c: c.post(url, body, format="json")
+
+
 def _economics_review():
     dep, scenario, reviewer = _economics_reviewed_scenario()
     return dep, _as(reviewer, lambda c: c.post(
@@ -1551,6 +1590,26 @@ CANNOT_MOVE = {
     ("LossConfirmView", "post", "post"): (
         "records the second person of a loss entry; the decision reads no economics record",
         lambda: _economics_stated("losses", confirm=True),
+    ),
+    ("OccurrenceView", "post", "post"): (
+        "records how often a scenario version's events come and the level of oversight, an economics record; "
+        "the decision reads no economics record",
+        _economics_occurrence,
+    ),
+    ("FrequencyEvidenceView", "post", "post"): (
+        "records a frequency counted from the deployment's own records, an economics record; the decision reads no "
+        "economics record",
+        _economics_frequency_evidence,
+    ),
+    ("ReadingLicenceReviewsView", "post", "post"): (
+        "records an act on a published source in its own append-only table; the decision reads none",
+        lambda: _economics_reading("licence-reviews", {
+            "state": "reviewed_allowed", "words": "SYNTHETIC: reuse is allowed.", "extract_limit": 100,
+            "reason": "read whole"}),
+    ),
+    ("ReadingSwitchView", "post", "post"): (
+        "records an act on a published source in its own append-only table; the decision reads none",
+        lambda: _economics_reading("switch", {"on": True, "reason": "wanted"}),
     ),
     ("AssuranceView", "post", "post"): (
         "records each stale Economic Exposure run of the deployment with the refresh it owes, economics records; "
