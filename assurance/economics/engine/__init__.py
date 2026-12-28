@@ -45,6 +45,10 @@ fixtures and the tests all read the same codes:
   confidence grade its evidence mix gives, weighted by that importance;
 - :mod:`.charts` (MVP step 6): a stored run's chart-ready series, each line's
   exceedance curve and histogram, on the run's own draws (numpy too);
+- :mod:`.tail_shapes`: a stored run's bad-year figure under a lighter and a heavier tail,
+  and how its years are spread, on the run's own draws (numpy too);
+- :mod:`.stated`: what a person states by hand, a tolerance line and a real loss, read
+  strictly;
 - :mod:`.remediation` (MVP step 13): a remediation option's form and digest, and its
   economics from two stored runs;
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by

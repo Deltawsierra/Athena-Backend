@@ -28,10 +28,14 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         try:
             counts = row_mac.bind_stored_rows(dry_run=options["dry_run"])
+            stated = row_mac.bind_stated_rows(dry_run=options["dry_run"])
         except RuntimeError as refused:
             raise CommandError(f"refused: {refused}") from None
         self.stdout.write(
             f"{counts['results_bound']} result(s) and {counts['cards_bound']} card(s) bound"
             f"{' (dry run: nothing written)' if options['dry_run'] else ''}; "
             f"{counts['left_unbound']} row(s) whose digests fail left unbound"
+        )
+        self.stdout.write(
+            f"{stated['bound']} stated row(s) and tail reading(s) bound; {stated['left_unbound']} left unbound"
         )

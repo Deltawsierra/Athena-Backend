@@ -795,6 +795,26 @@ NOT_STOPS = {
         "POST": "returns the figures a customer states for a period beside an approved scenario version's own run, "
         "in four columns that are never added; it writes nothing, and starts and stops nothing",
     },
+    # What people state by hand (assurance.economics.stated_api): the lines an owner accepts
+    # and the ledger of real losses. Economics records only; no stop, claim or release reads them.
+    "deployment-economics-tolerance": {
+        "GET": _READ,
+        "POST": "records a line an owner accepts, which counts only once a second person confirms it: economics "
+        "records, append-only; nothing decides by it, and it starts and stops nothing",
+    },
+    "deployment-economics-tolerance-confirm": {
+        "POST": "records the second person of an accepted line: economics records, append-only; it starts and stops "
+        "nothing",
+    },
+    "deployment-economics-losses": {
+        "GET": _READ,
+        "POST": "records what a real incident cost, or a correction of it: economics records, append-only; it "
+        "starts and stops nothing",
+    },
+    "deployment-economics-loss-confirm": {
+        "POST": "records the second person of a loss entry: economics records, append-only; it starts and stops "
+        "nothing",
+    },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

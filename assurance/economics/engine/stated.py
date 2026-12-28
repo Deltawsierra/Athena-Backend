@@ -1,0 +1,198 @@
+"""What a person states by hand, read strictly: a tolerance line and a real loss.
+
+:func:`tolerance` reads "we accept a chance of P that a year costs more than X".
+:func:`loss` reads one real incident: what it cost and what came back. Each returns the one
+document that is stored, every amount a decimal string at no more digits than its currency has.
+
+What is refused, each with its code (:data:`REFUSALS`): a number that is not a plain decimal
+string; more digits than the currency's smallest unit; an estimate given as one exact figure; a
+cost of nought that is not called a near miss; an e-mail address in any text. What is not known
+is written ``unknown`` and never as a nought. It knows no person and asks for none: who had the
+loss, who paid and who insured are words of a short list and not names.
+"""
+
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from datetime import date
+from decimal import Decimal
+from types import MappingProxyType
+
+from .currency import minor_units
+from .money import MoneyRefused, check_money_currency, decimal_text, parse_decimal
+from .taxonomy import LossFamily
+
+REFUSALS: Mapping[str, str] = MappingProxyType(
+    {
+        "stated_malformed": "the document is not in the form this route reads",
+        "stated_text_is_an_address": "a text holds what looks like an e-mail address: no personal data is kept here",
+        "stated_amount_malformed": "an amount is one exact figure, or a low and a higher high, in its currency's units",
+        "stated_estimate_is_exact": "an estimate is stated as a range, so that it never reads as a measurement",
+        "stated_nought_is_a_near_miss": "a loss of nought is entered as a near miss, and a loss not known as unknown",
+        "stated_chance_out_of_range": "the accepted chance is above 0 and below 1",
+        "stated_replaced": "a newer entry has taken this one's place",
+        "stated_confirmed_already": "it is confirmed already",
+        "stated_second_person_required": "it is confirmed by a signed-in person other than the one who entered it",
+        "stated_not_verified": "the stored row no longer gives its own digest or its key's mark",
+    }
+)
+
+BEFORE_INSURANCE, AFTER_INSURANCE = "before_insurance", "after_insurance"
+#: The result's line each measure is held against.
+MEASURES = MappingProxyType({BEFORE_INSURANCE: "gross_cash", AFTER_INSURANCE: "retained_cash"})
+OPEN, FINAL = "open", "final"
+UNKNOWN, NONE = "unknown", "none"
+ESTIMATE = "estimate"
+SOURCES = ("invoice", "accounts", "bank_statement", "settlement", "decision_of_an_authority", ESTIMATE, "other")
+PAYERS = ("insurer", "supplier", "tax", "other")
+TEXT_MAX, AMOUNTS_MAX = 2000, 50
+_ADDRESS = re.compile(r"[^\s@]@\s*[^\s@]|\(at\)|\[at\]", re.IGNORECASE)
+
+
+class StatedRefused(ValueError):
+    def __init__(self, code: str, detail: str = ""):
+        self.code, self.detail = code, detail
+        super().__init__(f"{code}: {REFUSALS[code]}{f' ({detail})' if detail else ''}")
+
+
+def _fields(body, path: str, required: set, optional: set = frozenset()) -> dict:
+    if not isinstance(body, dict):
+        raise StatedRefused("stated_malformed", f"{path} is an object")
+    if set(body) - required - optional or required - set(body):
+        raise StatedRefused("stated_malformed", f"{path} holds {sorted(required)} and may hold {sorted(optional)}")
+    return body
+
+
+def text(value, path: str) -> str:
+    if not isinstance(value, str) or not value.strip() or len(value) > TEXT_MAX:
+        raise StatedRefused("stated_malformed", f"{path} is a text of 1 to {TEXT_MAX} characters")
+    if _ADDRESS.search(value):
+        raise StatedRefused("stated_text_is_an_address", path)
+    return value.strip()
+
+
+def _one_of(value, words, path: str) -> str:
+    if value not in words:
+        raise StatedRefused("stated_malformed", f"{path} is one of {list(words)}")
+    return value
+
+
+def day(value, path: str) -> str:
+    try:
+        if isinstance(value, str) and date.fromisoformat(value).isoformat() == value:
+            return value
+    except ValueError:
+        pass
+    raise StatedRefused("stated_malformed", f"{path} is a date, YYYY-MM-DD")
+
+
+def _figure(value, currency: str, path: str) -> Decimal:
+    try:
+        check_money_currency(currency)
+        amount = parse_decimal(value, path)
+    except MoneyRefused as refused:
+        raise StatedRefused("stated_amount_malformed", f"{path}: {refused.code}") from None
+    digits = minor_units(currency)
+    if amount < 0 or digits is None or amount != round(amount, digits) or amount >= Decimal(10) ** 18:
+        raise StatedRefused("stated_amount_malformed", f"{path} is nought or more, in {currency} at its smallest unit")
+    return amount
+
+
+def tolerance(body) -> dict:
+    """The stored document of one tolerance line."""
+    _fields(body, "the line", {"chance", "amount", "currency", "why", "from"}, {"measure"})
+    try:
+        chance = parse_decimal(body["chance"], "chance")
+    except MoneyRefused:
+        raise StatedRefused("stated_malformed", "chance is a decimal string, as 0.05") from None
+    if not 0 < chance < 1 or len(decimal_text(chance)) > 14:
+        raise StatedRefused("stated_chance_out_of_range")
+    return {
+        "chance": decimal_text(chance),
+        "amount": decimal_text(_figure(body["amount"], body["currency"], "amount")),
+        "currency": body["currency"],
+        "measure": _one_of(body.get("measure", BEFORE_INSURANCE), tuple(MEASURES), "measure"),
+        "why": text(body["why"], "why"),
+        "from": day(body["from"], "from"),
+    }
+
+
+def _amount(body, path: str, named: str, words=None) -> dict:
+    body = _fields(body, path, {named, "currency", "source"}, {"exact", "low", "high"})
+    source = _fields(body["source"], f"{path}.source", {"kind", "said"})
+    held = {
+        named: text(body[named], f"{path}.{named}") if words is None else _one_of(body[named], words, f"{path}.{named}"),
+        "currency": body["currency"],
+        "source": {"kind": _one_of(source["kind"], SOURCES, f"{path}.source.kind"),
+                   "said": text(source["said"], f"{path}.source.said")},
+    }
+    stated = set(body) & {"exact", "low", "high"}
+    if stated == {"exact"}:
+        if held["source"]["kind"] == ESTIMATE:
+            raise StatedRefused("stated_estimate_is_exact", path)
+        exact = _figure(body["exact"], body["currency"], f"{path}.exact")
+        if exact == 0:
+            raise StatedRefused("stated_nought_is_a_near_miss", path)
+        return {**held, "exact": decimal_text(exact)}
+    if stated != {"low", "high"}:
+        raise StatedRefused("stated_amount_malformed", path)
+    low, high = (_figure(body[end], body["currency"], f"{path}.{end}") for end in ("low", "high"))
+    if low >= high:
+        raise StatedRefused("stated_amount_malformed", path)
+    return {**held, "low": decimal_text(low), "high": decimal_text(high)}
+
+
+def _amounts(value, path: str, named: str, words=None) -> list[dict]:
+    if not isinstance(value, list) or not 1 <= len(value) <= AMOUNTS_MAX:
+        raise StatedRefused("stated_malformed", f"{path} is a list of 1 to {AMOUNTS_MAX} amounts, or its word")
+    return [_amount(entry, f"{path}[{at}]", named, words) for at, entry in enumerate(value)]
+
+
+def loss(body, today: date) -> dict:
+    """The stored document of one real loss, or of one near miss."""
+    _fields(body, "the loss", {"kind", "what", "happened_on", "state"}, {"near_miss", "period", "costs", "recovered"})
+    near = body.get("near_miss", False)
+    if type(near) is not bool:
+        raise StatedRefused("stated_malformed", "near_miss is true or false")
+    held = {
+        "kind": _one_of(body["kind"], tuple(f.value for f in LossFamily), "kind"),
+        "what": text(body["what"], "what"),
+        "happened_on": day(body["happened_on"], "happened_on"),
+        "period": None,
+        "state": _one_of(body["state"], (OPEN, FINAL), "state"),
+        "near_miss": near,
+    }
+    if date.fromisoformat(held["happened_on"]) > today:
+        raise StatedRefused("stated_malformed", "happened_on is not in the future")
+    if body.get("period") is not None:
+        period = _fields(body["period"], "period", {"from", "to"})
+        held["period"] = {end: day(period[end], f"period.{end}") for end in ("from", "to")}
+        if held["period"]["from"] > held["period"]["to"]:
+            raise StatedRefused("stated_malformed", "the period ends after it begins")
+    if near:
+        if "costs" in body or "recovered" in body:
+            raise StatedRefused("stated_malformed", "a near miss cost nought and got nothing back: it states no amounts")
+        return {**held, "costs": [], "recovered": NONE}
+    for name in ("costs", "recovered"):
+        if name not in body:
+            raise StatedRefused("stated_malformed", f"{name} is stated, or is the word {UNKNOWN}")
+    held["costs"] = UNKNOWN if body["costs"] == UNKNOWN else _amounts(body["costs"], "costs", "for")
+    held["recovered"] = (
+        body["recovered"] if body["recovered"] in (UNKNOWN, NONE)
+        else _amounts(body["recovered"], "recovered", "from", PAYERS)
+    )
+    return held
+
+
+def ends(amount: Mapping) -> tuple[Decimal, Decimal]:
+    """The least and the most an amount can be."""
+    if "exact" in amount:
+        return Decimal(amount["exact"]), Decimal(amount["exact"])
+    return Decimal(amount["low"]), Decimal(amount["high"])
+
+
+__all__ = [
+    "AFTER_INSURANCE", "BEFORE_INSURANCE", "ESTIMATE", "FINAL", "MEASURES", "NONE", "OPEN", "PAYERS", "REFUSALS",
+    "SOURCES", "UNKNOWN", "StatedRefused", "ends", "loss", "tolerance",
+]

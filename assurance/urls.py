@@ -93,6 +93,13 @@ except Exception:
         "Economic Exposure's abuse-costs route could not be loaded; it is not served, and nothing else is"
     )
     economics_abuse_costs_urlpatterns = []
+try:
+    from .economics.stated_api import urlpatterns as economics_stated_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's tolerance and loss routes could not be loaded; they are not served, and nothing else is"
+    )
+    economics_stated_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -166,6 +173,7 @@ urlpatterns = (
     + economics_health_urlpatterns
     + economics_portfolio_urlpatterns
     + economics_abuse_costs_urlpatterns
+    + economics_stated_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns

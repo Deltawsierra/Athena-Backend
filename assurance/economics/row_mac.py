@@ -90,6 +90,32 @@ def card_mac(card, key: bytes) -> str:
     return _mac(key, "validity-card", card_fields(card))
 
 
+def stated_mac(row, key: bytes) -> str:
+    """The MAC of a row a person stated, its confirmation, or a run's tail reading: over
+    its table, its identity, what it refers to and its digest (``mac_fields``)."""
+    return _mac(key, row._meta.model_name, row.mac_fields())
+
+
+def bind_stated_rows(*, dry_run: bool = False) -> dict:
+    """:func:`bind_stored_rows` for the tolerance lines, the losses, their confirmations and
+    the tail readings: a row whose digest fails is never bound."""
+    from . import models
+
+    key = row_key()
+    if key is None:
+        raise RuntimeError(f"{ROW_KEY_ENV} is not set (or shorter than {ROW_KEY_MIN_CHARS} characters): nothing bound")
+    counts = {"bound": 0, "left_unbound": 0}
+    for model in (models.ToleranceLine, models.LossEntry, models.StatedConfirmation, models.TailReading):
+        for row in model._base_manager.filter(row_mac="").order_by("pk").iterator():
+            if not row.digest_holds():
+                counts["left_unbound"] += 1
+                continue
+            counts["bound"] += 1
+            if not dry_run:
+                model._base_manager.filter(pk=row.pk, row_mac="").update(row_mac=stated_mac(row, key))
+    return counts
+
+
 def macs_equal(stored, expected: str) -> bool:
     """Whether the MAC a row ``stored`` is ``expected``, compared in constant time.
     A row with none, or one that is not text, does not hold it. Never raises."""
@@ -135,6 +161,7 @@ __all__ = [
     "MAC_PREFIX",
     "ROW_KEY_ENV",
     "ROW_KEY_MIN_CHARS",
+    "bind_stated_rows",
     "bind_stored_rows",
     "card_fields",
     "card_mac",
@@ -142,4 +169,5 @@ __all__ = [
     "result_fields",
     "result_mac",
     "row_key",
+    "stated_mac",
 ]

@@ -355,7 +355,7 @@ class ScenarioSimulateView(_NoStoreView):
             raise UnsupportedMediaType(request.content_type)
         seed, policy_name, want_receipt = parse_simulate(body)
         policy = SIMULATION_POLICIES[policy_name]
-        from . import charts_service, receipt_service, simulation_service, validity_service
+        from . import charts_service, receipt_service, simulation_service, tail_service, validity_service
 
         deadline = time.monotonic() + REQUEST_BUDGET_SECONDS
 
@@ -404,6 +404,10 @@ class ScenarioSimulateView(_NoStoreView):
             receipt_part = _issued(
                 receipt.receipt, receipt, lambda row: {"receipt_id": row.receipt_id, "key_id": row.key_id}
             )
+        # Last, and never a reason for a refusal: where nothing is left of the deadline it is
+        # not computed, and the answer and the report say so.
+        reading = (tail_service.issue_reading(result, time_budget=remaining()) if remaining() > 0
+                   else charts_service.ChartsOutcome(None, False, **_overrun("the other shapes of the tail")))
         snapshots = report.served_snapshots(found)
         results_url = reverse("deployment-economics-scenario-results", kwargs={"uuid": deployment.uuid,
                                                                               "scenario": found.uuid})
@@ -428,6 +432,7 @@ class ScenarioSimulateView(_NoStoreView):
             "validity_card": _issued(card.card, card, lambda row: {"grade": report.verified_grade(row, result),
                                                                    "digest": row.card_digest}),
             "charts": _issued(charts.charts, charts, lambda row: {"digest": row.charts_digest}),
+            "tail_shapes": _issued(reading.charts, reading, lambda row: {"digest": row.content_digest}),
             "receipt": receipt_part,
             "report": f"{results_url}?simulation={result.uuid}",
         }
@@ -722,7 +727,9 @@ class ScenarioRefreshView(_NoStoreView):
             raise UnsupportedMediaType(request.content_type)
         from django.db import IntegrityError
 
-        from . import builder, charts_service, continuous_service, receipt_service, simulation_service, validity_service
+        from . import (
+            builder, charts_service, continuous_service, receipt_service, simulation_service, tail_service, validity_service,
+        )
         from .api import _engine_unavailable
         from .engine.parameter_set import ProbabilisticEngineUnavailable
         from .models import EconomicsRefused
@@ -826,6 +833,10 @@ class ScenarioRefreshView(_NoStoreView):
             receipt_part = _issued(
                 receipt.receipt, receipt, lambda row: {"receipt_id": row.receipt_id, "key_id": row.key_id}
             )
+        # Last, and never a reason for a refusal: where nothing is left of the deadline it is
+        # not computed, and the answer and the report say so.
+        reading = (tail_service.issue_reading(result, time_budget=remaining()) if remaining() > 0
+                   else charts_service.ChartsOutcome(None, False, **_overrun("the other shapes of the tail")))
         if result.status != SIMULATION_COMPLETED:
             closures, why_open = [], (
                 f"the new run was refused ({result.refusal_code}): it has no figures; record a parameter-set version "
@@ -880,6 +891,7 @@ class ScenarioRefreshView(_NoStoreView):
             "validity_card": _issued(card.card, card, lambda row: {"grade": report.verified_grade(row, result),
                                                                    "digest": row.card_digest}),
             "charts": _issued(charts.charts, charts, lambda row: {"digest": row.charts_digest}),
+            "tail_shapes": _issued(reading.charts, reading, lambda row: {"digest": row.content_digest}),
             "receipt": receipt_part,
             "obligations": {
                 "closed": [continuous_service.closure_document(row) for row in closures],
