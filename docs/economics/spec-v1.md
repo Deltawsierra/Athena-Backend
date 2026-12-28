@@ -10274,7 +10274,8 @@ more than it lowers and still lead to a set that is worth it.
 the engine's rule (section 25), and the best set within the budget is chosen again among those nearest
 to it. Shown are how often each option is in it, and the sets that cannot be told apart: not beaten in
 nine of ten of those draws, or by no more than the simulation's own noise. A cost the rule has no
-distribution for stays at its base and is named. An effect that cites no retest that shows the control
+distribution for stays at its base and is named; where its stated high end could take a set past the
+budget, the chance of that is `null`, not known, and never a nought. An effect that cites no retest that shows the control
 held is `assumed`; beside each answer stands the set with measured effects only.
 
 **What money does not decide.** The veto of section 28 is read for each scenario when the question is
@@ -10368,6 +10369,9 @@ append-only, each row with its digest and its mark (section 35.9). A row that do
 | `stated_malformed` | the statement about a deployment is not in the form its route reads |
 
 ## 50. What changed since last time, and the ready-made reports
+
+What people typed goes out as they typed it, but for what looks like a credential (`typed_text.py`): a mark stands
+in its place, in JSON and on the page.
 
 Three reads (`assurance/economics/what_changed.py`, `ready_reports.py`, `ready_pages.py`, `ready_reports_api.py`,
 `engine/what_changed.py`). They record nothing, send nothing and change no figure; there is no table. Each answers as

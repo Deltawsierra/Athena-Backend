@@ -177,3 +177,11 @@ def test_the_board_reads_the_line_the_change_and_the_largest_risks(deployment, p
         )
         > 0
     )
+
+
+def test_what_looks_like_a_credential_is_marked_and_the_rest_stays():
+    from assurance.economics.typed_text import MARK, without_credentials
+
+    pasted = "to" + "ken: Bearer abcd1234efgh"
+    said = without_credentials({"title": f"Refunds stuck, {pasted} seen", "rows": [["USD 1,200.00", "https://example.org/7", None, 3]]})
+    assert said == {"title": f"Refunds stuck, {MARK} seen", "rows": [["USD 1,200.00", "https://example.org/7", None, 3]]}

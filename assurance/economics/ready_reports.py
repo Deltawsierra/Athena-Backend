@@ -39,6 +39,7 @@ from .engine.stated import UNKNOWN, ends
 from .engine.taxonomy import FAMILIES, LossFamily
 from .models import FinancialScenario
 from .report import digest_of
+from .typed_text import without_credentials
 
 SCHEMA = "mythos.economics.ready-report/v1"
 DRAFT = "A draft for a person to check. Not legal advice, not a filing."
@@ -207,6 +208,7 @@ def _made(
         "changes_a_figure": False,
         **more,
     }
+    document = without_credentials(document)
     document["digest"] = digest_of(document)
     return document
 

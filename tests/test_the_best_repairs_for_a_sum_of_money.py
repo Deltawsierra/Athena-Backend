@@ -101,6 +101,7 @@ def test_the_best_set_is_worked_out_together_and_not_added_up(two_losses, deploy
     best = document["sets"]["a+c"]
     assert abs(money(best["saves_over_the_years"]["before_insurance"]) - 90_000 * events) < 1
     assert best["cost"]["base"] == "90000.00" and best["within_the_budget"]
+    assert best["chance_it_costs_more_than_the_budget"] == "0.000"
     alone = {one["key"]: money(one["alone_lowers_the_expected_loss_by"]["before_insurance"]) for one in document["options"]}
     assert alone["a"] + alone["b"] > alone["a"] + alone["c"] and {one["effect"] for one in document["options"]} == {"assumed"}
     # Nobody measured any effect: with measured ones only, nothing is bought.
@@ -179,3 +180,12 @@ def test_another_customer_neither_reads_a_list_nor_names_its_scenarios(two_losse
     stranger = next(user for name, user in people.items() if user.role == "viewer" and user.pk != other_deployment.owner_id)
     assert _client(stranger).get(foreign).status_code == 404
     assert send(_client(), address, {"options": []}).status_code in (401, 403) and uuid.UUID(kept)
+
+
+def test_a_cost_that_could_pass_the_sum_with_no_spread_stated_leaves_the_chance_unknown(two_losses, deployment, people):  # noqa: F811
+    unsure = option(two_losses, "a", "0.6", "50000")
+    unsure["option"]["implementation_cost"] |= {"low": "40000", "high": "90000"}
+    for budget, chance in (("60000", None), ("95000", "0.000")):
+        document = ask(_client(people["analyst"]), deployment, [unsure], budget)
+        assert document["costs_held_at_their_base"] == ["a: once"]
+        assert document["sets"]["a"]["chance_it_costs_more_than_the_budget"] == chance

@@ -44,6 +44,7 @@ from .models import (
     RepairList,
     SimulationResult,
 )
+from .typed_text import without_credentials
 
 SCHEMA = "mythos.economics.what-changed/v1"
 BY_CAUSE, BY_CHANGE = "cause", "change"
@@ -763,6 +764,7 @@ class _Comparison:
             ),
             "changes_a_figure": False,
         }
+        document = without_credentials(document)
         document["digest"] = report.digest_of(document)
         return document
 
