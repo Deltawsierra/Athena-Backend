@@ -2299,6 +2299,14 @@ def _readable_urls(world):
 
                 keys = sorted(set(CustomerParameterSet.objects.values_list("set_key", flat=True))) or ["canary-set"]
                 options = [{**o, "set_key": key} for o in options for key in keys[:2]]
+            if name == "deployment-copy-table":
+                from assurance.records.models import CopyTable
+
+                options = [
+                    {**o, "table": str(row.uuid)}
+                    for o in options
+                    for row in CopyTable.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
             if name == "deployment-fixed-list-answers":
                 from assurance.records.models import FixedList
 
