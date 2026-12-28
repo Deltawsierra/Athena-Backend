@@ -1204,17 +1204,17 @@ they disagree, none is chosen between them and the step is unavailable,
 `index_primary_unset`. An index value now names its provider (`provider`, from its
 source version).
 
-**Worked.** EUR 400,000 on 30 September 2026, in USD that
-day, the ECB quoting EUR/USD 1.1230 and H.10 1.1310, both usable:
+**Worked example.** GBP 265,000 on 30 April 2026, in USD that
+day, the BOE quoting GBP/USD 1.3480 and H.10 1.3610, both usable:
 
 | Policy's providers | Used | Figure | Conflict | Downgrades |
 |---|---|---|---|---|
-| ECB, FRB-H10 | the ECB's 1.1230 | 449200.00 USD | H.10 1.1310, 0.008 / 1.1230 = 0.00712377... | `source_disagreement` |
-| ECB, FRB-H10, H.10 at 1.128615 | the ECB's 1.1230 | 449200.00 USD | none: exactly 0.5% | none |
-| FRB-H10, ECB | H.10's 1.1310 | 452400.00 USD | the ECB 1.1230, 0.008 / 1.1310 | `source_disagreement` |
-| ECB, FRB-H10, the ECB with no usable rate | H.10's 1.1310 | 452400.00 USD | none | `primary_unavailable` |
+| BOE, FRB-H10 | the BOE's 1.3480 | 357220.00 USD | H.10 1.3610, 0.013 / 1.3480 = 0.00964391... | `source_disagreement` |
+| BOE, FRB-H10, H.10 at 1.354740 | the BOE's 1.3480 | 357220.00 USD | none: exactly 0.5% | none |
+| FRB-H10, BOE | H.10's 1.3610 | 360665.00 USD | the BOE 1.3480, 0.013 / 1.3610 | `source_disagreement` |
+| BOE, FRB-H10, the BOE with no usable rate | H.10's 1.3610 | 360665.00 USD | none | `primary_unavailable` |
 
-The third row is the favourable secondary: the ECB's rate would state the smaller
+The third row is the favourable secondary: the BOE's rate would state the smaller
 figure, and it is not used.
 
 **Where it shows.** Since section 36 a build normalizes the figures its run reads through
@@ -1968,8 +1968,7 @@ writes only the deployment in its path.
 
 `tests/test_economics_known_answers.py` holds the owner's specification's two
 worked examples as committed tests, labelled SYNTHETIC / ILLUSTRATIVE, with every
-expected figure computed by hand in the comments. They are the known-answer seeds
-for Minotaur's economic-exposure tests.
+expected figure computed by hand in the comments.
 
 - **Section 30, the bank payment agent.** 18,000 transactions a day, a 0.5 to 2.0
   hour window, 7 of 20 attempts succeeding, USD 25,000 per transfer, 70% to 95%

@@ -32,10 +32,10 @@ from assurance.models import Deployment
 from pentest.models import PentestScan
 from safety import stops
 from tests.test_economics_disagreement import (
+    BOE,
+    BOE_PRIMARY,
     CPI,
     DAY,
-    ECB,
-    ECB_PRIMARY,
     H10,
     H10_PRIMARY,
     _normalized,
@@ -51,16 +51,16 @@ REPO = Path(__file__).resolve().parent.parent
 SPEC = REPO / "docs" / "economics" / "spec-v1.md"
 README = REPO / "README.md"
 
-#: The worked example of section 12.8: EUR 400,000 on 30 September 2026, in USD that
+#: The worked example of section 12.8: GBP 265,000 on 30 April 2026, in USD that
 #: day, indexed by the test CPI.
 QUERY = {
-    "amount": "400000",
-    "currency": "EUR",
-    "event_date": "2026-09-30",
-    "valuation_date": "2026-09-30",
+    "amount": "265000",
+    "currency": "GBP",
+    "event_date": "2026-04-30",
+    "valuation_date": "2026-04-30",
     "base_currency": "USD",
     "reporting_currency": "USD",
-    "providers": "ECB,FRB-H10",
+    "providers": "BOE,FRB-H10",
     "index_series_id": CPI.series_id,
     "index_geography": CPI.geography,
     "index_category": CPI.category,
@@ -80,7 +80,7 @@ def people():
 
 @pytest.fixture
 def staging(people):
-    return Deployment.objects.create(name="payments-staging", environment="staging", owner=people["owner"])
+    return Deployment.objects.create(name="treasury-staging", environment="staging", owner=people["owner"])
 
 
 def _client(user=None):
@@ -113,9 +113,9 @@ def _record(answer) -> dict:
 @pytest.mark.parametrize(
     "h10_value, providers, display, conflict",
     [
-        ("1.1310", "ECB,FRB-H10", "449200.00 USD", (ECB, "1.123", H10, "1.131", ECB_PRIMARY)),
-        ("1.128615", "ECB,FRB-H10", "449200.00 USD", None),
-        ("1.1310", "FRB-H10,ECB", "452400.00 USD", (H10, "1.131", ECB, "1.123", H10_PRIMARY)),
+        ("1.3610", "BOE,FRB-H10", "357220.00 USD", (BOE, "1.348", H10, "1.361", BOE_PRIMARY)),
+        ("1.354740", "BOE,FRB-H10", "357220.00 USD", None),
+        ("1.3610", "FRB-H10,BOE", "360665.00 USD", (H10, "1.361", BOE, "1.348", H10_PRIMARY)),
     ],
 )
 def test_the_worked_example_through_the_route(staging, people, h10_value, providers, display, conflict):
@@ -133,7 +133,7 @@ def test_the_worked_example_through_the_route(staging, people, h10_value, provid
         (found,) = record["conflicts"]
         assert key_fields(found) == dict(zip(
             ("pair", "date", "primary", "primary_value", "secondary", "secondary_value", "relative_difference"),
-            ("EUR/USD", "2026-09-30", *conflict)))
+            ("GBP/USD", "2026-04-30", *conflict)))
         assert record["confidence_downgrades"] == ["source_disagreement"]
     expected = _normalized(staging, tuple(providers.split(","))).as_dict()
     assert json.loads(health_api.canonical_bytes(expected)) == record
@@ -141,40 +141,40 @@ def test_the_worked_example_through_the_route(staging, people, h10_value, provid
 
 
 def test_a_primary_the_gate_refuses_is_named_as_a_fallback(people):
-    """A production deployment, the ECB's version unverified: H.10's rate is used, and
+    """A production deployment, the BOE's version unverified: H.10's rate is used, and
     the record says so -- the route reads only what a run of THIS deployment may use."""
-    production = Deployment.objects.create(name="payments-prod", environment="production", owner=people["owner"])
-    _posted("1.1310", ecb_tier="unverified")
+    production = Deployment.objects.create(name="treasury-prod", environment="production", owner=people["owner"])
+    _posted("1.3610", boe_tier="unverified")
     record = _record(_get(_client(people["owner"]), production))
-    assert record["display"] == "452400.00 USD"
-    assert record["primary_unavailable"] == [{"step": "event_fx", "primary": "ECB", "used": "FRB-H10"}]
+    assert record["display"] == "360665.00 USD"
+    assert record["primary_unavailable"] == [{"step": "event_fx", "primary": "BOE", "used": "FRB-H10"}]
     assert record["confidence_downgrades"] == ["primary_unavailable"] and record["conflicts"] == []
 
 
 def test_a_normalization_the_books_cannot_make_is_answered_unavailable(staging, people):
-    """No source quotes EUR/USD on 30 September: the normalization is unavailable,
+    """No source quotes GBP/USD on 30 April: the normalization is unavailable,
     naming its reason, and that record is the answer (200), never a number."""
-    _register("made-up-fx-and-index", "MADE-UP-REF", points=[("2026-09", "325.500", "2026-09-30")])
-    record = _record(_get(_client(people["owner"]), staging, providers="ECB"))
+    _register("made-up-fx-and-index", "MADE-UP-REF", points=[("2026-04", "141.200", "2026-04-30")])
+    record = _record(_get(_client(people["owner"]), staging, providers="BOE"))
     assert record["status"] == "unavailable" and record["value"] is None and record["display"] is None
     assert record["unavailable"]["reason"] == "rate_missing"
 
 
 def test_the_rest_of_the_policy_is_read_from_the_query(staging, people):
-    """A weekend: an event on Saturday 26 September under the
-    default rule takes Friday's rate; with the rule off and a missing rate unavailable,
-    it is refused ``rate_missing``."""
-    _register(ECB, "ECB", fx_rates=[("EUR", "USD", "2026-09-25", "1.1150"), ("EUR", "USD", "2026-09-30", "1.1230")])
-    _register("made-up-fx-and-index", "MADE-UP-REF", points=[("2026-09", "325.500", "2026-09-30")])
+    """A weekend (section 12.2): an event on Sunday 19 April under the default rule takes
+    Friday's rate, GBP 84,000 x 1.3275 = 111,510.00; with the rule off and a missing rate
+    unavailable, it is refused ``rate_missing``."""
+    _register(BOE, "BOE", fx_rates=[("GBP", "USD", "2026-04-17", "1.3275"), ("GBP", "USD", "2026-04-30", "1.3480")])
+    _register("made-up-fx-and-index", "MADE-UP-REF", points=[("2026-04", "141.200", "2026-04-30")])
     owner = _client(people["owner"])
-    saturday = {"amount": "500000", "event_date": "2026-09-26", "providers": "ECB"}
-    taken = _record(_get(owner, staging, **saturday))
+    sunday = {"amount": "84000", "event_date": "2026-04-19", "providers": "BOE"}
+    taken = _record(_get(owner, staging, **sunday))
     assert taken["status"] == "normalized" and taken["chain"][0]["rule"] == "last_official_rate"
-    assert taken["display"] == "557500.00 USD" and taken["chain"][0]["rate_date"] == "2026-09-25"
-    off = _record(_get(owner, staging, **saturday, weekend_holiday_rule="none", missing_rate="unavailable"))
+    assert taken["display"] == "111510.00 USD" and taken["chain"][0]["rate_date"] == "2026-04-17"
+    off = _record(_get(owner, staging, **sunday, weekend_holiday_rule="none", missing_rate="unavailable"))
     assert off["status"] == "unavailable" and off["unavailable"]["reason"] == "rate_missing"
     assert off["policy"]["fx"]["weekend_holiday_rule"] == "none"
-    limits = _record(_get(owner, staging, **saturday, freshness_days="0", max_interpolation_gap_days="3",
+    limits = _record(_get(owner, staging, **sunday, freshness_days="0", max_interpolation_gap_days="3",
                           rate_types="mid,reference", index_max_lag_months="1"))
     assert limits["policy"]["fx"]["freshness_days"] == 0 and limits["policy"]["index_max_lag_months"] == 1
     assert limits["policy"]["fx"]["rate_types"] == ["mid", "reference"]
@@ -189,9 +189,9 @@ def test_the_route_keeps_to_the_tenant(staging, people):
     """The owner reads their own deployment; another's is 404 whether or not it exists;
     no account, 401; every role reads; and another deployment's own source is never in
     this one's books -- it is in that deployment's, which lists the conflict."""
-    other = Deployment.objects.create(name="another-bank", environment="staging", owner=people["other"])
-    _posted("1.1240")
-    _register("own-bank-rates", "OWN-BANK", fx_rates=[("EUR", "USD", "2026-09-30", "1.2000")], deployment=other)
+    other = Deployment.objects.create(name="another-treasury", environment="staging", owner=people["other"])
+    _posted("1.3520")
+    _register("own-bank-rates", "OWN-BANK", fx_rates=[("GBP", "USD", "2026-04-30", "1.4500")], deployment=other)
     owner = _client(people["owner"])
     mine = _record(_get(owner, staging))
     assert mine["conflicts"] == [] and mine["confidence_downgrades"] == []
@@ -213,36 +213,36 @@ def test_the_route_keeps_to_the_tenant(staging, people):
 @pytest.mark.parametrize(
     "changed, code",
     [
-        ({"as_of": "2026-09-30"}, "field_unrecognised"),
+        ({"as_of": "2026-04-30"}, "field_unrecognised"),
         ({"index_currency": "USD"}, "field_unrecognised"),
         ({"amount": None}, "field_missing"),
         ({"providers": None}, "field_missing"),
         ({"index_base": None}, "field_missing"),
-        ({"event_date": "2026-9-30"}, "field_malformed"),
+        ({"event_date": "2026-4-30"}, "field_malformed"),
         ({"valuation_date": "2026-02-30"}, "field_malformed"),
-        ({"providers": "ECB,,FRB-H10"}, "field_malformed"),
-        ({"providers": "ECB, FRB-H10"}, "field_malformed"),
+        ({"providers": "BOE,,FRB-H10"}, "field_malformed"),
+        ({"providers": "BOE, FRB-H10"}, "field_malformed"),
         ({"freshness_days": "-1"}, "field_malformed"),
         ({"freshness_days": "07"}, "field_malformed"),
         ({"max_interpolation_gap_days": "12345"}, "field_malformed"),
         ({"index_max_lag_months": "one"}, "field_malformed"),
-        ({"amount": "4e5"}, "not_decimal"),
-        ({"amount": "400,000"}, "not_decimal"),
+        ({"amount": "2e5"}, "not_decimal"),
+        ({"amount": "265,000"}, "not_decimal"),
         ({"currency": "EURO"}, "currency_unknown"),
-        ({"providers": "ECB,ECB"}, "policy_invalid"),
+        ({"providers": "BOE,BOE"}, "policy_invalid"),
         ({"weekend_holiday_rule": "next_day"}, "policy_invalid"),
-        ({"event_date": "2026-10-01"}, "date_inversion"),
+        ({"event_date": "2026-05-01"}, "date_inversion"),
     ],
 )
 def test_the_query_is_read_strictly(staging, people, changed, code):
-    _posted("1.1310")
+    _posted("1.3610")
     answer = _get(_client(people["owner"]), staging, **changed)
     assert answer.status_code == 400, answer.content
     assert answer.json()["code"] == code, answer.json()
 
 
 def test_a_key_given_twice_is_malformed(staging, people):
-    url = _url(staging) + "&providers=ECB"
+    url = _url(staging) + "&providers=BOE"
     answer = _client(people["owner"]).get(url)
     assert answer.status_code == 400 and answer.json()["code"] == "field_malformed"
 
@@ -261,7 +261,7 @@ def test_only_get_is_served(staging, people):
 
 
 def test_it_is_canonical_no_store_and_the_same_bytes_fired_twice_writing_nothing(staging, people):
-    _posted("1.1310")
+    _posted("1.3610")
     owner = _client(people["owner"])
     with CaptureQueriesContext(connection) as queries:
         first, second = _get(owner, staging), _get(owner, staging)
@@ -286,11 +286,11 @@ def test_the_route_reads_what_the_service_reads_and_nothing_else(staging, people
         return real(deployment, native, **kwargs)
 
     monkeypatch.setattr(normalization_service, "normalize_for", spy)
-    _posted("1.1310")
+    _posted("1.3610")
     _record(_get(_client(people["owner"]), staging))
     from decimal import Decimal
 
-    assert seen == [(staging.pk, Money(Decimal("400000"), "EUR"), DAY, DAY)]
+    assert seen == [(staging.pk, Money(Decimal("265000"), "GBP"), DAY, DAY)]
 
 
 # ======================================================================
@@ -313,7 +313,7 @@ def test_a_stop_is_answered_while_the_normalization_is_held_open(monkeypatch):
     transaction."""
     analyst = User.objects.create_user(username="ann", password="x", role="analyst")
     deployment = Deployment.objects.create(name="probe", environment="staging")
-    _posted("1.1310")
+    _posted("1.3610")
     scan = PentestScan.objects.create(
         user=analyst, target_url="https://offline.invalid/", consent=True, status=PentestScan.STATUS_PENDING
     )

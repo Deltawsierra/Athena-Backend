@@ -3,9 +3,9 @@
 Every claim used to bind to ONE deployment-wide system fingerprint, so any change
 anywhere invalidated every claim at once. Widening a data boundary staled the
 AI-BOM and effective-access claims too, though neither reads the boundary: two
-false accusations on every Minotaur run, and a key case (a permission change
-staling THIS claim) that sat as a known gap because "a change touched this claim's
-inputs" could not be told from "something changed".
+false accusations, and no way to say that a permission change had moved the access
+claim alone, because "a change touched this claim's inputs" could not be told from
+"something changed".
 
 Each claim type now binds to a fingerprint of the inputs its deriver reads
 (``assurance.fingerprint.CLAIM_INPUTS``). The tests below pin both directions:
@@ -316,9 +316,8 @@ def test_a_change_moves_exactly_the_claims_that_rest_on_it(mutate, moved):
 
 
 def test_widening_the_boundary_stales_only_the_boundary_claim():
-    """The co-invalidation Minotaur measured. legacy-bot's boundary gained a region;
-    its AI-BOM and effective-access claims were staled with it and published as
-    accusations, though neither reads the boundary."""
+    """The co-invalidation: a boundary that gains a region must not stale the AI-BOM
+    or effective-access claims with it, since neither reads the boundary."""
     dep = _deployment()
     derive_claims(dep)
     system_before = compute_system_fingerprint(_prefetched(dep))
@@ -340,8 +339,8 @@ def test_widening_the_boundary_stales_only_the_boundary_claim():
 
 
 def test_a_permission_change_stales_only_the_access_claim():
-    """The key's `claim.effective_access_stale` case: a permission change moved a
-    VERIFIED EFFECTIVE_ACCESS claim to STALE -- and nothing else."""
+    """A permission change moves the access claim alone: a VERIFIED EFFECTIVE_ACCESS
+    claim goes STALE, and nothing else does."""
     dep = _deployment()
     derive_claims(dep)
     _grant_permission(dep)

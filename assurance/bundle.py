@@ -29,7 +29,7 @@ Five streams, because five different things can accuse a deployment:
 
 Every row carries a **subject**: a stable identity for the thing accused, so two
 verdicts of one class at different subjects stay distinct. Subjects are scoped by
-deployment name — ``payments-agent/openai-eu`` — because a portfolio bundle
+deployment name — ``invoice-matcher/amber-eu`` — because a portfolio bundle
 spans deployments and a bare provider or claim name would collide across them.
 
 Nothing here computes a verdict of its own. Every value is what the owning module
