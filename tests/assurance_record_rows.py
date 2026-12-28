@@ -5,11 +5,19 @@ to one rule. A table with no writer here fails
 from __future__ import annotations
 
 import itertools
+from datetime import timedelta
 
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, run_inputs, runs
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
+from assurance.records import lists, outcomes, paired_inputs, run_inputs, runs
+from assurance.records.models import (
+    AssuranceRecord,
+    FindingBeginning,
+    FixedList,
+    ListAnswer,
+    MeasuredRun,
+    PairedRun,
+)
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -32,6 +40,7 @@ class Rows:
         self.deployment, self.by = deployment, by
         finding = Finding.objects.create(
             deployment=deployment, fingerprint="assurance-records", finding_type="x", title="x", severity="low")
+        self.finding = finding
         self.evidence = [{"kind": "evidence", "ref": str(
             Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
         self.answered = self.fixed_list()
@@ -57,8 +66,41 @@ class Rows:
         }
         return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
 
+    def finding_beginning(self) -> FindingBeginning:
+        said = (self.finding.first_seen - timedelta(days=3)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+        return outcomes.state_beginning(
+            self.deployment,
+            {"finding": str(self.finding.uuid), "found_first_by": "us", "kind": "stated", "earliest_at": said,
+             "latest_at": said, "evidence": self.evidence}, by=self.by)
+
+    def paired_run(self) -> PairedRun:
+        """A list with as many cases in it as one may hold."""
+        return outcomes.record_pairs(
+            self.deployment, {"inputs": pairs(self.deployment, f"run-{next(_numbers)}", [
+                case(f"case-{n:03d}", "ordinary", (1, 0), (1, 0)) for n in range(paired_inputs.MAX_CASES)])}, by=self.by)
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
+        return {
+            FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
+            FindingBeginning: self.finding_beginning, PairedRun: self.paired_run,
+        }[table]
+
+
+def case(name: str, kind: str, before, after, *, used: bool = False) -> dict:
+    """One case of a paired run: each side ``(runs, alarms)``, or None for one not read."""
+    sides = [None if side is None else {"runs": side[0], "alarms": side[1]} for side in (before, after)]
+    return {"id": name, "kind": kind, "used_for_the_change": used, "before": sides[0], "after": sides[1]}
+
+
+def pairs(deployment, run: str, cases: list[dict], **changes) -> dict:
+    """The inputs of a paired run of ``deployment``."""
+    return {
+        "schema": paired_inputs.SCHEMA, "deployment": str(deployment.uuid), "run": run,
+        "case_set": {"name": "ordinary-requests", "version": "1"}, "setting": "deployment",
+        "before": {"name": "build 1", "digest": "sha256:" + "a" * 64},
+        "after": {"name": "build 2", "digest": "sha256:" + "b" * 64},
+        "change": "A quoted name no longer raises an alarm", "other_differences": [], "cases": cases, **changes,
+    }
 
 
 def words(monkeypatch) -> None:

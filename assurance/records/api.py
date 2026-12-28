@@ -14,6 +14,16 @@ unserved and nothing else.
   newest first, each with its document and what it rests on. ``?family=`` narrows it.
 - ``POST deployments/<uuid>/measured-runs/``: record a run, signed or reported (201).
 
+- ``GET  deployments/<uuid>/outcome-measures/``: time to find, time to answer and wrong
+  alarms, for the findings first recorded in one window: ``?from=`` and ``?to=``, two days,
+  the first in it and the last not; the last 90 days where neither is named.
+- ``GET  deployments/<uuid>/finding-beginnings/``: what people stated of when a finding's
+  weakness began and who found it first, the newest first.
+- ``POST deployments/<uuid>/finding-beginnings/``: state one (201).
+- ``GET  deployments/<uuid>/paired-runs/``: lists of cases run on two versions, the newest
+  first, each with what it shows.
+- ``POST deployments/<uuid>/paired-runs/``: record one (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -24,6 +34,7 @@ on a stop's path (``safety.stops.NOT_STOPS``).
 from __future__ import annotations
 
 import re
+from datetime import UTC, date, datetime, time
 
 from django.http import QueryDict
 from django.shortcuts import get_object_or_404
@@ -39,7 +50,7 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import gate, lists, runs
+from . import gate, lists, outcomes, runs
 from .models import FixedList
 from .refusals import RecordRefused
 
@@ -49,6 +60,7 @@ PAGE_SIZE = 20
 MAX_OFFSET = 100_000
 
 _DIGITS = re.compile(r"[0-9]{1,6}")
+_DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
 
 
 class RawBodyParser(BaseParser):
@@ -175,6 +187,46 @@ class MeasuredRunsView(RecordsView):
             {"recorded": True, "measured_run": runs.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
 
 
+def _day(request, name: str) -> datetime | None:
+    """The start of the day ``name`` asks for, in UTC, or None where it is not asked for."""
+    asked = request.query_params.get(name)
+    if asked is None:
+        return None
+    try:
+        day = date.fromisoformat(asked) if _DAY.fullmatch(asked) else None
+    except ValueError:
+        day = None
+    if day is None:
+        raise ValidationError({name: "must be a day, YYYY-MM-DD."})
+    return datetime.combine(day, time.min, tzinfo=UTC)
+
+
+class OutcomeMeasuresView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(outcomes.reading(deployment, opened=_day(request, "from"), closed=_day(request, "to")))
+
+
+class FindingBeginningsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(outcomes.beginnings_page(self.deployment(uuid), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = outcomes.state_beginning(deployment, self.body(), by=by)
+        return Response({"recorded": True, "beginning": outcomes.served_beginning(row)}, status=status.HTTP_201_CREATED)
+
+
+class PairedRunsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(outcomes.pairs_page(self.deployment(uuid), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = outcomes.record_pairs(deployment, self.body(), by=by)
+        return Response({"recorded": True, "paired_run": outcomes.served_pairs(row)}, status=status.HTTP_201_CREATED)
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -183,4 +235,9 @@ urlpatterns = [
         name="deployment-fixed-list-answers",
     ),
     path("deployments/<uuid:uuid>/measured-runs/", MeasuredRunsView.as_view(), name="deployment-measured-runs"),
+    path("deployments/<uuid:uuid>/outcome-measures/", OutcomeMeasuresView.as_view(), name="deployment-outcome-measures"),
+    path(
+        "deployments/<uuid:uuid>/finding-beginnings/", FindingBeginningsView.as_view(), name="deployment-finding-beginnings"
+    ),
+    path("deployments/<uuid:uuid>/paired-runs/", PairedRunsView.as_view(), name="deployment-paired-runs"),
 ]

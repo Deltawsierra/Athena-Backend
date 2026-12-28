@@ -797,6 +797,20 @@ NOT_STOPS = {
         "POST": "records what a run measured, as its counts: an append-only record, checked first and written by one "
         "insert; it starts and stops no run, and the release decision does not read it",
     },
+    "deployment-outcome-measures": _get(
+        "reads time to find, time to answer and wrong alarms from what is recorded: it writes nothing, and starts and "
+        "stops nothing"
+    ),
+    "deployment-finding-beginnings": {
+        "GET": _READ,
+        "POST": "records when a person says a finding's weakness began, or who found it first: an append-only record, "
+        "checked first and written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-paired-runs": {
+        "GET": _READ,
+        "POST": "records a list of cases run on two versions: an append-only record, checked first and written by one "
+        "insert; it starts and stops no run, and the release decision does not read it",
+    },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).
@@ -878,6 +892,7 @@ NOT_STOPS = {
     # evidence; it closes nothing. The engine is read before and outside any transaction,
     # and the write is one row of its own table.
     "finding-retest-checks": _get(),
+    "finding-status-changes": _get(),
     "finding-retest-checks-collect": {
         "POST": (
             "collects a finished retest run's verdict from the engine and records it: a read of the engine "
