@@ -68,6 +68,9 @@ fixtures and the tests all read the same codes:
 - :mod:`.repairs` and :mod:`.repairs_draws` (spec section 48): the best repairs for a given
   sum, the list and the question, and each set of options applied to each single loss (the
   second with numpy);
+- :mod:`.starting` (spec sections 61 and 62): a range read off amounts others lost, and an old
+  amount in today's money;
+- :mod:`.instead`: a scenario drawn once more with one newer figure in the place of the older;
 - :mod:`.together` and :mod:`.together_draws` (spec section 51): which costs rise together, as
   a person states it, and the order the draws of such a run take (the second with numpy);
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by

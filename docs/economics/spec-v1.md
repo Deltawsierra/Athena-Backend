@@ -1430,6 +1430,7 @@ is raised as that engine's, with its meaning, and is never published twice.
 | `negative_value` | a negative count, duration, ratio or amount |
 | `ratio_out_of_range` | a ratio above 1 |
 | `money_test_not_a_frequency` | the evidence of a money test (section 52) under any other name than `success_rate` or `ai_spending_cap`, or as more than an `EXPERT_ESTIMATE` |
+| `starting_value_is_no_evidence` | a starting value (section 61) stated as anything but an `INDUSTRY_BENCHMARK` |
 | `value_too_long` | a value with more than 30 digits before its point or 20 after it, as written: refused, never rounded, truncated or read as zero |
 | `range_inverted` | a low above its base, or a base above its high |
 | `duplicate_id` | two parameters under one name or one id, two components of one id in an event, two events of one key in a scenario, a family excluded twice (a key twice in one JSON object is refused by the API's parser, 400, naming this code) |
@@ -10077,7 +10078,8 @@ stop, and no stop reads what they write.
 The collection keeps ONE entry per incident that happened to somebody else, however many
 write about it. It belongs to the installation, holds nothing of a customer, and names
 organisations only: a victim that is said to be a private person is refused. It reads
-nothing from the network, and no starting value, scenario or stop reads it.
+nothing from the network, and no scenario or stop reads it. A person can make a release of starting values from its
+confirmed amounts (section 61); nothing else becomes one.
 
 | Route under `economics/incidents/` | Who | What |
 | --- | --- | --- |
@@ -10720,3 +10722,120 @@ It is a bound and no estimate, and it is not computed for a run recorded before 
 **Tables** (migration `assurance` 0128, after 0124): `LearningDecision`, `MeasuredTime`, `CompanyTotal` and
 `CompanyConfirmation`, append-only, each row with its digest and its mark (section 35.9). The reverse is refused while a
 row is recorded. No stop, release or claim reads a row of them.
+
+## 61. A release of starting values
+
+A pack asks questions; a person who has no figure of their own yet may begin with what others lost. A **starting value**
+is that, always as a range, and always marked: "It is not yours: replace it with a figure of your own." It lives in a
+**release** (`reading/starting_values.py`, `engine/starting.py`): numbered, dated, with its digest, and never changed.
+No release ships with the product, and this document names no figure. Until a person makes one, the page says that there is none.
+
+| Route under `economics/starting-values/` | Who | What |
+| --- | --- | --- |
+| `GET`, `GET <uuid>/` | analyst, admin | the releases and the one in force; one release whole |
+| `POST preview/` | admin | what a release of `values` would hold, with its `digest`. Nothing is recorded |
+| `POST` | admin | publish exactly that: the same `values`, the `digest`, a `note`, and `because`: the reason of each change, by its key |
+| `POST <uuid>/confirm/` | another admin | the second person, with `why`. Until then the release does not count |
+| `POST <uuid>/withdraw/` | admin | withdraw it, with `why`. The newest confirmed one before it is in force again |
+
+**One value** names `pack`, `question`, `why`, and either `study` (section 62) or `incidents`: `kinds`, the one sort of cost it
+`holds`, `currency`, and where wanted `industry`, `size`, `country` and `index`. The program takes EVERY incident of section 45
+that fits, stands, verifies and has a confirmed amount of that one sort; nobody picks cases, and `left_out` counts the rest
+with why. Currencies are never mixed or converted. With an `index` each case shows its amount as stated and in today's money,
+and one whose year is not known is left out. The value shows its cases by industry, size, country and year, and `known_missing`.
+
+**The method.** Under 10 amounts there is no value. From 10 on, `low` and `high` are the least and the most, and `base` the
+middle one. For cases like each other the next one lies between the r-th from below and the r-th from above with the chance
+(n + 1 - 2r)/(n + 1), whatever the shape (order statistics: Meeker, Hahn and Escobar, "Statistical Intervals", 2nd edition,
+chapter 5; Tian, Nordman and Meeker, arXiv 2011.03065). `held_between` says it with its counts. r is 1, and from 39 cases on the
+largest r that keeps nine tenths. A run has to draw from something, so `shape` states a lognormal with that middle and with that
+chance between two ends; it is an assumption and says so. Where it does not hold the range, `shape` is null and the person states one.
+
+**What is not corrected, and why.** Losses are public because they were large. de Fontnouvelle, DeJesus-Rueff, Jordan and
+Rosengren ("Capital and Risk", Journal of Money, Credit and Banking 38(7), 2006) model the point from which a loss is
+reported as random, and the same group found the bias of external data significant: accounting for it lowers the estimates
+("Implications of Alternative Operational Risk Modeling Techniques", NBER 11103, 2005). Guillen, Gustafsson, Nielsen and
+Pritchard (2007, doi 10.1057/palgrave.gpp.2510129) come to the same warning. A conditional likelihood
+needs the threshold, or a model of it, and a curve; with some ten cases both would be guesses that read as knowledge. So the
+value is said to be of **published** losses, too high for the usual one by an unknown amount. **Nothing is scaled to the size of
+the reader's organisation**: Torresetti and Le Pera (Journal of Operational Risk) found scaling by a size proxy not sensible. A person
+can ask for one size instead.
+
+**The next release** lists `changes` against the one in force, key by key: new, gone, the range moved, which cases came and
+went, a corrected case, another index. A change without its reason is refused.
+
+**In a scenario** the person states the value's `entry`: its source type is `INDUSTRY_BENCHMARK` and its evidence
+`starting-value:<release>#<key>`. The engine refuses that evidence under any other source type (`starting_value_is_no_evidence`), so
+it counts as a benchmark: a run on starting values alone is graded C at best (section 26), below the customer's own figure. No ledger
+and no row of a deployment is read for a release: no customer's loss ever goes into one.
+
+`GET deployments/<uuid>/economics/scenarios/<uuid>/outside-values/` (`reading/used.py`) says for each such figure which release it
+uses, whether that one was withdrawn, and what the one in force holds. The scenario keeps its release.
+`POST .../outside-values/worth/` (`figure`, `seed`, `policy`) draws the scenario with both values and one seed, by the functions
+of section 50 (`engine/instead.py`): the average and the bad year now and then, and whether the difference can be told from the
+noise. The newer figure is drawn as if stated on the older one's day. It takes a run slot and records nothing.
+
+| Code | Meaning |
+| --- | --- |
+| `starting_malformed`, `starting_text_is_an_address` | the request is not in this form; a text holds an e-mail address |
+| `starting_twice` | one question asked twice for the same group and currency |
+| `starting_study_of_another_question` | the study's range answers another question |
+| `starting_differs` | what the release would hold is not what was read before |
+| `starting_change_without_reason`, `starting_nothing_changed` | a change has no reason, or there is none to publish |
+| `starting_second_person_required` | the one who published it does not confirm it |
+| `starting_outdated` | the release in force is not the one it was compared with |
+| `starting_confirmed_already`, `starting_withdrawn_already` | that was done before |
+| `starting_not_verified`, `starting_unknown`, `starting_raced` | a row does not verify; no such release; another came at the same moment |
+| `instead_not_a_cost_figure` | no cost of the scenario reads the figure by itself |
+| `instead_another_kind` | the newer figure is of another unit or currency |
+| `instead_nothing_newer` | nothing newer is on record for this figure |
+
+## 62. Prices, rates and statistics from outside
+
+Values that change what a cost means (`reading/outside_values.py`, `reading/published_figures.py`). Each has its source, its
+publisher and its day. **Nothing moves by itself**: a person takes a value over, and no figure of a scenario reads one.
+
+| `about` | What it says |
+| --- | --- |
+| `price_index` | the published values by month or year, their base, area and currency |
+| `exchange_rate` | one rate of one day |
+| `hourly_cost` | what an hour of work costs an employer in one country and year; the day of 8 hours is reckoned here and says so |
+| `ai_price` | what a million tokens in and out of one model cost, as the provider states it, and from when |
+| `study` | a range from a published study for one question of a pack, with its cases and what it lacks (for section 61) |
+| `share_price` | how a share price moved after an incident, in percent. **It stands apart: it is not money lost and is never added to an amount** |
+
+| Route under `economics/outside-values/` | Who | What |
+| --- | --- | --- |
+| `GET` (`?about=&before=`), `GET <uuid>/` | analyst, admin | the values |
+| `POST take/` | admin | take `which` value over from a `record` of the reading desk (section 44) |
+| `POST` | admin | type one in: `about`, `says`, `source`, `address`, `publisher`, `published`, `licence` where the desk does not list the source, `replaces` |
+| `GET beside/` | analyst, admin | an `amount` and `currency` as stated, and beside it in today's money (`index`, `when`) or in the other currency (`rate`) |
+
+**The doors.** The exchange rates and US indices of section 29 can be taken over as the desk read them. Four sources are new, to
+read only, not reviewed and off: Eurostat's consumer prices of the euro area and its hourly labour cost, the US consumer price
+index without a key (three years), and Microsoft Azure's list prices of OpenAI models. A value of an AI model typed in says after how many
+days to look again; the list counts those that are due. OpenAI and Anthropic state prices on pages for people, so those are typed in.
+
+**Today's money** is the amount times the index's newest month over the month, or the year, the amount is of. A year is the
+published yearly value, or the mean of its twelve months, or for the index's last year of those there are. An amount up to 3
+months newer than the index stands as it is. **An amount without a year is never adjusted**, nor one the index does not reach. Both
+amounts are always shown, with the index, its two values and their dates. It is a reading: section 12 alone normalizes a run.
+
+**The price somebody reckoned with.** `GET`, `POST deployments/<uuid>/economics/ai-prices/`: a person states `provider`, `model`, `on`,
+`because` and `of`: a `scenario`, with its `price` and how many tokens one `unit` takes, or a `value_from_test` (section 52), whose price list
+is its file's own. It is held against the newest published price of that model: "The price you stated is not the published one any
+more." For a scenario's `ai_price_per_unit`, `worth` says what the published price would change. A name is compared without
+regard to case and spacing.
+
+| Code | Meaning |
+| --- | --- |
+| `outside_value_malformed`, `outside_value_text_is_an_address` | the request is not in this form; a text holds an e-mail address |
+| `outside_value_record_not_usable` | not the newest record of such a source, or its rows do not verify |
+| `outside_value_not_in_the_record` | the record holds no such value |
+| `outside_value_not_verified`, `outside_value_unknown`, `outside_value_raced` | a row does not verify; no such value; another came at the same moment |
+| `outside_value_replaced`, `outside_value_replaces_another_kind` | it has a successor; the successor is of another thing |
+| `outside_value_another_currency` | the index or the rate is not of this currency |
+
+**Tables** (migration `assurance` 0129, after 0128): `OutsideValue`, `StartingRelease`, `StartingReleaseAct` (the installation's, no row
+names a deployment) and `PriceStated` (a customer's own), append-only, each row with its digest and its mark (section 35.9). The
+reverse is refused while a row is recorded. No stop, release of software or claim reads or waits for any of it.

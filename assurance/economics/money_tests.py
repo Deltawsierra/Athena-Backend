@@ -185,7 +185,20 @@ def read(said, deployment: str) -> dict:
         "says": _said(text, row["says"], "says"), "because": because, "normal_use_taken_off": taken_off,
         "stands_for": _said(text, file["stands_for"], "stands_for"),
         "does_not_show": [_said(text, one, "does_not_show") for one in file["does_not_show"]],
+        "price_list": _price_list(file),
     }
+
+
+def _price_list(file: Mapping) -> dict | None:
+    """What the bill of the test was reckoned with, for a million tokens, or ``None`` where the file
+    states none: a published price is held against it later (section 62)."""
+    held = file["price_list"]
+    if not isinstance(held, dict) or not {"for_a_million_tokens_in", "for_a_million_tokens_out"} <= set(held):
+        return None
+    sides = {side: parse_decimal(held[f"for_a_million_tokens_{side}"], f"price_list.{side}") for side in ("in", "out")}
+    if min(sides.values()) < 0 or not isinstance(file["currency"], str):
+        _refuse("money_test_malformed", "price_list")
+    return {"currency": file["currency"], **{side: decimal_text(value) for side, value in sides.items()}}
 
 
 def _less_normal_use(said: Mapping, file: Mapping, row: Mapping, points: dict) -> tuple[dict, dict]:

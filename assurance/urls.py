@@ -226,6 +226,24 @@ except Exception:
     )
     economics_company_urlpatterns = []
 try:
+    from .economics.reading.starting_api import (
+        urlpatterns as economics_starting_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of outside values and starting values could not be loaded; they are not served, and nothing else is"
+    )
+    economics_starting_urlpatterns = []
+try:
+    from .economics.reading.used_api import (
+        urlpatterns as economics_outside_used_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of what a scenario took from outside could not be loaded; they are not served, and nothing else is"
+    )
+    economics_outside_used_urlpatterns = []
+try:
     from .economics.reading.concerns_api import (
         urlpatterns as economics_concerns_urlpatterns,
     )
@@ -324,6 +342,8 @@ urlpatterns = (
     + economics_money_tests_urlpatterns
     + economics_learning_urlpatterns
     + economics_company_urlpatterns
+    + economics_starting_urlpatterns
+    + economics_outside_used_urlpatterns
     + economics_concerns_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns

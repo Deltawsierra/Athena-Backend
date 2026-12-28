@@ -993,6 +993,46 @@ NOT_STOPS = {
     "deployment-economics-company-confirm": {
         "POST": "records the second person of an accepted line: an economics record; it starts and stops nothing",
     },
+    # Published values a person took over, the releases of starting values, and what one scenario took
+    # from them (assurance.economics.reading.starting_api, assurance.economics.reading.used_api). Spec
+    # sections 61 and 62. The first two hold nothing of a deployment. Nothing a stop runs through reads a row.
+    "economics-outside-values": {
+        "GET": _READ,
+        "POST": "records a published value an admin typed in with its page: an append-only record; it sends nothing, and "
+        "starts and stops nothing",
+    },
+    "economics-outside-value-take": {
+        "POST": "records a value taken over from what was read before: an append-only record; it sends nothing, and starts "
+        "and stops nothing",
+    },
+    "economics-outside-value-beside": _get(),
+    "economics-outside-value": _get(),
+    "economics-starting-values": {
+        "GET": _READ,
+        "POST": "records a release of starting values, made from what happened to others: an append-only record; it changes "
+        "no scenario, and starts and stops nothing",
+    },
+    "economics-starting-preview": {
+        "POST": "says what such a release would hold; it records nothing, and starts and stops nothing",
+    },
+    "economics-starting-release": _get(),
+    "economics-starting-confirm": {
+        "POST": "records the second person of such a release: an append-only record; it starts and stops nothing",
+    },
+    "economics-starting-withdraw": {
+        "POST": "records that such a release was withdrawn, and why: an append-only record; it changes no scenario, and "
+        "starts and stops nothing",
+    },
+    "deployment-economics-scenario-outside-values": _get(),
+    "deployment-economics-scenario-outside-worth": {
+        "POST": "draws what a newer outside value would change, in an economics run slot; it records nothing, and starts and "
+        "stops nothing",
+    },
+    "deployment-economics-ai-prices": {
+        "GET": _READ,
+        "POST": "records which price of an AI model a scenario was reckoned with: an append-only record; it changes no "
+        "figure, and starts and stops nothing",
+    },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

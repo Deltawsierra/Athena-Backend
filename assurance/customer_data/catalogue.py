@@ -80,7 +80,7 @@ CATALOGUE: tuple[Kind, ...] = (
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
         "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence IdentityEvidence LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime "
-        "OtherNames OwnedList PairedRun PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding RemediationOption RepairList RetestRequirement ScenarioBuild ScenarioOccurrence "
+        "OtherNames OwnedList PairedRun PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding PriceStated RemediationOption RepairList RetestRequirement ScenarioBuild ScenarioOccurrence "
         "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown ValueFromTest WorkflowChainOutcome",
         "deployment",
     ),
@@ -197,6 +197,9 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.OutsideLicenceReview", "licence reviews of outside sources"),
             ("assurance.WatchDraft", "outside changes that wait for a person"),
             ("assurance.WatchEntry", "published changes of insurance and duties to report"),
+            ("assurance.OutsideValue", "published prices, rates and statistics"),
+            ("assurance.StartingRelease", "releases of starting values, made from what happened to others"),
+            ("assurance.StartingReleaseAct", "who confirmed or withdrew such a release"),
         )
     ),
     # --- one table for everybody, that this service fills itself
