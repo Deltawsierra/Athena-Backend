@@ -38,7 +38,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import date
-from decimal import Decimal
+from decimal import ROUND_FLOOR, Decimal
 from enum import StrEnum
 from types import MappingProxyType
 
@@ -193,6 +193,22 @@ def _per_hour(per_day: Decimal) -> Decimal:
 
 def _smaller(a: Money, b: Money) -> Money:
     return a if a <= b else b
+
+
+def _grown_share_months(worsening: Decimal, months: Decimal) -> Decimal:
+    """The extra wrong share summed over the months nobody noticed: in month ``k`` it
+    is ``k x worsening``, at most the whole (1), for each whole month, and for the
+    part of a month begun, that part of the next month's share. The whole months are
+    summed in closed form (``1 + 2 + ... + n`` is ``n x (n + 1) / 2``)."""
+
+    def total() -> Decimal:
+        whole = months.to_integral_value(rounding=ROUND_FLOOR)
+        # The months before the share reaches the whole; each later month counts as 1.
+        grows = whole if worsening * whole <= 1 else (1 / worsening).to_integral_value(rounding=ROUND_FLOOR)
+        begun = (months - whole) * min(Decimal(1), worsening * (whole + 1))
+        return worsening * grows * (grows + 1) / 2 + (whole - grows) + begun
+
+    return compute(total)
 
 
 INC = Direction.INCREASES
@@ -521,6 +537,43 @@ def _formulas() -> tuple[Formula, ...]:
                 Input("added_share", Unit.RATIO, INC, "the share of that spend the abuse added"),
             ),
             lambda v: v["spend_per_hour"].times(_product(v["hours"], v["added_share"])),
+        ),
+        # The AI loss pack's two formulas (spec, section 37.17).
+        Formula(
+            "capped_use_in_window",
+            1,
+            "min(units_per_day / 24 x window_hours x billed_share x price_per_unit, spending_cap) x (1 - recovery_rate)",
+            frozenset({LossFamily.DIRECT_FINANCIAL}),
+            (
+                Input("units_per_day", Unit.COUNT_PER_DAY, INC, "units of a paid service used above normal, per day"),
+                Input("window_hours", Unit.HOURS, INC, "how long the extra use goes on before somebody notices"),
+                Input("billed_share", Unit.RATIO, INC, "the share of the extra use that is charged"),
+                Input("price_per_unit", Unit.MONEY_PER_UNIT, INC, "the price of one unit"),
+                Input("spending_cap", Unit.MONEY, INC, "what the cap still lets be spent (a higher cap never lowers loss)"),
+                Input("recovery_rate", Unit.RATIO, DEC, "the share of the bill the provider gives back"),
+            ),
+            lambda v: _smaller(
+                v["price_per_unit"].times(_product(_per_hour(v["units_per_day"]), v["window_hours"], v["billed_share"])),
+                v["spending_cap"],
+            ).times(_complement(v["recovery_rate"])),
+        ),
+        Formula(
+            "growing_error",
+            1,
+            "decisions_per_month x (sum over months k = 1 ... months_unnoticed of min(1, k x worsening_per_month)) x "
+            "cost_per_wrong_decision; a month begun counts by its part",
+            frozenset({LossFamily.DIRECT_FINANCIAL}),
+            (
+                Input("decisions_per_month", Unit.COUNT, INC, "decisions made in one month"),
+                Input("worsening_per_month", Unit.RATIO, INC, "the share of decisions that go wrong in addition, each month"),
+                Input("months_unnoticed", Unit.COUNT, INC, "months until it is noticed and put right"),
+                Input("cost_per_wrong_decision", Unit.MONEY_PER_UNIT, INC, "what one wrong decision costs"),
+            ),
+            lambda v: v["cost_per_wrong_decision"].times(
+                _product(
+                    v["decisions_per_month"], _grown_share_months(v["worsening_per_month"], v["months_unnoticed"])
+                )
+            ),
         ),
     )
 

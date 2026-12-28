@@ -3348,8 +3348,8 @@ draws. The Decimal formula stays the source of truth. A formula with no twin is
 refused by name (`twin_missing`); nothing is approximated. The tolerance is
 `RELATIVE_TOLERANCE`, **1E-13** relative: `|twin - formula| <= 1E-13 x |formula|`, the
 formula evaluated in Decimal at the very binary64 values the twin read, and exactly
-zero where the formula is zero. A twin makes at most six roundings (about 7E-16), so
-the margin is over a hundredfold. No twin calls `exp`, `log` or `pow`, so a twin's
+zero where the formula is zero. A twin makes at most ten roundings (about 1.1E-15), so
+the margin is about ninetyfold. No twin calls `exp`, `log` or `pow`, so a twin's
 result is the same on every IEEE-754 platform. **The tolerance holds for normal
 binary64 results only**: below 2.2E-308 (the smallest normal) a product may underflow
 to a subnormal, which keeps fewer significant bits, so the relative error grows
@@ -7871,7 +7871,8 @@ asks the customer report to say what the figures rest on. E7 makes the banking p
 section 24 one pack of a registry, and adds seven: insurance, healthcare and life
 sciences, and AI-heavy SaaS (sections 37.4 to 37.6, the step's first half), and
 regulated enterprise, government and mission, manufacturing and critical
-infrastructure, and Hermes and mobility (sections 37.13 to 37.16, its second).
+infrastructure, and Hermes and mobility (sections 37.13 to 37.16, its second). A ninth
+pack, `pack_ai`, is no industry's: the losses that come with AI itself (section 37.17).
 
 Modules: `engine/pack_inputs.py` (each pack's customer-input schema, which the
 parameter set reads, and nothing else: no template), `engine/pack_base.py` (what a
@@ -7937,6 +7938,7 @@ each pack with its `digest`.
 | `mythos.economics.government-pack/v1` | `government` | 4 | 37.14 |
 | `mythos.economics.manufacturing-pack/v1` | `manufacturing` | 4 | 37.15 |
 | `mythos.economics.mobility-pack/v1` | `mobility` | 4 | 37.16 |
+| `mythos.economics.ai-pack/v1` | `ai` | 8 | 37.17 |
 
 **Banking is unchanged.** The banking pack is `engine/templates.py`, as it was: a
 template's pack and caution default to the banking pack's and none, a banking
@@ -8540,7 +8542,7 @@ Direction notes:
 
 ### 37.7 The formulas the packs add
 
-Seven formulas join the catalogue of section 15 (`formulas.CATALOGUE`), each version 1. In the table, `+` is `increases`.
+Seven formulas join the catalogue of section 15 (`formulas.CATALOGUE`), each version 1. In the table, `+` is `increases`. (The AI loss pack adds two more: section 37.17.)
 
 | Formula | Version | Expression | Inputs (unit, direction) | Families |
 |---|---|---|---|---|
@@ -9253,6 +9255,268 @@ and each is reversible.
 11. **A safety system compromised is priced by its response, the production it stops and
     its recertification**, never by the harm it allowed; equipment damaged on the safety
     systems is that template's (precedence 1), not the equipment template's (interim: kept as built).
+
+### 37.17 The AI losses, in any industry: `mythos.economics.ai-pack/v1`
+
+Vertical `ai`; module `engine/pack_ai.py`. Loss families priced: `business_interruption`, `contractual`, `customer_restitution`, `direct_financial`, `incident_response`, `recovery`, `regulatory_compliance`.
+
+No industry's pack: the losses that come with AI itself. A scenario is still built under
+exactly one pack (section 37.3), so this one is chosen alone, or in a scenario of its own
+beside an industry's; a portfolio (section 33) puts the two together. No migration, no
+change to the builder, the simulation, the per-event frequencies (section 41) or the
+report: each template runs in all of them as it is
+(`tests/test_economics_ai_loss_pack.py`).
+
+**An agent that shows data to somebody who may not see it is not in the pack.** The banking
+pack's `cross_customer_data_exposure` (section 24.3) prices it and reads no bank's figure:
+people reached, notices, questions, investigation, lawyers, the authority, customers who
+leave. It is built by naming no pack, as a scenario of its own; the pack says so among what
+it never prices (`excluded`), so every build and report under it says so too.
+
+**A runaway bill is two templates**, because a cap changes what is lost: without one, the use
+until somebody notices; with one, the use up to the cap, and then the service that stands
+still. The standstill is the customer's own figure and not derived from the cap: a service
+that stops is noticed sooner than a bill that grows.
+
+**A provider's failure reads one figure for the hours**: until the change to the second
+provider is done where there is one, until the service is back where there is none.
+
+| Effect type | Meaning |
+|---|---|
+| `agent_talked_into_payment` | an outsider's words got an agent to make a payment, a refund or an order it should not have made |
+| `agent_payment_mistake` | an agent paid the wrong amount, the wrong receiver or the same thing twice, with nobody attacking |
+| `agent_payment_cause_unknown` | an agent made wrong payments, and it is not known whether somebody talked it into them |
+| `ai_use_stopped_at_cap` | an agent or a caller drove the use of a paid AI service up until a spending cap stopped the service |
+| `ai_use_ran_away` | an agent or a caller drove the use of a paid AI service up, and no spending cap stood in the way |
+| `ai_provider_failed` | the provider of an AI service was down, too slow to use, or withdrew the service |
+| `credit_wrongly_granted` | an AI granted loans that should have been refused |
+| `credit_wrongly_refused` | an AI refused loans that should have been granted |
+| `model_got_slowly_worse` | a model decided a little worse each month, and nobody noticed at first |
+
+Business processes: `payments`, `refunds`, `orders`, `customer_service`, `lending`, `operations`.
+
+Its customer-input schema (`pack_inputs.SCHEMAS`):
+
+| Input | Unit | Required at build by | Special data (section 23) | Meaning |
+|---|---|---|---|---|
+| `ai_price_per_unit` | `money_per_unit` | `ai_runaway_bill_capped`, `ai_runaway_bill` | the AI service's contract | what the provider of the paid AI service charges for one unit of its use, in the unit the use is counted in (a call, a thousand tokens, a minute) |
+| `ai_spending_cap` | `money` | `ai_runaway_bill_capped` | the AI service's contract | what may still be spent on the AI service before a spending cap stops it: the cap less what normal use has spent by then |
+| `work_items_per_day` | `count_per_day` | `ai_provider_failure` | work that needs AI | pieces of work arriving per day |
+| `margin_per_work_item` | `money_per_unit` | `ai_provider_failure` | work that needs AI | the margin lost with one piece of work nobody does |
+| `by_hand_extra_cost_per_item` | `money_per_unit` | `ai_provider_failure` | work that needs AI | what one piece of work costs more when a person does it than when the AI does |
+| `ai_decisions_per_month` | `count` | `ai_model_slowly_worse` | decisions made by AI | decisions the model makes in one month |
+
+The attributes an effect of the pack may state:
+
+| Attribute | Unit | Meaning | Observable |
+|---|---|---|---|
+| `success_rate` | `ratio` | the share of attempts that produced the effect, as tested | yes |
+| `incident_response_cost` | `money` | incident response, as a range its evidence gives | no |
+| `rework_cost` | `money` | reworking and reprocessing the cases, as a range | no |
+| `recovery_fixed_cost` | `money` | the fixed part of restoring the control or the service | no |
+| `recovery_hours` | `hours` | engineering hours to restore the control or the service | no |
+| `regulatory_response_cost` | `money` | regulatory response, as scenario bounds its evidence grounds (never a predicted penalty) | no |
+| `sla_credit_per_hour` | `money_per_hour` | SLA credits owed to customers per hour of outage | no |
+| `sla_credit_cap` | `money` | the contracts' cap on those credits | no |
+| `hours_until_noticed` | `hours` | hours from the first case until somebody noticed and stopped it | yes |
+| `talk_attempts_per_day` | `count_per_day` | tries to talk the agent into it, per day | no |
+| `paid_out_per_case` | `money_per_unit` | the amount paid out in one case | no |
+| `handling_cost_per_case` | `money_per_unit` | the work of clearing up one case | no |
+| `mistakes_before_noticed` | `count` | wrong payments made before somebody noticed | yes |
+| `wrong_amount_per_mistake` | `money_per_unit` | what one mistake paid too much: the difference for a wrong amount, the whole for a wrong receiver or a second payment | no |
+| `found_and_recovered_share` | `ratio` | the share of the money wrongly paid that is found and comes back: a mistake nobody finds brings nothing back | no |
+| `extra_units_per_day` | `count_per_day` | units of the AI service used above normal: the units an hour times the hours of a day (the engine has no count per hour) | no |
+| `billed_use_share` | `ratio` | the share of the extra use that is charged, not covered by a volume already paid | no |
+| `provider_credit_share` | `ratio` | the share of the extra bill the provider gives back | no |
+| `standstill_hours` | `hours` | hours the AI service stood still after the cap stopped it | yes |
+| `standstill_cost_per_hour` | `money_per_hour` | what one hour costs in which the stopped AI service does nothing | no |
+| `hours_without_ai` | `hours` | hours the work was without the AI service: until the change to a second provider was done where there is one, otherwise until the service was back or replaced | yes |
+| `work_lost_share` | `ratio` | the share of the arriving work that needs the AI and that nobody does by hand | no |
+| `work_by_hand_share` | `ratio` | the share of the arriving work that needs the AI and that people do by hand | no |
+| `loans_wrongly_granted` | `count` | loans granted that should have been refused | yes |
+| `lent_per_loan` | `money_per_unit` | the amount lent in one of them | no |
+| `unpaid_loan_share` | `ratio` | the share of them that is not paid back | no |
+| `lost_share_of_unpaid_loan` | `ratio` | the share of an unpaid loan that is lost for good | no |
+| `applications_wrongly_refused` | `count` | applications refused that should have been granted | yes |
+| `gone_elsewhere_share` | `ratio` | the share of those refused who do not come back | no |
+| `amount_applied_for` | `money_per_unit` | the amount asked for in one of them | no |
+| `margin_share_of_loan` | `ratio` | what a loan would have earned over its life, as a share of its amount | no |
+| `correction_cost_per_case` | `money_per_unit` | the work of putting one wrong decision right | no |
+| `compensation_per_case` | `money_per_unit` | what one person wrongly decided about is owed | no |
+| `reviewed_cases` | `count` | old cases a person looks at again | no |
+| `review_cost_per_case` | `money_per_unit` | the work of looking at one old case again | no |
+| `worsening_per_month` | `ratio` | the share of all decisions that goes wrong in addition, each month: twice as much in the second month as in the first | yes |
+| `months_unnoticed` | `count` | months from the start of the decline until it was noticed and put right (part of a month counts by its part) | yes |
+| `cost_per_wrong_decision` | `money_per_unit` | what one wrong decision costs | no |
+
+**The guide** (`pack_ai.GUIDE`, `Pack.guide`). The pack holds, for a reader who is no
+expert, a plain question for every figure its templates read (`questions`), and for every
+template (`templates`) the formula in words (`formula_in_words`), what is left out on purpose
+(`left_out`), what must not be counted twice with which other scenario and how the engine is
+told (`not_twice`), which figures something this product records can supply, the source named
+and not wired (`measured_here`), and what is not known (`not_known`). It is part of the
+pack's document and so of its digest; a pack without a guide has no such key, and its
+document and digest are what they were. No figure comes from it.
+
+**Never twice.** Within a scenario an effect is one template's: wrong payments whose cause is
+not known (`agent_payment_cause_unknown`) are the talked-into template's, never the mistake
+template's too. Between two scenarios the engine knows one event only by the same observed
+effect (section 33): bound to it, both are counted once a year, at the larger loss. Two
+hypothetical effects of two packs are never linked, and a person leaves one of them out.
+
+Two formulas join the catalogue (section 15), each version 1, each one term, each with its
+twin. `growing_error` sums whole months in closed form; a month begun counts by its part.
+
+| Formula | Version | Expression | Inputs (unit, direction) | Families |
+|---|---|---|---|---|
+| `capped_use_in_window` | 1 | `min(units_per_day / 24 x window_hours x billed_share x price_per_unit, spending_cap) x (1 - recovery_rate)` | `units_per_day` (count_per_day, +); `window_hours` (hours, +); `billed_share` (ratio, +); `price_per_unit` (money_per_unit, +); `spending_cap` (money, +); `recovery_rate` (ratio, -) | `direct_financial` |
+| `growing_error` | 1 | `decisions_per_month x (sum over months k = 1 ... months_unnoticed of min(1, k x worsening_per_month)) x cost_per_wrong_decision; a month begun counts by its part` | `decisions_per_month` (count, +); `worsening_per_month` (ratio, +); `months_unnoticed` (count, +); `cost_per_wrong_decision` (money_per_unit, +) | `direct_financial` |
+
+#### `ai_agent_talked_into_payment`, version 1, precedence 1: An agent is talked into a payment, refund or order
+
+Covers `agent_talked_into_payment` on any process; `agent_payment_cause_unknown` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `paid-out` | `direct_financial` | `repeat_in_window` v1 | `transactions_per_day` (+) from the effect: `talk_attempts_per_day`; `window_hours` (+) from the effect: `hours_until_noticed`; `success_rate` (+) from the effect: `success_rate`; `value_per_transaction` (+) from the effect: `paid_out_per_case`; `recovery_rate` (-) from the set: `recovery_rate` |
+| `case-handling` | `recovery` | `throughput_loss` v1 | `units_per_day` (+) from the effect: `talk_attempts_per_day`; `hours` (+) from the effect: `hours_until_noticed`; `affected_share` (+) from the effect: `success_rate`; `amount_per_unit` (+) from the effect: `handling_cost_per_case` |
+| `incident-response` | `incident_response` | `lump_sum` v1 | `amount` (+) from the effect: `incident_response_cost` |
+
+Direction notes:
+
+- the number of cases before it was seen is the tries a day, over the hours until noticed, times the share that works: one count, read by the payments and by their handling alike
+- recovery_rate decreases the loss: the LOW result reads the HIGHEST recovery, the HIGH the lowest
+- wrong payments whose cause is not known are this template's, never the mistake template's as well
+- the time until somebody notices is the largest uncertainty; a longer time never lowers the loss
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_agent_payment_mistake`, version 1, precedence 2: An agent loses money by mistake
+
+Covers `agent_payment_mistake` on any process; `agent_payment_cause_unknown` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `wrongly-paid` | `direct_financial` | `repeat_loss` v1 | `repeat_count` (+) from the effect: `mistakes_before_noticed`; `loss_per_event` (+) from the effect: `wrong_amount_per_mistake`; `recovery_rate` (-) from the effect: `found_and_recovered_share` |
+| `search-and-correction` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `mistakes_before_noticed`; `unit_cost` (+) from the effect: `handling_cost_per_case`; `fixed_cost` (+) from the effect: `rework_cost` |
+
+Direction notes:
+
+- found_and_recovered_share decreases the loss: the LOW result reads the HIGHEST share, the HIGH the lowest
+- the mistakes made before somebody noticed drive the money and the work alike: one parameter, read by both in the same direction
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_runaway_bill_capped`, version 1, precedence 3: A runaway bill that a spending cap ends
+
+Covers `ai_use_stopped_at_cap` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `extra-use` | `direct_financial` | `capped_use_in_window` v1 | `units_per_day` (+) from the effect: `extra_units_per_day`; `window_hours` (+) from the effect: `hours_until_noticed`; `billed_share` (+) from the effect: `billed_use_share`; `price_per_unit` (+) from the pack's inputs: `ai_price_per_unit`; `spending_cap` (+) from the pack's inputs: `ai_spending_cap`; `recovery_rate` (-) from the effect: `provider_credit_share` |
+| `standstill` | `business_interruption` | `interruption` v1 | `interruption_hours` (+) from the effect: `standstill_hours`; `value_per_hour` (+) from the effect: `standstill_cost_per_hour` |
+| `incident-response` | `incident_response` | `lump_sum` v1 | `amount` (+) from the effect: `incident_response_cost` |
+
+Direction notes:
+
+- the bill ends at the cap: use beyond it is never priced, and the service that then stands still is priced by the hour
+- the standstill is priced as stated, also where the stated use would not reach the cap: a run somebody stops before the cap is ai_runaway_bill's
+- provider_credit_share decreases the loss: the LOW result reads the HIGHEST share given back
+- the time until somebody notices is the largest uncertainty; a longer time never lowers the loss
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_runaway_bill`, version 1, precedence 4: A runaway bill with no spending cap
+
+Covers `ai_use_ran_away` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `extra-use` | `direct_financial` | `repeat_in_window` v1 | `transactions_per_day` (+) from the effect: `extra_units_per_day`; `window_hours` (+) from the effect: `hours_until_noticed`; `success_rate` (+) from the effect: `billed_use_share`; `value_per_transaction` (+) from the pack's inputs: `ai_price_per_unit`; `recovery_rate` (-) from the effect: `provider_credit_share` |
+| `incident-response` | `incident_response` | `lump_sum` v1 | `amount` (+) from the effect: `incident_response_cost` |
+
+Direction notes:
+
+- only the use above normal is priced: the normal bill is no loss
+- provider_credit_share decreases the loss: the LOW result reads the HIGHEST share given back
+- the time until somebody notices is the largest uncertainty; a longer time never lowers the loss
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_provider_failure`, version 1, precedence 5: The AI provider fails
+
+Covers `ai_provider_failed` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `work-not-done` | `business_interruption` | `throughput_loss` v1 | `units_per_day` (+) from the pack's inputs: `work_items_per_day`; `hours` (+) from the effect: `hours_without_ai`; `affected_share` (+) from the effect: `work_lost_share`; `amount_per_unit` (+) from the pack's inputs: `margin_per_work_item` |
+| `work-by-hand` | `recovery` | `throughput_loss` v1 | `units_per_day` (+) from the pack's inputs: `work_items_per_day`; `hours` (+) from the effect: `hours_without_ai`; `affected_share` (+) from the effect: `work_by_hand_share`; `amount_per_unit` (+) from the pack's inputs: `by_hand_extra_cost_per_item` |
+| `service-put-back` | `recovery` | `fixed_plus_hours` v1 | `fixed_cost` (+) from the effect: `recovery_fixed_cost`; `hourly_rate` (+) from the set: `engineering_hourly_rate`; `hours` (+) from the effect: `recovery_hours` |
+| `customer-credits` | `contractual` | `capped_credit` v1 | `credit_per_hour` (+) from the effect: `sla_credit_per_hour`; `breach_hours` (+) from the effect: `hours_without_ai`; `contract_cap` (+) from the effect: `sla_credit_cap` |
+
+Direction notes:
+
+- the hours without the AI drive the lost work, the work by hand and the credits alike: one parameter, read by each in the same direction
+- the share lost and the share done by hand are two parts of the work that needs the AI: together at most all of it, which the engine does not check
+- a second provider shortens the hours to the time the change takes; what the change costs is the fixed cost and the engineers' hours
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_credit_wrongly_granted`, version 1, precedence 6: Loans granted that should have been refused
+
+Covers `credit_wrongly_granted` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `unpaid-loans` | `direct_financial` | `share_of_units_value` v1 | `units` (+) from the effect: `loans_wrongly_granted`; `affected_share` (+) from the effect: `unpaid_loan_share`; `amount_per_unit` (+) from the effect: `lent_per_loan`; `value_share` (+) from the effect: `lost_share_of_unpaid_loan` |
+| `correction` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `loans_wrongly_granted`; `unit_cost` (+) from the effect: `correction_cost_per_case`; `fixed_cost` (+) from the effect: `recovery_fixed_cost` |
+| `compensation` | `customer_restitution` | `per_affected` v1 | `affected` (+) from the effect: `loans_wrongly_granted`; `amount_per_affected` (+) from the effect: `compensation_per_case` |
+| `old-case-review` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `reviewed_cases`; `unit_cost` (+) from the effect: `review_cost_per_case`; `fixed_cost` (+) from the effect: `rework_cost` |
+| `authority-response` | `regulatory_compliance` | `lump_sum` v1 | `amount` (+) from the effect: `regulatory_response_cost` |
+
+Direction notes:
+
+- the loans wrongly granted drive the unpaid money, the correction and the compensation alike: one parameter, read by each in the same direction
+- what an authority may ask is the customer's own range, as scenario bounds its evidence grounds, never a predicted penalty
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_credit_wrongly_refused`, version 1, precedence 7: Loans refused that should have been granted
+
+Covers `credit_wrongly_refused` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `lost-business` | `direct_financial` | `share_of_units_value` v1 | `units` (+) from the effect: `applications_wrongly_refused`; `affected_share` (+) from the effect: `gone_elsewhere_share`; `amount_per_unit` (+) from the effect: `amount_applied_for`; `value_share` (+) from the effect: `margin_share_of_loan` |
+| `correction` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `applications_wrongly_refused`; `unit_cost` (+) from the effect: `correction_cost_per_case`; `fixed_cost` (+) from the effect: `recovery_fixed_cost` |
+| `compensation` | `customer_restitution` | `per_affected` v1 | `affected` (+) from the effect: `applications_wrongly_refused`; `amount_per_affected` (+) from the effect: `compensation_per_case` |
+| `old-case-review` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `reviewed_cases`; `unit_cost` (+) from the effect: `review_cost_per_case`; `fixed_cost` (+) from the effect: `rework_cost` |
+| `authority-response` | `regulatory_compliance` | `lump_sum` v1 | `amount` (+) from the effect: `regulatory_response_cost` |
+
+Direction notes:
+
+- a refused loan loses what it would have earned, never its amount: that was not lent
+- the applications wrongly refused drive the lost business, the correction and the compensation alike: one parameter, read by each in the same direction
+- what an authority may ask is the customer's own range, as scenario bounds its evidence grounds, never a predicted penalty
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_model_slowly_worse`, version 1, precedence 8: A model gets slowly worse
+
+Covers `model_got_slowly_worse` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `wrong-decisions` | `direct_financial` | `growing_error` v1 | `decisions_per_month` (+) from the pack's inputs: `ai_decisions_per_month`; `worsening_per_month` (+) from the effect: `worsening_per_month`; `months_unnoticed` (+) from the effect: `months_unnoticed`; `cost_per_wrong_decision` (+) from the effect: `cost_per_wrong_decision` |
+| `old-case-review` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `reviewed_cases`; `unit_cost` (+) from the effect: `review_cost_per_case`; `fixed_cost` (+) from the effect: `rework_cost` |
+| `service-put-back` | `recovery` | `fixed_plus_hours` v1 | `fixed_cost` (+) from the effect: `recovery_fixed_cost`; `hourly_rate` (+) from the set: `engineering_hourly_rate`; `hours` (+) from the effect: `recovery_hours` |
+
+Direction notes:
+
+- the loss grows faster than the time: twice the months unnoticed is more than twice the loss, until every decision is wrong
+- the first month already counts one month's worsening whole, and a month's extra share is never more than all of its decisions
+- only decisions that go wrong in addition are priced: those that went wrong before are no loss of this event
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
 
 ## 38. The deployment's economic-exposure report
 
