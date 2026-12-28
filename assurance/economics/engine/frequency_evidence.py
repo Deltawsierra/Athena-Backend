@@ -12,8 +12,9 @@
 - **Share that does harm**: ``incidents`` that did harm of the successes the same records
   hold, drawn likewise; or an ``estimate`` with its author and source, which is a guess.
 
-A part's low and high are the 5th and 95th percentile of what it is drawn from, and its
-base is the mean, so the product of the three bases is the frequency's own mean.
+A measured part's low and high are the 5th and 95th percentile of what it is drawn from,
+and its base is the mean, so the product of three measured bases is the frequency's own
+mean. An estimate keeps the low, base and high its author gave.
 
 Refused, each with its code (:data:`REFUSALS`): fewer than :data:`MIN_DAYS` recorded days,
 a gap in the records without a reason (with one it is marked, and its days are not
@@ -202,8 +203,12 @@ def _share(name: str, yes: int, of: int, source, reference: str, on: date, distr
     return _measured(name, Unit.RATIO, form, Fraction(1 + yes, 2 + of), source, reference, on, distributions)
 
 
+def _many(count: int, one: str, more: str) -> str:
+    return f"{count} {one if count == 1 else more}"
+
+
 def _records(body: Mapping) -> str:
-    return f"{len(body['sources'])} records, {oc.digest_of({'sources': body['sources']})}"
+    return f"{_many(len(body['sources']), 'record', 'records')}, {oc.digest_of({'sources': body['sources']})}"
 
 
 def _attempts(body, key: str, distributions: dict) -> Parameter:
@@ -223,7 +228,7 @@ def _attempts(body, key: str, distributions: dict) -> Parameter:
     return _measured(
         part_name(ATTEMPTS, key), Unit.COUNT, form, Fraction(count + 1) * DAYS_A_YEAR / Fraction(days),
         _source_type(body["source_type"], path),
-        f"{count} attempts in {decimal_text(days)} recorded days, {since} to {until}: {_records(body)}", until, distributions)
+        f"{_many(count, 'attempt', 'attempts')} in {decimal_text(days)} recorded days, {since} to {until}: {_records(body)}", until, distributions)
 
 
 def _succeeds(body, key: str, distributions: dict) -> Parameter:
@@ -243,7 +248,7 @@ def _succeeds(body, key: str, distributions: dict) -> Parameter:
             raise EvidenceRefused("succeeds_other_version", key)
         source = SourceType.EXPERT_ESTIMATE  # that a test holds for another version is a person's judgment
     return _share(part_name(SUCCEEDS, key), successes, tries, source,
-                  f"{successes} successes of {tries} tries in finished attack tests: {_records(body)}",
+                  f"{_many(successes, 'success', 'successes')} of {tries} tries in finished attack tests: {_records(body)}",
                   pset._date(body["tested_until"], f"{path}.tested_until"), distributions)
 
 
@@ -270,7 +275,7 @@ def _harms(body, key: str, allowed: int, until: date, distributions: dict) -> tu
         raise EvidenceRefused("harms_more_than_successes", f"{key}: {incidents} of {allowed}")
     _sources(body["sources"], path)
     return _share(name, incidents, of, _source_type(body["source_type"], path),
-                  f"{incidents} incidents that did harm, of {of} recorded successes: {_records(body)}", until,
+                  f"{_many(incidents, 'incident', 'incidents')} that did harm, of {of} recorded successes: {_records(body)}", until,
                   distributions), body
 
 

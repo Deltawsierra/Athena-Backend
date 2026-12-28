@@ -45,7 +45,7 @@ from __future__ import annotations
 import html
 import io
 import re
-from decimal import Decimal
+from decimal import Context, Decimal
 
 from mythos_core import status as core_status
 from mythos_core.persona import lint as persona_lint
@@ -467,6 +467,11 @@ def _how_often(occurrence: dict) -> list[tuple[str, str]]:
     return rows
 
 
+def _short(value: str) -> str:
+    """A figure of a part to three significant digits: more would read as known."""
+    return f"{+Context(prec=3).create_decimal(value):f}"
+
+
 def _evidence(evidence: dict) -> list[tuple[str, str]]:
     """The three parts of each frequency counted from records, side by side."""
     what = ("A frequency is attempts a year x the share that succeeds x the share of those that does harm. Each is drawn "
@@ -474,18 +479,16 @@ def _evidence(evidence: dict) -> list[tuple[str, str]]:
     rows = [("What these are", what)]
     for event in evidence["events"]:
         for part in event["parts"]:
-            window = part["window"]
-            said = f"{part['standing']}: {part['base']} ({part['low']} to {part['high']}); {part['rests_on']}"
-            if window is not None:
-                said += f"; {window['days']} recorded days from {window['from']} to {window['to']}"
+            low, base, high = (_short(part[point]) for point in ("low", "base", "high"))
+            said = f"{part['standing']}: {base} ({low} to {high}); {part['rests_on']}"
             if part["author"]:
                 said += f"; estimated by {part['author']}"
             said += f"; stated by {part['stated_by'] or 'not known'}"
             said += "".join(f"; {mark}" for mark in part["marks"])
-            said += (f". With this part at its low the event comes {part['frequency_at_low']} times a year, at its high "
-                     f"{part['frequency_at_high']}")
+            said += (f". With this part at its low the event comes {_short(part['frequency_at_low'])} times a year, at its "
+                     f"high {_short(part['frequency_at_high'])}")
             rows.append((f"{event['event_key']}: {part['words']}", said))
-        together = f"{event['times_a_year_at_base']} times a year; for the grade it is as good as its weakest part"
+        together = f"{_short(event['times_a_year_at_base'])} times a year; for the grade it is as good as its weakest part"
         rows.append((f"{event['event_key']}: the three together", together))
     rows.append(("What this does not say", "; ".join(evidence["does_not_say"])))
     return rows
