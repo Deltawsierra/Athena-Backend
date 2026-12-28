@@ -237,6 +237,7 @@ ROUTES = {
     "deployment-citing-chains": {"GET": _R},
     "deployment-recovery-records": {"GET": _R},
     "deployment-coverage-manifest-view": {"GET": _A},
+    "deployment-watched": {"GET": _R},
     "deployment-revalidation-plan": {"GET": _A},
     "deployment-check-invalidations": {"POST": _A},
     "deployment-latent-conditions": {"GET": _R},

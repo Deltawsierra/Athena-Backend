@@ -3341,6 +3341,21 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         A read, like the other assurance reads; it computes and persists nothing."""
         return Response(coverage_manifest(self.get_object()))
 
+    @action(detail=True, methods=["get"], url_path="watched")
+    def watched(self, request, uuid=None):
+        """Until when each kind of record about this deployment arrived
+        (:mod:`assurance.watched`): gate decisions, carried-out actions, sign-ins, rights
+        given, scans, assistant tests and retests, and for an admin or an analyst whether the
+        engines still ask for their commands.
+
+        It judges nothing: a kind that has gone quiet is shown with its last instant, and
+        whether it should have arrived since is not known here. A read; it writes nothing."""
+        from .watched import watched as until_when
+
+        return Response(until_when(
+            self.get_object(), engines=IsAdminOrAnalyst().has_permission(request, self)
+        ))
+
     @action(detail=True, methods=["get"], url_path="revalidation-plan")
     def revalidation_plan(self, request, uuid=None):
         """The minimal revalidation plan (SPINE Stage 1D): for each current claim

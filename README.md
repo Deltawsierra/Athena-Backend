@@ -1182,6 +1182,24 @@ Card yet. Until one does, every result is recorded as informational and grades
 nothing. Until an `achilles-scan` key is in the keyring, every post is refused as
 `unsigned` and recorded.
 
+## Until when each kind of record arrived
+
+`GET /api/assurance/deployments/<uuid>/watched/` (`assurance/watched.py`) lists the kinds
+of record this service takes in about a deployment and says for each whether one ever
+arrived, when the last one did by this service's clock, and which instant that one is about:
+gate decisions, actions a provider was seen to carry out, sign-ins, rights given, scans,
+assistant tests and retests. Only a record that was checked when it came moves a row. An
+outcome a person typed in is counted apart.
+
+It judges nothing. A kind that has gone quiet and a collector that has died look the same,
+and the answer says so. Which kinds have to arrive, and how often, is the customer's to
+write down; until that exists nothing here is called complete or missing.
+
+An admin and an analyst also see whether the engines still ask for their commands, since a
+pause reaches an engine only when it asks. Where no record of the polls is kept, that row
+reads `cannot_be_told`. The read is on no stop's path
+(`tests/test_each_kind_of_record_says_until_when_it_arrived.py`).
+
 ## Claim confidence
 
 Every assurance claim the API serves (`/api/assurance/claims/`, and each

@@ -869,6 +869,8 @@ NOT_STOPS = {
     # incident's steps as recorded. GET only; it records, derives and repairs nothing.
     "deployment-recovery-records": _get(),
     "deployment-coverage-manifest-view": _get(),
+    # Until when each kind of record arrived (assurance.watched). GET only; it writes nothing.
+    "deployment-watched": _get(),
     "deployment-revalidation-plan": _get(),
     "deployment-check-invalidations": {
         "POST": (
