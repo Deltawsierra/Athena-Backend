@@ -884,10 +884,97 @@ class World:
                 "finding": str(finding.uuid)})
             send(name + "guided", root + "guided/")
         send("economics-range-practice", "/api/assurance/economics/range-practice/")
+        outside = self.values_from_outside(send, words, held)
         # The reads over every object take the three systems written last: these stay out of that order, so
         # that what the earlier paths made is still read. Every one of their own pages is read above.
-        Deployment.objects.filter(pk__in=[whole.pk, learner.pk, system.pk, desk.pk]).update(
+        Deployment.objects.filter(pk__in=[whole.pk, learner.pk, system.pk, desk.pk, outside.pk]).update(
             updated_at=datetime(2000, 1, 1, tzinfo=UTC))
+
+    def values_from_outside(self, send, words, held):
+        """Values taken over from outside, releases of starting values and what a scenario took from them (spec,
+        sections 61 and 62), with a canary in every text a person types in. Returns the deployment made here."""
+        from datetime import date
+        from unittest import mock
+
+        from django.contrib.auth import get_user_model
+        from django.test import override_settings
+
+        from assurance.economics.models import FinancialParameter
+        from assurance.economics.reading import desk, rounds
+        from assurance.economics.reading.models import OutsideRecord
+        from assurance.models import Deployment
+        from tests import test_economics_portfolio as portfolio_setup
+        from tests.test_a_release_of_starting_values_never_changes import _incident, _wish
+        from tests.test_an_old_amount_shows_todays_money_beside_it import ANSWERS, _Recorded
+
+        base = "/api/assurance/economics/"
+        values, releases = base + "outside-values/", base + "starting-values/"
+        # A release is confirmed by a second admin.
+        second = self.client(get_user_model().objects.create_user(username="canary-second", password="x", role="admin"))
+        for key in ANSWERS:
+            desk.record_review(self.admin, key, {"state": "reviewed_allowed", "words": words, "extract_limit": 0,
+                                                 "reason": held})
+            desk.record_switch(self.admin, key, {"on": True, "reason": words})
+        with override_settings(ECONOMICS_LIVE_FEEDS_ENABLED=True):
+            rounds.run(_Recorded())
+        record = OutsideRecord.objects.filter(source_key="bls-cpi-u").order_by("-pk").first()
+        taken = send("economics-outside-value-take", values + "take/",
+                     {"record": str(record.uuid if record else uuid.uuid4()), "which": {}}).json()
+        typed = send("economics-outside-values", values, {
+            "about": "ai_price", "source": words, "address": "https://prices.example.org/1", "publisher": held,
+            "published": {"on": "2026-06-01"}, "licence": {"state": "not_reviewed", "extract_limit": 0, "words": words},
+            "says": {"provider": "Example AI", "model": "large", "currency": "USD", "in": "2.50", "out": "15",
+                     "from": {"on": "2026-05-01"}, "look_again_after_days": 1}}).json()
+        send("economics-outside-values", values)
+        send("economics-outside-value", values + f"{typed.get('uuid', uuid.uuid4())}/")
+        send("economics-outside-value-beside",
+             values + f"beside/?amount=100&currency=USD&when=2024&index={taken.get('uuid', uuid.uuid4())}")
+
+        client = self.client(self.admin)
+        for at in range(10):
+            _incident(client, f"canary-{at}", str(1000 * (at + 1)))
+        wish = _wish()
+        wish["values"][0]["why"] = words
+
+        def release(step):
+            read = send("economics-starting-preview", releases + "preview/", wish, step=step).json()
+            made = send("economics-starting-values", releases, {
+                **wish, "digest": read.get("digest", ""), "note": held,
+                "because": {one["key"]: words for one in read.get("changes", [])}}, step=step).json()
+            at = releases + f"{made.get('uuid', uuid.uuid4())}/"
+            confirmed = send("economics-starting-confirm", at + "confirm/", {"why": words}, by=second, step=step)
+            return at, confirmed.json()
+
+        _, first = release("first")
+        deployment = Deployment.objects.create(name="canary-outside", owner=self.admin)
+        entry = first["values"][0]["entry"]
+        plain = portfolio_setup._parameter
+
+        def stated(scenario, name, unit, *points, **more):
+            if name != "pay.loss":
+                return plain(scenario, name, unit, *points, **more)
+            return FinancialParameter.objects.create(
+                scenario=scenario, name=name, unit="money", currency="USD", source_type=entry["source_type"],
+                evidence_ref=entry["evidence_ref"], low=entry["low"], base=entry["base"], high=entry["high"],
+                effective_date=date(2026, 9, 1), distribution=entry.get("distribution"))
+
+        with mock.patch.object(portfolio_setup, "_parameter", stated):
+            scenario = portfolio_setup.made(deployment, self.admin, title=words)
+        _incident(client, "canary-new", "90000")
+        at, _ = release("newer")
+        send("economics-starting-values", releases)
+        send("economics-starting-release", at)
+        root = f"/api/assurance/deployments/{deployment.uuid}/economics/"
+        name = "deployment-economics-"
+        page = root + f"scenarios/{scenario.uuid}/outside-values/"
+        send(name + "scenario-outside-values", page)
+        send(name + "scenario-outside-worth", page + "worth/", {"figure": "pay.loss", "seed": 7})
+        send(name + "ai-prices", root + "ai-prices/", {
+            "provider": "Example AI", "model": "large", "of": {"scenario": str(scenario.uuid)},
+            "price": {"currency": "USD", "in": "3", "out": "15"}, "on": "2026-04-01", "because": words})
+        send(name + "ai-prices", root + "ai-prices/")
+        send("economics-starting-withdraw", at + "withdraw/", {"why": held})
+        return deployment
 
     def call(self, docs, sink, client, method, url, route, **kwargs):
         """One request, its on-commit work run (the closure forward's send among it),
@@ -2472,6 +2559,24 @@ ROUTES.update(
         "short lists",
         "deployment-economics-duties": _READ,
         "deployment-economics-dates-ahead": _READ,
+        # Values from outside and releases of starting values (spec, sections 61 and 62).
+        "economics-outside-values": _DOCS + "reads or records published values with the texts an admin typed in",
+        "economics-outside-value-take": _DOCS + "reads or records published values with the texts an admin typed in",
+        "economics-outside-value-beside": _DOCS + "reads or records published values with the texts an admin typed in",
+        "economics-outside-value": _DOCS + "reads or records published values with the texts an admin typed in",
+        "economics-starting-values": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "economics-starting-preview": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "economics-starting-release": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "economics-starting-confirm": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "economics-starting-withdraw": _DOCS + "reads or records releases of starting values with the reasons an admin typed "
+        "in",
+        "deployment-economics-scenario-outside-values": _DOCS + "reads or draws what a scenario took from outside",
+        "deployment-economics-scenario-outside-worth": _DOCS + "reads or draws what a scenario took from outside",
+        "deployment-economics-ai-prices": _DOCS + "reads or records stated prices with their reason",
         # Continuous financial assurance (E6, spec section 34): a run's freshness, the
         # deployment's assurance and its check, and a stale scenario's refresh.
         "deployment-economics-scenario-freshness": _READ,

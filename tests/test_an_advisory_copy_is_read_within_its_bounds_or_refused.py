@@ -529,8 +529,9 @@ def test_the_readers_load_no_django_and_the_app_loads_only_the_tables():
         "import_owned_list", "import_secrets_found", "list_due_promises", "load_advisory_copy", "read_owned_lists",
         "urls",
         # The loss figures' reading of exploited holes, whose routes are imported guarded as the
-        # advisories' own are; and the reading desk's rounds, which take the bounded form alone.
-        "outside_evidence", "rounds",
+        # advisories' own are; and the reading desk's rounds, and the values taken over from its records, which
+        # take the bounded form alone.
+        "outside_evidence", "rounds", "outside_values",
     }
 
 

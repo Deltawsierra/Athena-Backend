@@ -1486,6 +1486,125 @@ def _said_company(*, confirm=False):
     return _fourth(dep, second, f"company/{total['uuid']}/confirm/", {"digest": total["digest"]})
 
 
+def _outside(what):
+    """A write on the values taken over from outside, on a release of starting values, or on what one scenario took
+    from them: each set up through its own routes, so that the write itself succeeds."""
+    from django.test import override_settings
+
+    from assurance.economics.reading import desk, rounds
+    from assurance.economics.reading.models import OutsideRecord
+    from tests.test_economics_portfolio import made
+
+    dep, author = _scanned(), _admin()
+    base = "/api/assurance/economics/"
+    values, releases = f"{base}outside-values/", f"{base}starting-values/"
+    of_dep = _base(dep) + "economics/"
+    if what == "take":
+        from tests.test_an_old_amount_shows_todays_money_beside_it import ANSWERS, _Recorded
+
+        for key in ANSWERS:
+            desk.record_review(author, key, {"state": "reviewed_allowed", "words": "Reuse is allowed.",
+                                             "extract_limit": 0, "reason": "read"})
+            desk.record_switch(author, key, {"on": True, "reason": "wanted"})
+        with override_settings(ECONOMICS_LIVE_FEEDS_ENABLED=True):
+            rounds.run(_Recorded())
+        record = str(OutsideRecord.objects.filter(source_key="bls-cpi-u").get().uuid)
+        recompute_decision(dep)
+        return dep, _as(author, lambda c: c.post(f"{values}take/", {"record": record, "which": {}}, format="json"))
+
+    client = APIClient()
+    client.force_authenticate(user=author)
+
+    def sent(url, body, by=client):
+        answer = by.post(url, body, format="json")
+        assert answer.status_code < 300, answer.content
+        return answer.json()
+
+    def write(url, body, by=author):
+        recompute_decision(dep)
+        return dep, _as(by, lambda c: c.post(url, body, format="json"))
+
+    question = {"pack": "mythos.economics.ai-pack/v1", "question": "incident_response_cost"}
+    study = {"about": "study", "source": "Example Study", "address": "https://study.example.org/1",
+             "publisher": "Example Institute", "published": {"on": "2026-06-01"},
+             "licence": {"state": "not_reviewed", "extract_limit": 0, "words": ""},
+             "says": {**question, "currency": "USD", "low": "10", "base": "40", "high": "90",
+                      "range_is": "nine of ten cases lay in it", "industries": ["retail"], "sizes": ["small"],
+                      "countries": ["DE"], "from_year": 2021, "to_year": 2024, "cases": 40,
+                      "missing": "firms that did not answer"}}
+    if what == "value":
+        return write(values, study)
+    if what == "price":
+        scenario = made(dep, author, title="x")
+        return write(f"{of_dep}ai-prices/", {
+            "provider": "Example AI", "model": "large", "of": {"scenario": str(scenario.uuid)},
+            "price": {"currency": "USD", "in": "3", "out": "15"}, "on": "2026-04-01", "because": "x"})
+    second = _admin()
+    other = APIClient()
+    other.force_authenticate(user=second)
+
+    if what == "worth":
+        return _outside_worth(dep, author, client, other, sent, write)
+
+    def wish():
+        held = sent(values, study)["uuid"]
+        return {"values": [{**question, "why": "it asked the same", "study": held}]}
+
+    def made_of(wished):
+        read = sent(f"{releases}preview/", wished)
+        return {**wished, "digest": read["digest"], "note": "made up",
+                "because": {one["key"]: "x" for one in read["changes"]}}
+
+    wished = wish()
+    if what == "preview":
+        return write(f"{releases}preview/", wished)
+    body = made_of(wished)
+    if what == "publish":
+        return write(releases, body)
+    release = sent(releases, body)
+    if what == "confirm":
+        return write(f"{releases}{release['uuid']}/confirm/", {"why": "read whole"}, second)
+    sent(f"{releases}{release['uuid']}/confirm/", {"why": "read whole"}, other)
+    return write(f"{releases}{release['uuid']}/withdraw/", {"why": "x"})
+
+
+def _outside_worth(dep, author, client, other, sent, write):
+    """A scenario that begins with a release's range, and a newer release: the newer value is then drawn. The range
+    is read off incidents, which give the run a shape to draw from (a study's range states none)."""
+    from tests.test_a_release_of_starting_values_never_changes import _incident, _publish, _wish
+
+    for at in range(10):
+        _incident(client, at, str(1000 * (at + 1)))
+    first = _publish(client, other, _wish())
+    scenario = _on_a_starting_value(dep, author, first["values"][0]["entry"])
+    _incident(client, "new", "90000")
+    _publish(client, other, _wish(), because="one more incident was confirmed")
+    url = f"{_base(dep)}economics/scenarios/{scenario.uuid}/outside-values/worth/"
+    return write(url, {"figure": "pay.loss", "seed": 7})
+
+
+def _on_a_starting_value(dep, author, entry):
+    """A scenario whose one loss is stated by a release's entry."""
+    from datetime import date
+    from unittest import mock
+
+    from assurance.economics.models import FinancialParameter
+    from tests import test_economics_portfolio as portfolio_setup
+
+    plain = portfolio_setup._parameter
+
+    def stated(scenario, name, unit, *points, **more):
+        if name != "pay.loss":
+            return plain(scenario, name, unit, *points, **more)
+        return FinancialParameter.objects.create(
+            scenario=scenario, name=name, unit="money", currency="USD", source_type=entry["source_type"],
+            evidence_ref=entry["evidence_ref"], low=entry["low"], base=entry["base"], high=entry["high"],
+            effective_date=date(2026, 9, 1), distribution=entry.get("distribution"))
+
+    with mock.patch.object(portfolio_setup, "_parameter", stated):
+        return portfolio_setup.made(dep, author, title="x")
+
+
 def _economics_repairs(best=False):
     """A list of repair options for a simulated scenario of the deployment, recorded by an admin; or, with
     ``best``, the best of such a recorded list asked for a given sum."""
@@ -2014,6 +2133,38 @@ CANNOT_MOVE = {
     ("CompanyConfirmView", "post", "post"): (
         "records the second person of a total's line; an economics record of its own, if any; the decision reads none",
         lambda: _said_company(confirm=True),
+    ),
+    ("OutsideValuesView", "post", "post"): (
+        "records a published value a person typed in; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("value"),
+    ),
+    ("OutsideValueTakeView", "post", "post"): (
+        "records a value a person took over from the reading desk; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("take"),
+    ),
+    ("StartingReleasesView", "post", "post"): (
+        "records a release of starting values; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("publish"),
+    ),
+    ("StartingPreviewView", "post", "post"): (
+        "shows what a release would hold and records nothing; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("preview"),
+    ),
+    ("StartingConfirmView", "post", "post"): (
+        "records the second person of a release; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("confirm"),
+    ),
+    ("StartingWithdrawView", "post", "post"): (
+        "records that a release was withdrawn; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("withdraw"),
+    ),
+    ("ScenarioOutsideWorthView", "post", "post"): (
+        "draws what a newer value would change and records nothing; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("worth"),
+    ),
+    ("AiPricesView", "post", "post"): (
+        "records the price of an AI model that a person states; an economics record of its own, if any; the decision reads none",
+        lambda: _outside("price"),
     ),
     ("RepairListsView", "post", "post"): (
         "records a list of repair options that a person typed in, an economics record; the decision reads none",

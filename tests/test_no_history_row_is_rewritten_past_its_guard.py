@@ -84,6 +84,7 @@ from assurance.economics.first_models import (
 )
 from assurance.economics.reading.incident_models import Incident, IncidentAct, IncidentLoss, IncidentMark, IncidentReport
 from assurance.economics.reading.watch_models import AboutDeployment, WatchDraft, WatchEntry, OtherNames
+from assurance.economics.reading.starting_models import OutsideValue, PriceStated, StartingRelease, StartingReleaseAct
 from assurance.economics.reading.models import (
     OutsideLicenceReview,
     OutsideContents,
@@ -227,6 +228,7 @@ APPEND_ONLY = {
             OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
             OutsideRecord, OutsideSighting, OutsideContents, Incident, IncidentAct, IncidentLoss, IncidentMark, IncidentReport,
             WatchDraft, WatchEntry,
+            OutsideValue, StartingRelease, StartingReleaseAct,
         )
     },
     **{
@@ -243,6 +245,7 @@ APPEND_ONLY = {
             econ.PortfolioResult,
             econ.ToleranceLine, econ.LossEntry, econ.StatedConfirmation, econ.TailReading, econ.ScenarioOccurrence,
             econ.FrequencyEvidence,
+            PriceStated,
             econ.LossForecast, econ.PeriodStatement, econ.PeriodConfirmation, econ.PolicyWording, econ.RepairList,
             econ.CostsTogether, econ.ValueFromTest, econ.LearningDecision, econ.MeasuredTime, econ.CompanyTotal,
             econ.CompanyConfirmation,

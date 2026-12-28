@@ -158,6 +158,9 @@ NAMED_LIKE_A_STOP_BUT_NOT = {
     # owner's decision of 12 Oct 2026): the request has not taken effect, and
     # nothing running, no engine and no authority depends on it.
     "economics-trust-raise-withdraw",
+    # Withdraws a release of starting values: nothing running, no engine and no
+    # authority depends on it.
+    "economics-starting-withdraw",
     "deployment-dispatch-attempts",
     "failsafe:audit",
     "finding-remediation-transition",

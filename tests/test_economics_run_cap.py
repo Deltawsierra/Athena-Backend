@@ -59,7 +59,9 @@ RUN_ENTRY_POINTS = frozenset(
      "fix_forecast", "best", "compared",
      # The ways to a costly event, the worth of knowing a figure, one hour less, and the draw of a company total
      # (``company.state``).
-     "paths", "measure_next", "an_hour_less", "state"}
+     "paths", "measure_next", "an_hour_less", "state",
+     # What a newer value from outside would change (``used.worth``).
+     "worth"}
 )
 #: The handlers that run a Monte Carlo today, each registered with ``@capacity.capped``.
 CAPPED_HANDLERS = {
@@ -80,6 +82,8 @@ CAPPED_HANDLERS = {
     "assurance.economics.measure_next_api.MeasureNextView.post",
     "assurance.economics.learning_api.HourLessView.post",
     "assurance.economics.company_api.CompanyView.post",
+    # What a newer value from outside would change, drawn with both (section 61).
+    "assurance.economics.reading.used_api.ScenarioOutsideWorthView.post",
 }
 
 

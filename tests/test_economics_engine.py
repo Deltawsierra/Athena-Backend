@@ -126,7 +126,9 @@ def test_the_engine_imports_with_django_poisoned():
     # government, manufacturing and mobility packs; no numpy). Then the forecast check and its
     # quarter, the insurance terms and their draws, the AI loss pack, what falls with one provider
     # and what a policy says about AI. Then the best repairs for a sum and their draws (numpy too).
-    assert result.stdout.strip() == "imported 65", result.stdout
+    # Then the range read off others' losses with its today's money, and the draw with a newer figure
+    # in the place of an older one (numpy too).
+    assert result.stdout.strip() == "imported 67", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -202,6 +204,10 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         "repairs_draws.py",
         # What moved a loss between two runs (section 50).
         "what_changed.py",
+        # A range read off what others lost, and an old amount in today's money (sections 61 and 62); no numpy.
+        "starting.py",
+        # A scenario drawn once more with one newer figure in the place of an older one; numpy.
+        "instead.py",
         # Which costs rise together (section 51); only the draws use numpy.
         "together.py",
         "together_draws.py",
@@ -908,6 +914,7 @@ def test_the_economics_routes_are_imported_guarded():
         "economics.provider_concentration_api",
         "economics.reading.ahead_api", "economics.reading.api", "economics.reading.concerns_api",
         "economics.reading.incident_api",
+        "economics.reading.starting_api", "economics.reading.used_api",
         "economics.reading.watch_api", "economics.ready_reports_api", "economics.remediation_api",
         "economics.repairs_api", "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
@@ -1080,6 +1087,10 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.learning_api.urlpatterns",
         "assurance.economics.company_api",
         "assurance.economics.company_api.urlpatterns",
+        "assurance.economics.reading.starting_api",
+        "assurance.economics.reading.starting_api.urlpatterns",
+        "assurance.economics.reading.used_api",
+        "assurance.economics.reading.used_api.urlpatterns",
         "assurance.economics.reading.concerns_api",
         "assurance.economics.reading.concerns_api.urlpatterns",
         "assurance.economics.first_answer_api",
