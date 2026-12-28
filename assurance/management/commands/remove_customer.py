@@ -82,7 +82,7 @@ class Command(BaseCommand):
             raise CommandError("the database was busy: run the same command again") from None
 
     def _act(self, action, options) -> None:
-        from .raise_source_trust import _signed_in
+        from ..signed_in import signed_in as _signed_in
 
         username = (options["as_user"] or "").strip()
         if not username:

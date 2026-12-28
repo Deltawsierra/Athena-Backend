@@ -24,9 +24,13 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from mythos_core import approval_statement as signed
-from mythos_core.action_assurance.gate import ENFORCING, SHADOW
 from mythos_core.outcome import evidence_digest_of
 
+#: The core's two words for a gateway (``mythos_core.action_assurance.gate``; a test holds them
+#: together). Written here and not imported: that package loads the core's currency table, and
+#: this module is loaded as the service starts, which a fault in that table must not keep from
+#: serving a stop.
+SHADOW, ENFORCING = "SHADOW", "ENFORCING"
 SCHEMA = "mythos.gateway-enforcement/v1"
 #: The one gateway a record may name: this service's own, which never asks about a stop.
 GATEWAY = "athena-backend"

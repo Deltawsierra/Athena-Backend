@@ -19,7 +19,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import OperationalError
 
 from assurance.advisories import intake, lists, packing
-from assurance.management.commands.raise_source_trust import _signed_in
+from assurance.management.signed_in import signed_in as _signed_in
 from assurance.models import Deployment
 
 COMMANDS = {

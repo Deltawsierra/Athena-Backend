@@ -74,6 +74,11 @@ class Clock:
         return self.at
 
 
+#: Tables added after the golden file was recorded. Each of their rows draws an id of its own,
+#: which nothing here publishes: from the counter it would move every id drawn after it.
+SINCE_THE_GOLDEN = frozenset({"FindingStatusChange"})
+
+
 class SeededUUIDs:
     """``uuid.uuid4`` from a counter: the n-th draw is the same in every build."""
 
@@ -99,6 +104,8 @@ def hold_still(monkeypatch, clock: Clock, uuids: SeededUUIDs, keyring_path) -> N
     # is the function object itself, so patching the module does not reach it: the
     # field's cached default is replaced for the duration instead.
     for model in apps.get_models():
+        if model.__name__ in SINCE_THE_GOLDEN:
+            continue
         for fld in model._meta.concrete_fields:
             if fld.default is _REAL_UUID4:
                 monkeypatch.setitem(fld.__dict__, "_get_default", uuids)

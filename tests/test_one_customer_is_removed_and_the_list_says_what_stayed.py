@@ -387,11 +387,11 @@ def test_the_database_is_asked_to_write_over_what_goes():
 
 # --------------------------------------------------------------------------- the commands
 def test_the_commands_count_ask_approve_and_carry_out(worlds, people, monkeypatch):
-    from assurance.management.commands import raise_source_trust
+    from assurance.management import signed_in
 
     leaving, _staying = worlds
     monkeypatch.setattr(
-        raise_source_trust, "_signed_in", lambda name: get_user_model().objects.get(username=name)
+        signed_in, "signed_in", lambda name: get_user_model().objects.get(username=name)
     )
 
     def run(name, *args):

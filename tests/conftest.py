@@ -74,6 +74,21 @@ def _economics_run_slots(tmp_path_factory):
         os.environ["ATHENA_ECONOMICS_SLOT_DIR"] = before
 
 
+@pytest.fixture(autouse=True)
+def _the_gateway_forgets_a_press():
+    """What this process remembers of the gateway's blocking (``safety.gateway``), put back after
+    each test. A press that ends blocking holds for as long as a process lives, and a test that
+    sends every stop presses it."""
+    from safety import gateway
+
+    held = [(kept, kept[0]) for kept in (gateway._OFF, gateway._READ, gateway._READ_AT, gateway._STANDING)]
+    owed = list(gateway._OWED)
+    yield
+    for kept, value in held:
+        kept[0] = value
+    gateway._OWED[:] = owed
+
+
 @pytest.fixture(autouse=True, scope="session")
 def _worker_reports(tmp_path_factory):
     """A directory of this run's own for the workers' reports

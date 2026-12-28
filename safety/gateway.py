@@ -45,7 +45,7 @@ logger = logging.getLogger(__name__)
 #: (``mythos_core.action_assurance.gate``; a test holds the two together): whether it acts on
 #: the answer or only watches. An engine that is not told takes a gateway as watching, and
 #: holds no address for it.
-SHADOW, ENFORCING = "SHADOW", "ENFORCING"
+SHADOW, ENFORCING = gr.SHADOW, gr.ENFORCING
 #: How often a process that serves reads whether somebody turned blocking off or on.
 READ_EVERY_SECONDS = 1.0
 #: How often it says again that it cannot read that.

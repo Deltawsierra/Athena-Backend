@@ -17,6 +17,7 @@ delay or drop a stop, and a simulate request holds its worker for up to 120 s.
 
 from __future__ import annotations
 
+import gc
 import ast
 import hashlib
 import inspect
@@ -337,12 +338,17 @@ def test_with_every_slot_held_a_run_is_refused_at_once_and_every_stop_is_answere
 
     before = SimulationResult.objects.count()
     refusals = {}
+    # A full collection of a process that has run ten thousand tests takes half a second, and
+    # is no part of a refusal.
+    gc.collect()
+    gc.freeze()
     for name, url, body in (
         ("simulate", _simulate_url(deployments[2], scenarios[2]), {"seed": 13, "policy": QUICK}),
         ("mitigation simulate", _mitigation_url(deployments[2], scenarios[2], option), {"seed": 13, "policy": QUICK}),
     ):
         response, refusals[name] = _post_within(analyst, url, body)
         _refused_at_capacity(response)
+    gc.unfreeze()
     assert max(refusals.values()) < REFUSED_WITHIN, refusals
     assert SimulationResult.objects.count() == before
 

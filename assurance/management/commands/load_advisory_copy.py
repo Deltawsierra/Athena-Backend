@@ -21,7 +21,7 @@ from django.db import OperationalError
 from django.utils import timezone
 
 from assurance.advisories import holdings, osv
-from assurance.management.commands.raise_source_trust import _signed_in
+from assurance.management.signed_in import signed_in as _signed_in
 
 
 def _instant(value: str | None) -> datetime:

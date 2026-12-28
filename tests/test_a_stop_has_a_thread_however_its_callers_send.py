@@ -208,6 +208,9 @@ def started(django_db_setup, django_db_blocker, tmp_path_factory):
         "ATHENA_BIND": f"127.0.0.1:{port}",
         "PATH": os.pathsep.join([str(Path(sys.executable).parent), os.environ.get("PATH", "")]),
         "PYTHONPATH": str(ROOT),
+        # Its workers are ended outright below, and what they last reported would read
+        # "unknown" in every health answer of this run from then on.
+        "ATHENA_WORKER_REPORT_DIR": str(where / "worker-reports"),
     }
     env.pop("WEB_CONCURRENCY", None)
     gone = "11111111-2222-4333-8444-555555555555"
