@@ -763,6 +763,17 @@ def test_no_economics_route_is_a_stop():
         "economics-watches", "economics-watch", "economics-watch-drafts", "economics-watch-accept",
         "deployment-economics-insurance-watch", "deployment-economics-about", "deployment-economics-duties",
         "deployment-economics-dates-ahead",
+        # Costs that rise together, money tests and news by its recorded links (sections 51 to 53).
+        "deployment-economics-scenario-together", "deployment-economics-measured-values",
+        "deployment-economics-concerns", "deployment-economics-other-names",
+        # Where money moves and the guided questions (section 54).
+        "deployment-economics-money-places", "deployment-economics-guided", "deployment-economics-guided-round",
+        "deployment-economics-guided-answers", "deployment-economics-guided-confirm", "economics-range-practice",
+        # The path to the money and what to measure next (sections 55 and 56).
+        "deployment-economics-paths", "deployment-economics-measure-next",
+        # Learning, measured times and the whole company (sections 57 to 59).
+        "deployment-economics-scenario-learning", "deployment-economics-scenario-hour-less", "deployment-economics-speeds",
+        "deployment-economics-company", "deployment-economics-company-confirm",
     }
     revoke = "deployment-economics-override-revoke"
     for name in set(found) - {revoke}:

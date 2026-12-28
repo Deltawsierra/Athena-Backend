@@ -126,7 +126,7 @@ def test_the_engine_imports_with_django_poisoned():
     # government, manufacturing and mobility packs; no numpy). Then the forecast check and its
     # quarter, the insurance terms and their draws, the AI loss pack, what falls with one provider
     # and what a policy says about AI. Then the best repairs for a sum and their draws (numpy too).
-    assert result.stdout.strip() == "imported 54", result.stdout
+    assert result.stdout.strip() == "imported 65", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -202,6 +202,21 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         "repairs_draws.py",
         # What moved a loss between two runs (section 50).
         "what_changed.py",
+        # Which costs rise together (section 51); only the draws use numpy.
+        "together.py",
+        "together_draws.py",
+        # Where money moves and a first answer from plain questions (section 54); no numpy.
+        "guided.py",
+        "guided_words.py",
+        "money_places.py",
+        "practice.py",
+        # The path to the money (section 55) and what to measure next (section 56, numpy).
+        "paths.py",
+        "information.py",
+        # Learning, measured times and the whole company (sections 57 to 59); numpy.
+        "learning.py",
+        "speeds.py",
+        "company.py",
         # Step 13's remediation option and its economics (spec, section 28).
         "remediation.py",
         # Step 10's live-feed adapters, registry and freshness table (spec, section 29).
@@ -884,15 +899,19 @@ def test_the_economics_routes_are_imported_guarded():
     )
     assert modules == [
         "economics.abuse_costs_api",
-        "economics.api", "economics.forecast_api", "economics.frequency_evidence_api", "economics.health_api",
-        "economics.insurance_check_api",
-        "economics.occurrence_api", "economics.outside_evidence_api", "economics.portfolio_api",
+        "economics.api", "economics.company_api", "economics.first_answer_api", "economics.forecast_api",
+        "economics.frequency_evidence_api", "economics.health_api",
+        "economics.insurance_check_api", "economics.learning_api",
+        "economics.measure_next_api", "economics.money_tests_api",
+        "economics.occurrence_api", "economics.outside_evidence_api", "economics.paths_api",
+        "economics.portfolio_api",
         "economics.provider_concentration_api",
-        "economics.reading.ahead_api", "economics.reading.api", "economics.reading.incident_api",
+        "economics.reading.ahead_api", "economics.reading.api", "economics.reading.concerns_api",
+        "economics.reading.incident_api",
         "economics.reading.watch_api", "economics.ready_reports_api", "economics.remediation_api",
         "economics.repairs_api", "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
-        "economics.stated_api",
+        "economics.stated_api", "economics.together_api",
     ], (
         "an economics route module is imported unguarded"
     )
@@ -1025,6 +1044,10 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.outside_evidence_api.urlpatterns",
         "assurance.economics.repairs_api",
         "assurance.economics.repairs_api.urlpatterns",
+        "assurance.economics.paths_api",
+        "assurance.economics.paths_api.urlpatterns",
+        "assurance.economics.measure_next_api",
+        "assurance.economics.measure_next_api.urlpatterns",
         "assurance.economics.ready_reports_api",
         "assurance.economics.ready_reports_api.urlpatterns",
         "assurance.economics.provider_concentration_api",
@@ -1049,6 +1072,18 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.reading.watch_api.urlpatterns",
         "assurance.economics.reading.ahead_api",
         "assurance.economics.reading.ahead_api.urlpatterns",
+        "assurance.economics.together_api",
+        "assurance.economics.together_api.urlpatterns",
+        "assurance.economics.money_tests_api",
+        "assurance.economics.money_tests_api.urlpatterns",
+        "assurance.economics.learning_api",
+        "assurance.economics.learning_api.urlpatterns",
+        "assurance.economics.company_api",
+        "assurance.economics.company_api.urlpatterns",
+        "assurance.economics.reading.concerns_api",
+        "assurance.economics.reading.concerns_api.urlpatterns",
+        "assurance.economics.first_answer_api",
+        "assurance.economics.first_answer_api.urlpatterns",
     ]
 
 

@@ -79,6 +79,10 @@ fixtures and the tests all read the same codes:
   section 54): which words of a record say that money moves, the questions a ready scenario
   is asked with and the strict reading of an answer, their plain words, and ten practice
   questions; the second imports the pack registry, so only guarded modules import it;
+- :mod:`.learning` (spec section 57): what new evidence says about a figure in force;
+- :mod:`.speeds` (spec section 58): how long it took to notice, to stop and to be back, from
+  measured times; :mod:`.company` (spec section 59): the scenarios of several systems of one
+  customer in one figure, year by year. These three import numpy;
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a
