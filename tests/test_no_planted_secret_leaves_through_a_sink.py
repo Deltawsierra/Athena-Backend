@@ -2200,6 +2200,15 @@ ROUTES.update(
         "deployment-economics-tolerance-confirm": _DOCS + "records a line's second person; answers who and when",
         "deployment-economics-losses": _DOCS + "reads or records a real loss; answers what its author stated",
         "deployment-economics-loss-confirm": _DOCS + "records a loss entry's second person; answers who and when",
+        "deployment-economics-scenario-occurrence": _DOCS + "reads or records how often a scenario's events come and "
+        "the level of oversight; answers what its author stated",
+        "economics-reading-sources": _READ,
+        "economics-reading-rounds": _READ,
+        "economics-reading-records": _READ,
+        "economics-reading-licence-reviews": _DOCS + "records what an admin found in a licence; answers that act, "
+        "as economics-reading-sources reads it",
+        "economics-reading-switch": _DOCS + "switches a source on or off; answers that act, as "
+        "economics-reading-sources reads it",
         # Continuous financial assurance (E6, spec section 34): a run's freshness, the
         # deployment's assurance and its check, and a stale scenario's refresh.
         "deployment-economics-scenario-freshness": _READ,
@@ -2687,6 +2696,9 @@ COMMANDS: dict[str, str] = {
     "digests and fixed sentences, never a name, a host or a finding",
     # Writes one customer's whole record to a new zip (FILE_WRITERS, below): prints counts,
     # the names of report files it could not read, and the manifest's digest.
+    # The reading desk's round: counts and codes, never a word of an answer.
+    "read_outside_sources": "commands: reads the listed sources a person allowed; prints each source's key, lane, "
+    "outcome, code and counts, and the round's number, never a word of an answer",
     "take_out_evidence": "commands: writes one customer's record to a new file; prints counts, a scan's uuid where "
     "its report could not be read, and a digest",
     # What was taken of the operator's limits on costly work: a limit's id and unit as the
