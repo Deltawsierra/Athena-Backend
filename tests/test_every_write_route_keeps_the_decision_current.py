@@ -725,6 +725,19 @@ def _look_for_a_promised_fix():
     return dep, write
 
 
+def _card_a_failure():
+    dep = _scanned()
+    finding = _finding(dep)
+    mends, looks_after = (
+        User.objects.create_user(username=name, password=None, role="analyst") for name in ("mends", "looks-after"))
+    recompute_decision(dep)
+    card = {
+        "subject": {"kind": "finding", "ref": str(finding.uuid)}, "failure_class": "control",
+        "engineering_owner": f"user:{mends.pk}", "customer_owner": f"user:{looks_after.pk}",
+    }
+    return dep, lambda c: c.post(_base(dep) + "failure-cards/", card, format="json")
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1403,6 +1416,11 @@ CANNOT_MOVE = {
         "records what a person saw when they looked for a promised fix in its own append-only table; the decision "
         "reads no look",
         _look_for_a_promised_fix,
+    ),
+    ("FailureCardsView", "post", "post"): (
+        "records who mends a failure and who looks after the customer in its own append-only table; the decision reads no "
+        "card, and the card reads the failure it is of, never writes it",
+        _card_a_failure,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

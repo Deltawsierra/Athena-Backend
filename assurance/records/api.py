@@ -44,6 +44,11 @@ unserved and nothing else.
 - ``POST deployments/<uuid>/copy-tables/``: record one, as the tool wrote it (201).
 - ``GET  deployments/<uuid>/copy-tables/<table uuid>/``: one table, whole.
 
+- ``GET  deployments/<uuid>/failure-cards/``: the cards of the deployment's failures, every
+  revision, the newest first, and the count of open failures with and without one.
+  ``?subject=`` narrows it to one failure's.
+- ``POST deployments/<uuid>/failure-cards/``: record the next revision of a card (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -70,7 +75,7 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import collected, copy_tables, gate, lists, outcomes, receipts, runs, sheets
+from . import collected, copy_tables, failure_cards, gate, lists, outcomes, receipts, runs, sheets
 from .models import CopyTable, FixedList, SupplierSheet
 from .refusals import RecordRefused
 
@@ -81,6 +86,7 @@ MAX_OFFSET = 100_000
 
 _DIGITS = re.compile(r"[0-9]{1,6}")
 _DAY = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
+_UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
 class RawBodyParser(BaseParser):
@@ -323,6 +329,22 @@ class CopyTableView(RecordsView):
         return Response(copy_tables.served(get_object_or_404(rows, uuid=table)))
 
 
+class FailureCardsView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        subject = request.query_params.get("subject")
+        if subject is not None and _UUID.fullmatch(subject) is None:
+            raise ValidationError({"subject": "must be the uuid of a finding or of a chain outcome."})
+        return Response(failure_cards.page(deployment, subject=subject, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = failure_cards.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "failure_card": failure_cards.serve(deployment, [row])[0]},
+            status=status.HTTP_201_CREATED)
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -352,4 +374,5 @@ urlpatterns = [
     ),
     path("deployments/<uuid:uuid>/copy-tables/", CopyTablesView.as_view(), name="deployment-copy-tables"),
     path("deployments/<uuid:uuid>/copy-tables/<uuid:table>/", CopyTableView.as_view(), name="deployment-copy-table"),
+    path("deployments/<uuid:uuid>/failure-cards/", FailureCardsView.as_view(), name="deployment-failure-cards"),
 ]

@@ -12,14 +12,17 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from mythos_core import outcome as oc
 
 from assurance import observed_outcomes
+from accounts.models import CustomUser
 from assurance.models import Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
-from assurance.records import copy_cells, copy_tables, lists, outcomes, paired_inputs, run_inputs, runs, sheets, suppliers
+from assurance.records import (
+    copy_cells, copy_tables, failure_cards, lists, outcomes, paired_inputs, run_inputs, runs, sheets, suppliers)
 from assurance.records.models import (
     AssuranceRecord,
     CollectedRecord,
     CopyTable,
+    FailureCard,
     FindingBeginning,
     FixedList,
     ListAnswer,
@@ -91,6 +94,9 @@ class Rows:
         self.finding = finding
         self.evidence = [{"kind": "evidence", "ref": str(
             Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
+        self.finding, self.card = finding, None
+        self.owners = [
+            CustomUser.objects.create_user(f"owner-{next(_numbers)}", password=None, role="analyst") for _ in range(2)]
         self.answered = self.fixed_list()
 
     def fixed_list(self) -> FixedList:
@@ -145,11 +151,24 @@ class Rows:
             (f"field {n}", True, [("shown", copy_cells.AS_RULED)] * 20) for n in range(20)
         ], build=f"build {next(_numbers)}"), by=self.by)
 
+    def failure_card(self) -> FailureCard:
+        """The next revision of one failure's card, its texts as long as they may be."""
+        body = {
+            "subject": {"kind": "finding", "ref": str(self.finding.uuid)},
+            "supersedes": None if self.card is None else str(self.card.uuid),
+            "engineering_owner": f"user:{self.owners[0].pk}", "customer_owner": f"user:{self.owners[1].pk}",
+            "trigger": f"{next(_numbers)} ".ljust(failure_cards.MAX_TEXT, "x"),
+            "effect": "x" * failure_cards.MAX_TEXT, "noticed_by": "x" * failure_cards.MAX_TEXT, "tested_by": self.evidence,
+        }
+        self.card = failure_cards.record(self.deployment, body, by=self.by)
+        return self.card
+
     def writer(self, table):
         return {
             FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
             FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
             CollectedRecord: self.collected_record, CopyTable: self.copy_table,
+            FailureCard: self.failure_card,
         }[table]
 
 

@@ -11,7 +11,7 @@ from __future__ import annotations
 import uuid
 
 from django.db import models, transaction
-from django.db.models import Q
+from django.db.models import F, Q
 from django.utils import timezone
 
 from assurance.append_only import HistoryQuerySet, insert_only
@@ -380,3 +380,60 @@ class CopyTable(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"copies of {self.build} on {self.collected_on}"
+
+
+class FailureCard(AssuranceRecord):
+    """One revision of the card of one failure: what brings it about, what goes wrong, who
+    mends it and who looks after the customer. Append-only: a change is the next revision,
+    and the highest of a subject is the one in force.
+
+    The subject is named as text, a finding's uuid or a chain outcome's. The two owners are
+    ``user:<id>`` and the name each had when the card was recorded, never a key to an account,
+    and the database refuses one person as both. "" says that a text is not recorded, and an
+    empty list that nothing is recorded as having tested it."""
+
+    SUBJECTS = (("finding", "Finding"), ("chain_outcome", "Chain outcome"))
+    CLASSES = (
+        ("authority", "Authority"),
+        ("control", "Control"),
+        ("detection", "Detection"),
+        ("evidence", "Evidence"),
+        ("availability", "Availability"),
+        ("recovery", "Recovery"),
+        ("undetermined", "Undetermined"),
+    )
+
+    deployment = deployment_key()
+    subject_kind = models.CharField(max_length=16, choices=SUBJECTS)
+    subject_ref = models.CharField(max_length=36)
+    revision = models.PositiveIntegerField()
+    #: The uuid of the revision before this one; null at revision 1.
+    supersedes = models.CharField(max_length=36, null=True, blank=True)
+    failure_class = models.CharField(max_length=16, choices=CLASSES, default="undetermined")
+    engineering_owner_ref = models.CharField(max_length=40)
+    engineering_owner_name = models.CharField(max_length=150)
+    customer_owner_ref = models.CharField(max_length=40)
+    customer_owner_name = models.CharField(max_length=150)
+    trigger = models.TextField(blank=True, default="")
+    effect = models.TextField(blank=True, default="")
+    noticed_by = models.TextField(blank=True, default="")
+    #: ``[{"kind": ..., "ref": ...}, ...]``.
+    tested_by = models.JSONField(default=list, blank=True)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["deployment", "subject_kind", "subject_ref", "revision"], name="uq_failure_card_revision"),
+            models.CheckConstraint(
+                condition=Q(revision=1, supersedes__isnull=True) | Q(revision__gt=1, supersedes__isnull=False),
+                name="failure_card_supersedes_from_the_second",
+            ),
+            models.CheckConstraint(
+                condition=~Q(engineering_owner_ref=F("customer_owner_ref")), name="failure_card_names_two_people"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.subject_kind} {self.subject_ref} r{self.revision}"

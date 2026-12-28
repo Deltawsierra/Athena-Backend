@@ -128,6 +128,7 @@ from assurance.records.models import (
     AssuranceRecordRewriteRefused,
     CollectedRecord,
     CopyTable,
+    FailureCard,
     FindingBeginning,
     FixedList,
     ListAnswer,
@@ -193,6 +194,7 @@ APPEND_ONLY = {
     CopyTable: AssuranceRecordRewriteRefused,
     FixPromise: AdvisoryRecordRewriteRefused,
     PromiseLook: AdvisoryRecordRewriteRefused,
+    FailureCard: AssuranceRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -628,6 +630,14 @@ def _promise_look(w, n):
     )
 
 
+def _failure_card(w, n):
+    return FailureCard(
+        deployment=w.dep, subject_kind="finding", subject_ref=f"00000000-0000-4000-8000-{n:012x}", revision=1,
+        engineering_owner_ref="user:1", engineering_owner_name="one", customer_owner_ref="user:2", customer_owner_name="two",
+        recorded_by_ref=f"user:{n}",
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -678,6 +688,7 @@ RECORDS = {
     CopyTable: (_copy_table, "table", {}),
     FixPromise: (_fix_promise, "words", "last month"),
     PromiseLook: (_promise_look, "saw", "it is there"),
+    FailureCard: (_failure_card, "effect", "nothing went wrong"),
 }
 
 ECONOMICS_ROWS = (

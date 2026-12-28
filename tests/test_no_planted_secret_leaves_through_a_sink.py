@@ -1532,6 +1532,23 @@ class World:
                       "look_again_on": "2026-11-01"},
                 format="json",
             ).status_code
+        # A failure's card, its texts carrying a canary; read_everything reads the route.
+        from accounts.models import CustomUser
+
+        mends, looks_after = (
+            CustomUser.objects.create_user(name, password=None, role="analyst")
+            for name in ("canary-mends", "canary-looks-after"))
+        signals["failure_card"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/failure-cards/",
+            "deployment-failure-cards",
+            data={
+                "subject": {"kind": "finding", "ref": str(rests_on.finding.uuid)}, "failure_class": "control",
+                "engineering_owner": f"user:{mends.pk}", "customer_owner": f"user:{looks_after.pk}",
+                "trigger": f"a request naming {CANARY['tenant.evidence']}",
+                "tested_by": [{"kind": "evidence", "ref": str(rests_on.uuid)}],
+            },
+            format="json",
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2183,6 +2200,7 @@ ROUTES.update(
         # The promised fixes of a deployment, and what was seen of one.
         "deployment-fix-promises": _READ,
         "deployment-fix-promise-looks": _READ,
+        "deployment-failure-cards": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2803,6 +2821,7 @@ def test_every_path_ran(observed):
     assert (s["records"]["running_copies"], s["records"]["collected_record"]) == (201, 201), s["records"]
     assert s["records"]["copy_table"] == 201, s["records"]
     assert (s["records"]["fix_promise"], s["records"]["fix_promise_look"]) == (201, 201), s["records"]
+    assert s["records"]["failure_card"] == 201, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

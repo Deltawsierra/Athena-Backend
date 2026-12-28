@@ -1,6 +1,6 @@
 """Records an assessment is read from beside its findings: lists fixed before they are
-answered, what a run measured, what a supplier holds, and what each copy of a planted value
-holds.
+answered, what a run measured, what a supplier holds, what each copy of a planted value
+holds, and who looks after a failure.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -27,6 +27,8 @@ holds.
 - :mod:`~assurance.records.sheets`: a supplier's sheet recorded, and read.
 - :mod:`~assurance.records.copy_cells`: a table of copies, field by copy, read. Pure.
 - :mod:`~assurance.records.copy_tables`: such a table recorded, and coverage by copy.
+- :mod:`~assurance.records.failure_cards`: a card for one failure, recorded and read, and
+  the open failures that have none.
 - :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).

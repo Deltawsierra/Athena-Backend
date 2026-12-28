@@ -218,6 +218,7 @@ ROUTES = {
     "deployment-copy-table": {"GET": _R},
     "deployment-fix-promises": {"GET": _R, "POST": _E},
     "deployment-fix-promise-looks": {"GET": _R, "POST": _E},
+    "deployment-failure-cards": {"GET": _R, "POST": _E},
     "claims-file-versions": {"POST": _E},
     "claims-file-version": {"GET": _R},
     "claims-file-current": {"GET": _R},
