@@ -124,8 +124,9 @@ def test_the_engine_imports_with_django_poisoned():
     # normalization record (no numpy); and E7's ten (the industry packs: their input
     # schemas, base, registry and the insurance, healthcare, SaaS, regulated-enterprise,
     # government, manufacturing and mobility packs; no numpy). Then the forecast check and its
-    # quarter, the insurance terms and their draws, and the AI loss pack.
-    assert result.stdout.strip() == "imported 49", result.stdout
+    # quarter, the insurance terms and their draws, the AI loss pack, what falls with one provider
+    # and what a policy says about AI.
+    assert result.stdout.strip() == "imported 51", result.stdout
 
 
 def _imports(path: Path, package: str):
@@ -193,6 +194,9 @@ def test_no_engine_module_names_django_or_the_rest_of_the_app():
         # The terms of an insurance policy and the draws that read them.
         "insurance_terms.py",
         "insurance_draws.py",
+        # What falls with one provider (section 46) and what a policy says about AI (section 47).
+        "concentration.py",
+        "insurance_check.py",
         # Step 13's remediation option and its economics (spec, section 28).
         "remediation.py",
         # Step 10's live-feed adapters, registry and freshness table (spec, section 29).
@@ -876,7 +880,9 @@ def test_the_economics_routes_are_imported_guarded():
     assert modules == [
         "economics.abuse_costs_api",
         "economics.api", "economics.forecast_api", "economics.frequency_evidence_api", "economics.health_api",
+        "economics.insurance_check_api",
         "economics.occurrence_api", "economics.outside_evidence_api", "economics.portfolio_api",
+        "economics.provider_concentration_api",
         "economics.reading.api", "economics.remediation_api",
         "economics.report_api", "economics.revoke_api",
         "economics.scenario_api",
@@ -1011,6 +1017,10 @@ def test_nothing_but_the_models_registration_imports_economics():
         "assurance.economics.frequency_evidence_api.urlpatterns",
         "assurance.economics.outside_evidence_api",
         "assurance.economics.outside_evidence_api.urlpatterns",
+        "assurance.economics.provider_concentration_api",
+        "assurance.economics.provider_concentration_api.urlpatterns",
+        "assurance.economics.insurance_check_api",
+        "assurance.economics.insurance_check_api.urlpatterns",
         "assurance.economics.health_api",
         "assurance.economics.health_api.urlpatterns",
         "assurance.economics.portfolio_api",

@@ -12,6 +12,11 @@ fault here leaves these four routes unserved and nothing else.
   ``POST``: a new entry; ``corrects`` names the entry it corrects.
 - ``POST deployments/<uuid>/economics/losses/<entry>/confirm/``: the second person.
 
+Each of the two reads lists under ``waiting`` what nobody has confirmed yet and could be
+confirmed now: what was stated, by whom, when, the row's digest, and that it does not count yet.
+It moves no figure. A confirmation may name that digest (``{"digest": ...}``); where it is not
+the row's, it is 409 ``stated_read_differs`` and nothing is recorded.
+
 Access is the parameter-set routes' (:mod:`.api`): a deployment, a line or an entry the caller
 cannot see is 404; an admin or an analyst writes. Somebody confirming what they entered
 themselves is 403; an entry replaced or confirmed already is 409; a document the rules refuse is
@@ -31,12 +36,25 @@ from django.shortcuts import get_object_or_404
 from django.urls import path
 from django.utils import timezone
 from rest_framework import permissions, status
-from rest_framework.exceptions import PermissionDenied, UnsupportedMediaType, ValidationError
+from rest_framework.exceptions import (
+    PermissionDenied,
+    UnsupportedMediaType,
+    ValidationError,
+)
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .api import BodyTooLarge, StrictJSONParser, _declared_length, _deployment, _may_write, _table_unavailable
+from .api import (
+    BodyTooLarge,
+    StrictJSONParser,
+    _declared_length,
+    _deployment,
+    _may_write,
+    _table_unavailable,
+)
 from .engine import currency as _currency
+from .engine import governance
+from .engine.stated import REFUSALS
 from .models import (
     SIMULATION_COMPLETED,
     EconomicsRefused,
@@ -46,12 +64,13 @@ from .models import (
     SimulationResult,
     StatedConfirmation,
     ToleranceLine,
+    _signed_in,
 )
 
 RETRY_AFTER_SECONDS = 5
 #: The refusals that rest on what is recorded and not on the document: 409.
 CONFLICTS = frozenset({
-    "stated_replaced", "stated_confirmed_already", "stated_not_verified",
+    "stated_replaced", "stated_confirmed_already", "stated_not_verified", "stated_read_differs",
     "forecast_none_in_force", "forecast_without_spread", "forecast_period_not_over",
 })
 SCENARIOS_LIMIT = 50
@@ -70,6 +89,51 @@ def _own(model, deployment, named):
     except (AttributeError, TypeError, ValueError):
         raise _refused("field_malformed", f"{model.__name__} is named by its uuid") from None
     return get_object_or_404(model.objects.filter(deployment=deployment), uuid=wanted)
+
+
+WAITS = "Waits for a second person to confirm it. It does not count yet."
+WAITS_FOR_ANOTHER = "You entered this: somebody else has to confirm it. It does not count yet."
+
+
+def _waiting(row, reader, **more) -> dict:
+    """A row nobody has confirmed, as the person who is to confirm it reads it."""
+    author = governance.Person(id=row.author_id, username=row.author_username)
+    yours = governance.same_person(author, _signed_in(reader))
+    return {"uuid": str(row.uuid), **more, "stated": row.said, "by": row.author_username,
+            "at": row.recorded_at.isoformat(), "digest": row.content_digest, "counts": False, "yours": yours,
+            "says": WAITS_FOR_ANOTHER if yours else WAITS}
+
+
+def _still_waiting(model, deployment, earlier: str, field: str) -> list:
+    """The deployment's lines or losses that could be confirmed now, newest first: none that is
+    confirmed, that a newer one has taken the place of, or that does not verify."""
+    rows = list(model.objects.filter(deployment=deployment).select_related("scenario", earlier).order_by("-id"))
+    taken = {getattr(row, f"{earlier}_id") for row in rows}
+    taken |= set(StatedConfirmation.objects.filter(deployment=deployment).values_list(f"{field}_id", flat=True))
+    return [row for row in rows if row.pk not in taken and row.holds()]
+
+
+def _named(row, earlier: str) -> dict:
+    other = getattr(row, earlier)
+    return {"scenario": str(row.scenario.uuid) if row.scenario_id else None,
+            earlier: None if other is None else str(other.uuid)}
+
+
+def _read_digest(body: dict) -> str | None:
+    """The digest of what the person read, where the confirmation names it."""
+    digest = body.pop("digest", None)
+    if body:
+        raise _refused("field_unrecognised", 'a confirmation says nothing but the digest read: send {} or {"digest": ...}')
+    if digest is not None and not isinstance(digest, str):
+        raise _refused("field_malformed", "a digest is a text")
+    return digest
+
+
+def _differs(row, digest: str | None) -> Response | None:
+    if digest is None or digest == row.content_digest:
+        return None
+    return Response({"code": "stated_read_differs", "detail": REFUSALS["stated_read_differs"]},
+                    status=status.HTTP_409_CONFLICT)
 
 
 class _StatedView(APIView):
@@ -153,6 +217,8 @@ class ToleranceView(_StatedView):
         return Response({
             "deployment": str(deployment.uuid), "statement": tolerance.DECIDES_NOTHING,
             "in_force": [_line(row, second) for row, second in standing], "not_counted": left, "results": results,
+            "waiting": [_waiting(row, request.user, **_named(row, "replaces"))
+                        for row in _still_waiting(ToleranceLine, deployment, "replaces", "line")],
             "results_not_listed": max(0, versions.count() - SCENARIOS_LIMIT),
         })
 
@@ -182,7 +248,11 @@ class LossesView(_StatedView):
 
         try:
             _currency.require_pinned()
-            return Response({"deployment": str(deployment.uuid), **losses.ledger(deployment)})
+            return Response({
+                "deployment": str(deployment.uuid), **losses.ledger(deployment),
+                "waiting": [_waiting(row, request.user, **_named(row, "corrects"))
+                            for row in _still_waiting(LossEntry, deployment, "corrects", "loss")],
+            })
         except _currency.CurrencyTableInvalid:
             return _table_unavailable()
 
@@ -203,11 +273,9 @@ class _ConfirmView(_StatedView):
 
     def post(self, request, uuid, entry):
         deployment = _deployment(request, uuid)
-        body = self._body(request)
-        if body:
-            raise _refused("field_unrecognised", "a confirmation says nothing: send no body, or {}")
+        digest = _read_digest(self._body(request))
         found = get_object_or_404(self.model.objects.filter(deployment=deployment), uuid=entry)
-        return self._write(
+        return _differs(found, digest) or self._write(
             StatedConfirmation(deployment=deployment, confirmer=request.user, **{self.field: found}),
             lambda row: {self.field: str(found.uuid), "confirmed_by": row.confirmer_username,
                          "confirmed_at": row.recorded_at.isoformat()})

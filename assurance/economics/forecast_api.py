@@ -13,6 +13,9 @@ fault here leaves these three routes unserved and nothing else.
   ``"events"`` and ``"cost"``.
 - ``POST deployments/<uuid>/economics/forecasts/complete/<statement>/confirm/``: the second person.
 
+The read lists under ``waiting`` the statements nobody has confirmed, of a period that takes
+one still; a confirmation may name the digest read, as in :mod:`.stated_api`.
+
 Access and refusals are :mod:`.stated_api`'s: what the caller cannot see is 404; an admin or an
 analyst writes; confirming one's own statement is 403; a period that has begun is 400; no
 approved result, a result without a spread and a period that is not over are 409. Fixing one may
@@ -32,7 +35,7 @@ from . import capacity
 from .api import _deployment, _table_unavailable
 from .engine import currency as _currency
 from .models import FinancialScenario, LossForecast, PeriodConfirmation, PeriodStatement
-from .stated_api import _own, _refused, _StatedView
+from .stated_api import _differs, _own, _read_digest, _refused, _StatedView, _waiting
 
 
 class ForecastsView(_StatedView):
@@ -44,7 +47,7 @@ class ForecastsView(_StatedView):
 
         try:
             _currency.require_pinned()
-            return Response(forecasts.checks(deployment))
+            return Response({**forecasts.checks(deployment), "waiting": _statements_waiting(deployment, request.user)})
         except _currency.CurrencyTableInvalid:
             return _table_unavailable()
 
@@ -80,16 +83,26 @@ class ForecastCompleteConfirmView(_StatedView):
 
     def post(self, request, uuid, entry):
         deployment = _deployment(request, uuid)
-        body = self._body(request)
-        if body:
-            raise _refused("field_unrecognised", "a confirmation says nothing: send no body, or {}")
+        digest = _read_digest(self._body(request))
         found = get_object_or_404(
             PeriodStatement.objects.filter(deployment=deployment).select_related("forecast"), uuid=entry)
-        return self._write(
+        return _differs(found, digest) or self._write(
             PeriodConfirmation(deployment=deployment, statement=found, confirmer=request.user),
             lambda row: _answer(found.forecast, {
                 "statement_uuid": str(found.uuid), "confirmed_by": row.confirmer_username,
                 "confirmed_at": row.recorded_at.isoformat()}))
+
+
+def _statements_waiting(deployment, reader) -> list[dict]:
+    """The statements that could be confirmed now, newest first: none of a forecast that has a
+    confirmed one, and none that does not verify or whose forecast does not."""
+    settled = set(PeriodConfirmation.objects.filter(deployment=deployment)
+                  .values_list("statement__forecast_id", flat=True))
+    rows = PeriodStatement.objects.filter(deployment=deployment).select_related("forecast").order_by("-id")
+    return [
+        _answer(row.forecast, _waiting(row, reader))
+        for row in rows if row.forecast_id not in settled and row.holds() and row.forecast.holds()
+    ]
 
 
 def _answer(forecast: LossForecast, said: dict) -> dict:

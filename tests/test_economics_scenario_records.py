@@ -744,6 +744,7 @@ def test_no_economics_route_is_a_stop():
         "deployment-economics-forecasts", "deployment-economics-forecast-complete",
         "deployment-economics-forecast-complete-confirm",
         "deployment-economics-exploited-holes", "deployment-economics-provider-outages",
+        "deployment-economics-provider-concentration", "deployment-economics-insurance-check",
         "deployment-economics-scenario-exploited-holes",
         # How often each event comes and the level of oversight (spec, section 41).
         "deployment-economics-scenario-occurrence", "deployment-economics-scenario-frequency-evidence",

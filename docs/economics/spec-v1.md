@@ -487,6 +487,7 @@ operator runs; any other writer is a defect.
 | `LossForecast` | ONE result kept as the forecast of one quarter or year before it began: the version, the run and its digest, the figures a check needs, `real` or `made_up` (section 42) | an admin or analyst, through the forecasts route |
 | `PeriodStatement` | somebody's word that every loss of a forecast's period is in the ledger, or what is made up of a made-up one (section 42) | an admin or analyst, through the complete route |
 | `PeriodConfirmation` | the second person of one such statement (section 42) | an admin or analyst who did not make it |
+| `PolicyWording` | what one person typed in of one policy: the passages that speak of AI, their places and readings, and the renewal day (section 47) | an admin or analyst, through the insurance check route |
 | `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
 | `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
@@ -9808,7 +9809,14 @@ them as `tolerance` and `tail_shapes`.
 **Refusals:** `stated_malformed`, `stated_text_is_an_address`, `stated_amount_malformed`,
 `stated_estimate_is_exact`, `stated_nought_is_a_near_miss`, `stated_chance_out_of_range` (400);
 `stated_second_person_required` (403); `stated_replaced`, `stated_confirmed_already`,
-`stated_not_verified`, `stated_raced` (409); `economics_busy` (503).
+`stated_not_verified`, `stated_raced`, `stated_read_differs` (409); `economics_busy` (503).
+
+**What waits for a second person** is listed under `waiting` in the `GET` of the tolerance lines, of
+the losses and of the forecasts (statements about a period): what was stated, by whom, when, the
+row's digest, and that it does not count yet. Its author reads that somebody else has to confirm it.
+Only what could be confirmed now is listed, and no figure reads it. A confirmation may send
+`{"digest": ...}`, the digest of what the person read; where it is not the row's, it is refused,
+`stated_read_differs`, and nothing is recorded. Without it a confirmation is as before.
 
 ## 41. How often each event comes, and how much the AI may do alone
 

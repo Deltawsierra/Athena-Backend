@@ -62,6 +62,9 @@ fixtures and the tests all read the same codes:
 - :mod:`.insurance_terms` and :mod:`.insurance_draws` (spec section 17.1): the terms of real
   insurance policies as the customer states them, one loss through every policy exactly, and
   the same over every simulated year (the second with numpy);
+- :mod:`.concentration` (spec section 46): what one outage costs where many losses depend on
+  one provider; :mod:`.insurance_check` (spec section 47): what a policy says about AI, beside
+  its stated terms;
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a
