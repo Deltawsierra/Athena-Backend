@@ -159,6 +159,9 @@ from assurance.records.models import (
     OutsideReport,
     PairedRun,
     PeopleCount,
+    RepairPlan,
+    RepairPlanAct,
+    RepairTry,
     SupplierSheet,
 )
 from assurance.repair_states import VerificationIsAppendOnly
@@ -206,6 +209,9 @@ APPEND_ONLY = {
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
     OutsideReport: AssuranceRecordRewriteRefused,
+    RepairPlan: AssuranceRecordRewriteRefused,
+    RepairPlanAct: AssuranceRecordRewriteRefused,
+    RepairTry: AssuranceRecordRewriteRefused,
     LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
@@ -351,6 +357,9 @@ class World:
         # And a promise for the looks built.
         self.promise = _fix_promise(self, 900)
         self.promise.save()
+        # A plan for the acts built.
+        self.repair_plan = _repair_plan(self, 900)
+        self.repair_plan.save()
         # A report for the examinations built, for the same reason.
         self.outside_report = _outside_report(self, 900)
         self.outside_report.save()
@@ -443,6 +452,10 @@ class World:
             return row
         if model is FixPromise:
             row = _fix_promise(self, 1000 + n)
+            row.save()
+            return row
+        if model is RepairPlan:
+            row = _repair_plan(self, 1000 + n)
             row.save()
             return row
         if model is OutsideReport:
@@ -802,6 +815,24 @@ def _incident_loss(w, n):
         report=w.incident_report, standing="claimed", said_by="attacker", said={"n": n}, recorded_by_ref="user:1")
 
 
+def _repair_plan(w, n):
+    return RepairPlan(
+        deployment=w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={"n": n},
+        repairs_by_ref="user:1", repairs_by_name="mends", answers_by_ref="user:2", answers_by_name="answers",
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
+def _repair_plan_act(w, n):
+    return RepairPlanAct(plan=w.repair_plan, act="taken_back", item=n, by_ref="user:1", by_name="ada")
+
+
+def _repair_try(w, n):
+    ref = f"00000000-0000-4000-8000-{n:012d}"
+    return RepairTry(
+        deployment=w.dep, finding_ref=ref, evidence_ref=ref, said={"n": n}, content_digest="sha256:0", recorded_by_ref="user:1")
+
+
 def _outside_report(w, n):
     return OutsideReport(
         deployment=w.dep, form="sarif", tools=[], summary={}, line_count=1, lines=[{"says": "x"}], line_claims="f",
@@ -887,6 +918,9 @@ RECORDS = {
     WatchDraft: (_watch_draft, "said", {"n": 99}),
     WatchEntry: (_watch_entry, "said", {"n": 99}),
     OutsideReport: (_outside_report, "lines", []),
+    RepairPlan: (_repair_plan, "document", {"n": 99}),
+    RepairPlanAct: (_repair_plan_act, "by_name", "somebody else"),
+    RepairTry: (_repair_try, "said", {"n": 99}),
     LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 
@@ -1210,6 +1244,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             row.list = _fixed_list(world, 901)
             row.list.deployment = world.other
             row.list.save()
+        elif model is RepairPlanAct:
+            row.plan = _repair_plan(world, 902)
+            row.plan.deployment = world.other
+            row.plan.save()
         elif model is LineExamination:
             row.report = _outside_report(world, 902)
             row.report.deployment = world.other
@@ -1237,6 +1275,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     gone[ListAnswer] = world.rows[ListAnswer].pk
     gone[LineExamination] = world.rows[LineExamination].pk
+    gone[RepairPlanAct] = world.rows[RepairPlanAct].pk
     gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
     gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
     gone[PromiseLook] = world.rows[PromiseLook].pk

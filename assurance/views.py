@@ -3841,6 +3841,7 @@ class FindingViewSet(
             return Response({"error": "no such finding"}, status=status.HTTP_404_NOT_FOUND)
         try:
             document, digest = evidence_route.read_body(request.data, finding=finding)
+            tried = evidence_route.read_tried(request.data, document)
         except evidence_route.DocumentRefused as exc:
             raise ValidationError(exc.errors) from None
         result, reasons = classify(document)
@@ -3853,6 +3854,10 @@ class FindingViewSet(
                 recorded_by=request.user,
                 document=document,
             )
+            if tried is not None:
+                from .records import repair_tries
+
+                repair_tries.record(record, tried, by=request.user)
             # Sent on to Minotaur's dataset only after this commits, off the request
             # (assurance.closure_forward): no answer from Minotaur delays or undoes it.
             queued = closure_forward.queue(record)
@@ -3864,6 +3869,7 @@ class FindingViewSet(
                 "recorded_at": record.created_at.isoformat(),
                 "result": result,
                 "reasons": reasons,
+                "tried": "recorded" if tried is not None else "not said",
                 "dataset_forward": "queued" if queued else "off",
                 "closure": closure_standing(Finding.objects.get(pk=finding.pk)),
             },

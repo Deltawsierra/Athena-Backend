@@ -67,6 +67,14 @@ unless the body's matches, and the recomputed one is what is stored: the record
 names the exact document it was made from, and the dataset row made from the same
 document carries the same digest.
 
+WHAT WAS TRIED. The body may carry ``tried`` beside the document
+(:mod:`assurance.records.repair_tries`): which attack was sent again, which variants and
+whether each is new, which ordinary tasks, by which runner, on which version and under which
+repair plan. It stands beside the document and not in it, so the document can be sent on
+unchanged. It is held against the document, refused whole where the two do not agree
+(:func:`read_tried`), and kept with it. A body without it is recorded as before, and what was
+sent reads "not tried".
+
 WHAT IS STORED. Every document that can be read whole, whatever it came to -- one
 without a ``contract`` block, or naming a superseded contract, included: the
 record's ``fixtures`` and ``origin`` are the document's, its ``document`` the whole
@@ -117,7 +125,9 @@ MAX_VARIANTS = 32
 #: (``repair_contract.MAX_PRESERVED``) and Minotaur-Backend's.
 MAX_PRESERVED = 32
 
-BODY_FIELDS = frozenset({"document", "content_digest"})
+BODY_REQUIRED = frozenset({"document", "content_digest"})
+#: ``tried`` may be left out: what the runner sent then reads "not tried", item by item.
+BODY_FIELDS = BODY_REQUIRED | {"tried"}
 DOCUMENT_REQUIRED = frozenset(
     {"finding_type", "finding_ref", "engine", "origin", "remediation", "replay", "fixtures"}
 )
@@ -357,7 +367,7 @@ def read_body(data, *, finding) -> tuple[dict, str]:
     from .models import ClaimEvidence
 
     errors: dict = {}
-    if not _fields(data, "", BODY_FIELDS, BODY_FIELDS, errors):
+    if not _fields(data, "", BODY_FIELDS, BODY_REQUIRED, errors):
         raise DocumentRefused(errors or {"body": "must be an object"})
     document, claimed = data["document"], data["content_digest"]
     if not isinstance(claimed, str) or not _DIGEST.fullmatch(claimed):
@@ -386,3 +396,16 @@ def read_body(data, *, finding) -> tuple[dict, str]:
             {"content_digest": "does not match the document: sha256 over its canonical JSON (sorted keys, no spaces, UTF-8)"}
         )
     return document, digest
+
+
+def read_tried(data, document: dict) -> dict | None:
+    """``tried`` of a request body whose ``document`` was read, None where it was not sent, or
+    :class:`DocumentRefused`. Loaded here: nothing a stop loads reads the records."""
+    if "tried" not in data:
+        return None
+    from .records import repair_tries
+
+    try:
+        return repair_tries.check(data["tried"], document)
+    except repair_tries.TriedRefused as refused:
+        raise DocumentRefused({"tried": str(refused)}) from None

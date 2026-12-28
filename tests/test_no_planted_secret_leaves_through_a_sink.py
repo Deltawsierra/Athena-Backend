@@ -1732,6 +1732,23 @@ class World:
                 data={"line": 1, "result": "confirmed", "evidence": [{"kind": "finding", "ref": str(ours.finding.uuid)}]},
                 format="json",
             ).status_code
+        # The plan of a repair, its way back carrying the canary, and what a person says of it.
+        from tests.assurance_record_rows import plan as _repair_plan_body
+
+        plans = f"/api/assurance/deployments/{self.deployment.uuid}/repair-plans/"
+        planned = self.call(
+            docs, "api.answers", admin, "post", plans, "deployment-repair-plans",
+            data=_repair_plan_body(
+                str(rests_on.finding.uuid), mends.pk, looks_after.pk, way_back=f"put back {CANARY['tenant.evidence']}"),
+            format="json",
+        )
+        signals["repair_plan"] = planned.status_code
+        if planned.status_code == 201:
+            made = planned.json()["repair_plan"]
+            signals["repair_plan_act"] = self.call(
+                docs, "api.answers", admin, "post", f"{plans}{made['uuid']}/acts/", "deployment-repair-plan-acts",
+                data={"act": "taken_back", "item": 1, "plan": made["digest"]}, format="json",
+            ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2565,6 +2582,11 @@ ROUTES.update(
         "deployment-device-reports": _READ,
         "deployment-outside-reports": _READ,
         "deployment-outside-report": _READ,
+        "deployment-repair-plans": _READ,
+        "deployment-repair-plan-text": _READ,
+        "deployment-repair-plan-acts": _READ,
+        "deployment-repair-tries": _READ,
+        "deployment-stage-coverage": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2694,6 +2716,14 @@ def _readable_urls(world):
                     {**o, "key": row.key}
                     for o in options
                     for row in DeviceSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-repair-plan-text":
+                from assurance.records.models import RepairPlan
+
+                options = [
+                    {**o, "plan": str(row.uuid)}
+                    for o in options
+                    for row in RepairPlan.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
             if name == "deployment-outside-report":
                 from assurance.records.models import OutsideReport
@@ -3227,6 +3257,7 @@ def test_every_path_ran(observed):
     assert s["records"]["failure_card"] == 201, s["records"]
     assert (s["records"]["device_sheet"], s["records"]["device_report"]) == (201, 201), s["records"]
     assert (s["records"]["outside_report"], s["records"]["outside_line"]) == (201, 201), s["records"]
+    assert (s["records"]["repair_plan"], s["records"]["repair_plan_act"]) == (201, 201), s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

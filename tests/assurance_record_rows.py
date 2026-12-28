@@ -20,7 +20,7 @@ from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
     copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, outside_formats, outside_reports,
-    paired_inputs, people, run_inputs, runs, sheets, suppliers,
+    paired_inputs, people, repair_plans, repair_tries, run_inputs, runs, sheets, suppliers,
 )
 from assurance.records.models import (
     AssuranceRecord,
@@ -37,8 +37,12 @@ from assurance.records.models import (
     OutsideReport,
     PairedRun,
     PeopleCount,
+    RepairPlan,
+    RepairPlanAct,
+    RepairTry,
     SupplierSheet,
 )
+from assurance.retest_closure import record_closure_evidence
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -197,6 +201,23 @@ class Rows:
                 "values": {f"setting-{n}": "4" for n in range(devices.MAX_SETTINGS)}, "read_by": "Night shift",
                 "how": "read off the panel"}}, by=self.by)
 
+    def repair_plan(self) -> RepairPlan:
+        finding = Finding.objects.create(
+            deployment=self.deployment, fingerprint=f"planned-{next(_numbers)}", finding_type="x", title="x", severity="low")
+        repairs, answers = self.owners
+        return repair_plans.record(self.deployment, plan(str(finding.uuid), repairs.pk, answers.pk), by=self.by)
+
+    def repair_plan_act(self) -> RepairPlanAct:
+        planned = self.repair_plan()
+        return repair_plans.say(
+            planned, {"act": "taken_back", "item": 1, "plan": planned.content_digest}, by=self.by)
+
+    def repair_try(self) -> RepairTry:
+        body = replay(self.finding, variants={f"variant {n}": ("gone", True, True) for n in range(32)})
+        evidence = record_closure_evidence(
+            self.finding, fixtures=body["document"]["fixtures"], origin="independent", document=body["document"])
+        return repair_tries.record(evidence, body["tried"], by=self.by)
+
     def outside_report(self) -> OutsideReport:
         """A report with about as many lines, and as much text in them, as one may hold."""
         says = "x" * (outside_formats.MAX_KEPT // outside_formats.MAX_LINES - 30)
@@ -220,6 +241,7 @@ class Rows:
             CollectedRecord: self.collected_record, PeopleCount: self.people_count, CopyTable: self.copy_table,
             FailureCard: self.failure_card, DeviceSheet: self.device_sheet, DeviceReport: self.device_report,
             OutsideReport: self.outside_report, LineExamination: self.line_examination,
+            RepairPlan: self.repair_plan, RepairPlanAct: self.repair_plan_act, RepairTry: self.repair_try,
         }[table]
 
 
@@ -227,6 +249,47 @@ def case(name: str, kind: str, before, after, *, used: bool = False) -> dict:
     """One case of a paired run: each side ``(runs, alarms)``, or None for one not read."""
     sides = [None if side is None else {"runs": side[0], "alarms": side[1]} for side in (before, after)]
     return {"id": name, "kind": kind, "used_for_the_change": used, "before": sides[0], "after": sides[1]}
+
+
+def plan(finding: str, repairs: int, answers: int, **changes) -> dict:
+    """A repair plan of the finding ``finding``, as it is posted."""
+    return {
+        "finding": finding, "supersedes": None, "repairs_by": f"user:{repairs}", "answers_by": f"user:{answers}",
+        "changes": [{"what": "the refund tool", "how": "it asks for the order's owner"}],
+        "before": ["A copy of the settings is kept."],
+        "access": [{"what": "write access to the settings store", "held_by": "the repair crew"}],
+        "attack": "a refund for somebody else's order", "ordinary_work": ["a refund for one's own order"],
+        "way_back": "The settings before the change are put back.", **changes,
+    }
+
+
+def replay(finding, *, name="a refund for somebody else's order", effect="gone", variants=None, tasks=None, plan=None,
+           origin="independent", preserved=None, utility="retained", **tried) -> dict:
+    """The body a runner hands in: its replay of ``finding``, and what it says it sent."""
+    from assurance.closure_evidence import canonical_digest
+    from assurance.retest_closure import INCOMPLETE_REPAIR_PATTERNS
+
+    ran = {"ran": True, "outcome": "passed"}
+    variants = {"the same through a chat": ("gone", True, True)} if variants is None else variants
+    tasks = {"a refund for one's own order": "done"} if tasks is None else tasks
+    document = {
+        "finding_type": finding.finding_type, "finding_ref": str(finding.uuid), "engine": "a runner", "origin": origin,
+        "remediation": {"kind": "authorization", "control_changed": "the refund tool"},
+        "replay": {"reached": True, "original_effect": effect, "utility": utility,
+                   "variants": {key: reading for key, (reading, _new, _sent) in variants.items()}},
+        "fixtures": {"vulnerable": {"ran": True, "outcome": "failed"}, "repaired": ran, "benign": ran,
+                     "incomplete_repair": {
+                         pattern: {"ran": True, "outcome": "failed"} for pattern in INCOMPLETE_REPAIR_PATTERNS}},
+    }
+    if preserved is not None:
+        document["contract"] = preserved
+    said = {
+        "schema": "mythos.repair-tried/v1", "plan": plan, "run": "run-1", "runner": {"name": "a runner", "version": "1.0"},
+        "tested": {"name": "support-agent 4.3", "digest": None}, "attack": {"name": name, "sent": True},
+        "variants": [{"name": key, "new": new, "sent": sent} for key, (_reading, new, sent) in variants.items()],
+        "tasks": [{"name": key, "behaviour": None, "outcome": outcome} for key, outcome in tasks.items()], **tried,
+    }
+    return {"document": document, "content_digest": canonical_digest(document), "tried": said}
 
 
 def pairs(deployment, run: str, cases: list[dict], **changes) -> dict:

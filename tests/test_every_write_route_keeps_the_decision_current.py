@@ -790,6 +790,27 @@ def _examine_a_line():
     return dep, write
 
 
+def _plan_a_repair(*, act=False):
+    from tests.assurance_record_rows import plan
+
+    dep = _scanned()
+    finding = _finding(dep)
+    repairs, answers = (
+        User.objects.create_user(username=name, password=None, role="analyst") for name in ("repairs", "answers"))
+    recompute_decision(dep)
+    body = plan(str(finding.uuid), repairs.pk, answers.pk)
+    if not act:
+        return dep, lambda c: c.post(_base(dep) + "repair-plans/", body, format="json")
+
+    def write(client):
+        made = client.post(_base(dep) + "repair-plans/", body, format="json").json()["repair_plan"]
+        return client.post(
+            _base(dep) + f"repair-plans/{made['uuid']}/acts/", {"act": "taken_back", "item": 1, "plan": made["digest"]},
+            format="json")
+
+    return dep, write
+
+
 def _card_a_failure():
     dep = _scanned()
     finding = _finding(dep)
@@ -1865,6 +1886,15 @@ CANNOT_MOVE = {
         "records what a tool of the customer's own said in its own append-only table, a critical line included; "
         "the decision reads no outside report, and the report makes no finding",
         _post_a_tool_s_report,
+    ),
+    ("RepairPlansView", "post", "post"): (
+        "records the plan of a repair in its own append-only table; the decision reads no plan, and the plan reads the "
+        "finding it is of, never writes it",
+        _plan_a_repair,
+    ),
+    ("RepairPlanActsView", "post", "post"): (
+        "records what a person said of a repair plan in its own append-only table; the decision reads none",
+        lambda: _plan_a_repair(act=True),
     ),
     ("OutsideReportView", "post", "post"): (
         "records which test of ours has something to say of one line of an outside report, in its own append-only "

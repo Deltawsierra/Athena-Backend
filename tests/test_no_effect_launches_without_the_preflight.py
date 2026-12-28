@@ -178,6 +178,8 @@ EFFECTS = {
     ("deployment-device-reports", "POST"): _RECORD,
     ("deployment-outside-reports", "POST"): _RECORD,
     ("deployment-outside-report", "POST"): _RECORD,
+    ("deployment-repair-plans", "POST"): _RECORD,
+    ("deployment-repair-plan-acts", "POST"): _RECORD,
     ("claims-file-versions", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,
     ("deployment-record-bom-drift", "POST"): _RECORD,

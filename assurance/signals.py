@@ -185,6 +185,7 @@ RECORD_TABLES = {
     "0107_failure_card": ("FailureCard",),
     "0109_device_sheet": ("DeviceSheet", "DeviceReport"),
     "0130_outside_report": ("OutsideReport", "LineExamination"),
+    "0131_repair_plan": ("RepairPlan", "RepairPlanAct", "RepairTry"),
 }
 #: The same for the loss figures': an accepted line, a stated loss and its confirmation, and
 #: what a frequency rests on were written by people, and no run brings them back.

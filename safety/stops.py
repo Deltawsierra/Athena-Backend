@@ -1171,6 +1171,18 @@ NOT_STOPS = {
         "POST": "records which test of ours has something to say of one line of such a report: an append-only record "
         "written by one insert; it starts and stops nothing, and the release decision does not read it",
     },
+    "deployment-repair-plans": {
+        "GET": _READ,
+        "POST": "records a version of the plan of a repair: an append-only record written by one insert; it starts, "
+        "stops and changes nothing, and no stop waits for a plan",
+    },
+    "deployment-repair-plan-text": {"GET": _READ},
+    "deployment-repair-plan-acts": {
+        "POST": "records that a named person said yes to a plan, that a thing is so, or that an access was taken back "
+        "already: it takes no access back itself, and no revoke waits for it",
+    },
+    "deployment-repair-tries": {"GET": _READ},
+    "deployment-stage-coverage": {"GET": _READ},
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).

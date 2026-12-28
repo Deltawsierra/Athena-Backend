@@ -27,7 +27,7 @@ from django.utils import timezone
 from mythos_core import outcome as oc
 from mythos_core.status import OBSERVED, REPORTED, SIMULATED
 
-from assurance import observed_outcomes
+from assurance import claim_place, observed_outcomes
 from assurance.incident_scope import person_ref
 
 from . import evidence as ev
@@ -209,7 +209,8 @@ def served(row: MeasuredRun, read: dict, corrected_by: str | None) -> dict:
     shown = read["readable"]
     return {
         "uuid": str(row.uuid), "run": row.inputs["run"] if shown else None, "family": row.family,
-        "setting": row.inputs["setting"] if shown else None, "ended": row.inputs["ended"] if shown else None,
+        "setting": row.inputs["setting"] if shown else None,
+        "comes_from": claim_place.of_run(row.inputs["setting"] if shown else None, read["basis"]), "ended": row.inputs["ended"] if shown else None,
         **read, "signed_by": row.signer or None, "key_id": row.key_id or None,
         "window_start": row.window_start, "window_end": row.window_end, "criteria": row.criteria_digest or None,
         "inputs_digest": row.inputs_digest, "document_digest": row.document_digest,

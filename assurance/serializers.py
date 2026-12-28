@@ -1144,6 +1144,14 @@ class AssuranceClaimSerializer(serializers.ModelSerializer):
     # standings in (``claim_standings``): null elsewhere, so a claim's stop route reads
     # nothing more for it.
     standing = serializers.SerializerMethodField()
+    # Where its evidence comes from, in one plain word with why (assurance.claim_place):
+    # published research, a lab, a test of the product, a test at the customer, or not shown.
+    comes_from = serializers.SerializerMethodField()
+
+    def get_comes_from(self, obj) -> dict:
+        from .claim_place import of_claim
+
+        return of_claim(obj)
 
     def get_standing(self, obj):
         standings = self.context.get("claim_standings")
@@ -1184,6 +1192,7 @@ class AssuranceClaimSerializer(serializers.ModelSerializer):
             "evidence_verdict_label",
             "evidence_audit",
             "standing",
+            "comes_from",
             "valid_from",
             "valid_to",
             "verified_at",

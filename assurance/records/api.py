@@ -73,6 +73,19 @@ unserved and nothing else.
 - ``POST deployments/<uuid>/outside-reports/<report uuid>/``: name the test of ours that has
   something to say of one line (201).
 
+- ``GET  deployments/<uuid>/repair-plans/``: the plans of the deployment's repairs, every
+  version, the newest first, each with whether the repair may be called done and what is
+  missing. ``?finding=`` narrows it to one finding's.
+- ``POST deployments/<uuid>/repair-plans/``: record the next version of a plan (201).
+- ``GET  deployments/<uuid>/repair-plans/<plan uuid>/text/``: one version as a page of plain
+  text.
+- ``POST deployments/<uuid>/repair-plans/<plan uuid>/acts/``: say yes to a version, that a
+  thing it needs before is so, or that an access was taken back (201).
+- ``GET  deployments/<uuid>/repair-tries/``: what a runner sent after each repair, the newest
+  first, a test that was not run reading "not tried". ``?finding=`` narrows it.
+- ``GET  deployments/<uuid>/stage-coverage/``: for each running copy, whether its network,
+  host, identity and application were looked at, and how.
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -103,10 +116,11 @@ from assurance.views import _is_admin, _is_privileged
 from ..economics.reading import held
 from . import fixed_lists as fl
 from . import (
-    collected, copy_tables, equipment, failure_cards, gate, lists, outcomes, outside_reports, people, receipts, runs, sheets,
+    collected, copy_tables, equipment, failure_cards, gate, lists, outcomes, outside_reports, people, receipts,
+    repair_plans, repair_tries, runs, sheets, stages,
 )
 from . import outside_formats as of
-from .models import CopyTable, FixedList, OutsideReport, SupplierSheet
+from .models import CopyTable, FixedList, OutsideReport, RepairPlan, SupplierSheet
 from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
@@ -177,6 +191,13 @@ class RecordsView(APIView):
         if not _is_privileged(self.request.user):
             deployments = deployments.filter(owner=self.request.user)
         return get_object_or_404(deployments, uuid=uuid)
+
+    def of_finding(self) -> str | None:
+        """The finding ``?finding=`` names, or None where none is asked for."""
+        asked = self.request.query_params.get("finding")
+        if asked is not None and _UUID.fullmatch(asked) is None:
+            raise ValidationError({"finding": "must be a finding's uuid."})
+        return asked
 
     def writer(self):
         if not _is_admin(self.request.user):
@@ -503,6 +524,54 @@ class OutsideReportView(RecordsView):
             status=status.HTTP_201_CREATED)
 
 
+class RepairPlansView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(repair_plans.page(deployment, finding=self.of_finding(), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        body = self.body()
+        row = self.written(lambda: repair_plans.record(deployment, body, by=by))
+        return Response(
+            {"recorded": True, "repair_plan": repair_plans.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
+
+
+def _plan(deployment, plan) -> RepairPlan:
+    return get_object_or_404(
+        RepairPlan.objects.filter(deployment_id=deployment.pk).select_related("deployment"), uuid=plan)
+
+
+class RepairPlanTextView(RecordsView):
+    def get(self, request, uuid, plan):
+        deployment = self.deployment(uuid)
+        answer = HttpResponse(
+            repair_plans.text(_plan(deployment, plan), deployment), content_type="text/plain; charset=utf-8")
+        answer["X-Content-Type-Options"] = "nosniff"
+        return answer
+
+
+class RepairPlanActsView(RecordsView):
+    def post(self, request, uuid, plan):
+        deployment, by = self.deployment(uuid), self.writer()
+        row, body = _plan(deployment, plan), self.body()
+        act = self.written(lambda: repair_plans.say(row, body, by=by))
+        return Response(
+            {"recorded": True, "act": str(act.uuid), "repair_plan": repair_plans.serve(deployment, [row])[0]},
+            status=status.HTTP_201_CREATED)
+
+
+class RepairTriesView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(repair_tries.page(deployment, finding=self.of_finding(), offset=self.offset(), page_size=PAGE_SIZE))
+
+
+class StageCoverageView(RecordsView):
+    def get(self, request, uuid):
+        return Response(stages.coverage(self.deployment(uuid)))
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -542,4 +611,17 @@ urlpatterns = [
         OutsideReportView.as_view(),
         name="deployment-outside-report",
     ),
+    path("deployments/<uuid:uuid>/repair-plans/", RepairPlansView.as_view(), name="deployment-repair-plans"),
+    path(
+        "deployments/<uuid:uuid>/repair-plans/<uuid:plan>/text/",
+        RepairPlanTextView.as_view(),
+        name="deployment-repair-plan-text",
+    ),
+    path(
+        "deployments/<uuid:uuid>/repair-plans/<uuid:plan>/acts/",
+        RepairPlanActsView.as_view(),
+        name="deployment-repair-plan-acts",
+    ),
+    path("deployments/<uuid:uuid>/repair-tries/", RepairTriesView.as_view(), name="deployment-repair-tries"),
+    path("deployments/<uuid:uuid>/stage-coverage/", StageCoverageView.as_view(), name="deployment-stage-coverage"),
 ]

@@ -359,7 +359,10 @@ class CollectedRecord(AssuranceRecord):
     signature stands behind the document and ``reported`` where none does. A record posted
     twice is one row. Nothing here is corrected: the next record says what is so now."""
 
-    KINDS = (("running_copy", "Running copy"), ("approval", "Approval"), ("credential", "Credential"))
+    KINDS = (
+        ("running_copy", "Running copy"), ("approval", "Approval"), ("credential", "Credential"),
+        ("stage_look", "Look at one stage of a copy"),
+    )
     BASES = (("observed", "Observed"), ("reported", "Reported"))
 
     #: What refuses a row that is not what its document says. :mod:`assurance.records.collected`
@@ -596,3 +599,90 @@ class LineExamination(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"line {self.line}: {self.result}"
+
+
+class RepairPlan(AssuranceRecord):
+    """One version of the plan of a finding's repair: what is changed, who does it and who
+    answers for the business, what must be so before, what access is taken back afterwards, the
+    two tests, and the way back. Append-only: a change to a plan is its next version, and what
+    was tried under the version before it no longer counts for it.
+
+    ``content_digest`` is over everything a version says
+    (:func:`assurance.records.repair_plans.digest`), and is the name a test gives the plan it
+    ran under. A version whose row no longer has it reads as unreadable, and nothing stands
+    under it."""
+
+    deployment = deployment_key()
+    finding_ref = models.CharField(max_length=36)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    #: ``{"changes", "before", "access", "attack", "ordinary_work", "way_back", "why"}``.
+    document = models.JSONField()
+    repairs_by_ref = models.CharField(max_length=40)
+    repairs_by_name = models.CharField(max_length=150)
+    answers_by_ref = models.CharField(max_length=40)
+    answers_by_name = models.CharField(max_length=150)
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "finding_ref", "version"], name="uq_repair_plan_version"),
+            models.CheckConstraint(
+                condition=Q(version=1, supersedes__isnull=True) | Q(version__gt=1, supersedes__isnull=False),
+                name="repair_plan_supersedes_from_the_second",
+            ),
+            models.CheckConstraint(condition=~Q(repairs_by_ref=F("answers_by_ref")), name="repair_plan_names_two_people"),
+        ]
+
+    def __str__(self) -> str:
+        return f"repair plan of {self.finding_ref} v{self.version}"
+
+
+class RepairPlanAct(AssuranceRecord):
+    """What a named person said of one version of a :class:`RepairPlan`: yes to the whole of
+    it, or that one thing that must be so before is so, or that one access was taken back.
+    Each once."""
+
+    ACTS = (("approve", "Yes to the plan"), ("holds", "So before the repair"), ("taken_back", "Access taken back"))
+
+    plan = models.ForeignKey(RepairPlan, on_delete=models.CASCADE, related_name="+")
+    act = models.CharField(max_length=16, choices=ACTS)
+    #: The place in the plan's own list, counted from one; 0 for the yes to the whole.
+    item = models.PositiveIntegerField(default=0)
+    said = models.TextField(blank=True, default="")
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [models.UniqueConstraint(fields=["plan", "act", "item"], name="uq_repair_plan_act_once")]
+
+    def __str__(self) -> str:
+        return f"{self.act} {self.item} of plan {self.plan_id}"
+
+
+class RepairTry(AssuranceRecord):
+    """What a runner says it sent when it tried a repair, beside the replay it handed in: which
+    attack, which variants and whether each was new, which ordinary tasks, on which version and
+    under which plan. What each came to is the replay's own word
+    (``assurance.models.RetestClosureEvidence``), which ``evidence_ref`` names."""
+
+    deployment = deployment_key()
+    finding_ref = models.CharField(max_length=36)
+    evidence_ref = models.CharField(max_length=36, unique=True)
+    plan_digest = models.CharField(max_length=71, blank=True, default="")
+    said = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "finding_ref"], name="repair_try_finding")]
+
+    def __str__(self) -> str:
+        return f"try {self.uuid} of {self.finding_ref}"

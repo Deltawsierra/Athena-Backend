@@ -9,7 +9,8 @@ STATUS = {
         (
             "template_not_set", "template_version_not_current", "supersedes_not_head",
             "nothing_changed", "raced", "answers_are_computed", "list_superseded", "list_unreadable", "already_recorded",
-            "already_agreed", "agreed_by_the_writer", "nothing_claimed",
+            "already_agreed", "agreed_by_the_writer", "agreed_by_the_repairer", "nothing_claimed",
+            "not_what_was_read",
         ),
         409,
     ),
