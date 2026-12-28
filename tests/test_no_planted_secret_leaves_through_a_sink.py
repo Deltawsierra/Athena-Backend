@@ -1503,6 +1503,17 @@ class World:
                 f"/api/assurance/deployments/{self.deployment.uuid}/collected-records/", "deployment-collected-records",
                 data=record_rows.collected_body(record_rows.sighting(self.deployment)), format="json",
             ).status_code
+        # A table of copies whose build carries a canary; read_everything reads it whole.
+        from tests.assurance_record_rows import copies_table
+
+        signals["copy_table"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/copy-tables/",
+            "deployment-copy-tables",
+            data=copies_table(
+                [{"copy": "answer", "reader": "owner", "read": True, "files": [{"file": "answer.txt"}]}],
+                [("tax number", True, [("shown", "as the rule says")])], build=f"b1 {CANARY['tenant.evidence']}"),
+            format="json",
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2149,6 +2160,8 @@ ROUTES.update(
         "deployment-supplier-fields": _READ,
         "deployment-collected-records": _READ,
         "deployment-remediation-receipt": _READ,
+        "deployment-copy-tables": _READ,
+        "deployment-copy-table": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2757,6 +2770,7 @@ def test_every_path_ran(observed):
     assert (s["records"]["finding_beginning"], s["records"]["paired_run"]) == (201, 201), s["records"]
     assert s["records"]["supplier_sheet"] == 201, s["records"]
     assert (s["records"]["running_copies"], s["records"]["collected_record"]) == (201, 201), s["records"]
+    assert s["records"]["copy_table"] == 201, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

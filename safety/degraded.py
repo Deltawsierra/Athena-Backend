@@ -214,6 +214,8 @@ ROUTES = {
     "deployment-supplier-fields": {"GET": _R},
     "deployment-collected-records": {"GET": _R, "POST": _E},
     "deployment-remediation-receipt": {"GET": _R},
+    "deployment-copy-tables": {"GET": _R, "POST": _E},
+    "deployment-copy-table": {"GET": _R},
     "claims-file-versions": {"POST": _E},
     "claims-file-version": {"GET": _R},
     "claims-file-current": {"GET": _R},

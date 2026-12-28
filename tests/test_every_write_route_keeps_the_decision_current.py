@@ -684,6 +684,18 @@ def _collect_a_sighting():
     return dep, write
 
 
+def _record_a_table_of_copies():
+    from assurance.records import copy_cells as cc
+    from tests.assurance_record_rows import copies_table
+
+    dep = _scanned()
+    copies = [
+        {"copy": "answer", "reader": "owner", "read": True, "files": [{"file": "answer.txt"}]},
+        {"copy": "nightly export", "reader": "support", "read": True, "files": [{"file": "export.csv"}]}]
+    table = copies_table(copies, [("tax number", True, [("shown", cc.AS_RULED), ("hidden", cc.MORE)])])
+    return dep, lambda c: c.post(_base(dep) + "copy-tables/", table, format="json")
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1347,6 +1359,11 @@ CANNOT_MOVE = {
         "records what a collector saw a copy run in its own append-only table, the wrong version included; the decision "
         "reads no collected record",
         _collect_a_sighting,
+    ),
+    ("CopyTablesView", "post", "post"): (
+        "records which copies of a planted value hold more than a rule gives in its own append-only table, a copy "
+        "that does included; the decision reads no table of copies, and the table makes no finding",
+        _record_a_table_of_copies,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

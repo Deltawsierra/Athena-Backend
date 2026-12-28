@@ -1301,8 +1301,8 @@ next version, which is answered from nothing, and the version before it keeps it
   `not_checked` or `not_applicable`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`.
   `not_applicable` needs a `reason`, one line of at most 500 characters, and may name no
   record; no other answer takes a reason. A kind is
-  `evidence`, `finding`, `unknown`, `chain_outcome` or `effect_receipt`, and each must be a
-  record of this deployment that stands now; another deployment's is refused as one that
+  `evidence`, `finding`, `unknown`, `chain_outcome`, `effect_receipt` or `copy_table`, and
+  each must be a record of this deployment that stands now; another deployment's is refused as one that
   does not exist. A `not_checked` names the record that says why.
 
 | What is on record | `release` |
@@ -1429,6 +1429,26 @@ Three records feed them, each append-only:
 
 A live share of wrong alarms moves without any change of ours, since new alarms come from new
 places, so nothing here compares two windows.
+
+Which copies of a planted value were read is recorded beside them. Made-up values are planted
+in a test system, every copy its workflow makes is collected (the answer, the export, the
+support view, the log), and Achilles' copy check writes one table, field by copy, of whether
+each copy holds no more than the rule gives whoever reads it:
+
+- `POST /api/assurance/deployments/<uuid>/copy-tables/` records that table as the tool wrote
+  it (201), at most 64 KiB. One that contradicts itself is refused (400 `table_refused`): a
+  cell its own rule rules out, a field that reads better than its cells, a count they do not
+  make. The table holds no planted value.
+- `GET` on the same route lists the tables, the last recorded first, with their counts, and
+  gives `coverage`. `GET .../copy-tables/<table uuid>/` gives one whole.
+
+`coverage` is read from the table collected last, and `GET .../coverage-manifest/` has it
+under `copies`. It says how many of the copies listed were read and how many of those hold
+more than a rule gives, always both, and names each. It is `complete` only where every copy
+listed was read, every value was judged in each, no file was left over, and no copy that an
+earlier table named is missing now. A table is posted by an admin and signed by nobody, so it
+reads `reported`; it makes no finding, and the release decision does not read it. A reworded
+value, and a copy nobody listed, are not looked for, and the answer says so.
 
 Acceptance criteria are written before the run they judge, by one admin, and agreed to by
 another. The same routes take them:

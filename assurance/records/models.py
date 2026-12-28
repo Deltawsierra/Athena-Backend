@@ -354,3 +354,29 @@ class CollectedRecord(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.subject}: {self.event}"
+
+
+class CopyTable(AssuranceRecord):
+    """A table of copies as a tool wrote it (:mod:`assurance.records.copy_cells`): for each
+    made-up value that was planted, whether each copy a workflow makes holds no more of it than
+    a rule gives. No planted value is in it, and no copy is kept: each file's digest and size.
+
+    ``content_digest`` is over the whole table and its deployment, and a row that no longer has
+    it reads as unreadable, never as empty."""
+
+    deployment = deployment_key()
+    build = models.TextField()
+    collected_on = models.DateField()
+    table = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "content_digest"], name="uq_copy_table_content"),
+        ]
+
+    def __str__(self) -> str:
+        return f"copies of {self.build} on {self.collected_on}"

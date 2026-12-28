@@ -15,7 +15,8 @@ FINDING = "finding"
 UNKNOWN = "unknown"
 CHAIN_OUTCOME = "chain_outcome"
 EFFECT_RECEIPT = "effect_receipt"
-KINDS = (EVIDENCE, FINDING, UNKNOWN, CHAIN_OUTCOME, EFFECT_RECEIPT)
+COPY_TABLE = "copy_table"
+KINDS = (EVIDENCE, FINDING, UNKNOWN, CHAIN_OUTCOME, EFFECT_RECEIPT, COPY_TABLE)
 #: What a measured run may name besides: an artifact whoever measured it holds, by its
 #: digest. It is no record here, and nothing here says whether it stands.
 ARTIFACT = "artifact"
@@ -86,6 +87,15 @@ def _receipts(deployment, refs) -> set[str]:
     }
 
 
+def _copy_tables(deployment, refs) -> set[str]:
+    """The tables of copies of ``refs`` that are as they were recorded."""
+    from . import copy_tables
+    from .models import CopyTable
+
+    rows = CopyTable.objects.filter(deployment_id=deployment.pk, uuid__in=refs).select_related("deployment")
+    return {str(row.uuid) for row in rows if copy_tables.as_recorded(row)}
+
+
 def standing(deployment, named: Iterable[tuple[str, str]]) -> set[tuple[str, str]]:
     """Those of ``named``, kind and ref, that are a record of ``deployment`` and stand now."""
     from assurance.models import Evidence, Finding, Unknown
@@ -99,6 +109,7 @@ def standing(deployment, named: Iterable[tuple[str, str]]) -> set[tuple[str, str
         UNKNOWN: lambda refs: uuids(Unknown.objects.filter(deployment_id=deployment.pk, uuid__in=refs)),
         CHAIN_OUTCOME: lambda refs: _signed_outcomes(deployment, refs),
         EFFECT_RECEIPT: lambda refs: _receipts(deployment, refs),
+        COPY_TABLE: lambda refs: _copy_tables(deployment, refs),
     }
     asked: dict[str, set[str]] = {}
     for kind, ref in named:

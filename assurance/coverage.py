@@ -44,6 +44,10 @@ so a check that did not run is a gap against a baseline nobody had to remember t
 write down. That makes it the one coverage gap that can cap a decision on a
 deployment with no declared architecture at all.
 
+A third axis is served beside these two and never enters the verdict: which *copies* of a
+planted value were read (:func:`copies_section`). It says nothing of a component or a check,
+and the release decision does not read it.
+
 The critical path
 -----------------
 Not every gap should hold a release, and inventing a taxonomy of which component
@@ -203,6 +207,20 @@ def _checks_section(deployment: Deployment) -> dict[str, Any]:
             + (f"; {unreadable} row(s) could not be read" if unreadable else "")
         ),
     }
+
+
+def copies_section(deployment: Deployment) -> dict[str, Any]:
+    """Which copies the workflow makes were read, by the newest table of copies
+    (:func:`assurance.records.copy_tables.coverage`). For the page alone.
+
+    Not in :func:`coverage_manifest`, which the decision computes from: what wrote the table
+    has not been measured against cases with a known answer, so it neither holds a decision
+    nor lifts one. Loaded here, since a stop's request loads this module and must not load
+    the records.
+    """
+    from .records import copy_tables
+
+    return copy_tables.coverage(deployment)
 
 
 def checks_gap(deployment: Deployment) -> bool:

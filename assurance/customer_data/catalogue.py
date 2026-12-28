@@ -75,7 +75,7 @@ CATALOGUE: tuple[Kind, ...] = (
     # --- what a system's record is made of
     *_of_a_system(
         "AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AuthorityChain "
-        "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord ConnectorBinding CorrelationGroup "
+        "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord ConnectorBinding CopyTable CorrelationGroup "
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "

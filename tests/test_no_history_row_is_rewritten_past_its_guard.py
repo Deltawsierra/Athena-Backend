@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import inspect
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -119,6 +119,7 @@ from assurance.records import collected, copies, fixed_lists, run_inputs, runs
 from assurance.records.models import (
     AssuranceRecordRewriteRefused,
     CollectedRecord,
+    CopyTable,
     FindingBeginning,
     FixedList,
     ListAnswer,
@@ -181,6 +182,7 @@ APPEND_ONLY = {
     SupplierSheet: AssuranceRecordRewriteRefused,
     CustomerRemovalOrder: CustomerRemovalRewriteRefused,
     CustomerRemovalStep: CustomerRemovalRewriteRefused,
+    CopyTable: AssuranceRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -588,6 +590,13 @@ def _removal_step(w, n):
     return CustomerRemovalStep(order=w.ordered, kind="stopped", recorded_by_ref=f"user:{n}")
 
 
+def _copy_table(w, n):
+    return CopyTable(
+        deployment=w.dep, build=f"build {n}", collected_on=date(2026, 1, 5), table={"n": n},
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -635,6 +644,7 @@ RECORDS = {
     SupplierSheet: (_supplier_sheet, "supplier", "Another Print"),
     CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
     CustomerRemovalStep: (_removal_step, "kind", "finished"),
+    CopyTable: (_copy_table, "table", {}),
 }
 
 ECONOMICS_ROWS = (
