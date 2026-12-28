@@ -184,7 +184,9 @@ def _one(row: OutsideRound, source: listing.OutsideSource, transport) -> bool:
         found = _Found(FAILED, "unexpected")
     line = OutsideRoundLine(
         round=row, source_key=source.key, lane=source.lane, begun_at=begun, ended_at=timezone.now(),
-        requests=bounded.sent if bounded else 0, answer_digest=bounded.digest if bounded else "", **vars(found),
+        requests=bounded.sent if bounded else 0, answer_digest=bounded.digest if bounded else "",
+        outcome=found.outcome, code=found.code, new=found.new, changed=found.changed,
+        seen_again=found.seen_again, left_out=found.left_out,
     )
     try:
         line.save()

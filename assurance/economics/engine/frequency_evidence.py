@@ -351,7 +351,7 @@ def _part(part: str, parameter: Parameter, body: Mapping, stated_by, others: Ite
     return {
         "part": part, "words": WORDS[part], "name": parameter.name, "standing": GUESSED if guess else MEASURED,
         "source_type": parameter.source_type.value, "rests_on": parameter.evidence_ref,
-        **{point: Parameter.text(getattr(parameter, point)) for point in ("low", "base", "high")},
+        "low": Parameter.text(parameter.low), "base": Parameter.text(parameter.base), "high": Parameter.text(parameter.high),
         "window": {"from": body["from"], "to": body["to"], "days": body["days"]} if part == ATTEMPTS else None,
         "sources": list(body.get("sources", [])), "author": body.get("author"), "stated_by": stated_by, "marks": marks,
         "frequency_at_low": _times(parameter.low, *others), "frequency_at_high": _times(parameter.high, *others),

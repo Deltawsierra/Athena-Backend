@@ -45,13 +45,14 @@ from __future__ import annotations
 import html
 import io
 import re
-from decimal import Context, Decimal
+from decimal import Context
 
 from mythos_core import status as core_status
 from mythos_core.persona import lint as persona_lint
 
 from . import exposure_measures as em
 from . import report
+from . import share_text
 from .models import (
     SIMULATION_COMPLETED,
     FinancialScenario,
@@ -480,10 +481,6 @@ def _total(deployment, gaps: list[str], typed: list[em.Figure], said: dict[str, 
     return rows
 
 
-def _per_cent(share: str | None) -> str:
-    return "not known" if share is None else f"{(Decimal(share) * 100).quantize(Decimal('0.1'))} percent"
-
-
 def _how_often(occurrence: dict) -> list[tuple[str, str]]:
     """For each event of a scenario whose events come at frequencies of their own: how
     often it came in the simulated years, and how much of the figure it makes."""
@@ -494,11 +491,11 @@ def _how_often(occurrence: dict) -> list[tuple[str, str]]:
         how = {"own_frequency": "at a frequency of its own", "measured_parts": "at the product of its three parts", "scenario_frequency": "at the scenario's frequency",
                "together": f"with {event['comes_with']}" + (", in a stated share of its cases" if event["share"] else ", always")
                }[event["comes"]]
-        low, high = (Decimal(value).quantize(Decimal("0.0001")) for value in event["times_a_year_interval"])
-        rows.append((event["event_key"], f"comes {how}: simulated {Decimal(event['times_a_year']).quantize(Decimal('0.0001'))} "
+        low, high = (share_text.times_a_year(value) for value in event["times_a_year_interval"])
+        rows.append((event["event_key"], f"comes {how}: simulated {share_text.times_a_year(event['times_a_year'])} "
                      f"times a year (the simulation's own interval {low} to {high}); came in "
-                     f"{_per_cent(event['years_it_came_in'])} of the years; makes {_per_cent(event['share_of_total'])} of the "
-                     f"expected figure and {_per_cent(event['share_of_bad_years'])} of the bad years"))
+                     f"{share_text.per_cent(event['years_it_came_in'])} of the years; makes {share_text.per_cent(event['share_of_total'])} of the "
+                     f"expected figure and {share_text.per_cent(event['share_of_bad_years'])} of the bad years"))
     return rows
 
 
@@ -541,7 +538,7 @@ def _oversight(oversight: dict, currency: str) -> list[tuple[str, str]]:
         said = f"no figure: {level['refused']['code']}" if figures is None else (
             f"expected a year {figures['expected_annual_exposure'] or 'not known'} {currency}, one year in ten above "
             f"{figures['p90']} {currency}, bad year {figures['severe_plausible']} {currency}")
-        times = [Decimal(often[key]).quantize(Decimal("0.01")) for key in ("p10", "p50", "p90")]
+        times = [share_text.times_as_often(often[key]) for key in ("p10", "p50", "p90")]
         rows.append((level["words"] + (" (chosen)" if level["chosen"] else ""),
                      f"{condition}: {said}; {times[1]} times as often ({times[0]} to {times[2]}); {level['standing']}"))
     if oversight.get("held_to_one"):

@@ -90,7 +90,7 @@ STUDY: Mapping[str, object] = MappingProxyType({
     "incidents": 203,
     "years": "1998 to 2025",
     "finding": "a failure turned into harm 5.76 times as often with high automation as with human supervision",
-    "measures": "the share of failures that turned into harm, at each level of automation",
+    "what_it_measures": "the share of failures that turned into harm, at each level of automation",
     "times_as_often": "5.76",
     "low": "1.53",
     "high": "8.37",
@@ -208,7 +208,7 @@ def _entry(entry, name: str, unit: Unit, path: str, distributions: dict) -> tupl
         distributions[name] = stated
     return parameter, {
         "unit": unit.value,
-        **{point: Parameter.text(getattr(parameter, point)) for point in ("low", "base", "high")},
+        "low": Parameter.text(parameter.low), "base": Parameter.text(parameter.base), "high": Parameter.text(parameter.high),
         "source_type": parameter.source_type.value,
         "evidence_ref": parameter.evidence_ref,
         "effective_date": parameter.effective_date.isoformat(),
