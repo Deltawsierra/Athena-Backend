@@ -7,7 +7,6 @@ anything is written, and what could not be written is kept and said (``safety.ga
 
 from __future__ import annotations
 
-import io
 import logging
 import sqlite3
 
@@ -20,7 +19,6 @@ from rest_framework.test import APIClient
 
 from audit.middleware import DefenderMiddleware
 from safety import gateway, stops
-from safety.management.commands import gateway_block
 from safety.models import GatewayModeChange, GatewayModeRewriteRefused
 from tests.test_a_held_address_can_still_reach_a_stop import HELD, engine  # noqa: F401 - a fixture
 from tests.test_no_control_holds_back_a_stop import SERVICE_TOKEN, _request, configure  # noqa: F401 - a fixture
@@ -147,13 +145,11 @@ def _in_another_process(why, mode="SHADOW"):
 
 
 def test_another_process_follows_the_record(blocking):
+    gateway.look()
     _in_another_process("turned_off")
     assert blocking() == 403
     gateway.look()
     assert blocking() == 200
-    _in_another_process("turned_on", "ENFORCING")
-    gateway.look()
-    assert blocking() == 403
 
 
 def test_a_restart_watches_until_it_has_read_and_a_press_outlasts_it(blocking):
@@ -162,7 +158,7 @@ def test_a_restart_watches_until_it_has_read_and_a_press_outlasts_it(blocking):
     assert blocking() == 200
     gateway.look()
     assert gateway._READ[0] and blocking() == 200
-    gateway.say_how_it_starts()
+    gateway.say_how_it_stands()
     assert GatewayModeChange.objects.count() == 1, "nothing changed at the start, and a row says it did"
 
 
@@ -170,8 +166,8 @@ def test_an_installation_that_blocks_by_its_setting_goes_on_and_says_nobody_appr
     gateway._READ[0] = False
     with caplog.at_level(logging.ERROR, logger="safety.gateway"):
         gateway.look()
-        gateway.say_how_it_starts()
-        gateway.say_how_it_starts()
+        assert gateway.say_how_it_stands() and gateway.say_nobody_approved_it()
+        assert not gateway.say_how_it_stands()
     assert blocking() == 403
     [row] = GatewayModeChange.objects.all()
     assert (row.before, row.mode, row.why, row.by_username, row.by_pk) == ("", "ENFORCING", "setting", "", None)
@@ -181,43 +177,25 @@ def test_an_installation_that_blocks_by_its_setting_goes_on_and_says_nobody_appr
 def test_several_processes_that_start_together_write_one_row(blocking):
     GatewayModeChange(before="", mode="SHADOW", why="setting", started_after=0).save()
     before = GatewayModeChange.objects.get()
-    gateway.say_how_it_starts()
+    gateway.say_how_it_stands()
     second = GatewayModeChange(before="SHADOW", mode="ENFORCING", why="setting", started_after=before.pk)
     with pytest.raises(Exception, match="(?i)unique"):
         second.save()
 
 
-# --- Turning it on again is no route's ----------------------------------------------------
+# --- No one person turns it on again ------------------------------------------------------
 
 
-def _run(monkeypatch, user, password="pw"):  # pragma: allowlist secret
-    from claimsfile.management.commands import record_claims_file
-
-    monkeypatch.setattr(record_claims_file, "_typed_password", lambda username: password)
-    out = io.StringIO()
-    call_command(gateway_block.Command(), "--as", user.username, stdout=out)
-    return out.getvalue()
-
-
-def test_only_an_admin_at_a_terminal_lets_it_block_again(blocking, monkeypatch):
-    analyst, admin = _person("analyst"), _person("admin", "the-admin")
-    _client(analyst).post(WATCH)
-    for user, password in ((analyst, "pw"), (admin, "wrong")):
-        with pytest.raises(CommandError, match="nothing was recorded"):
-            _run(monkeypatch, user, password)
+def test_no_command_and_no_route_lets_one_person_bring_blocking_back(blocking):
+    """After a press only two new signatures do (tests/test_two_people_turn_blocking_on_and_one_turns_it_off.py)."""
+    _client(_person()).post(WATCH)
+    with pytest.raises(CommandError, match="Unknown command"):
+        call_command("gateway_block", "--as", "the-admin")
+    admin = _client(_person("admin", "the-admin"))
+    for method in ("post", "put", "patch", "delete"):
+        assert getattr(admin, method)(MODE).status_code in (403, 405)
     gateway.look()
     assert blocking() == 200
-    assert "no record says that a second one approved it" in _run(monkeypatch, admin)
-    gateway.look()
-    assert blocking() == 403
-    row = GatewayModeChange.objects.last()
-    assert (row.mode, row.why, row.by_username) == ("ENFORCING", "turned_on", "the-admin")
-
-
-def test_the_command_says_so_where_the_setting_watches(configure, monkeypatch):  # noqa: F811
-    configure(DEFENDER_MONITOR_ONLY=True)
-    assert "goes on watching" in _run(monkeypatch, _person("admin"))
-    assert GatewayModeChange.objects.get().mode == "SHADOW"
 
 
 # --- The history --------------------------------------------------------------------------
@@ -225,7 +203,7 @@ def test_the_command_says_so_where_the_setting_watches(configure, monkeypatch): 
 
 def test_the_mode_is_served_with_who_changed_it_and_with_no_approval(blocking):
     person = _person()
-    gateway.say_how_it_starts()
+    gateway.say_how_it_stands()
     said = _client(person).get(MODE).json()
     assert (said["mode"], said["blocks"], said["approved_by"]) == ("ENFORCING", True, [])
     assert "No named person approved it" in said["detail"] and said["last_change"]["by"] is None

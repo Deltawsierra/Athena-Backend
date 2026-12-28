@@ -55,6 +55,7 @@ this file runs on master and shows each write going through.)
 from __future__ import annotations
 
 import inspect
+import uuid
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -66,6 +67,12 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from accounts.models import RoleGrant
+from audit.models import (
+    GatewayRecord,
+    GatewayRewriteRefused,
+    GatewaySignature,
+    GatewayWatched,
+)
 from assurance import gate_approval, incident_scope, observed_effects, recovery_record
 from assurance.economics import models as econ
 from assurance.models import (
@@ -121,6 +128,7 @@ from assurance.records.models import (
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
+from safety.models import GatewayModeChange, GatewayModeRewriteRefused
 from tests import assurance_record_rows as record_rows
 from tests import repair_contracts
 from tests.test_an_observed_effect_proves_the_produces_hop import TOKEN
@@ -136,8 +144,13 @@ NOW = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
 #: Every append-only record and the refusal it rewrites are refused with. The answer
 #: key: a test below finds every model that is append-only by its guard or its
 #: docstring, and holds that set to this one plus the three below.
+#: The gateway's own record: of no deployment, so no deployment's delete takes it.
+GATEWAY_ROWS = (GatewayRecord, GatewaySignature, GatewayWatched)
+
 APPEND_ONLY = {
     RoleGrant: ValueError,
+    GatewayModeChange: GatewayModeRewriteRefused,
+    **{model: GatewayRewriteRefused for model in GATEWAY_ROWS},
     RepairContract: ContractIsAppendOnly,
     RepairVerification: VerificationIsAppendOnly,
     ClaimFooting: FootingIsAppendOnly,
@@ -265,6 +278,9 @@ class World:
         # asset and this evidence, resolved here once so that its build reads nothing.
         self.scoped = {n: self._finding(f"fp-scoped-{n}") for n in range(1, 10)}
         self.scope = self._scope(self.finding, self.asset)
+        # The gateway's record for the signatures built, so that their build reads nothing.
+        self.gateway_record = _gateway_record(self, 900)
+        self.gateway_record.save()
         # A list for the answers built, so that their build reads nothing.
         self.fixed_list = _fixed_list(self, 900)
         self.fixed_list.save()
@@ -356,6 +372,10 @@ def _role_grant(w, n):
     return RoleGrant(
         account_pk=w.grantee.pk, account_username="grantee", role="analyst", granted_at=NOW - timedelta(days=30 - n)
     )
+
+
+def _gateway_record(w, n):
+    return GatewayRecord(document={"n": n}, digest="sha256:" + f"{n:03x}0" * 16, drafted_by_ref=f"user:{n}")
 
 
 def _repair_contract(w, n):
@@ -563,6 +583,16 @@ def _removal_step(w, n):
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
     RoleGrant: (_role_grant, "role", "admin"),
+    GatewayRecord: (_gateway_record, "drafted_by_ref", "user:99"),
+    GatewaySignature: (
+        lambda w, n: GatewaySignature(record=w.gateway_record, envelope={}, key_id=f"key-{n}", approver="dana",
+                                      received_from_ref="user:1"), "approver", "eli"),
+    GatewayModeChange: (
+        lambda w, n: GatewayModeChange(
+            change=uuid.UUID(int=n), mode="ENFORCING", why="in_force", signed_by=["dana", "eli"], started_after=n),
+        "mode", "SHADOW"),
+    GatewayWatched: (
+        lambda w, n: GatewayWatched(since=NOW, until=NOW, rules_digest="sha256:" + "b1" * 32, judged=n, matched={}), "judged", 99),
     RepairContract: (_repair_contract, "prohibited_effect", "nothing"),
     RepairVerification: (_repair_verification, "attack_retest", "failed"),
     ClaimFooting: (_claim_footing, "rests_on", ["00000000-0000-4000-8000-000000000000"]),
@@ -938,8 +968,11 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
     gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
     # A role grant is an account's, and an advisory copy the installation's. An order that
-    # removed a customer is of no deployment, and outlives them all.
-    assert set(gone) >= set(RECORDS) - {RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep}
+    # removed a customer is of no deployment, and outlives them all. The gateway's rows are
+    # of the installation too.
+    of_no_deployment = {
+        RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS}
+    assert set(gone) >= set(RECORDS) - of_no_deployment
 
     world.dep.delete()
 

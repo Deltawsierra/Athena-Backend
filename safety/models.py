@@ -53,9 +53,22 @@ class GatewayModeChange(models.Model):
     and it neither reads this table nor writes to it. A change by a setting names nobody."""
 
     WHY = [
-        ("setting", "By the setting, at the start of a process"),
+        ("setting", "By the setting, and by nobody by name"),
         ("turned_off", "Blocking turned off by a person"),
-        ("turned_on", "Blocking allowed again by a person"),
+        ("in_force", "Two people signed a record that turns blocking on"),
+        ("no_record", "No record that turns blocking on"),
+        ("one_signature", "The record needs a second person's signature"),
+        ("not_yet", "The record has not started"),
+        ("expired", "The record ended"),
+        ("rules_changed", "The engine's rules are not the ones the record was signed for"),
+        ("engine_stopped", "The engine was stopped after the record was signed"),
+        ("approvers_unreadable", "The file of approvers could not be read"),
+        ("unreadable", "The record could not be read"),
+        ("clock_unsure", "The clock read earlier than what is on record"),
+        ("not_read_yet", "The record had not been read yet"),
+        ("stale", "The record could not be read for some seconds"),
+        # Written once, by the migration that made the columns below: not a change of the mode.
+        ("before", "This installation was here before records of who turned blocking on were kept"),
     ]
 
     #: The change's own identity: one press is one row, however often it was tried.
@@ -64,11 +77,14 @@ class GatewayModeChange(models.Model):
     #: Empty on the first row there is.
     before = models.CharField(max_length=10, blank=True)
     mode = models.CharField(max_length=10)
-    why = models.CharField(max_length=10, choices=WHY)
+    why = models.CharField(max_length=20, choices=WHY)
+    #: The record it blocks under and who signed it (:mod:`audit.gateway_record`), where it does.
+    record_digest = models.CharField(max_length=71, blank=True, default="")
+    signed_by = models.JSONField(default=list, blank=True)
     by_pk = models.BigIntegerField(null=True, blank=True)
     by_username = models.CharField(max_length=150, blank=True)
-    #: On a row written at a start, the key of the row before it: several processes that start
-    #: together write one.
+    #: On a row a process wrote of what it saw, the key of the row before it: several processes
+    #: that see one change write one.
     started_after = models.BigIntegerField(null=True, blank=True, unique=True)
 
     objects = GatewayModeChangeQuerySet.as_manager()

@@ -77,6 +77,8 @@ _SIGNED = (
 #: only, as _RECORD says, and is not listed by name.
 EFFECTS = {
     ("token_obtain_pair", "POST"): _SIGN_IN,
+    ("gateway-records", "POST"): _RECORD,
+    ("gateway-signatures", "POST"): _RECORD,
     ("accounts:user-list", "POST"): _RECORD,
     ("accounts:user-detail", "PUT"): _RECORD,
     ("accounts:user-detail", "PATCH"): _RECORD,

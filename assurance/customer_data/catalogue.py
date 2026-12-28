@@ -136,9 +136,15 @@ CATALOGUE: tuple[Kind, ...] = (
         "accounts.RoleGrant", "who held which right", KEEP, searched=True,
         why="It says who was allowed to do what, and when.",
     ),
-    Kind(
-        "safety.GatewayModeChange", "changes of whether the gateway blocks", KEEP, searched=True,
-        why="It says who turned blocking on or off, and when, for every customer at once.",
+    *(
+        Kind(label, said, KEEP, searched=True, why="It says who turned the gateway's blocking on or off, on what grounds and "
+             "when, for every customer at once.")
+        for label, said in (
+            ("safety.GatewayModeChange", "changes of whether the gateway blocks"),
+            ("audit.GatewayRecord", "records that let the gateway block"),
+            ("audit.GatewaySignature", "signatures on those records"),
+            ("audit.GatewayWatched", "what the gateway saw before it blocked"),
+        )
     ),
     Kind(
         "assurance.CustomerRemovalOrder", "removal orders", KEEP,

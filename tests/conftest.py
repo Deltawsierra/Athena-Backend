@@ -162,3 +162,18 @@ def engine_keyring(tmp_path, monkeypatch):
     write_keyring(path)
     monkeypatch.setenv(observed_outcomes.KEYRING_ENV, str(path))
     return path
+
+
+# The gateway's mode is read by a thread of each process that serves (safety.gateway), and no
+# test process starts one: a test reads when it means to. Until one does, a gateway a test
+# builds with the setting off stands as an installation does that blocked before records of who
+# turned blocking on were kept, and a test of a new installation says that it is one.
+@pytest.fixture(autouse=True)
+def _the_gateway_stands_by_its_setting(monkeypatch):
+    from audit import gateway_approval, gateway_record
+    from safety import gateway
+
+    monkeypatch.setattr(gateway, "_STANDING", [gateway_record.BY_A_SETTING])
+    monkeypatch.setattr(gateway_approval, "_was_here_before", lambda: True)
+    for name, value in {"_rules": None, "_to_write": [], "_seen": {"since": None, "judged": 0, "matched": {}}}.items():
+        monkeypatch.setattr(gateway_approval, name, value)
