@@ -121,6 +121,7 @@ EFFECTS = {
     ("deployment-measured-runs", "POST"): _RECORD,
     ("deployment-finding-beginnings", "POST"): _RECORD,
     ("deployment-paired-runs", "POST"): _RECORD,
+    ("deployment-supplier-sheets", "POST"): _RECORD,
     ("claims-file-versions", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,
     ("deployment-record-bom-drift", "POST"): _RECORD,

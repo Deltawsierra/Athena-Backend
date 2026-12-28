@@ -659,6 +659,14 @@ def _run_a_list_on_two_versions():
     return dep, lambda c: c.post(_base(dep) + "paired-runs/", {"inputs": inputs}, format="json")
 
 
+def _record_a_suppliers_sheet():
+    dep = _scanned()
+    recompute_decision(dep)
+    copies = [{"id": "ledger", "what": "The ledger", "fields": ["account_id"]}]
+    return dep, lambda c: c.post(
+        _base(dep) + "supplier-sheets/", {"key": "printer", "supplier": "Example Print", "copies": copies}, format="json")
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1307,6 +1315,10 @@ CANNOT_MOVE = {
         "records what a run measured in its own append-only table, a failure included; the decision reads no measured "
         "run, and the run reads the records it names, never writes them",
         _measure_a_run,
+    ),
+    ("SupplierSheetsView", "post", "post"): (
+        "records what one supplier holds of a customer's data in its own append-only table; the decision reads no sheet",
+        _record_a_suppliers_sheet,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

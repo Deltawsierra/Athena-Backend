@@ -9,7 +9,7 @@ from datetime import timedelta
 
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, outcomes, paired_inputs, run_inputs, runs
+from assurance.records import lists, outcomes, paired_inputs, run_inputs, runs, sheets, suppliers
 from assurance.records.models import (
     AssuranceRecord,
     FindingBeginning,
@@ -17,6 +17,7 @@ from assurance.records.models import (
     ListAnswer,
     MeasuredRun,
     PairedRun,
+    SupplierSheet,
 )
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
@@ -79,10 +80,17 @@ class Rows:
             self.deployment, {"inputs": pairs(self.deployment, f"run-{next(_numbers)}", [
                 case(f"case-{n:03d}", "ordinary", (1, 0), (1, 0)) for n in range(paired_inputs.MAX_CASES)])}, by=self.by)
 
+    def supplier_sheet(self) -> SupplierSheet:
+        """A sheet with as many copies, and fields in each, as one may name."""
+        fields = [f"field_{n}" for n in range(suppliers.MAX_FIELDS)]
+        copies = [{"id": f"copy-{n}", "what": "x" * suppliers.MAX_TEXT, "fields": fields} for n in range(suppliers.MAX_COPIES)]
+        return sheets.record(
+            self.deployment, {"key": f"supplier-{next(_numbers)}", "supplier": "Example", "copies": copies}, by=self.by)
+
     def writer(self, table):
         return {
             FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
-            FindingBeginning: self.finding_beginning, PairedRun: self.paired_run,
+            FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
         }[table]
 
 

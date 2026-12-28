@@ -1476,6 +1476,14 @@ class World:
             }},
             format="json",
         ).status_code
+        # A supplier's sheet whose words carry a canary: read_everything reads its three routes.
+        signals["supplier_sheet"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/supplier-sheets/",
+            "deployment-supplier-sheets",
+            data={"key": "printer", "supplier": "Example Print", "copies": [
+                {"id": "ledger", "what": f"The ledger {CANARY['tenant.evidence']}", "fields": ["account_id"]}]},
+            format="json",
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2100,6 +2108,9 @@ ROUTES.update(
         "deployment-outcome-measures": _READ,
         "deployment-finding-beginnings": _READ,
         "deployment-paired-runs": _READ,
+        "deployment-supplier-sheets": _READ,
+        "deployment-supplier-sheet-text": _READ,
+        "deployment-supplier-fields": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2189,6 +2200,14 @@ def _readable_urls(world):
                     {**o, "fixed_list": str(row.uuid)}
                     for o in options
                     for row in FixedList.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-supplier-sheet-text":
+                from assurance.records.models import SupplierSheet
+
+                options = [
+                    {**o, "sheet": str(row.uuid)}
+                    for o in options
+                    for row in SupplierSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
             if name == "deployment-legal-obligation":
                 options = [
@@ -2669,6 +2688,7 @@ def test_every_path_ran(observed):
     assert s["records"]["fixed_list_set_aside"] == 201, s["records"]
     assert s["records"]["measured_run"] == 201, s["records"]
     assert (s["records"]["finding_beginning"], s["records"]["paired_run"]) == (201, 201), s["records"]
+    assert s["records"]["supplier_sheet"] == 201, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

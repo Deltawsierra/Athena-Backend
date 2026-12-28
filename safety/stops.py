@@ -811,6 +811,13 @@ NOT_STOPS = {
         "POST": "records a list of cases run on two versions: an append-only record, checked first and written by one "
         "insert; it starts and stops no run, and the release decision does not read it",
     },
+    "deployment-supplier-sheets": {
+        "GET": _READ,
+        "POST": "records what one supplier holds of a customer's data: an append-only record, checked first and written "
+        "by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-supplier-sheet-text": {"GET": _READ},
+    "deployment-supplier-fields": {"GET": _READ},
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).

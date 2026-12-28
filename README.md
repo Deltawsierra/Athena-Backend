@@ -1261,6 +1261,34 @@ follow-through was declared. A `running_copies` list cannot be fixed yet, and no
 one, nor to `acceptance_criteria`, which the measured runs answer (below). Every role that sees the deployment reads; only an admin writes. A refusal
 has a `code` and `"recorded": false`.
 
+What each supplier holds of the customer's data is recorded beside them, one sheet to a
+supplier (`assurance/records/suppliers.py`):
+
+- `python tools/export_fields.py customers.csv`, run on the customer's own machine on an
+  export the customer made: prints the names of its fields, its rows and its sha256. It
+  needs only Python, reads CSV, JSON and JSON Lines, and sends nothing. A file with no line
+  of names whose first record is plain words cannot be told from one with names, so the
+  person reads the list before passing it on.
+- `POST /api/assurance/deployments/<uuid>/supplier-sheets/` records the next version of a
+  sheet (201): `key`, `supplier`, `copies` and, after version 1, `supersedes`. A copy has
+  `id`, `what` and `fields`, and where they are known `purpose`, `receiver`, `kept`,
+  `key_holder` (`customer`, `supplier`, `both`, or `none` for a copy that is not
+  encrypted), `export` as the tool prints it, and `trials`: pieces of work run with some
+  fields left out (`without`, `work`, `ran`, `on`).
+- `GET` on the same route: every version, the newest first, 20 to a page (`?offset=`,
+  `?key=`), each with its `reading`. What nobody recorded is in `open` for that copy.
+  `ran_without` is the one trial that left out most and still ran; two trials are never
+  added up, and one whose fields hold those of a trial that did not run is not named.
+- `GET .../supplier-sheets/<sheet uuid>/text/`: one version as a short page of plain text.
+- `GET .../supplier-fields/`: which supplier holds which field, over the sheets in force,
+  by the name as written. `whole` is false where a sheet cannot be read, where there are
+  more than 200, and where there is none.
+
+A sheet is what an administrator recorded. Nothing here reads a supplier's systems or
+checks a sheet against them, and every reading says so. A field name that reads like a
+value (an address, a long number, a date) is refused, and the refusal does not repeat it.
+A trial is the customer's own word: this service does not run the work.
+
 What a run measured is recorded beside them, as its counts and never as a figure:
 
 - `GET /api/assurance/deployments/<uuid>/measured-runs/`: the runs, the newest first, 20 to

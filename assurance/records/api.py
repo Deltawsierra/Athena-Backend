@@ -24,6 +24,14 @@ unserved and nothing else.
   first, each with what it shows.
 - ``POST deployments/<uuid>/paired-runs/``: record one (201).
 
+- ``GET  deployments/<uuid>/supplier-sheets/``: what each supplier holds of the customer's
+  data, every version, the newest first. ``?key=`` narrows it to one supplier.
+- ``POST deployments/<uuid>/supplier-sheets/``: record the next version of a sheet (201).
+- ``GET  deployments/<uuid>/supplier-sheets/<sheet uuid>/text/``: one version as a page of
+  plain text.
+- ``GET  deployments/<uuid>/supplier-fields/``: which supplier holds which field, over the
+  sheets in force.
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -36,7 +44,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, time
 
-from django.http import QueryDict
+from django.http import HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
 from mythos_core import strict
@@ -50,8 +58,8 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import gate, lists, outcomes, runs
-from .models import FixedList
+from . import gate, lists, outcomes, runs, sheets
+from .models import FixedList, SupplierSheet
 from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
@@ -227,6 +235,35 @@ class PairedRunsView(RecordsView):
         return Response({"recorded": True, "paired_run": outcomes.served_pairs(row)}, status=status.HTTP_201_CREATED)
 
 
+class SupplierSheetsView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        key = request.query_params.get("key")
+        if key is not None and fl.NAME.fullmatch(key) is None:
+            raise ValidationError({"key": "must be 1 to 64 of a-z, 0-9, dot, dash and underscore."})
+        return Response(sheets.page(deployment, key=key, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = sheets.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "supplier_sheet": sheets.served(row, deployment, {row.pk})}, status=status.HTTP_201_CREATED)
+
+
+class SupplierSheetTextView(RecordsView):
+    def get(self, request, uuid, sheet):
+        deployment = self.deployment(uuid)
+        row = get_object_or_404(SupplierSheet.objects.filter(deployment_id=deployment.pk), uuid=sheet)
+        answer = HttpResponse(sheets.text(row, deployment), content_type="text/plain; charset=utf-8")
+        answer["X-Content-Type-Options"] = "nosniff"
+        return answer
+
+
+class SupplierFieldsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(sheets.fields(self.deployment(uuid)))
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -240,4 +277,11 @@ urlpatterns = [
         "deployments/<uuid:uuid>/finding-beginnings/", FindingBeginningsView.as_view(), name="deployment-finding-beginnings"
     ),
     path("deployments/<uuid:uuid>/paired-runs/", PairedRunsView.as_view(), name="deployment-paired-runs"),
+    path("deployments/<uuid:uuid>/supplier-sheets/", SupplierSheetsView.as_view(), name="deployment-supplier-sheets"),
+    path(
+        "deployments/<uuid:uuid>/supplier-sheets/<uuid:sheet>/text/",
+        SupplierSheetTextView.as_view(),
+        name="deployment-supplier-sheet-text",
+    ),
+    path("deployments/<uuid:uuid>/supplier-fields/", SupplierFieldsView.as_view(), name="deployment-supplier-fields"),
 ]
