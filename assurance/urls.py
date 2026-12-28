@@ -244,6 +244,7 @@ except Exception:
         "Economic Exposure's routes of what the news means for a deployment could not be loaded; they are not served, and nothing else is"
     )
     economics_concerns_urlpatterns = []
+try:
     from .economics.first_answer_api import urlpatterns as economics_first_answer_urlpatterns
 except Exception:
     logger.exception(
