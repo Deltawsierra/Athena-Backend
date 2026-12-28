@@ -147,6 +147,13 @@ def test_the_customers_evidence_leaves_out_what_was_marked_secret_later(world, t
         said = {name: taken.read(name).decode() for name in taken.namelist()}
     assert not [name for name, text in said.items() if "swordfish" in text]
     assert '"remote": null' in said["records/assurance.DeviceReport.jsonl"] and "4.25" in said["records/assurance.DeviceReport.jsonl"]
+    # A later sheet that no longer names the setting says nothing about it: it stays left out.
+    after = admin.get(base).json()["devices"][0]["content_digest"]
+    assert _sheet(admin, base, settings=[COOLER["settings"][0]], supersedes=after).status_code == 201
+    assert "swordfish" not in admin.get(base + "cooler-3/reports/").content.decode()
+    evidence.take_out(holdings.find(systems=[str(dep.uuid)]), tmp_path / "later.zip")
+    with zipfile.ZipFile(tmp_path / "later.zip") as taken:
+        assert not [name for name in taken.namelist() if b"swordfish" in taken.read(name)]
 
 
 def test_a_report_that_is_not_as_it_was_recorded_makes_every_answer_unknown(world):
