@@ -52,6 +52,8 @@ NOT_APPLICABLE = "not_applicable"
 ANSWERS = (YES, NO, NOT_CHECKED, NOT_APPLICABLE)
 
 MAX_ITEMS = 100
+#: How many copies of some software one list may hold.
+MAX_COPIES = 500
 MAX_ITEM_TEXT = 500
 #: The longest reason an item is said not to apply for.
 MAX_REASON = 500
@@ -169,11 +171,11 @@ def digest(fixed: Fixed) -> str:
     return "sha256:" + hashlib.sha256(canonical.encode("ascii")).hexdigest()
 
 
-def items_refusal(items: object) -> str | None:
-    """Why ``items`` are not the items of a list, or None: 1 to :data:`MAX_ITEMS`, each
-    with an id of its own and one printable line of text."""
-    if not isinstance(items, list) or not 1 <= len(items) <= MAX_ITEMS:
-        return f"a list has 1 to {MAX_ITEMS} items"
+def items_refusal(items: object, most: int = MAX_ITEMS) -> str | None:
+    """Why ``items`` are not the items of a list, or None: 1 to ``most``, each with an id of
+    its own and one printable line of text."""
+    if not isinstance(items, list) or not 1 <= len(items) <= most:
+        return f"a list has 1 to {most} items"
     seen = set()
     for item in items:
         if not isinstance(item, dict):
@@ -191,7 +193,7 @@ def items_refusal(items: object) -> str | None:
 
 def unreadable(fixed: Fixed) -> str | None:
     """Why ``fixed`` cannot be read, or None. A list is read only as it was fixed."""
-    refused = items_refusal(fixed.items)
+    refused = items_refusal(fixed.items, MAX_COPIES if fixed.purpose == RUNNING_COPIES else MAX_ITEMS)
     if refused is not None:
         return refused
     if fixed.purpose not in PURPOSES:

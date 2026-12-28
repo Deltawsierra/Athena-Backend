@@ -11,12 +11,13 @@ routes, not the URLconf, not a stop.
   ``no-store`` and ``nosniff``.
 
 It is a POST because the figures come in its body. IT RECORDS NOTHING: no row is written, no
-engine is asked and nothing is signed. An analyst or an admin may ask, and a viewer may not (403).
-Who may approve a scenario version is unchanged: a version
-that is not approved now reads not known, with the reason.
+engine is asked and nothing is signed. An analyst or an admin may ask, and a viewer may not
+(403). Who may approve a scenario version is unchanged: a version that is not approved now
+reads not known, with the reason.
 
-Beyond that, access is the parameter-set routes' (:mod:`.api`): a deployment the caller cannot see, and a scenario version of another deployment, are 404. The body is strict
-JSON of at most 64 KiB (413 on the declared length, and the parser never reads past it). A
+Beyond that, access is the parameter-set routes' (:mod:`.api`): a deployment the caller cannot
+see, and a scenario version of another deployment, are 404. The body is strict JSON of at most
+64 KiB (413 on the declared length, and the parser never reads past it). A
 figure the rules refuse is 400 with its code. While economics cannot read its currency table
 the answer is 503.
 

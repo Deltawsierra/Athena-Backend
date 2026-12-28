@@ -177,6 +177,7 @@ def refuse_a_reverse_past_an_irreversible_step(sender, plan=None, **kwargs):
 RECORD_TABLES = {
     "0094_fixed_list": ("FixedList", "ListAnswer"),
     "0095_measured_run": ("MeasuredRun",),
+    "0098_collected_record": ("CollectedRecord",),
     "0099_finding_status_changes_and_outcome_records": ("FindingStatusChange", "FindingBeginning", "PairedRun"),
     "0102_supplier_sheet": ("SupplierSheet",),
 }

@@ -293,3 +293,64 @@ class PairedRun(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"{self.case_set} before and after"
+
+
+class CollectedRecord(AssuranceRecord):
+    """One thing a collector saw or a person said, as its own key signed it: that a copy of
+    some software ran some bytes at one moment, or stopped being there.
+
+    ``save`` checks the row against its document before the insert opens its transaction, so
+    no column says something else than what was signed. ``basis`` is ``observed`` where a
+    signature stands behind the document and ``reported`` where none does. A record posted
+    twice is one row. Nothing here is corrected: the next record says what is so now."""
+
+    KINDS = (("running_copy", "Running copy"), ("approval", "Approval"), ("credential", "Credential"))
+    BASES = (("observed", "Observed"), ("reported", "Reported"))
+
+    #: What refuses a row that is not what its document says. :mod:`assurance.records.collected`
+    #: sets it when it is loaded, and until then no row is written.
+    check_row = None
+
+    deployment = deployment_key()
+    kind = models.CharField(max_length=32, choices=KINDS)
+    #: What the record is about, and what that is one of: a copy, and the software it runs.
+    subject = models.CharField(max_length=200)
+    belongs_to = models.CharField(max_length=200, blank=True, default="")
+    event = models.CharField(max_length=32)
+    document = models.JSONField()
+    document_digest = models.CharField(max_length=71)
+    basis = models.CharField(max_length=16, choices=BASES)
+    #: The signed envelope that names ``document_digest``, and whose key signed it.
+    envelope = models.JSONField(null=True, blank=True)
+    signer = models.CharField(max_length=200, blank=True, default="")
+    key_id = models.CharField(max_length=80, blank=True, default="")
+    #: When it happened, where the document says so, and when whoever signed it saw it.
+    occurred_at = models.DateTimeField(null=True, blank=True)
+    observed_at = models.DateTimeField()
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "kind", "document_digest"], name="uq_collected_record_document"),
+            models.CheckConstraint(
+                condition=~Q(basis="observed") | (~Q(signer="") & ~Q(key_id="")), name="collected_observed_is_signed"
+            ),
+        ]
+        indexes = [
+            models.Index(
+                fields=["deployment", "kind", "belongs_to", "subject", "observed_at"], name="collected_record_latest"),
+        ]
+
+    def save(self, *args, **kwargs):
+        insert_only(self, kwargs, AssuranceRecordRewriteRefused(REWRITTEN))
+        if self.check_row is None:
+            raise AssuranceRecordRewriteRefused(
+                "a collected record is written by assurance.records.collected, which checks it")
+        self.check_row()
+        with transaction.atomic():
+            super().save(*args, **kwargs)
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.subject}: {self.event}"

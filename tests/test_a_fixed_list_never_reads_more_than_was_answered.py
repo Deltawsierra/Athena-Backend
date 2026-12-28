@@ -332,10 +332,6 @@ def test_the_items_of_a_templated_list_are_the_templates_word_for_word(people, d
     assert _fix(people["ada"], deployment, items=[dict(item) for item in ITEMS]).status_code == 201
 
 
-def test_a_list_of_running_copies_cannot_be_fixed_here_yet(people, deployment):
-    _refused(_fix(people["ada"], deployment, purpose="running_copies"), "purpose_not_open", 409)
-
-
 @pytest.mark.parametrize("purpose", fl.COMPUTED)
 def test_nobody_types_an_answer_to_a_computed_list(people, deployment, purpose):
     row = FixedList(deployment=deployment, purpose=purpose, key="k", version=1, items=[dict(ITEMS[0])], fixed_by_ref="user:1")

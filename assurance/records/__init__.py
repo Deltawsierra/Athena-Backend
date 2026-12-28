@@ -18,6 +18,10 @@ answered, what a run measured, and what a supplier holds.
 - :mod:`~assurance.records.acceptance`: acceptance criteria, and what the runs made under
   them say of each. Pure.
 - :mod:`~assurance.records.gate`: criteria agreed to by another administrator, and read.
+- :mod:`~assurance.records.copies`: which running copies of some software an update reached.
+  Pure.
+- :mod:`~assurance.records.collected`: what a collector saw, taken in as it was signed.
+- :mod:`~assurance.records.receipts`: the receipt of an emergency update, read from both.
 - :mod:`~assurance.records.suppliers`: what a supplier's sheet says and reads as. Pure.
 - :mod:`~assurance.records.sheets`: a supplier's sheet recorded, and read.
 - :mod:`~assurance.records.refusals`: how a record is refused.

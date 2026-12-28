@@ -44,8 +44,8 @@ ADDRESS = "ATHENA_TEST_POSTGRES_URL"
 TABLES = sorted(given.tables(), key=lambda table: table.__name__)
 #: The package's modules but the one that holds the tables, which the models load.
 FENCED = tuple(f"assurance.records.{name}" for name in (
-    "acceptance", "api", "evidence", "fixed_lists", "gate", "lists", "outcome_measures", "outcomes", "paired_inputs", "refusals",
-    "run_inputs", "runs", "sheets", "suppliers"))
+    "acceptance", "api", "collected", "copies", "evidence", "fixed_lists", "gate", "lists", "outcome_measures", "outcomes",
+    "paired_inputs", "receipts", "refusals", "run_inputs", "runs", "sheets", "suppliers"))
 STOPS_TIMED = 6
 
 
@@ -194,7 +194,8 @@ def test_a_fault_in_the_routes_leaves_the_url_configuration_standing(monkeypatch
     monkeypatch.setitem(sys.modules, "assurance.records.api", None)
     served = {getattr(pattern, "name", None) for pattern in runpy.run_path(urls.__file__, run_name="assurance.urls")["urlpatterns"]}
     assert {"deployment-recompute", "claim-transition"} <= served
-    assert not any(name and ("fixed-list" in name or "measured-run" in name or "supplier-" in name) for name in served)
+    ours = ("fixed-list", "measured-run", "collected-record", "remediation-receipt", "supplier-")
+    assert not any(name and any(part in name for part in ours) for name in served)
 
 
 # ------------------------------------------------------------------ the import fence

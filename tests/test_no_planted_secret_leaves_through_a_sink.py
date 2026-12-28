@@ -1484,6 +1484,25 @@ class World:
                 {"id": "ledger", "what": f"The ledger {CANARY['tenant.evidence']}", "fields": ["account_id"]}]},
             format="json",
         ).status_code
+        # The copies an update must reach, the word for where the list came from carrying a
+        # canary, and one signed sighting; read_everything reads the receipt and the record.
+        from assurance import observed_outcomes
+        from tests import assurance_record_rows as record_rows
+
+        signals["running_copies"] = self.call(
+            docs, "api.answers", admin, "post", lists, "deployment-fixed-lists",
+            data={"purpose": "running_copies", "key": "fix-1", "items": [{"id": "copy-1", "text": "The first copy"}],
+                  "terms": {"update": "The fix", "software": "payments-api", "artifact": record_rows.NEW,
+                            "began_at": record_rows.at(-60), "max_age_hours": 24,
+                            "listed_from": f"the inventory {CANARY['tenant.evidence']}"}},
+            format="json",
+        ).status_code
+        with mock.patch.object(observed_outcomes, "load_keyring", record_rows.keys):
+            signals["collected_record"] = self.call(
+                docs, "api.answers", admin, "post",
+                f"/api/assurance/deployments/{self.deployment.uuid}/collected-records/", "deployment-collected-records",
+                data=record_rows.collected_body(record_rows.sighting(self.deployment)), format="json",
+            ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2123,6 +2142,8 @@ ROUTES.update(
         "deployment-supplier-sheets": _READ,
         "deployment-supplier-sheet-text": _READ,
         "deployment-supplier-fields": _READ,
+        "deployment-collected-records": _READ,
+        "deployment-remediation-receipt": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2220,6 +2241,14 @@ def _readable_urls(world):
                     {**o, "sheet": str(row.uuid)}
                     for o in options
                     for row in SupplierSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-remediation-receipt":
+                from assurance.records.models import FixedList
+
+                options = [
+                    {**o, "fixed_list": str(row.uuid)}
+                    for o in options
+                    for row in FixedList.objects.filter(deployment__uuid=o["uuid"], purpose="running_copies")[:2]
                 ]
             if name == "deployment-legal-obligation":
                 options = [
@@ -2701,6 +2730,7 @@ def test_every_path_ran(observed):
     assert s["records"]["measured_run"] == 201, s["records"]
     assert (s["records"]["finding_beginning"], s["records"]["paired_run"]) == (201, 201), s["records"]
     assert s["records"]["supplier_sheet"] == 201, s["records"]
+    assert (s["records"]["running_copies"], s["records"]["collected_record"]) == (201, 201), s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

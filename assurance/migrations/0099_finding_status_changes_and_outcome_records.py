@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("assurance", "0097_advisory_tables"),
+        ("assurance", "0098_collected_record"),
     ]
 
     operations = [

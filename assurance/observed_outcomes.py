@@ -99,6 +99,9 @@ RECONCILIATION_PAYLOAD_TYPE = "application/vnd.mythos.effect-reconciliation+json
 #: (assurance.records.runs, which records them). Named here because this route refuses what
 #: they sign, and nothing a stop runs through imports that package.
 MEASURING_SIGNERS = ("achilles-measure", "athena-measure", "minotaur-measure")
+#: The names a collector's key is filed under: it signs what a copy of some software was
+#: seen to run (assurance.records.collected), and nothing else.
+COLLECTING_SIGNERS = ("running-copy-collector",)
 
 
 class KeyringUnavailable(Exception):
@@ -601,6 +604,17 @@ def ingest(deployment, envelopes: list, *, keyring=None, now: datetime | None = 
                     index,
                     "an outcome signed by a measuring key is a measured run, recorded with the inputs its digest "
                     "names on the measured-runs route (assurance.records.runs); posted here it would prove nothing",
+                )
+            )
+            continue
+        if outcome["observer"]["engine"] in COLLECTING_SIGNERS:
+            # Nor is what a collector saw, signed over a document this route never reads.
+            refusals.append(
+                Refusal(
+                    index,
+                    "an outcome signed by a collector's key is a record of what it saw, taken with the document its "
+                    "digest names on the collected-records route (assurance.records.collected); posted here it would "
+                    "prove nothing",
                 )
             )
             continue

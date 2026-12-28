@@ -667,6 +667,23 @@ def _record_a_suppliers_sheet():
         _base(dep) + "supplier-sheets/", {"key": "printer", "supplier": "Example Print", "copies": copies}, format="json")
 
 
+def _collect_a_sighting():
+    from unittest import mock
+
+    from assurance import observed_outcomes
+    from tests import assurance_record_rows as record_rows
+
+    dep = _scanned()
+    recompute_decision(dep)
+    body = record_rows.collected_body(record_rows.sighting(dep, artifact=record_rows.OLD))
+
+    def write(client):
+        with mock.patch.object(observed_outcomes, "load_keyring", record_rows.keys):
+            return client.post(_base(dep) + "collected-records/", body, format="json")
+
+    return dep, write
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1325,6 +1342,11 @@ CANNOT_MOVE = {
     ("SupplierSheetsView", "post", "post"): (
         "records what one supplier holds of a customer's data in its own append-only table; the decision reads no sheet",
         _record_a_suppliers_sheet,
+    ),
+    ("CollectedRecordsView", "post", "post"): (
+        "records what a collector saw a copy run in its own append-only table, the wrong version included; the decision "
+        "reads no collected record",
+        _collect_a_sighting,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "
