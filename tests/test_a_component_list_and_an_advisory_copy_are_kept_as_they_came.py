@@ -545,4 +545,4 @@ def test_a_served_process_loads_the_tables_and_none_of_the_readers():
         ["assurance.advisories", "assurance.advisories.ai_products", "assurance.advisories.ai_stack",
          "assurance.advisories.api", "assurance.advisories.models", "assurance.advisories.packing",
          "assurance.advisories.product_ids",
-         "assurance.advisories.signals", "assurance.advisories.watch"])
+         "assurance.advisories.signals", "assurance.advisories.updates", "assurance.advisories.watch"])
