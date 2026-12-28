@@ -1403,7 +1403,8 @@ def test_the_same_routes_are_still_enforced_when_the_request_is_not_a_stop(confi
     content-type, promotion, switch-on and widening cases here past the gateway
     to its view (A1-A7 of the adversary report)."""
     _label, method, path, body, content_type, extra = sample
-    configure(DEFENDER_MONITOR_ONLY=False, FAILSAFE_POLL_TOKEN=POLL_TOKEN)
+    # The verdict is asked for here, not its speed: past the deadline the gateway fails open.
+    configure(DEFENDER_MONITOR_ONLY=False, FAILSAFE_POLL_TOKEN=POLL_TOKEN, DEFENDER_TIMEOUT_SECONDS=60)
     post = _engine_answers({"allow": False, "action": "block", "reason": "x"})
     with mock.patch("audit.middleware.outbound.post", post):
         response = DefenderMiddleware(lambda request: HttpResponse("the view ran"))(
