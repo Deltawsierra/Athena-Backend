@@ -2669,8 +2669,8 @@ two columns why they do not add. A line nobody gave a figure for reads "not know
 and the document reads `AUDIT_INCOMPLETE` while one does. A stated amount is the customer's own
 word, so it never reads `measured`; the evidence it names is not looked up. Each figure is an
 entry of the parameter set's document, with its parser, its refusals and its rounding. The route
-records nothing and signs nothing, is answered `no-store`, is no stop, and may be asked by every
-account that may read the deployment.
+records nothing and signs nothing, is answered `no-store`, is no stop, and may be asked by an
+analyst or an admin, not by a viewer (403).
 
 ## When a dependency fails
 

@@ -9357,8 +9357,8 @@ nothing. This document sets them side by side for one period and adds nothing.
 that may be stated, each line an entry of the parameter set's document (section 19): the same
 fields, the same parser and the same refusals. `scenario` names the version whose run is read.
 Nothing is recorded: no row is written, no engine is asked, nothing is signed, and the same
-request over the same stored run gives the same bytes. So every account that may read the
-deployment may ask.
+request over the same stored run gives the same bytes. An analyst or an admin may ask; a viewer
+may not (403).
 
 **What is refused, with its code.**
 

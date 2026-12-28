@@ -11,12 +11,11 @@ routes, not the URLconf, not a stop.
   ``no-store`` and ``nosniff``.
 
 It is a POST because the figures come in its body. IT RECORDS NOTHING: no row is written, no
-engine is asked and nothing is signed, so every account that may read the deployment may ask,
-as it may read the exposure report. Who may approve a scenario version is unchanged: a version
+engine is asked and nothing is signed. An analyst or an admin may ask, and a viewer may not (403).
+Who may approve a scenario version is unchanged: a version
 that is not approved now reads not known, with the reason.
 
-Access is the parameter-set routes' (:mod:`.api`): a signed-in account; a deployment the
-caller cannot see, and a scenario version of another deployment, are 404. The body is strict
+Beyond that, access is the parameter-set routes' (:mod:`.api`): a deployment the caller cannot see, and a scenario version of another deployment, are 404. The body is strict
 JSON of at most 64 KiB (413 on the declared length, and the parser never reads past it). A
 figure the rules refuse is 400 with its code. While economics cannot read its currency table
 the answer is 503.
@@ -33,9 +32,10 @@ import uuid as _uuid
 from django.http import HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
-from rest_framework import permissions
 from rest_framework.exceptions import UnsupportedMediaType, ValidationError
 from rest_framework.views import APIView
+
+from accounts.permissions import IsAdminOrAnalyst
 
 from .api import MAX_BODY_BYTES, BodyTooLarge, StrictJSONParser, _deployment, _table_unavailable
 from .engine import currency as _currency
@@ -53,7 +53,7 @@ class AbuseCostsView(APIView):
     """What abuse costs a deployment in four columns, from the figures in the body and the run
     of the scenario version it names. Records nothing."""
 
-    permission_classes = [permissions.IsAuthenticated]
+    permission_classes = [IsAdminOrAnalyst]
     parser_classes = [StrictJSONParser]
 
     def post(self, request, uuid):

@@ -301,7 +301,7 @@ def _version(deployment, author, *, approve):
 
 def test_the_loss_from_the_model_is_the_approved_run_s_own_and_is_added_to_nothing(deployment, people):
     scenario = _version(deployment, people["analyst"], approve=True)
-    answer = _post(people["owner"], deployment, {**_full(), "scenario": str(scenario.uuid)})
+    answer = _post(people["analyst"], deployment, {**_full(), "scenario": str(scenario.uuid)})
     assert answer.status_code == 200, answer.content
     document = json.loads(answer.content)
     figures = [figure for line in _column(document, ac.MODELED_LOSS)["lines"] for figure in line["figures"]]
@@ -318,7 +318,7 @@ def test_the_loss_from_the_model_is_the_approved_run_s_own_and_is_added_to_nothi
 
 def test_a_version_nobody_approved_is_not_read_whoever_asks(deployment, people):
     scenario = _version(deployment, people["analyst"], approve=False)
-    for user in ("admin", "analyst", "owner"):
+    for user in ("admin", "analyst"):
         answer = _post(people[user], deployment, {**_body(), "scenario": str(scenario.uuid)})
         column = _column(json.loads(answer.content), ac.MODELED_LOSS)
         assert column["known"] is False and "is not approved" in column["lines"][0]["why"]
@@ -343,15 +343,17 @@ def test_a_run_whose_rows_do_not_verify_is_not_read(deployment, people, monkeypa
 def test_the_route_writes_nothing_and_is_answered_no_store(deployment, people):
     scenario = _version(deployment, people["analyst"], approve=True)
     with CaptureQueriesContext(connection) as queries:
-        answer = _post(people["owner"], deployment, {**_full(), "scenario": str(scenario.uuid)})
+        answer = _post(people["analyst"], deployment, {**_full(), "scenario": str(scenario.uuid)})
     assert answer.status_code == 200
     assert answer["Cache-Control"] == "no-store" and answer["X-Content-Type-Options"] == "nosniff"
     written = [q["sql"] for q in queries if q["sql"].lstrip().upper().startswith(("INSERT", "UPDATE", "DELETE"))]
     assert written == []
 
 
-def test_another_tenant_a_stranger_and_another_deployment_s_scenario_get_nothing(deployment, people):
-    assert _post(people["other"], deployment, _body()).status_code == 404
+def test_a_viewer_a_stranger_and_another_deployment_s_scenario_get_nothing(deployment, people):
+    # A viewer is refused on a deployment of their own as on somebody else's.
+    for viewer in ("owner", "other"):
+        assert _post(people[viewer], deployment, _body()).status_code == 403
     assert _post(None, deployment, _body()).status_code in (401, 403)
     elsewhere = Deployment.objects.create(name="elsewhere", owner=people["other"])
     scenario = stored(elsewhere, people["analyst"])
