@@ -5,7 +5,6 @@ to one rule. A table with no writer here fails
 from __future__ import annotations
 
 import itertools
-from datetime import timedelta
 import uuid
 from datetime import UTC, datetime, timedelta
 

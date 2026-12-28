@@ -106,6 +106,7 @@ from assurance.models import (
 from assurance.advisories import packing
 from assurance.advisories.models import AdvisoryCopy, AdvisoryReading, AdvisoryRecordRewriteRefused, OwnedList, SecretsFound
 from assurance.claim_footing import FootingIsAppendOnly
+from assurance.customer_data.models import CustomerRemovalOrder, CustomerRemovalRewriteRefused, CustomerRemovalStep
 from assurance.repair_contract import ContractIsAppendOnly
 from assurance.records import collected, copies, fixed_lists, run_inputs, runs
 from assurance.records.models import (
@@ -163,6 +164,8 @@ APPEND_ONLY = {
     PairedRun: AssuranceRecordRewriteRefused,
     FindingStatusChange: FindingStatusChangeRewriteRefused,
     CollectedRecord: AssuranceRecordRewriteRefused,
+    CustomerRemovalOrder: CustomerRemovalRewriteRefused,
+    CustomerRemovalStep: CustomerRemovalRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -544,6 +547,18 @@ def _collected_record(w, n, dep=None):
     )
 
 
+def _removal_order(w, n):
+    return CustomerRemovalOrder(named={"engagements": [n], "systems": []}, reason="other", asked_by_ref=f"user:{n}")
+
+
+def _removal_step(w, n):
+    # One order for them all, written as the world is made: a build writes nothing of its own.
+    if not hasattr(w, "ordered"):
+        w.ordered = _removal_order(w, n)
+        w.ordered.save()
+    return CustomerRemovalStep(order=w.ordered, kind="stopped", recorded_by_ref=f"user:{n}")
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -578,6 +593,8 @@ RECORDS = {
     FindingStatusChange: (_status_change, "to_status", "open"),
     # Nor what a collected record's document says.
     CollectedRecord: (_collected_record, "recorded_by_ref", "user:99"),
+    CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
+    CustomerRemovalStep: (_removal_step, "kind", "finished"),
 }
 
 ECONOMICS_ROWS = (
@@ -920,8 +937,9 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[ListAnswer] = world.rows[ListAnswer].pk
     gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
     gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
-    # A role grant is an account's, and an advisory copy the installation's.
-    assert set(gone) >= set(RECORDS) - {RoleGrant, AdvisoryCopy}
+    # A role grant is an account's, and an advisory copy the installation's. An order that
+    # removed a customer is of no deployment, and outlives them all.
+    assert set(gone) >= set(RECORDS) - {RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep}
 
     world.dep.delete()
 

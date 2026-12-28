@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("assurance", "0099_finding_status_changes_and_outcome_records"),
+        ("assurance", "0101_customer_removal"),
     ]
 
     operations = [

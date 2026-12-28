@@ -181,14 +181,16 @@ RECORD_TABLES = {
     "0099_finding_status_changes_and_outcome_records": ("FindingStatusChange", "FindingBeginning", "PairedRun"),
     "0102_supplier_sheet": ("SupplierSheet",),
 }
+#: The same for the orders that removed a customer: without them nobody can say what went.
+ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}
 
 
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_assurance_record")
 def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEFAULT_DB_ALIAS, **kwargs):
-    """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES` while a
-    row of its tables is recorded -- BEFORE it unapplies anything, for the reason above. The
-    records are append-only: a row dropped cannot be written again from here. With none
-    recorded the reverse is allowed."""
+    """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES` or
+    :data:`ORDER_TABLES` while a row of its tables is recorded -- BEFORE it unapplies
+    anything, for the reason above. The records are append-only: a row dropped cannot be
+    written again from here. With none recorded the reverse is allowed."""
     if getattr(sender, "name", None) != "assurance" or not plan:
         return
     from django.apps import apps
@@ -197,7 +199,7 @@ def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEF
     for migration, backwards in plan:
         if not backwards or migration.app_label != "assurance":
             continue
-        for name in RECORD_TABLES.get(migration.name, ()):
+        for name in {**RECORD_TABLES, **ORDER_TABLES}.get(migration.name, ()):
             recorded = apps.get_model("assurance", name).objects.using(using).count()
             if recorded:
                 raise IrreversibleError(

@@ -2559,6 +2559,17 @@ COMMANDS: dict[str, str] = {
     # and who acknowledged it (the --by name and the account) and when.
     "acknowledge_worker_reports": "commands: lists or acknowledges the workers' reports; prints ids, states, "
     "host, pid, ages and whole-number counts, and who acknowledged which when",
+    # Counts one customer's rows by kind; prints ids, counts and fixed sentences.
+    "customer_holdings": "commands: counts what is held about one customer; prints ids, run ids, counts and fixed "
+    "sentences, never a name, a host or a finding",
+    # Records, approves, carries out and shows an order that removes one customer: prints
+    # the order's uuid, what the count above prints, and the order's list.
+    "remove_customer": "commands: removes one customer on two administrators' order; prints ids, run ids, counts, "
+    "digests and fixed sentences, never a name, a host or a finding",
+    # Writes one customer's whole record to a new zip (FILE_WRITERS, below): prints counts,
+    # the names of report files it could not read, and the manifest's digest.
+    "take_out_evidence": "commands: writes one customer's record to a new file; prints counts, a scan's uuid where "
+    "its report could not be read, and a digest",
     # AB-STOP-STAYS-SERVED: lists the historic failsafe stops that are not in force (a
     # dry run), and puts in force only those named: prints each stop's engine id,
     # action, uuid, drafting and readiness times and status, and the uuid of a later
@@ -2610,6 +2621,12 @@ FILE_WRITERS: dict[str, str] = {
     "assurance/worker_reports.py": "files: the workers' reports in ATHENA_WORKER_REPORT_DIR (<random id>.json: "
     "host, pid, publication time, the exited flag and whole-number counts; acknowledged/<id>-<time>.json adds the "
     "--by name, the account and the time); they carry no byte of any request",
+    # A new file where the operator names it, for the customer it is about. The columns that
+    # hold a stored credential or an address are never read into it, and a scan's texts are
+    # said without its target's login (tests/test_a_customer_takes_the_whole_record_and_
+    # checks_it_alone.py, which plants one in each).
+    "assurance/customer_data/evidence.py": "files: one customer's whole record, a zip readable by its owner alone at "
+    "the path the operator names (manage.py take_out_evidence); no stored credential, login or recipient's address",
 }
 
 
