@@ -77,7 +77,7 @@ class Clock:
 
 #: Tables added after the golden file was recorded. Each of their rows draws an id of its own,
 #: which nothing here publishes: from the counter it would move every id drawn after it.
-SINCE_THE_GOLDEN = frozenset({"FindingStatusChange"})
+SINCE_THE_GOLDEN = frozenset({"ClaimFooting", "FindingStatusChange"})
 
 
 class SeededUUIDs:
