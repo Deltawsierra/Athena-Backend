@@ -1214,12 +1214,12 @@ NOT_STOPS = {
         "POST": "records a named person's yes to naming a person or to handing a package over, until an end: an "
         "append-only record written by one insert; it sends nothing",
     },
-    "deployment-handoffs": {
+    "deployment-handover-packages": {
         "GET": _READ,
         "POST": "puts together what would be handed to police or an insurer: an append-only record written by one insert; "
         "it is sent to nobody",
     },
-    "deployment-handoff-text": {"GET": _READ},
+    "deployment-handover-text": {"GET": _READ},
     "deployment-connections": {
         "GET": _READ,
         "POST": "records which connections lead into a deployment: an append-only record written by one insert; it opens "

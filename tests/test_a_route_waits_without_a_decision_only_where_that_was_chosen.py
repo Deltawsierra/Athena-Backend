@@ -22,12 +22,11 @@ from audit.middleware import DefenderMiddleware
 from audit.models import GatewayRouteChoice
 from safety import gateway, stops
 from tests.test_defender_middleware import engine_says
-from tests.test_no_control_holds_back_a_stop import STOP_REQUESTS, _request, walk
+from tests.test_no_control_holds_back_a_stop import POLL_TOKEN, STOP_LATENCY_BOUND, STOP_REQUESTS, _request, walk
 
 URL = "/api/audit/gateway/routes/"
 MAIL = ("POST", "/api/detection/cve/1/email/", {}, {})
 READ = ("GET", "/api/assurance/findings/", None, {})
-WITHIN = 0.3
 
 
 def _hangs(*_args, **_kwargs):
@@ -67,7 +66,10 @@ def _choose(route, method="POST", choice="wait"):
 
 @pytest.mark.django_db
 @pytest.mark.parametrize("engine", ENGINES)
-def test_every_stop_passes_whatever_was_chosen_and_whatever_the_engine_does(engine):
+def test_every_stop_passes_whatever_was_chosen_and_whatever_the_engine_does(engine, settings):
+    settings.FAILSAFE_POLL_TOKEN = POLL_TOKEN  # the engines' poll is a stop with it, and with nothing else
+    settings.DEFENDER_TIMEOUT_SECONDS = 5  # a stop that waited for the engine would be seen to
+    asked = mock.Mock(side_effect=ENGINES[engine])
     for name, served in walk().items():
         for method in served["methods"]:
             _choose(name, method[:8])
@@ -75,9 +77,12 @@ def test_every_stop_passes_whatever_was_chosen_and_whatever_the_engine_does(engi
     samples = [(method, path, body, extra) for method, path, body, extra in (one[-4:] for one in STOP_REQUESTS)]
     assert {_name(one) for one in samples} >= set(stops.STOP_ROUTES)
     for sample in samples:
-        began = time.monotonic()
-        assert _through(sample, ENGINES[engine]).status_code == 200, sample
-        assert time.monotonic() - began < WITHIN, sample
+        with mock.patch("audit.middleware.outbound.post", asked):
+            app, request = DefenderMiddleware(lambda request: HttpResponse("done")), _request(*sample)
+            began = time.monotonic()
+            assert app(request).status_code == 200, sample
+            assert time.monotonic() - began < STOP_LATENCY_BOUND, sample
+    assert not asked.called, "a stop was put to the engine"
     # Beside them, on the same record: what a choice may hold is held.
     assert _through(MAIL, ENGINES["gone"]).status_code == 503
 

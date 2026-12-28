@@ -1882,7 +1882,7 @@ class World:
                   "evidence": [{"needs": "trace", "kind": "elsewhere", "ref": f"a file with {seen}"}]},
         ).status_code
         packed = self.call(
-            docs, "api.answers", admin, "post", f"{base}handoffs/", "deployment-handoffs", format="json",
+            docs, "api.answers", admin, "post", f"{base}handoffs/", "deployment-handover-packages", format="json",
             data={**about, "to": "police", "to_name": "a desk", "holds": ["incident", "tool"], "left_out": {}})
         signals["handoff"] = packed.status_code
         signals["attribution_yes"] = self.call(
@@ -2769,8 +2769,8 @@ ROUTES.update(
         "deployment-own-incident-text": _READ,
         "deployment-attributions": _READ,
         "deployment-attribution-yes": _READ,
-        "deployment-handoffs": _READ,
-        "deployment-handoff-text": _READ,
+        "deployment-handover-packages": _READ,
+        "deployment-handover-text": _READ,
         "deployment-connections": _READ,
         "deployment-connection-looks": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
@@ -2919,7 +2919,7 @@ def _readable_urls(world):
                     for o in options
                     for row in RecoveryEntry.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
-            if name in ("deployment-own-incident-text", "deployment-handoff-text"):
+            if name in ("deployment-own-incident-text", "deployment-handover-text"):
                 from assurance.records.models import HandoffPackage, OwnIncidentEntry
 
                 found = [

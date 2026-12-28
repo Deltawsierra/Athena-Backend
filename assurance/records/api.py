@@ -836,8 +836,8 @@ urlpatterns = [
         name="deployment-own-incident-text"),
     path("deployments/<uuid:uuid>/attributions/", AttributionsView.as_view(), name="deployment-attributions"),
     path("deployments/<uuid:uuid>/attributions/yes/", AttributionYesView.as_view(), name="deployment-attribution-yes"),
-    path("deployments/<uuid:uuid>/handoffs/", HandoffsView.as_view(), name="deployment-handoffs"),
-    path("deployments/<uuid:uuid>/handoffs/<uuid:package>/text/", HandoffTextView.as_view(), name="deployment-handoff-text"),
+    path("deployments/<uuid:uuid>/handoffs/", HandoffsView.as_view(), name="deployment-handover-packages"),
+    path("deployments/<uuid:uuid>/handoffs/<uuid:package>/text/", HandoffTextView.as_view(), name="deployment-handover-text"),
     path("deployments/<uuid:uuid>/connections/", ConnectionsView.as_view(), name="deployment-connections"),
     path("deployments/<uuid:uuid>/connections/looks/", ConnectionLooksView.as_view(), name="deployment-connection-looks"),
 ]
