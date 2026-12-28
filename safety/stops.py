@@ -822,6 +822,21 @@ NOT_STOPS = {
         "POST": "records the second person of a loss entry: economics records, append-only; it starts and stops "
         "nothing",
     },
+    # Forecasts kept before their period begins (assurance.economics.forecast_api) and held
+    # against the ledger after it. Economics records only; no stop, claim or release reads them.
+    "deployment-economics-forecasts": {
+        "GET": _READ,
+        "POST": "keeps the result in force as the forecast of a period that has not begun: economics records, "
+        "append-only; for a quarter it draws a stored run once more, within a run slot, and it starts and stops nothing",
+    },
+    "deployment-economics-forecast-complete": {
+        "POST": "records that every loss of a forecast's period is in the ledger, which counts only once a second "
+        "person confirms it: economics records, append-only; it starts and stops nothing",
+    },
+    "deployment-economics-forecast-complete-confirm": {
+        "POST": "records the second person of such a statement: economics records, append-only; it starts and stops "
+        "nothing",
+    },
     # The reading desk (assurance.economics.reading.api): what is read from outside for the
     # economics part. No route starts a round, and nothing a stop runs through reads a row.
     "economics-reading-sources": _get(),

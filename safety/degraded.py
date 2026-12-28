@@ -204,6 +204,10 @@ ROUTES = {
     "deployment-economics-tolerance-confirm": {"POST": _E},
     "deployment-economics-losses": {"GET": _R, "POST": _E},
     "deployment-economics-loss-confirm": {"POST": _E},
+    # Forecasts kept before their period and held against the ledger after it.
+    "deployment-economics-forecasts": {"GET": _R, "POST": _E},
+    "deployment-economics-forecast-complete": {"POST": _E},
+    "deployment-economics-forecast-complete-confirm": {"POST": _E},
     "deployment-legal-obligations": {"GET": _R, "POST": _E},
     "deployment-legal-obligation": {"GET": _R},
     "deployment-legal-obligation-supersede": {"POST": _E},

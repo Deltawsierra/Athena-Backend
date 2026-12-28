@@ -49,6 +49,11 @@ from .models import (
 )
 
 RETRY_AFTER_SECONDS = 5
+#: The refusals that rest on what is recorded and not on the document: 409.
+CONFLICTS = frozenset({
+    "stated_replaced", "stated_confirmed_already", "stated_not_verified",
+    "forecast_none_in_force", "forecast_without_spread", "forecast_period_not_over",
+})
 SCENARIOS_LIMIT = 50
 
 
@@ -91,15 +96,24 @@ class _StatedView(APIView):
 
     def _write(self, row, answer) -> Response:
         """Record ``row`` and answer with ``answer(row)``, or say why it was not recorded."""
-        try:
+
+        def save():
             row.save()
+            return row
+
+        return self._recorded(save, answer)
+
+    def _recorded(self, make, answer) -> Response:
+        """Answer with ``answer`` of the row that ``make`` records, or say why there is none."""
+        try:
+            row = make()
         except _currency.CurrencyTableInvalid:
             return _table_unavailable()
         except EconomicsRefused as refused:
             code = status.HTTP_400_BAD_REQUEST
             if isinstance(refused, SeparationOfDutiesRefused):
                 code = status.HTTP_403_FORBIDDEN
-            elif refused.code in ("stated_replaced", "stated_confirmed_already", "stated_not_verified"):
+            elif refused.code in CONFLICTS:
                 code = status.HTTP_409_CONFLICT
             return Response({"code": refused.code, "detail": refused.detail or str(refused)}, status=code)
         except IntegrityError:

@@ -108,6 +108,13 @@ except Exception:
     )
     economics_stated_urlpatterns = []
 try:
+    from .economics.forecast_api import urlpatterns as economics_forecast_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's forecast routes could not be loaded; they are not served, and nothing else is"
+    )
+    economics_forecast_urlpatterns = []
+try:
     from .economics.reading.api import urlpatterns as economics_reading_urlpatterns
 except Exception:
     logger.exception(
@@ -189,6 +196,7 @@ urlpatterns = (
     + economics_portfolio_urlpatterns
     + economics_abuse_costs_urlpatterns
     + economics_stated_urlpatterns
+    + economics_forecast_urlpatterns
     + economics_reading_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns

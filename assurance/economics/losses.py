@@ -10,8 +10,9 @@ happened in, not the year it was paid.
 
 :func:`in_force_on` finds the result that stood on the day of a loss: the newest version of its
 scenario that was approved on that day and had a completed run by then. Its id and digest are
-kept with the loss, so that forecasts can be held against what happened later. Nothing is
-compared here. No release, claim or stop reads this ledger.
+kept with the loss, so that forecasts can be held against what happened later
+(:mod:`.forecasts`, which reads the entries through :func:`walk`). Nothing is compared here.
+No release, claim or stop reads this ledger.
 """
 
 from __future__ import annotations
@@ -34,6 +35,9 @@ from .models import (
 )
 
 ENTRIES_LIMIT = 500
+#: Why a standing entry is in no sum.
+NOT_VERIFIED, NOT_CONFIRMED = "the stored entry does not verify", "not confirmed by a second person"
+STILL_OPEN, COST_UNKNOWN = "still open", "its cost is not known"
 RULE = (
     "Only entries that a second person confirmed and that are final are summed, by the year it happened in. "
     "Currencies are never added together."
@@ -86,6 +90,34 @@ def entry(row: LossEntry, second: StatedConfirmation | None, corrected_by: str |
             "result_in_force": row.result_in_force}
 
 
+def walk(deployment) -> tuple[dict, dict, list[tuple[LossEntry, str | None]]]:
+    """``(every entry by its key, each one's confirmation, what stands)``. What stands, newest
+    first: of an entry and its corrections the newest confirmed one with ``None``, or with why
+    it is in no sum; and every newer one that nobody confirmed, or that does not verify."""
+    rows = {row.pk: row for row in LossEntry.objects.filter(deployment=deployment)
+            .select_related("scenario", "corrects").order_by("id")}
+    second = {row.loss_id: row for row in StatedConfirmation.objects.filter(deployment=deployment, loss__isnull=False)}
+    settled: set = set()
+    stands = []
+    for pk in sorted(rows, reverse=True):
+        row, why = rows[pk], None
+        if pk in settled:
+            settled.add(row.corrects_id)  # an older entry of an incident whose newer one is confirmed
+            continue
+        if not (row.holds() and (pk not in second or second[pk].holds())):
+            why = NOT_VERIFIED
+        elif pk not in second:
+            why = NOT_CONFIRMED
+        else:
+            settled.add(row.corrects_id)
+            if row.said["state"] != FINAL:
+                why = STILL_OPEN
+            elif row.said["costs"] == UNKNOWN:
+                why = COST_UNKNOWN
+        stands.append((row, why))
+    return rows, second, stands
+
+
 def _add(sums: dict, said: dict) -> None:
     year, kind = said["happened_on"][:4], said["kind"]
     recovered = said["recovered"] if isinstance(said["recovered"], list) else []
@@ -105,34 +137,17 @@ def _add(sums: dict, said: dict) -> None:
 
 def ledger(deployment) -> dict:
     """The deployment's newest entries, the sums, and what is not in them."""
-    rows = {row.pk: row for row in LossEntry.objects.filter(deployment=deployment)
-            .select_related("scenario", "corrects").order_by("id")}
-    second = {row.loss_id: row for row in StatedConfirmation.objects.filter(deployment=deployment, loss__isnull=False)}
+    rows, second, stands = walk(deployment)
     corrected_by = {row.corrects_id: str(row.uuid) for row in rows.values() if row.corrects_id}
     verified = {pk: row.holds() and (pk not in second or second[pk].holds()) for pk, row in rows.items()}
     sums: dict = {}
     near: Counter = Counter()
     left: Counter = Counter()
-    settled: set = set()
-    for pk in sorted(rows, reverse=True):
-        row = rows[pk]
-        if pk in settled:
-            settled.add(row.corrects_id)  # an older entry of an incident whose newer one is confirmed
-            continue
-        if not verified[pk]:
-            left[("not known", "the stored entry does not verify")] += 1
-            continue
-        year = row.said["happened_on"][:4]
-        if pk not in second:
-            left[(year, "not confirmed by a second person")] += 1
-            continue
-        settled.add(row.corrects_id)
-        if row.said["state"] != FINAL:
-            left[(year, "still open")] += 1
+    for row, why in stands:
+        if why is not None:
+            left[("not known" if why == NOT_VERIFIED else row.said["happened_on"][:4], why)] += 1
         elif row.said["near_miss"]:
-            near[(year, row.said["kind"])] += 1
-        elif row.said["costs"] == UNKNOWN:
-            left[(year, "its cost is not known")] += 1
+            near[(row.said["happened_on"][:4], row.said["kind"])] += 1
         else:
             _add(sums, row.said)
     served = []
@@ -160,4 +175,6 @@ def ledger(deployment) -> dict:
     }
 
 
-__all__ = ["RULE", "entry", "in_force_on", "ledger"]
+__all__ = [
+    "COST_UNKNOWN", "NOT_CONFIRMED", "NOT_VERIFIED", "RULE", "STILL_OPEN", "entry", "in_force_on", "ledger", "walk",
+]
