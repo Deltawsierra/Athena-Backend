@@ -15,12 +15,12 @@
 # One line per path and profile, so pull requests that move different lines merge
 # cleanly. The README's "SPINE's statement budget" has the rest.
 
-derive_claims.critical-open = { statements = 49 }
-derive_claims.high-open = { statements = 43 }
-derive_claims.medium-and-below = { statements = 49 }
-derive_claims.all-closed = { statements = 49 }
-derive_claims.all-accepted = { statements = 49 }
-derive_claims.no-findings = { statements = 48 }
+derive_claims.critical-open = { statements = 50, approved = "one read of the newest footing of the claims, so a claim says which model routes it was derived on" }
+derive_claims.high-open = { statements = 44, approved = "one read of the newest footing of the claims, so a claim says which model routes it was derived on" }
+derive_claims.medium-and-below = { statements = 50, approved = "one read of the newest footing of the claims, so a claim says which model routes it was derived on" }
+derive_claims.all-closed = { statements = 50, approved = "one read of the newest footing of the claims, so a claim says which model routes it was derived on" }
+derive_claims.all-accepted = { statements = 50, approved = "one read of the newest footing of the claims, so a claim says which model routes it was derived on" }
+derive_claims.no-findings = { statements = 49, approved = "one read of the newest footing of the claims, so a claim says which model routes it was derived on" }
 
 assess_ripple.critical-open = { statements = 7 }
 assess_ripple.high-open = { statements = 7 }
@@ -50,9 +50,9 @@ refresh_of_another_writers_decision.all-closed = { statements = 104 }
 refresh_of_another_writers_decision.all-accepted = { statements = 90 }
 refresh_of_another_writers_decision.no-findings = { statements = 102 }
 
-decision_support.critical-open = { statements = 39 }
-decision_support.high-open = { statements = 21 }
-decision_support.medium-and-below = { statements = 39 }
-decision_support.all-closed = { statements = 38 }
-decision_support.all-accepted = { statements = 38 }
-decision_support.no-findings = { statements = 37 }
+decision_support.critical-open = { statements = 40, approved = "one read of what was said at the recovery's gates, which the page shows beside them" }
+decision_support.high-open = { statements = 22, approved = "one read of what was said at the recovery's gates, which the page shows beside them" }
+decision_support.medium-and-below = { statements = 40, approved = "one read of what was said at the recovery's gates, which the page shows beside them" }
+decision_support.all-closed = { statements = 39, approved = "one read of what was said at the recovery's gates, which the page shows beside them" }
+decision_support.all-accepted = { statements = 39, approved = "one read of what was said at the recovery's gates, which the page shows beside them" }
+decision_support.no-findings = { statements = 38, approved = "one read of what was said at the recovery's gates, which the page shows beside them" }
