@@ -830,6 +830,31 @@ def _part_of_a_result(what="part"):
     return dep, write
 
 
+def _of_our_own_or_who_did_it(what):
+    """A write on an incident of ours, on who was behind one, on a package or on a connection."""
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    subject, until = {"kind": "finding", "ref": str(finding.uuid)}, (timezone.now() + timedelta(days=1)).isoformat()
+    modem = {"kind": "route", "whole": "yes", "connections": [{"name": "a modem", "leads_to": "the pump"}]}
+    path, body = {
+        "own": ("own-incidents/", {"part": "incident", "says": "opened", "document": {
+            "title": "The gateway was tried", "ours": "gateway", "name": "gateway 2"}}),
+        "step": ("attributions/", {"subject": subject, "step": "address", "says": "not_known", "why": "No log was kept."}),
+        "yes": ("attributions/yes/", {"subject": subject, "to": "name_a_person", "why": "It was asked for.", "until": until}),
+        "package": ("handoffs/", {"subject": subject, "to": "police", "to_name": "a desk", "holds": ["incident"], "left_out": {}}),
+        "list": ("connections/", modem),
+        "look": ("connections/looks/", {"kind": "route", "name": "a modem", "says": "could_not_look", "how": "It is locked."}),
+    }[what]
+
+    def write(client):
+        if what == "look":
+            client.post(_base(dep) + "connections/", modem, format="json")
+        return client.post(_base(dep) + path, body, format="json")
+
+    return dep, write
+
+
 def _plan_a_repair(*, act=False):
     from tests.assurance_record_rows import plan
 
@@ -2074,6 +2099,30 @@ CANNOT_MOVE = {
     ("RetestOwnersView", "post", "post"): (
         "records who does a retest in its own append-only table; the decision reads none",
         lambda: _part_of_a_result("owner"),
+    ),
+    ("OwnIncidentsView", "post", "post"): (
+        "records a person's word on an incident in our own products in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("own"),
+    ),
+    ("AttributionsView", "post", "post"): (
+        "records a person's word on who was behind an incident in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("step"),
+    ),
+    ("AttributionYesView", "post", "post"): (
+        "records a named person's yes in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("yes"),
+    ),
+    ("HandoffsView", "post", "post"): (
+        "records a package for police or an insurer in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("package"),
+    ),
+    ("ConnectionsView", "post", "post"): (
+        "records a list of connections in its own append-only table; the coverage page reads it and the decision does not",
+        lambda: _of_our_own_or_who_did_it("list"),
+    ),
+    ("ConnectionLooksView", "post", "post"): (
+        "records a look at one connection in its own append-only table; the coverage page reads it and the decision does not",
+        lambda: _of_our_own_or_who_did_it("look"),
     ),
     ("OutsideReportView", "post", "post"): (
         "records which test of ours has something to say of one line of an outside report, in its own append-only "

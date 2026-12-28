@@ -15,6 +15,8 @@ whether remote control is trusted, the order of the runbook, and that the recove
 - *Service* is called ``back`` only while all eight gates are open, or accepted by a named
   person for a reason and until an end. The entry keeps how each gate stood.
 - *Remote control* is ``trusted``, ``not_trusted``, ``not_known`` or ``none`` (there is none).
+  A record of this service that ``trusted`` rests on is fresh and about this very incident
+  (:mod:`.admission`), or the word is refused.
   It has an owner of its own, and service can be back while it is not trusted.
 - *The runbook* is its steps, in order.
 - *The closure* asks where access was looked for and what is left, and which other ways to the
@@ -43,6 +45,7 @@ from django.utils.dateparse import parse_datetime
 
 from assurance.incident_scope import person_ref
 
+from . import admission
 from . import evidence as ev
 from . import recovery_reads as rd
 from .models import RecoveryAct, RecoveryEntry
@@ -227,7 +230,12 @@ def _opening(deployment, finding, part: str, says: str, body: dict, now: datetim
     if part == rd.RUNBOOK:
         return _runbook(given), [], None
     if part == rd.REMOTE_CONTROL:
-        return {}, _rests_on(deployment, named, "the word on remote control"), None
+        rests_on = _rests_on(deployment, named, "the word on remote control")
+        here = [one for one in rests_on if one["kind"] != rd.ELSEWHERE]
+        judged = admission.of_incident(deployment, finding, here, now) if here else []
+        if says == rd.TRUSTED:
+            admission.carries(judged, "that remote control is trusted", or_else=len(here) < len(rests_on))
+        return ({"evidence": judged} if judged else {}), rests_on, None
     [read] = rd.serve(deployment, [finding], at=now)
     if part == rd.CLOSURE:
         document = _closure(given, now)

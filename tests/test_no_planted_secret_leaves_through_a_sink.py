@@ -1867,6 +1867,41 @@ class World:
                 data={"owed": "result", "ref": rested.json()["footing"], "owner": f"user:{mends.pk}", "due_on": "2999-01-01"},
                 format="json",
             ).status_code
+        # An incident in our own products, who was behind one, a package for police with its yes, and
+        # the connections, each carrying the canary; and what a route does without a decision.
+        base, seen = f"/api/assurance/deployments/{self.deployment.uuid}/", CANARY["tenant.evidence"]
+        agrees = self.client(CustomUser.objects.create_user("canary-agrees", password=None, role="admin"))
+        about = {"subject": {"kind": "finding", "ref": incident}}
+        signals["own_incident"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}own-incidents/", "deployment-own-incidents", format="json",
+            data={"part": "incident", "says": "opened", "document": {"title": f"seen {seen}", "ours": "gateway", "name": "one"}},
+        ).status_code
+        signals["attribution"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}attributions/", "deployment-attributions", format="json",
+            data={**about, "step": "tool", "says": "named", "value": f"a shell, {seen}",
+                  "evidence": [{"needs": "trace", "kind": "elsewhere", "ref": f"a file with {seen}"}]},
+        ).status_code
+        packed = self.call(
+            docs, "api.answers", admin, "post", f"{base}handoffs/", "deployment-handoffs", format="json",
+            data={**about, "to": "police", "to_name": "a desk", "holds": ["incident", "tool"], "left_out": {}})
+        signals["handoff"] = packed.status_code
+        signals["attribution_yes"] = self.call(
+            docs, "api.answers", agrees, "post", f"{base}attributions/yes/", "deployment-attribution-yes", format="json",
+            data={**about, "to": "hand_over", "package": packed.json().get("package", {}).get("digest"),
+                  "why": f"asked for, {seen}", "until": (timezone.now() + timedelta(days=2)).isoformat()},
+        ).status_code
+        signals["connection_list"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}connections/", "deployment-connections", format="json",
+            data={"kind": "route", "whole": "yes", "connections": [{"name": f"modem {seen}", "leads_to": "the pump"}]},
+        ).status_code
+        signals["connection_look"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}connections/looks/", "deployment-connection-looks", format="json",
+            data={"kind": "route", "name": f"modem {seen}", "says": "could_not_look", "how": f"locked, {seen}"},
+        ).status_code
+        signals["gateway_route"] = self.call(
+            docs, "api.answers", admin, "post", "/api/audit/gateway/routes/", "gateway-routes", format="json",
+            data={"route": "detection:cve-email", "method": "POST", "choice": "go_on", "why": f"seen {seen}"},
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2387,6 +2422,7 @@ ROUTES: dict[str, str] = {
     "audit_log_list": _READ,
     # How the gateway stands: words of its own list, counts by route name, and signed records.
     "gateway-mode": _READ,
+    "gateway-routes": _READ,
     "gateway-records": _DOCS + "draws up a record; answers it, as gateway-mode reads it",
     "gateway-signatures": _DOCS + "takes a signature; answers how the gateway stands, as gateway-mode reads it",
     "gateway-watch": _DOCS + "turns blocking off (a stop); answers only that it did, from nothing stored",
@@ -2729,6 +2765,14 @@ ROUTES.update(
         "deployment-result-parts": _READ,
         "deployment-result-footings": _READ,
         "deployment-retest-owners": _READ,
+        "deployment-own-incidents": _READ,
+        "deployment-own-incident-text": _READ,
+        "deployment-attributions": _READ,
+        "deployment-attribution-yes": _READ,
+        "deployment-handoffs": _READ,
+        "deployment-handoff-text": _READ,
+        "deployment-connections": _READ,
+        "deployment-connection-looks": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2875,6 +2919,17 @@ def _readable_urls(world):
                     for o in options
                     for row in RecoveryEntry.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
+            if name in ("deployment-own-incident-text", "deployment-handoff-text"):
+                from assurance.records.models import HandoffPackage, OwnIncidentEntry
+
+                found = [
+                    (str(row.deployment.uuid), {"incident": row.incident_ref})
+                    for row in OwnIncidentEntry.objects.filter(part="incident").select_related("deployment")
+                ] if name == "deployment-own-incident-text" else [
+                    (str(row.deployment.uuid), {"package": str(row.uuid)})
+                    for row in HandoffPackage.objects.select_related("deployment")
+                ]
+                options = [{**o, **more} for o in options for of, more in found if of == str(o["uuid"])]
             if name == "deployment-outside-report":
                 from assurance.records.models import OutsideReport
 
@@ -3409,7 +3464,8 @@ def test_every_path_ran(observed):
     assert (s["records"]["outside_report"], s["records"]["outside_line"]) == (201, 201), s["records"]
     assert (s["records"]["repair_plan"], s["records"]["repair_plan_act"]) == (201, 201), s["records"]
     assert {s["records"][name] for name in (
-        "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner")} == {201}, s["records"]
+        "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
+        "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

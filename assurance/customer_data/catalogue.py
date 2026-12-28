@@ -74,13 +74,13 @@ CATALOGUE: tuple[Kind, ...] = (
     ),
     # --- what a system's record is made of
     *_of_a_system(
-        "AboutDeployment AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AuthorityChain "
-        "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord CompanyConfirmation CompanyTotal ConnectorBinding CopyTable CorrelationGroup CostsTogether "
+        "AboutDeployment AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AttributionEntry AttributionYes AuthorityChain "
+        "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord CompanyConfirmation CompanyTotal ConnectionList ConnectionLook ConnectorBinding CopyTable CorrelationGroup CostsTogether "
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
-        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence GuidedAnswer GuidedConfirmation GuidedRound IdentityEvidence LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime MoneyPlaceDecision "
-        "OtherNames OutsideReport OwnedList PairedRun PartVersion PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding PriceStated RecoveryAct RecoveryEntry RemediationOption RepairList RepairPlan RepairTry ResultFooting RetestOwner RetestRequirement ScenarioBuild ScenarioOccurrence "
+        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence GuidedAnswer GuidedConfirmation GuidedRound HandoffPackage IdentityEvidence LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime MoneyPlaceDecision "
+        "OtherNames OutsideReport OwnIncidentEntry OwnedList PairedRun PartVersion PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding PriceStated RecoveryAct RecoveryEntry RemediationOption RepairList RepairPlan RepairTry ResultFooting RetestOwner RetestRequirement ScenarioBuild ScenarioOccurrence "
         "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown ValueFromTest WorkflowChainOutcome",
         "deployment",
     ),
@@ -154,6 +154,7 @@ CATALOGUE: tuple[Kind, ...] = (
             ("safety.GatewayModeChange", "changes of whether the gateway blocks"),
             ("audit.GatewayRecord", "records that let the gateway block"),
             ("audit.GatewaySignature", "signatures on those records"),
+            ("audit.GatewayRouteChoice", "what each route does while the gateway gets no answer"),
             ("audit.GatewayWatched", "what the gateway saw before it blocked"),
         )
     ),

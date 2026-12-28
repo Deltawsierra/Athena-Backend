@@ -567,6 +567,12 @@ NOT_STOPS = {
         "POST": "takes one person's signature on a record: two turn the gateway's blocking on, which is start-direction "
         "and no stop"
     },
+    "gateway-routes": {
+        "GET": "reads what each route does with a request the gateway got no decision for, and the delay it adds: it "
+        "changes nothing",
+        "POST": "chooses what one route does without a decision, by one insert. No choice is taken for a route with a stop "
+        "on it or for a way to one, and the press that turns blocking off ends every wait and reads none of this",
+    },
     "export_pdf": _get("renders a page of the stop trail as a PDF: a read that changes nothing"),
     "gateway_no_answer": _get(),
     "asset-detail": _get(),
@@ -1193,6 +1199,35 @@ NOT_STOPS = {
         "append-only record written by one insert; it does no step itself",
     },
     "deployment-recovery-text": {"GET": _READ},
+    "deployment-own-incidents": {
+        "GET": _READ,
+        "POST": "records a person's word on one part of an incident in our own products: an append-only record written "
+        "by one insert; saying that something was stopped or contained stops and contains nothing",
+    },
+    "deployment-own-incident-text": {"GET": _READ},
+    "deployment-attributions": {
+        "GET": _READ,
+        "POST": "records a person's word on one step of who was behind an incident: an append-only record written by one "
+        "insert; it accuses, blocks and reports nobody",
+    },
+    "deployment-attribution-yes": {
+        "POST": "records a named person's yes to naming a person or to handing a package over, until an end: an "
+        "append-only record written by one insert; it sends nothing",
+    },
+    "deployment-handoffs": {
+        "GET": _READ,
+        "POST": "puts together what would be handed to police or an insurer: an append-only record written by one insert; "
+        "it is sent to nobody",
+    },
+    "deployment-handoff-text": {"GET": _READ},
+    "deployment-connections": {
+        "GET": _READ,
+        "POST": "records which connections lead into a deployment: an append-only record written by one insert; it opens "
+        "and closes no connection",
+    },
+    "deployment-connection-looks": {
+        "POST": "records that somebody looked at one connection, or could not: an append-only record written by one insert",
+    },
     "deployment-result-parts": {
         "GET": _READ,
         "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",

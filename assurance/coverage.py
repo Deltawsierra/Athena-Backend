@@ -242,6 +242,29 @@ def copies_section(deployment: Deployment) -> dict[str, Any]:
     return copy_tables.coverage(deployment)
 
 
+def connections_section(deployment: Deployment) -> dict[str, Any]:
+    """The routes into the deployment and its suppliers' ways in, and which were looked at
+    (:func:`assurance.records.connections.section`). For the page alone, and not in
+    :func:`coverage_manifest`: the decision is computed from that when a claim is revoked, and a
+    revoke must not wait for the tables these are in."""
+    from .records import connections
+
+    return connections.section(deployment)
+
+
+def with_connections(manifest: dict[str, Any], section: dict[str, Any]) -> dict[str, Any]:
+    """``manifest`` as the page serves it beside the connections. One that is known and not looked
+    at keeps the deployment incomplete, whatever was declared, and so does a list that somebody
+    recorded as not whole. What components and checks alone come to stays beside it."""
+    served = {**manifest, "connections": section, "verdict_without_connections": manifest["verdict"]}
+    if section["keeps_it_incomplete"]:
+        looked_at = section["listed"] - section["not_looked_at"]
+        served.update(
+            verdict=INCOMPLETE, complete=False,
+            summary=f"{manifest['summary'].rsplit(' -> ', 1)[0]} / Connections {looked_at}/{section['listed']} -> {INCOMPLETE.upper()}")
+    return served
+
+
 def checks_gap(deployment: Deployment) -> bool:
     """Did the latest scan leave a check unasked, or asked incompletely?
 

@@ -70,6 +70,7 @@ from accounts.models import RoleGrant
 from audit.models import (
     GatewayRecord,
     GatewayRewriteRefused,
+    GatewayRouteChoice,
     GatewaySignature,
     GatewayWatched,
 )
@@ -170,6 +171,7 @@ from assurance.records.models import (
     RetestOwner,
     SupplierSheet,
 )
+from assurance.records.models import AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, HandoffPackage, OwnIncidentEntry
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -190,7 +192,7 @@ NOW = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
 #: key: a test below finds every model that is append-only by its guard or its
 #: docstring, and holds that set to this one plus the three below.
 #: The gateway's own record: of no deployment, so no deployment's delete takes it.
-GATEWAY_ROWS = (GatewayRecord, GatewaySignature, GatewayWatched)
+GATEWAY_ROWS = (GatewayRecord, GatewayRouteChoice, GatewaySignature, GatewayWatched)
 
 APPEND_ONLY = {
     RoleGrant: ValueError,
@@ -223,6 +225,12 @@ APPEND_ONLY = {
     PartVersion: AssuranceRecordRewriteRefused,
     ResultFooting: AssuranceRecordRewriteRefused,
     RetestOwner: AssuranceRecordRewriteRefused,
+    OwnIncidentEntry: AssuranceRecordRewriteRefused,
+    AttributionEntry: AssuranceRecordRewriteRefused,
+    AttributionYes: AssuranceRecordRewriteRefused,
+    HandoffPackage: AssuranceRecordRewriteRefused,
+    ConnectionList: AssuranceRecordRewriteRefused,
+    ConnectionLook: AssuranceRecordRewriteRefused,
     LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
@@ -868,6 +876,44 @@ def _retest_owner(w, n):
         owner_name="ada", due_on="2999-01-01", recorded_by_ref="user:1")
 
 
+def _said_by(w):
+    return {"deployment": w.dep, "by_ref": "user:1", "by_name": "ada"}
+
+
+def _of_an_incident(n):
+    return {"subject_kind": "finding", "subject_ref": f"00000000-0000-4000-8000-{n:012d}"}
+
+
+def _own_incident_entry(w, n):
+    return OwnIncidentEntry(
+        **_said_by(w), incident_ref=f"00000000-0000-4000-8000-{n:012d}", part="seen", version=1, says="not_known", why="x",
+        document={}, content_digest="sha256:0")
+
+
+def _attribution_entry(w, n):
+    return AttributionEntry(
+        **_said_by(w), **_of_an_incident(n), step="tool", version=1, says="not_known", why="x", evidence=[],
+        content_digest="sha256:0")
+
+
+def _attribution_yes(w, n):
+    return AttributionYes(**_said_by(w), **_of_an_incident(n), what="name_a_person", why="x", until=NOW)
+
+
+def _handoff_package(w, n):
+    return HandoffPackage(**_said_by(w), **_of_an_incident(n), recipient="police", document={}, content_digest=f"sha256:{n}")
+
+
+def _connection_list(w, n):
+    return ConnectionList(
+        **_said_by(w), kind="route", version=n + 1, supersedes="sha256:0", why="x", whole="yes", connections=[],
+        content_digest="sha256:0")
+
+
+def _connection_look(w, n):
+    return ConnectionLook(**_said_by(w), kind="route", name=f"modem {n}", says="looked_at", how="x", rests_on=[])
+
+
 def _repair_try(w, n):
     ref = f"00000000-0000-4000-8000-{n:012d}"
     return RepairTry(
@@ -900,6 +946,9 @@ RECORDS = {
         lambda w, n: GatewayModeChange(
             change=uuid.UUID(int=n), mode="ENFORCING", why="in_force", signed_by=["dana", "eli"], started_after=n),
         "mode", "SHADOW"),
+    GatewayRouteChoice: (
+        lambda w, n: GatewayRouteChoice(route=f"route-{n}", method="POST", choice="go_on", why="x", by_ref="user:1", by_name="ada"),
+        "choice", "wait"),
     GatewayWatched: (
         lambda w, n: GatewayWatched(since=NOW, until=NOW, rules_digest="sha256:" + "b1" * 32, judged=n, matched={}), "judged", 99),
     RepairContract: (_repair_contract, "prohibited_effect", "nothing"),
@@ -967,6 +1016,12 @@ RECORDS = {
     PartVersion: (_part_version, "version", "9.9"),
     ResultFooting: (_result_footing, "parts", []),
     RetestOwner: (_retest_owner, "owner_name", "somebody else"),
+    OwnIncidentEntry: (_own_incident_entry, "says", "reached"),
+    AttributionEntry: (_attribution_entry, "why", "something else"),
+    AttributionYes: (_attribution_yes, "by_name", "somebody else"),
+    HandoffPackage: (_handoff_package, "document", {"n": 99}),
+    ConnectionList: (_connection_list, "whole", "no"),
+    ConnectionLook: (_connection_look, "says", "could_not_look"),
     LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 

@@ -852,3 +852,188 @@ class RetestOwner(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"retest of {self.owed} {self.owed_ref} by {self.due_on}"
+
+
+_VERSIONED = Q(version=1, supersedes__isnull=True) | (Q(version__gt=1, supersedes__isnull=False) & ~Q(why=""))
+
+
+class OwnIncidentEntry(AssuranceRecord):
+    """What one person said of one part of an incident IN OUR OWN PRODUCTS, as they serve one
+    deployment: what it is and which part of ours, one of its eight stages, what was expected to
+    report and what did, or which jobs were waiting. Append-only: a change is the part's next
+    version, with why. ``incident_ref`` is a number of its own and never a finding's
+    (:mod:`assurance.records.own_incidents`)."""
+
+    PARTS = (
+        ("incident", "What it is, and which part of ours"), ("suspected", "Suspected"), ("seen", "Seen"),
+        ("attempted", "Attempted"), ("done", "Done"), ("stopped", "Stopped"), ("contained", "Contained"),
+        ("checked", "Checked"), ("back_in_service", "Back in service"),
+        ("reports", "What was expected to report, and what did"), ("jobs", "Which jobs were waiting"),
+    )
+
+    deployment = deployment_key()
+    incident_ref = models.CharField(max_length=36)
+    part = models.CharField(max_length=20, choices=PARTS)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    says = models.CharField(max_length=16)
+    why = models.TextField(blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "incident_ref", "part", "version"], name="uq_own_incident_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="own_incident_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.part} of our own incident {self.incident_ref} v{self.version}: {self.says}"
+
+
+class AttributionEntry(AssuranceRecord):
+    """What one person said of one of five steps of who was behind one incident: an address, an
+    account, a tool, a group or a person, with the evidence that step needs. Append-only
+    (:mod:`assurance.records.attribution`). A row of the step ``person`` is written only under a
+    named person's yes (:class:`AttributionYes`)."""
+
+    STEPS = (("address", "An address"), ("account", "An account"), ("tool", "A tool"), ("group", "A group"), ("person", "A person"))
+    SUBJECTS = (("finding", "A finding"), ("own_incident", "An incident in our own products"))
+
+    deployment = deployment_key()
+    subject_kind = models.CharField(max_length=16, choices=SUBJECTS)
+    subject_ref = models.CharField(max_length=36)
+    step = models.CharField(max_length=8, choices=STEPS)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    says = models.CharField(max_length=16)
+    value = models.CharField(max_length=300, blank=True, default="")
+    why = models.TextField(blank=True, default="")
+    evidence = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["deployment", "subject_kind", "subject_ref", "step", "version"], name="uq_attribution_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="attribution_replaced_with_a_reason"),
+            models.CheckConstraint(condition=Q(says="named") | Q(value=""), name="attribution_names_only_where_it_says_so"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.step} of {self.subject_kind} {self.subject_ref} v{self.version}: {self.says}"
+
+
+class AttributionYes(AssuranceRecord):
+    """One named person's yes, until an end: that the name of a person may be recorded for one
+    incident, or that one package, by its digest, may be handed over."""
+
+    WHAT = (("name_a_person", "A person may be named"), ("hand_over", "A package may be handed over"))
+
+    deployment = deployment_key()
+    subject_kind = models.CharField(max_length=16, choices=AttributionEntry.SUBJECTS)
+    subject_ref = models.CharField(max_length=36)
+    what = models.CharField(max_length=16, choices=WHAT)
+    #: The digest of the package it is for; "" for a yes to naming a person.
+    package = models.CharField(max_length=71, blank=True, default="")
+    why = models.TextField()
+    until = models.DateTimeField()
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "subject_ref"], name="attribution_yes_subject")]
+        constraints = [
+            models.CheckConstraint(
+                condition=(Q(what="hand_over") & ~Q(package="")) | (Q(what="name_a_person") & Q(package="")),
+                name="attribution_yes_names_its_package"),
+            models.CheckConstraint(condition=~Q(why=""), name="attribution_yes_says_why"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.what} for {self.subject_kind} {self.subject_ref} until {self.until}"
+
+
+class HandoffPackage(AssuranceRecord):
+    """What would be handed to police or to an insurer about one incident, as it was put together:
+    each thing in it, and each thing left out with why. It is served to nobody before a named
+    person's yes to exactly these bytes (:mod:`assurance.records.handoffs`)."""
+
+    RECIPIENTS = (("police", "Police"), ("insurer", "An insurer"))
+
+    deployment = deployment_key()
+    subject_kind = models.CharField(max_length=16, choices=AttributionEntry.SUBJECTS)
+    subject_ref = models.CharField(max_length=36)
+    recipient = models.CharField(max_length=8, choices=RECIPIENTS)
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71, unique=True)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "subject_ref"], name="handoff_package_subject")]
+
+    def __str__(self) -> str:
+        return f"{self.recipient}: {self.subject_kind} {self.subject_ref}"
+
+
+class ConnectionList(AssuranceRecord):
+    """One version of the connections of one kind that lead into a deployment, its routes or its
+    suppliers' ways in, and whether the list is whole (:mod:`assurance.records.connections`)."""
+
+    KINDS = (("route", "Routes"), ("supplier_way_in", "Suppliers' ways in"))
+
+    deployment = deployment_key()
+    kind = models.CharField(max_length=16, choices=KINDS)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    whole = models.CharField(max_length=10)
+    connections = models.JSONField()
+    why = models.TextField(blank=True, default="")
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "kind", "version"], name="uq_connection_list_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="connection_list_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.kind} v{self.version}: {self.whole}"
+
+
+class ConnectionLook(AssuranceRecord):
+    """That somebody looked at one connection, or could not, with how and what it rests on."""
+
+    deployment = deployment_key()
+    kind = models.CharField(max_length=16, choices=ConnectionList.KINDS)
+    name = models.CharField(max_length=120)
+    says = models.CharField(max_length=16)
+    how = models.TextField()
+    rests_on = models.JSONField()
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["deployment", "kind", "name"], name="connection_look_connection")]
+
+    def __str__(self) -> str:
+        return f"{self.kind} {self.name}: {self.says}"

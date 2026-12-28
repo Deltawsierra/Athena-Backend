@@ -19,23 +19,29 @@ from assurance.models import Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
-    copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, outside_formats, outside_reports,
-    paired_inputs, people, recoveries, recovery_reads, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets,
+    attribution, connections, copy_cells, copy_tables, devices, equipment, failure_cards, handoffs, lists,
+    outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets,
     suppliers,
 )
 from assurance.records.models import (
     AssuranceRecord,
+    AttributionEntry,
+    AttributionYes,
     CollectedRecord,
+    ConnectionList,
+    ConnectionLook,
     CopyTable,
     DeviceReport,
     DeviceSheet,
     FailureCard,
     FindingBeginning,
     FixedList,
+    HandoffPackage,
     LineExamination,
     ListAnswer,
     MeasuredRun,
     OutsideReport,
+    OwnIncidentEntry,
     PairedRun,
     PartVersion,
     PeopleCount,
@@ -119,7 +125,7 @@ class Rows:
         self.answered = self.fixed_list()
         self.incident, self.last_count = str(finding.uuid), None
         self.device = self.device_sheet()
-        self.examined = self.planned = self.runbook = self.owed = None
+        self.examined = self.planned = self.runbook = self.owed = self.ours = self.said = self.ways = None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -277,6 +283,53 @@ class Rows:
             self.deployment, self.examined, {"line": line, "result": "confirmed",
              "evidence": [{"kind": "finding", "ref": str(self.finding.uuid)}]}, by=self.by)
 
+    def _subject(self) -> dict:
+        return {"kind": "finding", "ref": str(self.finding.uuid)}
+
+    def own_incident_entry(self) -> OwnIncidentEntry:
+        """One more thing that happened in an incident in our own products, with much evidence."""
+        if self.ours is None:
+            self.ours = own_incidents.record(self.deployment, {"part": "incident", "says": "opened", "document": {
+                "title": "The gateway was tried", "ours": "gateway", "name": "gateway 2"}}, by=self.by)
+            return self.ours
+        n, before = next(_numbers), self.said
+        piece = {"what": "x" * 300, "operation": "own-incident:x", "generation": n, "observed_at": at(), "from_cache": False}
+        self.said = own_incidents.record(self.deployment, {
+            "incident": self.ours.incident_ref, "part": "done", "says": "reached", "why": f"looked at again, {n}",
+            "supersedes": None if before is None else before.content_digest,
+            "document": {"what": "x" * 1000, "at": None, "evidence": [piece] * own_incidents.MAX_WITNESSES}}, by=self.by)
+        return self.said
+
+    def attribution_entry(self) -> AttributionEntry:
+        n = next(_numbers)
+        head = attribution.heads(self.deployment, {"subject_kind": "finding", "subject_ref": str(self.finding.uuid)}).get("address")
+        return attribution.record(self.deployment, {
+            "subject": self._subject(), "step": "address", "says": "named", "value": f"192.0.2.{n % 250}", "why": f"again, {n}",
+            "supersedes": None if head is None else head.content_digest,
+            "evidence": [{"needs": "log_entry", "kind": "elsewhere", "ref": f"{'x' * 200} {k}"} for k in range(repair_plans.MAX_ITEMS)]},
+            by=self.by)
+
+    def attribution_yes(self) -> AttributionYes:
+        return attribution.say_yes(self.deployment, {
+            "subject": self._subject(), "to": "name_a_person", "why": f"asked for, {next(_numbers)}", "until": at(60)}, by=self.by)
+
+    def handoff_package(self) -> HandoffPackage:
+        return handoffs.record(self.deployment, {
+            "subject": self._subject(), "to": "police", "to_name": f"desk {next(_numbers)}", "holds": ["incident"],
+            "left_out": {"address": "x" * 1000}}, by=self.by)
+
+    def connection_list(self) -> ConnectionList:
+        n, before = next(_numbers), self.ways
+        self.ways = connections.record_list(self.deployment, {
+            "kind": "route", "whole": "yes", "why": f"walked again, {n}", "supersedes": None if before is None else before.content_digest,
+            "connections": [{"name": f"modem {k}", "leads_to": "x" * 100} for k in range(connections.MAX_CONNECTIONS)]}, by=self.by)
+        return self.ways
+
+    def connection_look(self) -> ConnectionLook:
+        return connections.record_look(self.deployment, {
+            "kind": "route", "name": "modem 1", "says": "looked_at", "how": f"dialled, {next(_numbers)}",
+            "rests_on": self.evidence}, by=self.by)
+
     def writer(self, table):
         if table is LineExamination and self.examined is None:
             self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
@@ -284,6 +337,8 @@ class Rows:
             self.repair_plan()
         if table is RecoveryAct and self.runbook is None:
             self.recovery_entry()
+        if table is ConnectionLook and self.ways is None:
+            self.connection_list()
         if table is RetestOwner and self.owed is None:
             self.owed = str(self.result_footing().uuid)
             self.part_version()  # the part moved, so the retest is owed
@@ -296,6 +351,9 @@ class Rows:
             RepairPlan: self.repair_plan, RepairPlanAct: self.repair_plan_act, RepairTry: self.repair_try,
             RecoveryEntry: self.recovery_entry, RecoveryAct: self.recovery_act, PartVersion: self.part_version,
             ResultFooting: self.result_footing, RetestOwner: self.retest_owner,
+            OwnIncidentEntry: self.own_incident_entry, AttributionEntry: self.attribution_entry,
+            AttributionYes: self.attribution_yes, HandoffPackage: self.handoff_package,
+            ConnectionList: self.connection_list, ConnectionLook: self.connection_look,
         }[table]
 
 

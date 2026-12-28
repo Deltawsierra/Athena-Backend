@@ -2,7 +2,8 @@
 answered, what a run measured, what a supplier holds, what each copy of a planted value
 holds, who looks after a failure, what a device is set to, and what a tool of the
 customer's own said, how a repair was planned and tried, what was looked at, how an incident
-is brought back to service, and what a result rests on.
+is brought back to service, what a result rests on, an incident in our own products, who was behind
+one, and which connections lead in.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -49,6 +50,14 @@ is brought back to service, and what a result rests on.
 - :mod:`~assurance.records.recovery_reads`: what all of that reads as now.
 - :mod:`~assurance.records.result_parts`: which parts a test's result rests on, which of them
   moved, and who does the retest that is owed.
+- :mod:`~assurance.records.own_incidents`: an incident in our own products: its eight stages, what
+  was expected to report and what did, and which jobs were waiting. No finding is one.
+- :mod:`~assurance.records.attribution`: who was behind an incident, in five steps that each rest
+  on evidence of their own, and a named person's yes.
+- :mod:`~assurance.records.handoffs`: what is handed to police or an insurer under such a yes.
+- :mod:`~assurance.records.connections`: the routes into a deployment and its suppliers' ways in.
+- :mod:`~assurance.records.admission`: whether evidence is fresh and about this very act.
+- :mod:`~assurance.records.versions`: how the next version of a word is written.
 - :mod:`~assurance.records.refusals`: how a record is refused.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).

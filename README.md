@@ -198,8 +198,18 @@ or a no, which used to pass for a yes and for a healthy engine), `no_free_call` 
 `not_asked`. `GET /api/audit/gateway/no-answer/` serves the counts to an admin, with what
 asking the engine adds to a request, and with how many of these requests would have waited
 had the gateway been told to hold what it cannot judge: the ones that change something,
-signing in excepted. It holds none of them. Each worker process counts for itself, and a
-restart begins the counts again; the answer says both.
+signing in excepted. Each worker process counts for itself, and a restart begins the counts
+again; the answer says both.
+
+What a route does then is chosen beforehand. `GET /api/audit/gateway/routes/` lists every route
+and method a choice is taken for, what it does (`go_on` or `wait`), who chose it, and the delay
+this gateway added in the last hour, the middle and the worst, as measured by the process that
+answers. `POST` to the same, by an admin, with `route`, `method`, `choice` and `why`, chooses for
+one. Until then a route goes on, as it always has. A request that waits is refused for now: 503
+with `Retry-After`, nothing done. It is counted as `held`. No choice is taken for a route with a
+stop on it, a way to a stop, the sign-in, the two probes, the admin site or this page, and the
+press that turns blocking off ends every wait chosen before it (`audit/gateway_routes.py`,
+`tests/test_a_route_waits_without_a_decision_only_where_that_was_chosen.py`).
 
 Somebody who is signed in sees it on the answer itself: `X-Athena-Gateway: not-judged;
 reason=late`. A caller who is not signed in is not told. A stop is never put to the engine,
@@ -1704,6 +1714,51 @@ true beside one. A step done before its turn is shown with the steps that were n
 is refused while an access is left or another way to the same effect is open, unless a named reason
 carries it until an end (`assurance/records/recoveries.py`, `recovery_reads.py`). It records what people
 decided: it brings nothing back, takes no access and holds no stop.
+
+`trusted` for remote control takes a record of this service only where it is fresh (at most 24 hours
+old) and about this very incident, by Mythos-Core's rule for a witness
+(`assurance/records/admission.py`). What is held elsewhere is taken in words, as before.
+
+### An incident in our own products
+
+- `GET /api/assurance/deployments/<uuid>/own-incidents/`: each incident in a product of ours as it
+  serves this deployment: which part of ours, its eight stages (`suspected`, `seen`, `attempted`,
+  `done`, `stopped`, `contained`, `checked`, `back_in_service`), what was expected to report and what
+  did, and which jobs were waiting.
+- `POST` to the same: one person's word on one `part`; `incident`, `opened`, opens one.
+- `GET .../own-incidents/<uuid>/text/`: one as a page of plain text.
+
+No stage follows from another, and what nobody said reads "not known". The last four are said to be
+reached only on evidence that is fresh and about that stage. Each falls back to "not known" when
+something new is recorded of what happened. It is no finding, is counted in none and moves no
+decision (`assurance/records/own_incidents.py`).
+
+### Who was behind it, and what is handed over
+
+- `GET .../attributions/` (`?finding=` or `?own_incident=`): five steps, `address`, `account`, `tool`,
+  `group` and `person`, each with the evidence it needs and how it reads now.
+- `POST` to the same: a person's word on one step, with evidence for each thing the step needs.
+  Evidence that carries another step of the incident is refused: no step follows from another.
+- `POST .../attributions/yes/`: a named person's yes, until an end, `name_a_person` or `hand_over`.
+- `GET`, `POST .../handoffs/`: packages for `police` or an `insurer`: what each holds, and what was
+  left out and why. `GET .../handoffs/<uuid>/text/` reads one out to an admin.
+
+The name of a person is refused, and not stored, without the yes of somebody else than whoever
+records it, and is served to an admin alone while that yes is in force. A package is read out only
+under a yes to its digest by somebody who did not put it together. Nothing is sent from here
+(`assurance/records/attribution.py`, `handoffs.py`).
+
+### Connections into a deployment
+
+- `GET .../connections/`: the routes into the deployment and its suppliers' ways in, each `looked at`
+  or `not looked at`, with why.
+- `POST` to the same: the next version of one list, with `whole`: `yes`, `no` or `not_known`.
+- `POST .../connections/looks/`: that somebody looked at one, or could not.
+
+`GET .../coverage-manifest/` has them under `connections`. One that is listed and not looked at, or a
+list recorded as not whole, makes its `verdict` incomplete; `verdict_without_connections` is what
+components and checks alone come to. A list nobody recorded reads "not known" and changes no verdict.
+The release decision and the signed receipt do not read them (`assurance/records/connections.py`).
 
 ### What a result rests on, and which one is old
 

@@ -32,7 +32,7 @@ from safety import collection, gateway, outbound
 from safety.ready import load_what_a_request_needs
 from safety.stops import answer_in_json, is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
 
-from . import gateway_approval, gateway_record, unanswered
+from . import gateway_approval, gateway_record, gateway_routes, unanswered
 
 logger = logging.getLogger(__name__)
 
@@ -1416,7 +1416,8 @@ class DefenderMiddleware:
     Every other request is put to the engine under a
     total deadline of DEFENDER_TIMEOUT_SECONDS. Without an answer by then, or
     with no usable answer, the request is allowed and the failure is recorded:
-    this gateway FAILS OPEN, as it always has. How often it did, for what and why
+    this gateway FAILS OPEN, unless an admin chose beforehand that the route waits
+    (audit.gateway_routes): then it is refused for now and nothing is done. How often it did, for what and why
     is counted and served (audit.unanswered).
     """
 
@@ -1514,13 +1515,16 @@ class DefenderMiddleware:
             self._count_a_way(request)
             return self.get_response(request)
 
+        gateway_routes.follow()
+        asked = time.perf_counter()  # what a request waits for this gateway begins here
         standing = self._standing()
         ctx, unexpected = self._context(request, standing)
-        asked = time.perf_counter()
         decision = self._ask_engine(ctx)
         unanswered.LEDGER.asked(time.perf_counter() - asked)
         if not decision:
             self._say_in_part(ctx, unexpected)
+            if self._waits(request):
+                return unanswered.hold(request, decision)
             why = unanswered.count(request, decision)
             return unanswered.mark(request, self.get_response(request), why)
 
@@ -1574,6 +1578,15 @@ class DefenderMiddleware:
         except Exception as exc:  # noqa: BLE001 - a gateway that cannot tell how it stands watches, and says so
             self._record_failure(f"whether blocking is on could not be read: {exc.__class__.__name__}")
             return gateway_record.watching("unreadable")
+
+    def _waits(self, request):
+        """Whether an admin chose that this route waits without a decision. What cannot say lets
+        the request go on, as every route does by itself."""
+        try:
+            return gateway_routes.waits(request)
+        except Exception as exc:  # noqa: BLE001 - a choice that cannot be read holds nothing
+            self._record_failure(f"whether a route waits could not be read: {exc.__class__.__name__}")
+            return False
 
     def _count_what_matched(self, request, decision):
         """Count what the engine's answer matched, for the people who sign for a list."""

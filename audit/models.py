@@ -94,6 +94,26 @@ class GatewaySignature(_GatewayRow):
         constraints = [models.UniqueConstraint(fields=["record", "key_id"], name="uq_gateway_signature_key")]
 
 
+class GatewayRouteChoice(_GatewayRow):
+    """What one route does, for one method, with a request the gateway got no decision for: go on,
+    or wait (:mod:`audit.gateway_routes`). The newest row of a route and method is the one in
+    force. With none, the request goes on."""
+
+    CHOICES = (("go_on", "It goes on"), ("wait", "It waits: refused for now"))
+
+    route = models.CharField(max_length=120)
+    method = models.CharField(max_length=8)
+    choice = models.CharField(max_length=8, choices=CHOICES)
+    why = models.CharField(max_length=500)
+    at = models.DateTimeField(default=timezone.now)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["route", "method"], name="gateway_route_choice_route")]
+
+
 class GatewayWatched(_GatewayRow):
     """What one process saw in one stretch of time under one set of the engine's rules: how
     many requests the engine judged, and for each attack type how many matched, by route. A
