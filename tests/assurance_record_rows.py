@@ -5,6 +5,7 @@ to one rule. A table with no writer here fails
 from __future__ import annotations
 
 import itertools
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -18,8 +19,8 @@ from assurance.models import Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
-    copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, paired_inputs, people, run_inputs, runs,
-    sheets, suppliers,
+    copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, outside_formats, outside_reports,
+    paired_inputs, people, run_inputs, runs, sheets, suppliers,
 )
 from assurance.records.models import (
     AssuranceRecord,
@@ -30,8 +31,10 @@ from assurance.records.models import (
     FailureCard,
     FindingBeginning,
     FixedList,
+    LineExamination,
     ListAnswer,
     MeasuredRun,
+    OutsideReport,
     PairedRun,
     PeopleCount,
     SupplierSheet,
@@ -99,13 +102,14 @@ class Rows:
             deployment=deployment, fingerprint="assurance-records", finding_type="x", title="x", severity="low")
         self.finding = finding
         self.evidence = [{"kind": "evidence", "ref": str(
-            Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
+            Evidence.objects.create(finding=finding, classification="technically_verified", source="engine_scan").uuid)}]
         self.finding, self.card = finding, None
         self.owners = [
             CustomUser.objects.create_user(f"owner-{next(_numbers)}", password=None, role="analyst") for _ in range(2)]
         self.answered = self.fixed_list()
         self.incident, self.last_count = str(finding.uuid), None
         self.device = self.device_sheet()
+        self.examined = None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -193,12 +197,29 @@ class Rows:
                 "values": {f"setting-{n}": "4" for n in range(devices.MAX_SETTINGS)}, "read_by": "Night shift",
                 "how": "read off the panel"}}, by=self.by)
 
+    def outside_report(self) -> OutsideReport:
+        """A report with about as many lines, and as much text in them, as one may hold."""
+        says = "x" * (outside_formats.MAX_KEPT // outside_formats.MAX_LINES - 30)
+        raw = json.dumps({"version": "2.1.0", "runs": [{
+            "tool": {"driver": {"name": f"scanner {next(_numbers)}"}},
+            "results": [{"ruleId": "r", "message": {"text": says}}] * outside_formats.MAX_LINES}]}).encode()
+        return outside_reports.record(self.deployment, raw, outside_formats.SARIF, by=self.by)
+
+    def line_examination(self) -> LineExamination:
+        line = next(_numbers) % self.examined.line_count + 1
+        return outside_reports.examine(
+            self.deployment, self.examined, {"line": line, "result": "confirmed",
+             "evidence": [{"kind": "finding", "ref": str(self.finding.uuid)}]}, by=self.by)
+
     def writer(self, table):
+        if table is LineExamination and self.examined is None:
+            self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
         return {
             FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
             FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
             CollectedRecord: self.collected_record, PeopleCount: self.people_count, CopyTable: self.copy_table,
             FailureCard: self.failure_card, DeviceSheet: self.device_sheet, DeviceReport: self.device_report,
+            OutsideReport: self.outside_report, LineExamination: self.line_examination,
         }[table]
 
 

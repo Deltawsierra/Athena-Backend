@@ -1603,6 +1603,67 @@ key has no database constraint, so an insert takes no lock on the row a pause lo
 `ATHENA_TEST_POSTGRES_URL` names a server). A migration that would drop a recorded row is
 refused before it unapplies anything.
 
+### The results of tools you already use
+
+A report of a scanner or a test tool you already run can be brought in and read beside this
+service's own tests (`assurance/records/outside_formats.py`, `outside_reports.py`). Each line
+is kept as what that tool said. It makes no finding, moves no decision and is never read as a
+proven effect.
+
+- `GET /api/assurance/deployments/<uuid>/outside-reports/`: the reports, the newest first, 20
+  to a page, each with how many of its lines are `confirmed`, `not_confirmed` and
+  `not_examined`.
+- `POST` on the same route records one (201): a form with `format` and `file`, at most 5 MiB
+  and 2,000 lines. One file is recorded once.
+- `GET .../outside-reports/<report uuid>/`: its lines, 50 to a page (`?offset=`, and
+  `?standing=` and `?claim=` to narrow them).
+- `POST` on that route names the test of ours that has something to say of one line (201):
+  `line`, `result` and `evidence`.
+
+| `format` | What is read | What is dropped |
+|---|---|---|
+| `sarif` | each result of a SARIF 2.1.0 report, which many scanners write | code, fixes, web requests and answers |
+| `garak` | each `eval` row of its `.report.jsonl` | prompts and answers, the tool's settings |
+| `pyrit` | each attack of its JSON `attacks`, `conversations` or `full` view | conversations |
+| `nmap` | each port, and what each script printed, of its XML | its command line |
+
+A garak report is mostly prompts and answers. Where it is longer than 5 MiB, send its `init`,
+`eval` and `completion` rows alone.
+
+`claim` says in one word what the tool's own result means, since tools use the same word for
+opposite things: `found`, `not_found` or `not_sure`. `standing` is what our own tests have to
+say:
+
+| `standing` | When, for a line of a report |
+|---|---|
+| `confirmed` | the evidence is a `finding` that a scan of this deployment made, not since judged a false positive |
+| `not_confirmed` | the evidence is a `scan_check`: a completed scan (`ref`) of this deployment, and a `check` it says it performed |
+| `not_examined` | anything else, a line the tool itself passed included. It is never a pass |
+
+A line whose test no longer stands reads `not_examined` again and says so. `alike` points at
+findings of ours that share a line's weakness number or its place, and confirms nothing: that
+two tools speak of the same weakness is a person's judgement. A line where the tool found
+nothing has nothing to confirm (409 `nothing_claimed`).
+
+A trace your agent's own tracing wrote is brought in on the same routes: `format` `otlp`, the
+trace data of OpenTelemetry as JSON (one document, or one to a line), or `langfuse`, Langfuse's
+answer to a request for observations (`assurance/records/outside_traces.py`). Each step is a
+line whose `claim` is `step`: that system says it did this. `step` holds its kind (`tool`,
+`model`, `agent` or `other`), its ids, its model and its times.
+
+- What people and models wrote is left out, whatever name it is written under, and counted in
+  `left_out`. `texts=keep` in the form keeps what went in and came out of each step, as text.
+  Who used the system is never kept.
+- A step is `confirmed` by one thing, an `effect_receipt` of this deployment that is in force
+  and says the provider holds the effect, and `not_confirmed` by one that says it does not.
+  Anything else is `not_examined`: nobody here saw it happen. A step the trace does not mention
+  may still have been taken.
+
+The file is treated as hostile: past a bound on its size, depth, parts, lines or reading time
+it is refused whole, and nothing in it is run, opened or fetched. The file itself is not
+kept, only its digest. An address loses its login and its query, and a path keeps its last
+three parts. Every text is served as text: whoever shows it must escape it.
+
 ## Legal staleness and the legal-obligations routes
 
 A claim carries two axes: its technical `status`, and its `legal_status` against

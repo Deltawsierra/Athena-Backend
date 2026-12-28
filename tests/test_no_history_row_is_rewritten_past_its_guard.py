@@ -153,8 +153,10 @@ from assurance.records.models import (
     FailureCard,
     FindingBeginning,
     FixedList,
+    LineExamination,
     ListAnswer,
     MeasuredRun,
+    OutsideReport,
     PairedRun,
     PeopleCount,
     SupplierSheet,
@@ -203,6 +205,8 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    OutsideReport: AssuranceRecordRewriteRefused,
+    LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
     AdvisoryReading: AdvisoryRecordRewriteRefused,
@@ -347,6 +351,9 @@ class World:
         # And a promise for the looks built.
         self.promise = _fix_promise(self, 900)
         self.promise.save()
+        # A report for the examinations built, for the same reason.
+        self.outside_report = _outside_report(self, 900)
+        self.outside_report.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         # The reading desk's parents, for the same reason: rounds of their own numbers,
@@ -436,6 +443,10 @@ class World:
             return row
         if model is FixPromise:
             row = _fix_promise(self, 1000 + n)
+            row.save()
+            return row
+        if model is OutsideReport:
+            row = _outside_report(self, 1000 + n)
             row.save()
             return row
         if model is econ.FinancialSource:
@@ -791,6 +802,20 @@ def _incident_loss(w, n):
         report=w.incident_report, standing="claimed", said_by="attacker", said={"n": n}, recorded_by_ref="user:1")
 
 
+def _outside_report(w, n):
+    return OutsideReport(
+        deployment=w.dep, form="sarif", tools=[], summary={}, line_count=1, lines=[{"says": "x"}], line_claims="f",
+        content_digest="sha256:" + f"{n:064x}", file_digest="sha256:" + f"{n:064x}", file_bytes=1, recorded_by_ref="user:1",
+    )
+
+
+def _line_examination(w, n):
+    return LineExamination(
+        report=w.outside_report, line=1, result="confirmed", examined_by_ref=f"user:{n}",
+        evidence=[{"kind": "finding", "ref": "00000000-0000-4000-8000-000000000000"}],
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -861,6 +886,8 @@ RECORDS = {
     IncidentLoss: (_incident_loss, "said", {"n": 99}),
     WatchDraft: (_watch_draft, "said", {"n": 99}),
     WatchEntry: (_watch_entry, "said", {"n": 99}),
+    OutsideReport: (_outside_report, "lines", []),
+    LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 
 ECONOMICS_ROWS = (
@@ -1183,6 +1210,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             row.list = _fixed_list(world, 901)
             row.list.deployment = world.other
             row.list.save()
+        elif model is LineExamination:
+            row.report = _outside_report(world, 902)
+            row.report.deployment = world.other
+            row.report.save()
         elif model is MeasuredRun:
             row = _measured_run(world, 6, world.other)
         elif model is AdvisoryReading:
@@ -1205,6 +1236,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     gone[ListAnswer] = world.rows[ListAnswer].pk
+    gone[LineExamination] = world.rows[LineExamination].pk
     gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
     gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
     gone[PromiseLook] = world.rows[PromiseLook].pk

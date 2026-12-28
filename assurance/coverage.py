@@ -66,6 +66,7 @@ not to block on it.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from django.utils import timezone
@@ -113,6 +114,24 @@ CHECK_PERFORMED = "performed"
 CHECK_DEGRADED = "degraded"
 CHECK_NOT_PERFORMED = "not_performed"
 CHECK_UNMEASURED = "unmeasured"
+
+
+def performed_checks(deployment: Deployment, scans: Iterable[str]) -> dict[str, frozenset[str]]:
+    """The checks that each of ``scans``, by its uuid, says it performed: of those that
+    completed and are scans of ``deployment``. A scan that was stopped early looked at less
+    than it was asked to, so it shows nothing that is not there."""
+    from pentest.models import PentestScan
+
+    from .ingest import _reported_checks, existing_deployment_for_scan
+
+    performed = {}
+    for scan in PentestScan.objects.filter(uuid__in=list(scans), status=PentestScan.STATUS_COMPLETED):
+        of_scan = existing_deployment_for_scan(scan)
+        if of_scan is None or of_scan.pk != deployment.pk or PentestScan.scan_was_incomplete(scan.engine_response):
+            continue
+        named = _reported_checks(scan.engine_response).get("performed", ())
+        performed[str(scan.uuid)] = frozenset(name for name in named if isinstance(name, str))
+    return performed
 
 
 def _checks_section(deployment: Deployment) -> dict[str, Any]:

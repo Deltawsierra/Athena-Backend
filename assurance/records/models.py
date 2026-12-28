@@ -530,3 +530,69 @@ class FailureCard(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"{self.subject_kind} {self.subject_ref} r{self.revision}"
+
+
+class OutsideReport(AssuranceRecord):
+    """A report of a tool the customer already uses, as its lines say it
+    (:mod:`assurance.records.outside_formats`), or a trace an agent's own tracing wrote
+    (:mod:`assurance.records.outside_traces`): what that tool said, and never an effect
+    anybody here proved. The file itself is not kept, only its digest and its size.
+
+    ``content_digest`` is over everything a reader is shown of it, and a report whose row no
+    longer has it reads as unreadable, never as empty."""
+
+    FORMATS = (
+        ("sarif", "SARIF"), ("garak", "garak"), ("pyrit", "PyRIT"), ("nmap", "Nmap"),
+        ("otlp", "OpenTelemetry"), ("langfuse", "Langfuse"),
+    )
+
+    deployment = deployment_key()
+    form = models.CharField(max_length=16, choices=FORMATS)
+    #: ``[{"name", "version", "finished"}, ...]``: ``finished`` is null where the report does not say.
+    tools = models.JSONField()
+    #: ``{"claims": {...}, "unread": n, "unread_places": [...], "left_out": {...}}``.
+    summary = models.JSONField()
+    line_count = models.PositiveIntegerField()
+    lines = models.JSONField()
+    #: What each line claims, a letter for each, so that one line can be asked about without
+    #: reading them all.
+    line_claims = models.TextField()
+    content_digest = models.CharField(max_length=71)
+    file_digest = models.CharField(max_length=71)
+    file_bytes = models.PositiveIntegerField()
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "file_digest"], name="uq_outside_report_file"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.form} report {self.uuid}"
+
+
+class LineExamination(AssuranceRecord):
+    """What one of our own tests has to say of one line of an :class:`OutsideReport`: that it
+    found the same, or that it looked and did not. It names that test. Append-only: the latest
+    of a line is the one read, and a line with none was examined by nobody."""
+
+    RESULTS = (("confirmed", "Confirmed by a test of ours"), ("not_confirmed", "Looked for, and not found"))
+
+    report = models.ForeignKey(OutsideReport, on_delete=models.CASCADE, related_name="+")
+    #: The line's place in the report, counted from one.
+    line = models.PositiveIntegerField()
+    result = models.CharField(max_length=16, choices=RESULTS)
+    #: ``[{"kind": "finding", "ref"}]``, ``[{"kind": "scan_check", "ref", "check"}]``, or for a
+    #: step of a trace ``[{"kind": "effect_receipt", "ref"}]``.
+    evidence = models.JSONField()
+    examined_at = models.DateTimeField(default=timezone.now)
+    examined_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [models.Index(fields=["report", "line"], name="line_examination_line")]
+
+    def __str__(self) -> str:
+        return f"line {self.line}: {self.result}"

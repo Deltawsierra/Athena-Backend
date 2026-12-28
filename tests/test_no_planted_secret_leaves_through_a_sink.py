@@ -1705,6 +1705,33 @@ class World:
             },
             format="json",
         ).status_code
+        # A report of a tool the customer uses, its line carrying the same canary, and a line
+        # of it examined by a finding of a scan of ours.
+        import json as _json
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        ours = Evidence.objects.create(
+            finding=Finding.objects.create(
+                deployment=self.deployment, fingerprint="canary-line", finding_type="x", title="x", severity="low"),
+            classification="partially_verified", source="engine_scan",
+        )
+        said = _json.dumps({"version": "2.1.0", "runs": [{
+            "tool": {"driver": {"name": "a scanner"}},
+            "results": [{"ruleId": "r", "message": {"text": f"seen {CANARY['tenant.evidence']}"}}]}]})
+        reports = f"/api/assurance/deployments/{self.deployment.uuid}/outside-reports/"
+        reported = self.call(
+            docs, "api.answers", admin, "post", reports, "deployment-outside-reports",
+            data={"format": "sarif", "file": SimpleUploadedFile("r.sarif", said.encode())}, format="multipart",
+        )
+        signals["outside_report"] = reported.status_code
+        if reported.status_code == 201:
+            signals["outside_line"] = self.call(
+                docs, "api.answers", admin, "post", f"{reports}{reported.json()['outside_report']['uuid']}/",
+                "deployment-outside-report",
+                data={"line": 1, "result": "confirmed", "evidence": [{"kind": "finding", "ref": str(ours.finding.uuid)}]},
+                format="json",
+            ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2536,6 +2563,8 @@ ROUTES.update(
         "deployment-failure-cards": _READ,
         "deployment-devices": _READ,
         "deployment-device-reports": _READ,
+        "deployment-outside-reports": _READ,
+        "deployment-outside-report": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2665,6 +2694,14 @@ def _readable_urls(world):
                     {**o, "key": row.key}
                     for o in options
                     for row in DeviceSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-outside-report":
+                from assurance.records.models import OutsideReport
+
+                options = [
+                    {**o, "report": str(row.uuid)}
+                    for o in options
+                    for row in OutsideReport.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
             if name == "deployment-legal-obligation":
                 options = [
@@ -3186,6 +3223,7 @@ def test_every_path_ran(observed):
     assert (s["records"]["fix_promise"], s["records"]["fix_promise_look"]) == (201, 201), s["records"]
     assert s["records"]["failure_card"] == 201, s["records"]
     assert (s["records"]["device_sheet"], s["records"]["device_report"]) == (201, 201), s["records"]
+    assert (s["records"]["outside_report"], s["records"]["outside_line"]) == (201, 201), s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

@@ -295,6 +295,8 @@ ROUTES = {
     "deployment-economics-concerns": {"GET": _R},
     "deployment-economics-other-names": {"GET": _R, "POST": _E},
     "deployment-device-reports": {"GET": _R, "POST": _E},
+    "deployment-outside-reports": {"GET": _R, "POST": _E},
+    "deployment-outside-report": {"GET": _R, "POST": _E},
     "claims-file-versions": {"POST": _E},
     "claims-file-version": {"GET": _R},
     "claims-file-current": {"GET": _R},

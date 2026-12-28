@@ -53,6 +53,7 @@ from assurance.models import (
     DataBoundary,
     DeclaredComponent,
     Deployment,
+    Evidence,
     EvidenceClass,
     Finding,
     PostureBinding,
@@ -755,6 +756,36 @@ def _look_for_a_promised_fix():
             _base(dep) + f"fix-promises/{promise}/looks/",
             {"looked_on": "2026-10-01", "found": "out", "saw": "The release is there.", "where": "their tracker"},
             format="json")
+
+    return dep, write
+
+
+def _record_a_tool_s_report(client, dep):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    report = (
+        b'{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "a scanner"}}, '
+        b'"results": [{"ruleId": "r", "level": "error", "message": {"text": "a critical weakness"}}]}]}')
+    return client.post(
+        _base(dep) + "outside-reports/", {"format": "sarif", "file": SimpleUploadedFile("r.sarif", report)}, format="multipart")
+
+
+def _post_a_tool_s_report():
+    dep = _scanned()
+    return dep, lambda c: _record_a_tool_s_report(c, dep)
+
+
+def _examine_a_line():
+    dep = _scanned()
+    finding = _finding(dep)
+    Evidence.objects.create(finding=finding, classification="partially_verified", source="engine_scan")
+    recompute_decision(dep)
+
+    def write(client):
+        report = _record_a_tool_s_report(client, dep).json()["outside_report"]["uuid"]
+        return client.post(
+            _base(dep) + f"outside-reports/{report}/",
+            {"line": 1, "result": "confirmed", "evidence": [{"kind": "finding", "ref": str(finding.uuid)}]}, format="json")
 
     return dep, write
 
@@ -1829,6 +1860,16 @@ CANNOT_MOVE = {
         "records who mends a failure and who looks after the customer in its own append-only table; the decision reads no "
         "card, and the card reads the failure it is of, never writes it",
         _card_a_failure,
+    ),
+    ("OutsideReportsView", "post", "post"): (
+        "records what a tool of the customer's own said in its own append-only table, a critical line included; "
+        "the decision reads no outside report, and the report makes no finding",
+        _post_a_tool_s_report,
+    ),
+    ("OutsideReportView", "post", "post"): (
+        "records which test of ours has something to say of one line of an outside report, in its own append-only "
+        "table; the decision reads neither, and the finding it names is read, never written",
+        _examine_a_line,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "
