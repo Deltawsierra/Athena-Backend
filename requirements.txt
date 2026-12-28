@@ -613,4 +613,26 @@ zopfli==0.2.3.post1
 # pinguard.py, templates/pin_bootstrap.py and the vector files carried here are byte for
 # byte what they were at f52fe29, so tests/pin_bootstrap.py is unchanged. The pin guard
 # stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@b0b5b68b81a2a2ab6318634c27a7af230416346a
+#
+# What the pin since b0b5b68 (Mythos-Core#101 and #102) adds:
+#
+# Mythos-Core#103 and #104 -- the 3131592 pin, the head of the core's main on 28 Dec 2026
+# (the merge of #104, an incident in three judgments).
+# (1) mythos_core.incident_record keeps what happened, who did it and what it did apart, each
+# with its own evidence, and four dates. impact_figure puts a label on every figure, and
+# action_verdicts keeps four verdicts of one action apart. assurance/records/incident_records.py
+# stores and reads them, and the text of each is the core's. record_fields.RecordRefused is
+# caught there and answered as a refusal of this service's own.
+# (2) mythos_core.fallback_throughput counts the work done by hand in an outage, per hour and
+# never in money: assurance/records/outages.py asks it.
+# (3) mythos_core.recovered_amounts and version 3 of the recovery receipt, links, sector_words
+# and record_envelope are new and are not used here. This service issues recovery receipts of
+# the versions it issued, and mythos_core.recovery_receipt answers them as it did.
+# (4) mythos_core.served_connections gives callers with no known key two threads of each process
+# at once, so that a stop shares the interpreter with fewer of them. The table the tests hold
+# the started server to (slow_callers) has one row more, sixty honest callers at one moment.
+# (5) The diff of src/ touches nothing under failsafe/, http/ or stopline/. pinguard.py,
+# templates/pin_bootstrap.py and the vector files carried here are byte for byte what they were
+# at b0b5b68, so tests/pin_bootstrap.py is unchanged. The core's eight new vector files are not
+# carried here. The pin guard stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@3131592bb9224025d05c327d76b9eb695ee24938
