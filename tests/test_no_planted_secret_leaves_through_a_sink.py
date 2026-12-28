@@ -1928,6 +1928,7 @@ ROUTES: dict[str, str] = {
     "accounts:user-list": _READ,
     "accounts:user-detail": _READ,
     "accounts:user-me": _READ,
+    "accounts:provider-sign-in": _DOCS + "a sign-in: answers the pair it issued and the account's name, and nothing from stored records",
     "accounts:user-set-role": _DOCS + "a role change: answers the user it changed, as user-detail reads it",
     "audit_log_list": _READ,
     # How the gateway stands: words of its own list, counts by route name, and signed records.

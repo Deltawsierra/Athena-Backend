@@ -64,8 +64,9 @@ _BEGINS = (
 )
 
 #: Changes by their class that never wait for a decision. Signing in is how a person reaches
-#: a stop, so a silent engine must not stand before it.
-NEVER_WAITS = frozenset({"token_obtain_pair"})
+#: a stop, so a silent engine must not stand before it: with a password, or by the identity
+#: provider's statement, which is the one way in to an account whose password was removed.
+NEVER_WAITS = frozenset({"token_obtain_pair", "accounts:provider-sign-in"})
 
 #: The class of a request whose path is no route of this backend.
 NO_ROUTE = "no_route"

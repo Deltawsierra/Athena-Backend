@@ -136,6 +136,10 @@ CATALOGUE: tuple[Kind, ...] = (
         "accounts.RoleGrant", "who held which right", KEEP, searched=True,
         why="It says who was allowed to do what, and when.",
     ),
+    Kind(
+        "accounts.ProviderIdentity", "which account a person of the identity provider signs in to", KEEP, searched=True,
+        why="It is about an account. An administrator ends it with the provider_identity command.",
+    ),
     *(
         Kind(label, said, KEEP, searched=True, why="It says who turned the gateway's blocking on or off, on what grounds and "
              "when, for every customer at once.")
@@ -185,6 +189,7 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.AdvisoryCopy", "copies of public advisories"),
             ("safety.SignInCount", "sign-in counts"),
             ("safety.WorkTaken", "counts of costly work"),
+            ("safety.UsedStatement", "digests of the provider's sign-in statements that were used"),
             ("auth.Group", "groups"),
             ("auth.Permission", "permissions"),
             ("contenttypes.ContentType", "content types"),

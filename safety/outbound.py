@@ -1,7 +1,7 @@
 """Every HTTP request this service sends with ``requests`` itself.
 
 The engines reach the outside world through mythos-core's ``safe_http``. This
-service does not: it calls ``requests`` directly, at five call sites, and each
+service does not: it calls ``requests`` directly, at six call sites, and each
 goes through :func:`get` or :func:`post` here.
 
 ========================================  =======================================
@@ -27,6 +27,9 @@ call site                                 what it reaches, with which credential
                                           body, SEC's declared User-Agent in its
                                           header, each withheld from any error;
                                           its own proxy setting only
+``safety.provider_sign_in.ProviderKeys``  what the operator's identity provider
+                                          publishes, its description and its
+                                          keys; no credential
 ========================================  =======================================
 
 These hold at every one of them.

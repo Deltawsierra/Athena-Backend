@@ -264,19 +264,20 @@ class SignInView(TokenObtainPairView):
         return response
 
 
-def emit_sign_in_record(response):
+def emit_sign_in_record(response, person=None):
     """Have the sign-in ``response`` answers emitted as a signed sign-in record
     (:mod:`assurance.identity_emitter`, authority chain short 2), once it commits. The
     sign-in is answered exactly as before whatever happens here: a record that cannot
     be made is a record missing -- the chain hop it would prove reads unproven -- never
     a sign-in refused (a stop client needs none: it presents the failsafe service
-    token on the stop itself)."""
+    token on the stop itself). ``person``: who an identity provider said signed in
+    (:class:`safety.provider_sign_in.Person`); None for a password."""
     try:
         refresh = response.data.get("refresh") if isinstance(response.data, dict) else None
         if not isinstance(refresh, str):
             return
         from assurance import identity_emitter
 
-        identity_emitter.after_commit(lambda: identity_emitter.emit_sign_in(refresh))
+        identity_emitter.after_commit(lambda: identity_emitter.emit_sign_in(refresh, person=person))
     except Exception:  # noqa: BLE001 - the sign-in succeeded; only its record is missing
         logger.exception("a successful sign-in's record could not be scheduled")

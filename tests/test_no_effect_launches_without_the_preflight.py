@@ -65,6 +65,10 @@ _RECORD = (
     "to ask about. A failed write fails closed (safety.degraded's HOLD: nothing proceeds)"
 )
 _SIGN_IN = "issues a token on a password: no engine, no target. A failed read fails closed (HOLD)"
+_SIGN_IN_BY_STATEMENT = (
+    "issues a token on an identity provider's statement: no engine, no target. A failed read of the "
+    "provider's keys or of the account fails closed (HOLD)"
+)
 _NOTHING = "returns a suggested plan and writes nothing: no engine, no target"
 _SIGNED = (
     "asks the engine to sign a document of this backend's and records it: it aims the engine at no "
@@ -79,6 +83,7 @@ EFFECTS = {
     ("token_obtain_pair", "POST"): _SIGN_IN,
     ("gateway-records", "POST"): _RECORD,
     ("gateway-signatures", "POST"): _RECORD,
+    ("accounts:provider-sign-in", "POST"): _SIGN_IN_BY_STATEMENT,
     ("accounts:user-list", "POST"): _RECORD,
     ("accounts:user-detail", "PUT"): _RECORD,
     ("accounts:user-detail", "PATCH"): _RECORD,

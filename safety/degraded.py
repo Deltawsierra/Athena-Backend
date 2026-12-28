@@ -107,6 +107,7 @@ ROUTES = {
     "accounts:api-root": {"GET": _R},
     "accounts:user-list": {"GET": _R, "POST": _E},
     "accounts:user-me": {"GET": _R},
+    "accounts:provider-sign-in": {"POST": _E},
     "accounts:user-detail": {"GET": _R, "PUT": _E, "PATCH": _E},
     "audit_log_list": {"GET": _R},
     "gateway-mode": {"GET": _R},

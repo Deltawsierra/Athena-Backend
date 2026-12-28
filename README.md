@@ -411,6 +411,16 @@ end, and so does the very name it is guessing at. Both can sign in from another
 address, and a stop sent with the failsafe service token needs no sign-in. During a
 flood the answers tell somebody at that address which names use it.
 
+Somebody who signs in to the console through the operator's own identity provider
+(OpenID Connect) is signed in here by the provider's statement in place of a password:
+`POST /api/accounts/provider-sign-in/` with `{"id_token": ...}`, which the console sends
+once. Off until `ATHENA_OIDC_ISSUER` and `ATHENA_OIDC_CLIENT_ID` hold what the console's
+own do. This backend checks the statement itself with the keys the provider publishes,
+takes each once, and signs in the account an administrator linked to that person
+(`manage.py provider_identity link`), with that account's own role; a person nobody
+linked is answered 403. No stop asks the provider or waits for it, and a refused
+statement counts against the address's limit above (`safety.provider_sign_in`).
+
 A stop draft is never refused and never throttled. Drafted again by the same
 account while its identical draft (same engine, same action, same reason) is
 unsigned and has at least half its window (`FAILSAFE_COMMAND_TTL_SECONDS`, 600 s)
