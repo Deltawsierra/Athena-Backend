@@ -1,8 +1,11 @@
-"""What a person states by hand, read strictly: a tolerance line and a real loss.
+"""What a person states by hand, read strictly: a tolerance line, a real loss, and the period
+of a forecast.
 
 :func:`tolerance` reads "we accept a chance of P that a year costs more than X".
-:func:`loss` reads one real incident: what it cost and what came back. Each returns the one
-document that is stored, every amount a decimal string at no more digits than its currency has.
+:func:`loss` reads one real incident: what it cost and what came back. :func:`forecast_period`
+reads the quarter or the year a forecast is fixed for, and :func:`period_complete` that such a
+period is complete. Each returns the one document that is stored, every amount a decimal
+string at no more digits than its currency has.
 
 What is refused, each with its code (:data:`REFUSALS`): a number that is not a plain decimal
 string; more digits than the currency's smallest unit; an estimate given as one exact figure; a
@@ -15,7 +18,7 @@ from __future__ import annotations
 
 import re
 from collections.abc import Mapping
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from types import MappingProxyType
 
@@ -35,6 +38,11 @@ REFUSALS: Mapping[str, str] = MappingProxyType(
         "stated_confirmed_already": "it is confirmed already",
         "stated_second_person_required": "it is confirmed by a signed-in person other than the one who entered it",
         "stated_not_verified": "the stored row no longer gives its own digest or its key's mark",
+        "stated_read_differs": "the digest sent is not this row's: what would be confirmed is not what was read",
+        "forecast_period_has_begun": "a forecast is fixed before the first day of its period, never on it or after it",
+        "forecast_none_in_force": "no approved version of this scenario has a completed run that could be fixed",
+        "forecast_without_spread": "the result in force holds no spread of simulated years to hold a real period against",
+        "forecast_period_not_over": "a period is stated complete after its last day",
     }
 )
 
@@ -44,6 +52,10 @@ MEASURES = MappingProxyType({BEFORE_INSURANCE: "gross_cash", AFTER_INSURANCE: "r
 OPEN, FINAL = "open", "final"
 UNKNOWN, NONE = "unknown", "none"
 ESTIMATE = "estimate"
+REAL, MADE_UP = "real", "made_up"
+#: How many months a forecast's period has.
+MONTHS = MappingProxyType({"quarter": 3, "year": 12})
+EVENTS_MAX = 10_000
 SOURCES = ("invoice", "accounts", "bank_statement", "settlement", "decision_of_an_authority", ESTIMATE, "other")
 PAYERS = ("insurer", "supplier", "tax", "other")
 TEXT_MAX, AMOUNTS_MAX = 2000, 50
@@ -185,6 +197,47 @@ def loss(body, today: date) -> dict:
     return held
 
 
+def forecast_period(body) -> dict:
+    """The stored document of the period a forecast is for: a quarter or a year from the first
+    day of a month, real, or ``made_up`` to exercise the arithmetic."""
+    _fields(body, "the forecast", {"period"}, {"origin"})
+    period = _fields(body["period"], "period", {"from", "length"})
+    first = date.fromisoformat(day(period["from"], "period.from"))
+    length = _one_of(period["length"], tuple(MONTHS), "period.length")
+    if first.day != 1 or first.year > 9000:
+        raise StatedRefused("stated_malformed", "a period begins on the first day of a month")
+    month = first.month - 1 + MONTHS[length]
+    last = date(first.year + month // 12, month % 12 + 1, 1) - timedelta(days=1)
+    return {
+        "origin": _one_of(body.get("origin", REAL), (REAL, MADE_UP), "origin"),
+        "period": {"from": first.isoformat(), "to": last.isoformat(), "length": length},
+    }
+
+
+def period_complete(body, origin: str, currency: str) -> dict:
+    """The stored document of "this period is complete": every loss of it is in the ledger.
+    A made-up period has no ledger, so its statement says what is made up: how many events,
+    and what they cost together."""
+    if origin == REAL:
+        _fields(body, "the statement", {"why"})
+        return {"why": text(body["why"], "why")}
+    _fields(body, "the statement of a made-up period", {"why", "events"}, {"cost"})
+    events = body["events"]
+    if type(events) is not int or not 0 <= events <= EVENTS_MAX or (events > 0) != ("cost" in body):
+        raise StatedRefused(
+            "stated_malformed", f"events is a whole number, 0 to {EVENTS_MAX}, and a cost is stated where one happened")
+    if not events:
+        return {"why": text(body["why"], "why"), "events": 0, "cost": {"exact": "0"}}
+    cost = _fields(body["cost"], "cost", set(), {"exact", "low", "high"})
+    if set(cost) not in ({"exact"}, {"low", "high"}):
+        raise StatedRefused("stated_amount_malformed", "cost")
+    cost = {end: decimal_text(_figure(cost[end], currency, f"cost.{end}")) for end in sorted(cost)}
+    low, high = ends(cost)
+    if high == 0 or ("low" in cost and low >= high):
+        raise StatedRefused("stated_amount_malformed", "cost")
+    return {"why": text(body["why"], "why"), "events": events, "cost": cost}
+
+
 def ends(amount: Mapping) -> tuple[Decimal, Decimal]:
     """The least and the most an amount can be."""
     if "exact" in amount:
@@ -193,6 +246,6 @@ def ends(amount: Mapping) -> tuple[Decimal, Decimal]:
 
 
 __all__ = [
-    "AFTER_INSURANCE", "BEFORE_INSURANCE", "ESTIMATE", "FINAL", "MEASURES", "NONE", "OPEN", "PAYERS", "REFUSALS",
-    "SOURCES", "UNKNOWN", "StatedRefused", "ends", "loss", "tolerance",
+    "AFTER_INSURANCE", "BEFORE_INSURANCE", "ESTIMATE", "FINAL", "MADE_UP", "MEASURES", "NONE", "OPEN", "PAYERS", "REAL",
+    "REFUSALS", "SOURCES", "UNKNOWN", "StatedRefused", "ends", "forecast_period", "loss", "period_complete", "tolerance",
 ]

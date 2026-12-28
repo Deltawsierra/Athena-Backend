@@ -297,6 +297,16 @@ def policy_of(build):
     return substituted(policy, {row.native.name: row.normalized.as_engine() for row in rows})
 
 
+def policies_of(build):
+    """The insurance policies ``build``'s parameter-set version lists, or ``None``. Nothing
+    converts them: a run in another currency than theirs is refused (``currency_mismatch``)."""
+    from .models import CustomerParameterSet
+
+    if build is None:
+        return None
+    return CustomerParameterSet.objects.get(pk=build.parameter_set_id).content().policies
+
+
 def source_dependencies(inputs) -> list[dict]:
     """Every source version a run's normalizations read, from its stored inputs, each
     once: E6 records them with the run (``normalization_sources`` in its dependency

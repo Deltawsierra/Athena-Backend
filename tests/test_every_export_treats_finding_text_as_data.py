@@ -240,6 +240,9 @@ EXPORTS = {
     "assurance/economics/report_api.py::ExposureReportView.get": (
         "tests.test_economics_exposure_report", "test_every_text_is_escaped_in_the_html_and_the_pdf",
     ),
+    "assurance/economics/ready_reports_api.py::_PageView._answer": (
+        "tests.test_what_changed_between_two_runs_adds_up", "test_the_shares_add_up_and_name_what_moved_the_loss",
+    ),
     "assurance/rule_map_api.py::RuleMapExportView.get": (
         "tests.test_the_rule_map_says_what_it_leaves_out", "test_every_text_is_text_in_both_documents",
     ),

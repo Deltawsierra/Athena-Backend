@@ -2685,13 +2685,35 @@ What is read from outside for the economics part comes in through one fixed list
 (`assurance/economics/reading/`). A source is read only when a person reviewed its licence
 and allowed it, an admin switched it on, and `ECONOMICS_LIVE_FEEDS_ENABLED` is on; every
 source begins as not reviewed. Three lanes: official figures go where the feeds above
-already go; penalties and losses are kept as proposals, which change no figure and which
-nothing accepts yet; the rest is to read only and reaches no figure. `manage.py
+already go; penalties and losses are kept as proposals, which change no figure (a penalty
+can become an entry of the collection of incidents, and a filing or a rule one of the watches, below); the rest is to read only and reaches no figure. `manage.py
 read_outside_sources` goes through the list once and says for each source what was read,
 unchanged, refused or failed; nothing schedules it. A text from outside is kept as data:
 cut to what the licence allows, without the characters nobody sees, and marked where it
 looks as if it spoke to an AI. `GET /api/assurance/economics/reading/sources/`, `rounds/`
 and `records/` show it; an admin records a licence review or a switch there, with a reason.
+
+### Incidents and losses of others
+
+`/api/assurance/economics/incidents/` (`assurance/economics/reading/incidents.py`; spec,
+section 45) keeps one entry per incident that happened to somebody else, with the reports
+about it and each published amount as claimed, reported, confirmed or corrected. An admin
+enters reports by hand, or makes a draft of a penalty the desk proposed and accepts it once
+read. No two amounts are added; what is not confirmed is `not_known`, with the claims beside
+it. `incidents/use/` counts per kind and industry and gives a range from ten confirmed
+amounts on. No starting value and no scenario reads it, nothing is fetched, and no stop
+reads it.
+
+### Changes in insurance, new duties, and the dates ahead
+
+`/api/assurance/economics/watches/` (`assurance/economics/reading/watches.py`; spec, section
+49) keeps published changes in insurers' policies for AI and new duties to report, each as an
+admin read it in its source. Under `deployments/<uuid>/economics/`, `insurance-watch/` says
+how many changes a customer may be asked about before a policy renews and what rests on that
+policy, and adds the questions to `insurance-check/`; `duties/` says whether a duty may
+concern the deployment, by what `about/` holds, or that it is not known; `dates-ahead/` lists
+the next 12 months. Nothing here says that a change or a duty applies, and nothing is
+recorded as a legal obligation by itself. No figure changes, and no stop reads it.
 
 ### The primary source, and sources that disagree (step 12)
 
@@ -3947,3 +3969,12 @@ Nothing belongs in source. A Google app password for the company mailbox and a
 Django secret key were both committed as default arguments; the password must
 be treated as disclosed and reissued, since removing it from the file does not
 remove it from git history.
+
+### What changed since last time, and the ready-made reports
+
+Under `/api/assurance/deployments/<uuid>/economics/` (`assurance/economics/ready_reports_api.py`; spec, section
+50): `scenarios/<uuid>/changes/` compares two recorded runs of one scenario and gives each cause (new holes, confirmed
+repairs, prices, assumptions, insurance, evidence, another engine) its calculated share of the change; what chance in the
+draw explains is not told as a change. `reports/eu-ict-costs/`, `reports/us-materiality/`, `reports/insurer/` and
+`reports/board/` fill a form from what is recorded and leave open what is not. Each is a draft for a person to check, as
+JSON or as a page to print. They record nothing, and no stop reads them.

@@ -43,7 +43,8 @@ UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 REASSURANCE = re.compile(r"\b(clean(?:ed|ly)?|resolve[ds]?|secured?|safe(?:ly)?)\b", re.IGNORECASE)
 #: The schema, key by key.
 TOP = ("schema", "deployment", "title", "status", "scenario", "input_digest", "rule", "period", "basis", "kinds",
-       "measures", "assumptions", "not_measured", "tolerance", "tail_shapes", "digest")
+       "measures", "assumptions", "not_measured", "tolerance", "tail_shapes",
+       "earlier_forecasts", "digest")
 SCENARIO = {"uuid", "title", "simulation"}
 FIGURE = {"section", "label", "shown", "kind", "why", "measure", "unit", "period", "standing"}
 MEASURE = {"kind", "amount", "currency", "period", "cumulative", "basis", "source"}

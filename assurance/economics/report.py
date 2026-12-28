@@ -176,6 +176,13 @@ LINES = ("gross_cash", "retained_cash", "market_value")
 #: The rounding money is shown with (section 11.3).
 ROUNDING = "ROUND_HALF_EVEN, to the currency's minor unit"
 
+#: The limitation that a run under stated policies answers in part.
+PER_LOSS = "insurance applied per event occurrence, its limit included; no yearly aggregate limit"
+UNDER_POLICIES = (
+    "insurance is applied by the terms the customer stated, each loss in the order of its time within one policy year, "
+    "the simulated one; whether an insurer would pay is not claimed"
+)
+
 #: What the report is not, stated in every report.
 LIMITATIONS = (
     "estimates of loss with their uncertainty, from the stated inputs and the rules recorded with the run; not a "
@@ -183,7 +190,7 @@ LIMITATIONS = (
     "one reporting currency: nothing is converted inside a run, and currency uncertainty is not in the figures",
     "no dependency between parameters beyond what a simulated year shares: no copula, no shared-cause event",
     "one frequency per scenario; each occurrence realises every event once",
-    "insurance applied per event occurrence, its limit included; no yearly aggregate limit",
+    PER_LOSS,
     "the sensitivity tornado swings one parameter at a time; interactions are not shown",
     "a parameter's figures are as the customer, an expert, a benchmark or an observation states them; the evidence "
     "is named, not proven correct",
@@ -711,6 +718,8 @@ def _parameters(inputs: Mapping, restricted: Mapping[str, str] | None = None) ->
         read_by.setdefault(inputs["frequency"], []).append("frequency")
     for name in (inputs.get("occurrence") or {}).get("figures", []):
         read_by.setdefault(name, []).append("how often an event comes")
+    for role, name in sorted(((inputs.get("insurance") or {}).get("terms") or {}).items()):
+        read_by.setdefault(name, []).append(f"policy.{role}")
     for derived, contributors in sorted((inputs.get("derived") or {}).items()):
         for contributor in contributors:
             read_by.setdefault(contributor, []).append(f"derived:{derived}")
@@ -863,18 +872,41 @@ def _occurrence(record: Mapping, shown: _Shown) -> dict:
     return served
 
 
+def _insurance(record: Mapping, shown: _Shown) -> dict:
+    """What each stated policy paid, how often its yearly maximum was used up, what stayed with
+    the customer and why, and the figure on both sides of every open question, its money at
+    the minor unit. Every one of them is an estimate, by the terms stated."""
+
+    def money(one: Mapping, *names: str) -> dict:
+        return {name: None if one[name] is None else shown(one[name]) for name in names}
+
+    held = record["insurance"]
+    ways, sides = ("on_average", "in_a_bad_year"), ("counted_figures", "otherwise_figures", "difference")
+    return {
+        **held,
+        "policies": [{**policy, "paid": money(policy["paid"], *ways)} for policy in held["policies"]],
+        "kept": [{**one, **money(one, *ways)} for one in held["kept"]],
+        "open_questions": [{**one, **{side: money(one[side], *one[side]) for side in sides}} for one in held["open_questions"]],
+    }
+
+
 def _none(value) -> None:
     return None
 
 
-def _beside_the_curve(result: SimulationResult, shown: _Shown, code: str, withheld: str | None) -> dict:
-    """The accepted lines the result is held against, and its bad-year figure under two other
-    shapes of the tail. Each is read apart, and a fault in one is said in its place: neither
-    ever keeps the report from being served, and neither changes a figure of it."""
+def _beside_the_curve(result: SimulationResult, shown: _Shown, code: str, withheld: str | None,
+                      only: str | None = None) -> dict:
+    """The accepted lines the result is held against, its bad-year figure under two other
+    shapes of the tail, and how earlier forecasts of its scenario fared. Each is read apart, and
+    a fault in one is said in its place: none ever keeps the report from being served, and none
+    changes a figure of it."""
     if result.status != SIMULATION_COMPLETED:
         withheld = "a refused run has no figures"
     parts = {}
-    for name, read in (("tolerance", _held_against_lines), ("tail_shapes", _tail_shapes)):
+    for name, read in (("tolerance", _held_against_lines), ("tail_shapes", _tail_shapes),
+                       ("earlier_forecasts", _earlier_forecasts)):
+        if only is not None and name != only:
+            continue
         try:
             parts[name] = read(result, shown, code, withheld)
         except _currency.CurrencyTableInvalid:
@@ -896,11 +928,18 @@ def _tail_shapes(result, shown, code, withheld) -> dict:
     return {"not_reported": withheld} if withheld is not None else tail_service.served(result, shown, code)
 
 
+def _earlier_forecasts(result, shown, code, withheld) -> dict:
+    from . import forecasts
+
+    return forecasts.fared(result)
+
+
 def held_against_lines(result: SimulationResult) -> dict:
     """``result`` held against the lines in force, its stored rows checked first."""
     failed = stored_row_failures(result, None, None, FinancialScenario.objects.get(pk=result.scenario_id), None)
     code = result.inputs.get("reporting_currency")
-    return _beside_the_curve(result, _Shown(code), code, _unverified(failed) if failed else None)["tolerance"]
+    return _beside_the_curve(result, _Shown(code), code, _unverified(failed) if failed else None,
+                             "tolerance")["tolerance"]
 
 
 def _sensitivity(card: FinancialValidityCard | None, shown: _Shown, units: Mapping[str, str] | None = None,
@@ -1228,6 +1267,10 @@ def build_report(result: SimulationResult) -> dict:
     if "lines" in summary and result.record.get("occurrence"):
         # Only a run whose events, or level of oversight, are stated.
         report["occurrence"] = _occurrence(result.record, shown)
+    if "lines" in summary and result.record.get("insurance"):
+        # Only a run under stated policies.
+        report["insurance"] = _insurance(result.record, shown)
+        report["limitations"] = [UNDER_POLICIES if text == PER_LOSS else text for text in report["limitations"]]
     report["digest"] = digest_of(report)
     return report
 

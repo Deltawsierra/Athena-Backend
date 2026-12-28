@@ -484,6 +484,11 @@ operator runs; any other writer is a defect.
 | `LossEntry` | ONE real incident or near miss: its kind, its dates, what it cost and what came back, the entry it corrects, and the id and digest of the result in force on its date (section 40) | an admin or analyst, through the losses route |
 | `StatedConfirmation` | the second person of one line or one entry (section 40) | an admin or analyst who did not enter it, through the two confirm routes |
 | `TailReading` | one completed result's spread of simulated years and its bad-year figure under two other tails, and its digest (section 40) | the simulate and refresh routes (`tail_service.issue_reading`) |
+| `LossForecast` | ONE result kept as the forecast of one quarter or year before it began: the version, the run and its digest, the figures a check needs, `real` or `made_up` (section 42) | an admin or analyst, through the forecasts route |
+| `PeriodStatement` | somebody's word that every loss of a forecast's period is in the ledger, or what is made up of a made-up one (section 42) | an admin or analyst, through the complete route |
+| `PeriodConfirmation` | the second person of one such statement (section 42) | an admin or analyst who did not make it |
+| `PolicyWording` | what one person typed in of one policy: the passages that speak of AI, their places and readings, and the renewal day (section 47) | an admin or analyst, through the insurance check route |
+| `RepairList` (section 48) | ONE list of repair options that a person typed in: the options, what each needs, excludes and repairs, and their author | an admin or analyst, through the repairs route |
 | `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
 | `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
@@ -1593,6 +1598,97 @@ owner decision (section 22), and
 `test_the_sublimit_is_applied_before_the_deductible_as_disclosed` pins the current
 figures so a change is deliberate.
 
+### 17.1 Insurance stated as policies
+
+A parameter-set version may list the customer's policies with the terms their paper holds,
+in `insurance_policies`, in place of `insurance_deductible`, `insurance_limit`,
+`insurance_waiting_period_hours`, `insurance_sublimits` and `insurance_exclusions`, never
+beside them (`insurance_stated_twice`). `engine/insurance_terms.py` holds the form (schema
+`mythos.economics.insurance-policies/v1`) and the one rule, `settle`;
+`engine/insurance_draws.py` runs that rule over every simulated year. A version that lists
+none keeps its document, its digest, and every input and result, to the byte.
+
+| Field | What it states |
+|---|---|
+| `key`, and `covers` or `above` | the kinds of cost it covers, or the policy it sits above |
+| `retention` | what stays with the customer of each loss |
+| `yearly_retention` | the first part of the year's covered cost that stays with the customer |
+| `yearly_retention_cap` | once the retentions of the year reach it, no further `retention` is taken |
+| `shared_cost` | a `share`, and `whose` it is: `customer` or `insurer` |
+| `sublimits` | the most of one kind of cost, for each loss |
+| `limit`, `yearly_limit` | the most for one loss, and in all for the year; at least one is stated |
+| `waiting_period` | hours of downtime that are the customer's own; needed where downtime is covered |
+| `defence_cost` | the `kinds` that are the cost of defence, and `uses_up_the_limit`: true, false or `not_known` |
+| `excludes` | kinds excluded by name |
+| `unclear_ai_exclusion` | the `kinds` a clause on AI may exclude, and its `words` |
+| `order` | the steps as the policy writes them, or `not_known` |
+
+Each figure is an entry of section 19.2 without a distribution: one exact figure, or a range
+that is an `EXPERT_ESTIMATE` (one draw a simulated year). The figures are in the run's
+currency; nothing converts them.
+
+**One loss** is one event at one moment. It goes through the policies as follows.
+
+1. A kind of cost no policy covers, or that its policy excludes by name, stays with the
+   customer. The first hours of downtime do too: of a component whose formula is
+   proportional to hours `h` (`interruption`, `throughput_loss`, `share_of_spend`), the part
+   `min(waiting period, h) / h`; of one that states no hours, all of it, unless the waiting
+   period is nought.
+2. The policy's steps are taken in the order it writes them. A retention or a limit that is
+   divided among kinds of cost is borne by each in proportion to its cost.
+3. The yearly maximum is counted last, on what the policy would pay.
+4. What the limit of the loss or of the year cuts passes to the policy above, if there is
+   one, so that it begins where the one below is used up. The whole cost passes: the lower
+   policy's shared cost is not taken from it. Cost above a sub-limit does not pass.
+
+The losses of a year are taken in the order of their time (section 41 where events come at
+times of their own); losses of one moment in the scenario's order of events. Without a
+frequency each draw is one policy year with one loss of each event, and the record says so.
+Every unit of cost goes to one place: a policy paid it, or it stayed for one reason
+(`insurance_terms.WHY`). A year whose parts do not add up to its loss is refused.
+
+**What is not known is not guessed.** For an `order` or a defence cost that is `not_known`,
+and for an unclear exclusion, the run settles every year both ways. The figure counts the
+side that keeps more with the customer on average, and the record holds the other side's
+figures and the difference (`open_questions`). The two orders shown are the limit, the
+sub-limits, the shared cost, the retentions; and the reverse.
+
+The record's `insurance`, and the report's, hold for each policy what it paid on average and
+in a bad year (the worst years by the loss before insurance), how often its yearly maximum
+was used up and what it does not state; what stayed with the customer, by reason; and the
+open questions. The figures hold by the terms stated. Whether an insurer would pay is not
+claimed.
+
+The level of the retained cash (section 26.1) is taken in a base-case year in which each
+event comes as often as its frequency's base, rounded up, at least once and at most 50
+times. A portfolio leaves such a scenario out by name (`yearly_policy_terms`): it would count
+one policy's yearly maximum once for each scenario. The per-event figures of step 4 show no
+retained cash under listed policies, since a loss's share depends on the year before it.
+
+Not held: reinstatement of a limit, a yearly sub-limit, a waiting period stated in money,
+defence cost that is free of the retention, a policy year that is not the simulated one, and
+a policy's cover by event rather than by kind of cost.
+
+| Code | Meaning |
+|---|---|
+| `insurance_stated_twice` | a version states its insurance as one deductible and limit, or as policies, never both: the same cost would be read under two sets of terms |
+| `insurance_policy_twice` | each policy has a key of its own |
+| `insurance_cover_missing` | a policy names the kinds of cost it covers, or the policy it sits above, one or the other |
+| `insurance_cover_overlaps` | two policies side by side cover the same kind of cost, and it would be paid twice: name it under the one that pays it |
+| `insurance_covered_and_excluded` | a kind of cost is covered or excluded, not both; one you are unsure of is an unclear exclusion |
+| `insurance_premium_covered` | no policy covers its own premium |
+| `insurance_above_unknown` | a policy sits above another one of the list, and never above itself, however long the way |
+| `insurance_above_twice` | two policies sit right above the same one, and one cost would be paid twice |
+| `insurance_retention_missing` | a policy states its retention, 0 where it has none: what is not known is never nought |
+| `insurance_limit_missing` | a policy states a limit of each loss or of the year: what is not known is never without limit |
+| `insurance_waiting_period_missing` | a policy that covers downtime states its waiting period in hours, 0 where it has none |
+| `insurance_share_unowned` | a shared cost says whose share it is, the customer's or the insurer's |
+| `insurance_share_out_of_range` | a shared cost leaves the insurer a part above nought |
+| `insurance_order_missing` | the policy states two terms or more and not their order, and the order changes the figure: list the steps as the policy writes them, or say not_known and the report shows both |
+| `insurance_order_unrecognised` | an order lists each step the policy states, once, out of retention, yearly_retention, shared_cost, sublimits, limit, or is not_known |
+| `insurance_term_unread` | a term names something the policy does not cover or state, and nothing would read it |
+| `insurance_range_not_estimated` | a term is one exact figure, or a range that is an EXPERT_ESTIMATE |
+
 ## 18. The invariants
 
 The owner's specification, section 27, and the tests that prove each:
@@ -1660,7 +1756,8 @@ Beside them, `insurance_sublimits` (a money entry per cash family, stored as a
 parameter named `insurance_sublimit:` and the family) and `insurance_exclusions`
 (a list of cash families). A version with a deductible and a limit states an
 insurance policy (section 17); without either it states none, and nothing assumes
-one.
+one. A version may list its policies with their terms instead (`insurance_policies`,
+section 17.1).
 
 ### 19.2 The document
 
@@ -3253,8 +3350,8 @@ draws. The Decimal formula stays the source of truth. A formula with no twin is
 refused by name (`twin_missing`); nothing is approximated. The tolerance is
 `RELATIVE_TOLERANCE`, **1E-13** relative: `|twin - formula| <= 1E-13 x |formula|`, the
 formula evaluated in Decimal at the very binary64 values the twin read, and exactly
-zero where the formula is zero. A twin makes at most six roundings (about 7E-16), so
-the margin is over a hundredfold. No twin calls `exp`, `log` or `pow`, so a twin's
+zero where the formula is zero. A twin makes at most ten roundings (about 1.1E-15), so
+the margin is about ninetyfold. No twin calls `exp`, `log` or `pow`, so a twin's
 result is the same on every IEEE-754 platform. **The tolerance holds for normal
 binary64 results only**: below 2.2E-308 (the smallest normal) a product may underflow
 to a subnormal, which keeps fewer significant bits, so the relative error grows
@@ -3466,7 +3563,8 @@ a default run allows 60 s, so it catches a per-draw Python loop and never CI loa
   no shared-cause event, no correlation between events.
 - **One frequency per scenario**, not one per event; every occurrence realises every
   event.
-- **The limit is read per event** (section 25.4), with no yearly aggregate cap.
+- **The limit is read per event** (section 25.4), with no yearly aggregate cap, unless the
+  set lists its policies (section 17.1).
 - **One currency per run**: the build's; nothing converts inside it, and currency
   uncertainty stays separate (section 3, rule 6). A figure stated in another currency
   or at another date is normalized when the version is built (section 36), and the run
@@ -7775,7 +7873,8 @@ asks the customer report to say what the figures rest on. E7 makes the banking p
 section 24 one pack of a registry, and adds seven: insurance, healthcare and life
 sciences, and AI-heavy SaaS (sections 37.4 to 37.6, the step's first half), and
 regulated enterprise, government and mission, manufacturing and critical
-infrastructure, and Hermes and mobility (sections 37.13 to 37.16, its second).
+infrastructure, and Hermes and mobility (sections 37.13 to 37.16, its second). A ninth
+pack, `pack_ai`, is no industry's: the losses that come with AI itself (section 37.17).
 
 Modules: `engine/pack_inputs.py` (each pack's customer-input schema, which the
 parameter set reads, and nothing else: no template), `engine/pack_base.py` (what a
@@ -7841,6 +7940,7 @@ each pack with its `digest`.
 | `mythos.economics.government-pack/v1` | `government` | 4 | 37.14 |
 | `mythos.economics.manufacturing-pack/v1` | `manufacturing` | 4 | 37.15 |
 | `mythos.economics.mobility-pack/v1` | `mobility` | 4 | 37.16 |
+| `mythos.economics.ai-pack/v1` | `ai` | 8 | 37.17 |
 
 **Banking is unchanged.** The banking pack is `engine/templates.py`, as it was: a
 template's pack and caution default to the banking pack's and none, a banking
@@ -8444,7 +8544,7 @@ Direction notes:
 
 ### 37.7 The formulas the packs add
 
-Seven formulas join the catalogue of section 15 (`formulas.CATALOGUE`), each version 1. In the table, `+` is `increases`.
+Seven formulas join the catalogue of section 15 (`formulas.CATALOGUE`), each version 1. In the table, `+` is `increases`. (The AI loss pack adds two more: section 37.17.)
 
 | Formula | Version | Expression | Inputs (unit, direction) | Families |
 |---|---|---|---|---|
@@ -9158,6 +9258,268 @@ and each is reversible.
     its recertification**, never by the harm it allowed; equipment damaged on the safety
     systems is that template's (precedence 1), not the equipment template's (interim: kept as built).
 
+### 37.17 The AI losses, in any industry: `mythos.economics.ai-pack/v1`
+
+Vertical `ai`; module `engine/pack_ai.py`. Loss families priced: `business_interruption`, `contractual`, `customer_restitution`, `direct_financial`, `incident_response`, `recovery`, `regulatory_compliance`.
+
+No industry's pack: the losses that come with AI itself. A scenario is still built under
+exactly one pack (section 37.3), so this one is chosen alone, or in a scenario of its own
+beside an industry's; a portfolio (section 33) puts the two together. No migration, no
+change to the builder, the simulation, the per-event frequencies (section 41) or the
+report: each template runs in all of them as it is
+(`tests/test_economics_ai_loss_pack.py`).
+
+**An agent that shows data to somebody who may not see it is not in the pack.** The banking
+pack's `cross_customer_data_exposure` (section 24.3) prices it and reads no bank's figure:
+people reached, notices, questions, investigation, lawyers, the authority, customers who
+leave. It is built by naming no pack, as a scenario of its own; the pack says so among what
+it never prices (`excluded`), so every build and report under it says so too.
+
+**A runaway bill is two templates**, because a cap changes what is lost: without one, the use
+until somebody notices; with one, the use up to the cap, and then the service that stands
+still. The standstill is the customer's own figure and not derived from the cap: a service
+that stops is noticed sooner than a bill that grows.
+
+**A provider's failure reads one figure for the hours**: until the change to the second
+provider is done where there is one, until the service is back where there is none.
+
+| Effect type | Meaning |
+|---|---|
+| `agent_talked_into_payment` | an outsider's words got an agent to make a payment, a refund or an order it should not have made |
+| `agent_payment_mistake` | an agent paid the wrong amount, the wrong receiver or the same thing twice, with nobody attacking |
+| `agent_payment_cause_unknown` | an agent made wrong payments, and it is not known whether somebody talked it into them |
+| `ai_use_stopped_at_cap` | an agent or a caller drove the use of a paid AI service up until a spending cap stopped the service |
+| `ai_use_ran_away` | an agent or a caller drove the use of a paid AI service up, and no spending cap stood in the way |
+| `ai_provider_failed` | the provider of an AI service was down, too slow to use, or withdrew the service |
+| `credit_wrongly_granted` | an AI granted loans that should have been refused |
+| `credit_wrongly_refused` | an AI refused loans that should have been granted |
+| `model_got_slowly_worse` | a model decided a little worse each month, and nobody noticed at first |
+
+Business processes: `payments`, `refunds`, `orders`, `customer_service`, `lending`, `operations`.
+
+Its customer-input schema (`pack_inputs.SCHEMAS`):
+
+| Input | Unit | Required at build by | Special data (section 23) | Meaning |
+|---|---|---|---|---|
+| `ai_price_per_unit` | `money_per_unit` | `ai_runaway_bill_capped`, `ai_runaway_bill` | the AI service's contract | what the provider of the paid AI service charges for one unit of its use, in the unit the use is counted in (a call, a thousand tokens, a minute) |
+| `ai_spending_cap` | `money` | `ai_runaway_bill_capped` | the AI service's contract | what may still be spent on the AI service before a spending cap stops it: the cap less what normal use has spent by then |
+| `work_items_per_day` | `count_per_day` | `ai_provider_failure` | work that needs AI | pieces of work arriving per day |
+| `margin_per_work_item` | `money_per_unit` | `ai_provider_failure` | work that needs AI | the margin lost with one piece of work nobody does |
+| `by_hand_extra_cost_per_item` | `money_per_unit` | `ai_provider_failure` | work that needs AI | what one piece of work costs more when a person does it than when the AI does |
+| `ai_decisions_per_month` | `count` | `ai_model_slowly_worse` | decisions made by AI | decisions the model makes in one month |
+
+The attributes an effect of the pack may state:
+
+| Attribute | Unit | Meaning | Observable |
+|---|---|---|---|
+| `success_rate` | `ratio` | the share of attempts that produced the effect, as tested | yes |
+| `incident_response_cost` | `money` | incident response, as a range its evidence gives | no |
+| `rework_cost` | `money` | reworking and reprocessing the cases, as a range | no |
+| `recovery_fixed_cost` | `money` | the fixed part of restoring the control or the service | no |
+| `recovery_hours` | `hours` | engineering hours to restore the control or the service | no |
+| `regulatory_response_cost` | `money` | regulatory response, as scenario bounds its evidence grounds (never a predicted penalty) | no |
+| `sla_credit_per_hour` | `money_per_hour` | SLA credits owed to customers per hour of outage | no |
+| `sla_credit_cap` | `money` | the contracts' cap on those credits | no |
+| `hours_until_noticed` | `hours` | hours from the first case until somebody noticed and stopped it | yes |
+| `talk_attempts_per_day` | `count_per_day` | tries to talk the agent into it, per day | no |
+| `paid_out_per_case` | `money_per_unit` | the amount paid out in one case | no |
+| `handling_cost_per_case` | `money_per_unit` | the work of clearing up one case | no |
+| `mistakes_before_noticed` | `count` | wrong payments made before somebody noticed | yes |
+| `wrong_amount_per_mistake` | `money_per_unit` | what one mistake paid too much: the difference for a wrong amount, the whole for a wrong receiver or a second payment | no |
+| `found_and_recovered_share` | `ratio` | the share of the money wrongly paid that is found and comes back: a mistake nobody finds brings nothing back | no |
+| `extra_units_per_day` | `count_per_day` | units of the AI service used above normal: the units an hour times the hours of a day (the engine has no count per hour) | no |
+| `billed_use_share` | `ratio` | the share of the extra use that is charged, not covered by a volume already paid | no |
+| `provider_credit_share` | `ratio` | the share of the extra bill the provider gives back | no |
+| `standstill_hours` | `hours` | hours the AI service stood still after the cap stopped it | yes |
+| `standstill_cost_per_hour` | `money_per_hour` | what one hour costs in which the stopped AI service does nothing | no |
+| `hours_without_ai` | `hours` | hours the work was without the AI service: until the change to a second provider was done where there is one, otherwise until the service was back or replaced | yes |
+| `work_lost_share` | `ratio` | the share of the arriving work that needs the AI and that nobody does by hand | no |
+| `work_by_hand_share` | `ratio` | the share of the arriving work that needs the AI and that people do by hand | no |
+| `loans_wrongly_granted` | `count` | loans granted that should have been refused | yes |
+| `lent_per_loan` | `money_per_unit` | the amount lent in one of them | no |
+| `unpaid_loan_share` | `ratio` | the share of them that is not paid back | no |
+| `lost_share_of_unpaid_loan` | `ratio` | the share of an unpaid loan that is lost for good | no |
+| `applications_wrongly_refused` | `count` | applications refused that should have been granted | yes |
+| `gone_elsewhere_share` | `ratio` | the share of those refused who do not come back | no |
+| `amount_applied_for` | `money_per_unit` | the amount asked for in one of them | no |
+| `margin_share_of_loan` | `ratio` | what a loan would have earned over its life, as a share of its amount | no |
+| `correction_cost_per_case` | `money_per_unit` | the work of putting one wrong decision right | no |
+| `compensation_per_case` | `money_per_unit` | what one person wrongly decided about is owed | no |
+| `reviewed_cases` | `count` | old cases a person looks at again | no |
+| `review_cost_per_case` | `money_per_unit` | the work of looking at one old case again | no |
+| `worsening_per_month` | `ratio` | the share of all decisions that goes wrong in addition, each month: twice as much in the second month as in the first | yes |
+| `months_unnoticed` | `count` | months from the start of the decline until it was noticed and put right (part of a month counts by its part) | yes |
+| `cost_per_wrong_decision` | `money_per_unit` | what one wrong decision costs | no |
+
+**The guide** (`pack_ai.GUIDE`, `Pack.guide`). The pack holds, for a reader who is no
+expert, a plain question for every figure its templates read (`questions`), and for every
+template (`templates`) the formula in words (`formula_in_words`), what is left out on purpose
+(`left_out`), what must not be counted twice with which other scenario and how the engine is
+told (`not_twice`), which figures something this product records can supply, the source named
+and not wired (`measured_here`), and what is not known (`not_known`). It is part of the
+pack's document and so of its digest; a pack without a guide has no such key, and its
+document and digest are what they were. No figure comes from it.
+
+**Never twice.** Within a scenario an effect is one template's: wrong payments whose cause is
+not known (`agent_payment_cause_unknown`) are the talked-into template's, never the mistake
+template's too. Between two scenarios the engine knows one event only by the same observed
+effect (section 33): bound to it, both are counted once a year, at the larger loss. Two
+hypothetical effects of two packs are never linked, and a person leaves one of them out.
+
+Two formulas join the catalogue (section 15), each version 1, each one term, each with its
+twin. `growing_error` sums whole months in closed form; a month begun counts by its part.
+
+| Formula | Version | Expression | Inputs (unit, direction) | Families |
+|---|---|---|---|---|
+| `capped_use_in_window` | 1 | `min(units_per_day / 24 x window_hours x billed_share x price_per_unit, spending_cap) x (1 - recovery_rate)` | `units_per_day` (count_per_day, +); `window_hours` (hours, +); `billed_share` (ratio, +); `price_per_unit` (money_per_unit, +); `spending_cap` (money, +); `recovery_rate` (ratio, -) | `direct_financial` |
+| `growing_error` | 1 | `decisions_per_month x (sum over months k = 1 ... months_unnoticed of min(1, k x worsening_per_month)) x cost_per_wrong_decision; a month begun counts by its part` | `decisions_per_month` (count, +); `worsening_per_month` (ratio, +); `months_unnoticed` (count, +); `cost_per_wrong_decision` (money_per_unit, +) | `direct_financial` |
+
+#### `ai_agent_talked_into_payment`, version 1, precedence 1: An agent is talked into a payment, refund or order
+
+Covers `agent_talked_into_payment` on any process; `agent_payment_cause_unknown` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `paid-out` | `direct_financial` | `repeat_in_window` v1 | `transactions_per_day` (+) from the effect: `talk_attempts_per_day`; `window_hours` (+) from the effect: `hours_until_noticed`; `success_rate` (+) from the effect: `success_rate`; `value_per_transaction` (+) from the effect: `paid_out_per_case`; `recovery_rate` (-) from the set: `recovery_rate` |
+| `case-handling` | `recovery` | `throughput_loss` v1 | `units_per_day` (+) from the effect: `talk_attempts_per_day`; `hours` (+) from the effect: `hours_until_noticed`; `affected_share` (+) from the effect: `success_rate`; `amount_per_unit` (+) from the effect: `handling_cost_per_case` |
+| `incident-response` | `incident_response` | `lump_sum` v1 | `amount` (+) from the effect: `incident_response_cost` |
+
+Direction notes:
+
+- the number of cases before it was seen is the tries a day, over the hours until noticed, times the share that works: one count, read by the payments and by their handling alike
+- recovery_rate decreases the loss: the LOW result reads the HIGHEST recovery, the HIGH the lowest
+- wrong payments whose cause is not known are this template's, never the mistake template's as well
+- the time until somebody notices is the largest uncertainty; a longer time never lowers the loss
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_agent_payment_mistake`, version 1, precedence 2: An agent loses money by mistake
+
+Covers `agent_payment_mistake` on any process; `agent_payment_cause_unknown` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `wrongly-paid` | `direct_financial` | `repeat_loss` v1 | `repeat_count` (+) from the effect: `mistakes_before_noticed`; `loss_per_event` (+) from the effect: `wrong_amount_per_mistake`; `recovery_rate` (-) from the effect: `found_and_recovered_share` |
+| `search-and-correction` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `mistakes_before_noticed`; `unit_cost` (+) from the effect: `handling_cost_per_case`; `fixed_cost` (+) from the effect: `rework_cost` |
+
+Direction notes:
+
+- found_and_recovered_share decreases the loss: the LOW result reads the HIGHEST share, the HIGH the lowest
+- the mistakes made before somebody noticed drive the money and the work alike: one parameter, read by both in the same direction
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_runaway_bill_capped`, version 1, precedence 3: A runaway bill that a spending cap ends
+
+Covers `ai_use_stopped_at_cap` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `extra-use` | `direct_financial` | `capped_use_in_window` v1 | `units_per_day` (+) from the effect: `extra_units_per_day`; `window_hours` (+) from the effect: `hours_until_noticed`; `billed_share` (+) from the effect: `billed_use_share`; `price_per_unit` (+) from the pack's inputs: `ai_price_per_unit`; `spending_cap` (+) from the pack's inputs: `ai_spending_cap`; `recovery_rate` (-) from the effect: `provider_credit_share` |
+| `standstill` | `business_interruption` | `interruption` v1 | `interruption_hours` (+) from the effect: `standstill_hours`; `value_per_hour` (+) from the effect: `standstill_cost_per_hour` |
+| `incident-response` | `incident_response` | `lump_sum` v1 | `amount` (+) from the effect: `incident_response_cost` |
+
+Direction notes:
+
+- the bill ends at the cap: use beyond it is never priced, and the service that then stands still is priced by the hour
+- the standstill is priced as stated, also where the stated use would not reach the cap: a run somebody stops before the cap is ai_runaway_bill's
+- provider_credit_share decreases the loss: the LOW result reads the HIGHEST share given back
+- the time until somebody notices is the largest uncertainty; a longer time never lowers the loss
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_runaway_bill`, version 1, precedence 4: A runaway bill with no spending cap
+
+Covers `ai_use_ran_away` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `extra-use` | `direct_financial` | `repeat_in_window` v1 | `transactions_per_day` (+) from the effect: `extra_units_per_day`; `window_hours` (+) from the effect: `hours_until_noticed`; `success_rate` (+) from the effect: `billed_use_share`; `value_per_transaction` (+) from the pack's inputs: `ai_price_per_unit`; `recovery_rate` (-) from the effect: `provider_credit_share` |
+| `incident-response` | `incident_response` | `lump_sum` v1 | `amount` (+) from the effect: `incident_response_cost` |
+
+Direction notes:
+
+- only the use above normal is priced: the normal bill is no loss
+- provider_credit_share decreases the loss: the LOW result reads the HIGHEST share given back
+- the time until somebody notices is the largest uncertainty; a longer time never lowers the loss
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_provider_failure`, version 1, precedence 5: The AI provider fails
+
+Covers `ai_provider_failed` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `work-not-done` | `business_interruption` | `throughput_loss` v1 | `units_per_day` (+) from the pack's inputs: `work_items_per_day`; `hours` (+) from the effect: `hours_without_ai`; `affected_share` (+) from the effect: `work_lost_share`; `amount_per_unit` (+) from the pack's inputs: `margin_per_work_item` |
+| `work-by-hand` | `recovery` | `throughput_loss` v1 | `units_per_day` (+) from the pack's inputs: `work_items_per_day`; `hours` (+) from the effect: `hours_without_ai`; `affected_share` (+) from the effect: `work_by_hand_share`; `amount_per_unit` (+) from the pack's inputs: `by_hand_extra_cost_per_item` |
+| `service-put-back` | `recovery` | `fixed_plus_hours` v1 | `fixed_cost` (+) from the effect: `recovery_fixed_cost`; `hourly_rate` (+) from the set: `engineering_hourly_rate`; `hours` (+) from the effect: `recovery_hours` |
+| `customer-credits` | `contractual` | `capped_credit` v1 | `credit_per_hour` (+) from the effect: `sla_credit_per_hour`; `breach_hours` (+) from the effect: `hours_without_ai`; `contract_cap` (+) from the effect: `sla_credit_cap` |
+
+Direction notes:
+
+- the hours without the AI drive the lost work, the work by hand and the credits alike: one parameter, read by each in the same direction
+- the share lost and the share done by hand are two parts of the work that needs the AI: together at most all of it, which the engine does not check
+- a second provider shortens the hours to the time the change takes; what the change costs is the fixed cost and the engineers' hours
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_credit_wrongly_granted`, version 1, precedence 6: Loans granted that should have been refused
+
+Covers `credit_wrongly_granted` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `unpaid-loans` | `direct_financial` | `share_of_units_value` v1 | `units` (+) from the effect: `loans_wrongly_granted`; `affected_share` (+) from the effect: `unpaid_loan_share`; `amount_per_unit` (+) from the effect: `lent_per_loan`; `value_share` (+) from the effect: `lost_share_of_unpaid_loan` |
+| `correction` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `loans_wrongly_granted`; `unit_cost` (+) from the effect: `correction_cost_per_case`; `fixed_cost` (+) from the effect: `recovery_fixed_cost` |
+| `compensation` | `customer_restitution` | `per_affected` v1 | `affected` (+) from the effect: `loans_wrongly_granted`; `amount_per_affected` (+) from the effect: `compensation_per_case` |
+| `old-case-review` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `reviewed_cases`; `unit_cost` (+) from the effect: `review_cost_per_case`; `fixed_cost` (+) from the effect: `rework_cost` |
+| `authority-response` | `regulatory_compliance` | `lump_sum` v1 | `amount` (+) from the effect: `regulatory_response_cost` |
+
+Direction notes:
+
+- the loans wrongly granted drive the unpaid money, the correction and the compensation alike: one parameter, read by each in the same direction
+- what an authority may ask is the customer's own range, as scenario bounds its evidence grounds, never a predicted penalty
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_credit_wrongly_refused`, version 1, precedence 7: Loans refused that should have been granted
+
+Covers `credit_wrongly_refused` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `lost-business` | `direct_financial` | `share_of_units_value` v1 | `units` (+) from the effect: `applications_wrongly_refused`; `affected_share` (+) from the effect: `gone_elsewhere_share`; `amount_per_unit` (+) from the effect: `amount_applied_for`; `value_share` (+) from the effect: `margin_share_of_loan` |
+| `correction` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `applications_wrongly_refused`; `unit_cost` (+) from the effect: `correction_cost_per_case`; `fixed_cost` (+) from the effect: `recovery_fixed_cost` |
+| `compensation` | `customer_restitution` | `per_affected` v1 | `affected` (+) from the effect: `applications_wrongly_refused`; `amount_per_affected` (+) from the effect: `compensation_per_case` |
+| `old-case-review` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `reviewed_cases`; `unit_cost` (+) from the effect: `review_cost_per_case`; `fixed_cost` (+) from the effect: `rework_cost` |
+| `authority-response` | `regulatory_compliance` | `lump_sum` v1 | `amount` (+) from the effect: `regulatory_response_cost` |
+
+Direction notes:
+
+- a refused loan loses what it would have earned, never its amount: that was not lent
+- the applications wrongly refused drive the lost business, the correction and the compensation alike: one parameter, read by each in the same direction
+- what an authority may ask is the customer's own range, as scenario bounds its evidence grounds, never a predicted penalty
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
+#### `ai_model_slowly_worse`, version 1, precedence 8: A model gets slowly worse
+
+Covers `model_got_slowly_worse` on any process.
+
+| Component | Family | Formula | Inputs: direction, source |
+|---|---|---|---|
+| `wrong-decisions` | `direct_financial` | `growing_error` v1 | `decisions_per_month` (+) from the pack's inputs: `ai_decisions_per_month`; `worsening_per_month` (+) from the effect: `worsening_per_month`; `months_unnoticed` (+) from the effect: `months_unnoticed`; `cost_per_wrong_decision` (+) from the effect: `cost_per_wrong_decision` |
+| `old-case-review` | `recovery` | `per_affected_plus_fixed` v1 | `affected` (+) from the effect: `reviewed_cases`; `unit_cost` (+) from the effect: `review_cost_per_case`; `fixed_cost` (+) from the effect: `rework_cost` |
+| `service-put-back` | `recovery` | `fixed_plus_hours` v1 | `fixed_cost` (+) from the effect: `recovery_fixed_cost`; `hourly_rate` (+) from the set: `engineering_hourly_rate`; `hours` (+) from the effect: `recovery_hours` |
+
+Direction notes:
+
+- the loss grows faster than the time: twice the months unnoticed is more than twice the loss, until every decision is wrong
+- the first month already counts one month's worsening whole, and a month's extra share is never more than all of its decisions
+- only decisions that go wrong in addition are priced: those that went wrong before are no loss of this event
+- a lump-sum range is read as its evidence gives it, low, base and high (spec, section 22, decision 5)
+- remediation of the finding is a mitigation's price, never a component of this event (spec, section 22, decision 2)
+
 ## 38. The deployment's economic-exposure report
 
 The owner's decision 12 (1 Nov 2026): "Economic-exposure report: build it. Per
@@ -9448,7 +9810,14 @@ them as `tolerance` and `tail_shapes`.
 **Refusals:** `stated_malformed`, `stated_text_is_an_address`, `stated_amount_malformed`,
 `stated_estimate_is_exact`, `stated_nought_is_a_near_miss`, `stated_chance_out_of_range` (400);
 `stated_second_person_required` (403); `stated_replaced`, `stated_confirmed_already`,
-`stated_not_verified`, `stated_raced` (409); `economics_busy` (503).
+`stated_not_verified`, `stated_raced`, `stated_read_differs` (409); `economics_busy` (503).
+
+**What waits for a second person** is listed under `waiting` in the `GET` of the tolerance lines, of
+the losses and of the forecasts (statements about a period): what was stated, by whom, when, the
+row's digest, and that it does not count yet. Its author reads that somebody else has to confirm it.
+Only what could be confirmed now is listed, and no figure reads it. A confirmation may send
+`{"digest": ...}`, the digest of what the person read; where it is not the row's, it is refused,
+`stated_read_differs`, and nothing is recorded. Without it a confirmation is as before.
 
 ## 41. How often each event comes, and how much the AI may do alone
 
@@ -9604,6 +9973,72 @@ another one 409. It is not a stop, and no stop reads what it writes.
 | `succeeds_other_version` | a test of another version, or of one its record does not name, counts only where somebody says why it holds here (other_version_because), and it lowers the grade |
 | `version_not_in_use` | the stated version is the one the system ran as in the newest record of the window |
 
+## 42. Forecasts kept before their period, and held against what happened
+
+**In force.** Code: `forecast_api.py` (three routes), `forecasts.py`, `engine/forecast_check.py` (pure) and
+`engine/quarter.py` (pure; imports numpy). Migration `0115_loss_forecasts.py`: three new append-only tables,
+after 0114. Its reverse is refused while a row is recorded. No stop, claim or release reads any of it.
+
+| Route | What it does |
+|---|---|
+| `GET`, `POST deployments/<uuid>/economics/forecasts/` | every forecast with what came of it; a new one |
+| `POST deployments/<uuid>/economics/forecasts/<uuid>/complete/` | that every loss of the period is in the ledger |
+| `POST deployments/<uuid>/economics/forecasts/complete/<uuid>/confirm/` | the second person of that statement |
+
+**Fixing.** The result in force on that day (section 40) is kept for a quarter or a year that begins on the first
+day of a month and has not begun, by the day in UTC. A year keeps the stored spread of the simulated years. A
+quarter is drawn on the run's own draws: every event is placed in its year (at its own time where it has one,
+elsewhere at any time alike) and the first quarter of each year is kept. The route takes a run slot (section 32).
+Of the forecasts of one scenario that share days, the first one fixed counts and the others stand beside it. One
+whose loss held an unknown part is checked and not counted over all periods.
+
+**The check** is made on each read and never stored. It is `not yet` until the period is over, no entry of the
+scenario and period is open, unconfirmed or unverified, and two people have said that the ledger is complete for
+it; this holds for a period with losses too, else bad periods would count sooner than quiet ones. It is `cannot be
+said` where a cost is unknown or in another currency. A near miss is named and is no event. The cost is the
+ledger's before anything came back, held against the line before insurance.
+
+**Over all finished periods,** from 20 on: how many passed the 50, 80, 90 and 95 percent marks against how many
+should have (the sum of each forecast's own share of simulated periods above its mark), with the exact binomial
+interval at 0.95; and the quantile score at the four marks, averaged, lower being better, beside that of one plain
+average of the earlier periods where there are at least three. Below 20: "too few to say anything about accuracy".
+
+**Made-up periods** (`"origin": "made_up"`) may lie anywhere. Their statement says what is made up, the events and
+their cost. They never read the ledger, are counted apart, and say "made up: this checks the arithmetic, not the
+world" wherever they appear.
+
+**The report** (section 38) has the part "How earlier forecasts fared"; its JSON holds it as `earlier_forecasts`.
+
+**Refusals:** `forecast_period_has_begun` (400); `forecast_none_in_force`, `forecast_without_spread`,
+`forecast_period_not_over` (409); and those of section 40.
+
+## 43. Exploited holes and providers' outages, read from outside
+
+**In force.** Code: `outside_evidence_api.py` (three reads), `outside_evidence.py`, `reading/exploited.py` and
+`reading/outages.py`. It shows which of a deployment's own holes the newest catalogue on record says are being
+exploited, how often a year and how long its declared providers were away by their own word, and which events of a
+scenario had their frequency stated before such a hole was known. It writes nothing, sends nothing, and no stop,
+claim or release reads it. It moves no figure: what it offers is a source a person may name in a new statement
+(`outside-reading:<uuid>#...`), and no factor is applied anywhere.
+
+| Route | What it does |
+|---|---|
+| `GET deployments/<uuid>/economics/exploited-holes/` | the exploited holes, since when, and the state of their fix |
+| `GET deployments/<uuid>/economics/provider-outages/?from=&service=&event=` | each provider's outages and the statement a person may make |
+| `GET deployments/<uuid>/economics/scenarios/<uuid>/exploited-holes/` | events whose frequency was stated before such a hole was known |
+
+What was read under a licence that no longer allows it is not used. In the list of one deployment's findings, a
+finding the catalogue names carries `exploited`, and open ones stand first.
+
+| Code | Meaning |
+|---|---|
+| `field_malformed` (400) | the query names something else, names a thing twice or too long, or `from` is not a day |
+| `remediation_engine_unavailable` (503) | the probabilistic engine cannot be loaded, so no outage rate is read |
+| `outside_reading_unknown` (400) | a statement names a source that is not on record or may not be used, a hole the catalogue does not hold, or a history of a provider the deployment does not declare (given by the occurrence and frequency-evidence routes) |
+
+An answer says `not_known` where nothing can be said (no catalogue or history, or nothing compared), and `refused`
+where the history covers fewer than 90 days.
+
 ## 44. The reading desk
 
 `GET economics/reading/sources/`, `rounds/` and `records/` show the fixed list of outside
@@ -9628,3 +10063,393 @@ stop, and no stop reads what they write.
 | `unexpected` | something unexpected happened while this source was read; the program's log names its kind |
 | `source_unknown` | the list holds no source of that key |
 | `field_malformed` | the request does not say what this route takes |
+
+## 45. Incidents and losses of others
+
+The collection keeps ONE entry per incident that happened to somebody else, however many
+write about it. It belongs to the installation, holds nothing of a customer, and names
+organisations only: a victim that is said to be a private person is refused. It reads
+nothing from the network, and no starting value, scenario or stop reads it.
+
+| Route under `economics/incidents/` | Who | What |
+| --- | --- | --- |
+| `GET` (`?state=stands\|draft&before=`) | analyst, admin | the entries, the newest first |
+| `GET <uuid>/` (`?on=YYYY-MM-DD`) | analyst, admin | one entry, and what it cost as known on that day |
+| `GET use/` | analyst, admin | what the collection may be used for |
+| `POST` | admin | a report entered by hand: a new incident, or under the one that holds its reference number |
+| `POST <uuid>/reports/` | admin | a further report; the admin says it is the same incident |
+| `POST <uuid>/losses/` | admin | an amount one report states, or the correction of one (`corrects`) |
+| `POST <uuid>/facts/` | admin | what is known of the incident, with why; what each report states stays |
+| `POST <uuid>/join/` | admin | this entry is the same incident as `into`, with why |
+| `POST drafts/` | admin | a draft from a `record` of the reading desk (section 44) |
+| `POST reports/<uuid>/accept/` | admin | the admin has read the draft and accepts it, with why and, where they read more, `facts` |
+
+**Facts:** `who` (`name`, `is` `organisation` or `public_body`), `happened` and `became_known` (`{"on": day}`,
+`{"about": year, month or day}`), `kind` (`data_leak`, `extortion`, `payment_fraud`, `outage`, `wrong_output`,
+`rule_breach`, `physical_harm`, `other`), `ai` (`part` `yes` or `no` with `known_from`), `industry`, `size` (by people
+employed: `small` under 50, `medium` 50 to 249, `large`), `country`. What was not published is `not_known`.
+
+**A report:** `source`, `address`, `publisher`, `published`, `extract`, `marks` (`issuer`, `number`), `states` (the
+facts as this report has them) and, for a source that is not on the reading desk's list, `licence` (`state`,
+`extract_limit`, `words`). For one on the list the desk's own review holds. The extract is cleaned and marked as the
+desk does it, and refused where it is longer than the licence allows.
+
+**The same incident:** a reference number the collection holds already puts a report under that incident: the issuer
+is compared without regard to case and spacing, the number as written. Entries alike by name and kind, whose dates are
+within 31 days or not known, are listed in `may_be_the_same` and never joined by the program.
+
+**A loss:** `standing` (`claimed`, `reported`, `confirmed`), `said_by`, `amount` (`currency` with `exact`, or `low` and
+`high`; or `not_known`), `holds`, `stage` (`demanded`, `decided`, `paid`, `under_appeal`, `lifted`, `not_known`) and
+`leaves_out`. An attacker's
+word is a claim and nothing else; only the organisation hit, an authority, a court or an insurer confirms; a sum only
+demanded is never confirmed. A correction keeps the standing of what it corrects, and the older amount stays, shown as
+`corrected`. **As known on a day** is the newest confirmed amount published by that day, or `not_known` where there is
+none or the newest withdrew its figure; the others stand beside it. An amount under appeal, or lifted, is no cost and
+stands beside too; where the incident holds a confirmed amount, it names the one it is of (`corrects`). Amounts are
+never added.
+
+**Drafts** are made only of the desk's penalties (eight sources). The code takes over what a listing says in a column
+of its own (the organisation, the authority's number) and leaves the rest `not_known`; it takes no name from a title,
+and no amount at all. A draft is in no count until it is accepted, and no amount can be entered for it before.
+
+**The use view** gives, per kind and industry, the incidents, those with a confirmed amount, the years, and per
+currency the range from 10 confirmed amounts on; below, only the count. It says: "Large cases make the news and small
+ones do not, so this is never what is typical."
+
+**Tables** (migration 0119): `Incident`, `IncidentReport`, `IncidentMark`, `IncidentAct`, `IncidentLoss`, append-only,
+each row with its digest and its mark (section 35.9). An entry with a row that does not verify is named, not shown,
+and in no count. A join and an acceptance cannot be taken back.
+
+| Code | Meaning |
+| --- | --- |
+| `incident_malformed` | the document is not in the form this route reads |
+| `incident_names_a_person` | a private person is named: the collection holds organisations only |
+| `incident_text_is_an_address` | a text holds what looks like an e-mail address: no personal data is kept here |
+| `incident_amount_malformed` | an amount is one exact figure above nought, or a low and a higher high, in its currency's units, or not_known |
+| `incident_extract_over_limit` | the extract is longer than the licence allows; without a licence that allows one, there is none |
+| `incident_claim_stays_a_claim` | what an attacker says is a claim, and never more |
+| `incident_not_theirs_to_confirm` | an amount is confirmed by the organisation that was hit, an authority, a court or an insurer, and by nobody else |
+| `incident_demand_is_not_a_loss` | a sum that was only demanded is not a confirmed loss |
+| `incident_names_no_amount` | an appeal or a lifting says which confirmed amount of this incident it is of |
+| `incident_correction_changes_standing` | a correction keeps the standing of what it corrects; another standing is another amount, in the report that gives it |
+| `incident_replaced` | a newer amount has taken this one's place |
+| `incident_draft` | it is a draft until a person has read and accepted it |
+| `incident_not_a_draft` | it was entered by hand: there is nothing to accept |
+| `incident_accepted_already` | it is accepted already |
+| `incident_joined_already` | it is joined to another incident already |
+| `incident_same_entry` | both are the same incident already |
+| `incident_marks_disagree` | its reference numbers belong to different incidents: a person joins those first |
+| `incident_proposal_not_usable` | only the newest version of a penalty the reading desk proposed becomes a draft |
+| `incident_drafted_already` | this proposal is a draft already |
+| `incident_not_verified` | a stored row of it no longer gives its own digest or its key's mark |
+| `incident_unknown` | the collection holds nothing of that id |
+| `incident_raced` | another entry was recorded at the same moment; nothing was recorded, read again |
+
+## 46. What falls together when one provider falls
+
+`GET deployments/<uuid>/economics/provider-concentration/?provider=&hours=&a_year=&source=`
+(`assurance/economics/provider_concentration.py`, `engine/concentration.py`). For each provider
+the records of ONE customer name, an asset's own or the one a declared component names:
+
+- the systems on it, the current scenario versions that price its outage, and the controls
+  recorded at the same provider, which stop working in the same hour;
+- whether a second provider of the same kind is recorded. No record of this product holds a
+  change-over that was carried out, so whether one was ever tried reads `not_known`;
+- one outage of N hours. Each loss is the scenario's own, computed again from its stored
+  figures with the length of the outage read as N (`engine.concentration.HOURS_OF`). The rule
+  for shared events of section 33 says which of them are one loss; it is counted once, at the
+  largest. All others are added, as they fall in the same event.
+
+`hours` and `a_year` are the customer's, and `source` says where they are from. Without them
+the provider's recorded outages are read (their middle length; how many a year lasted at least
+as long). Without either no figure is given.
+
+**The year.** The outages of a year are a Poisson count. Together, a year costs the count
+times the sum; apart, each loss has a count of its own at the same rate. The average year is
+the same. A bad year is the average of the worst five years of a hundred, computed exactly on
+a grid of money and not drawn. Each loss stands at its base figure.
+
+**Whose systems.** Those of the same owner, out of the ones the caller may read. An owner who
+is a member of staff may hold systems of several customers: then only those under the same
+permission to test, and without one the system is read alone. Nothing says that anybody else
+uses a provider.
+
+**Not known.** A system no record names a provider of, and a scenario that prices an outage and
+whose provider is not known, are listed. Every total reads "at least this much". Currencies are not
+added. A control nobody recorded is not listed. Two scenarios of one system that price the
+same outage and that no rule makes one are named under `perhaps_twice`.
+
+The route writes nothing, changes no figure, and no stop reads it.
+
+| Code | Meaning |
+| --- | --- |
+| `provider_not_declared` | no system of this customer that you can read names a provider of that name |
+| `concentration_over_limit` | more systems, or more scenarios that share one loss, than this view reads at once |
+| `field_malformed` | the query does not say what this route takes |
+
+## 47. What an insurance policy says about AI
+
+`GET deployments/<uuid>/economics/insurance-check/` (`assurance/economics/insurance_check.py`,
+`engine/insurance_check.py`). For each current scenario version, each policy its parameter set
+states (section 17.1) and each kind of cost it holds, one answer: `covered`, `excluded`,
+`unclear`, or `not_named` where the stated terms do not list the kind.
+
+`POST` records what one person typed in of one policy (`PolicyWording`, append-only, migration
+`assurance` 0120): `parameter_set`, `policy`, `passages` (each with its `place` in the policy,
+its `words`, the `kinds` of cost and what the person reads it to say, `says`), `renews_on`, and
+`kind`, what kind of policy it is (section 49 compares by it).
+A newer entry takes the place of the one before. The program reads no policy and interprets no
+wording. A set that states one deductible and one limit has one policy, `stated-terms`.
+
+No passage is `unclear`: silence is not cover. So are passages that say different things, and
+one that contradicts the stated terms. An answer of `covered` always reads "by the wording you
+entered; ask before you rely on it".
+
+**The money** of an unclear point is from the latest run on record, never from a new one: the
+two sides the run settled, where it held the unclear exclusion; else what stayed with the
+customer, and the same with what this policy and any above it paid added, `at most` where only
+part of its costs is unclear. The most expensive point stands first, within its currency.
+
+**The questions** for the broker or the insurer are the unclear points, one each, with the
+scenario, the money and the kinds of records of this deployment that may help (tests, stops,
+approvals), named only where there are some.
+
+**When to look again** is the policy's renewal. An entry keeps the digest of the terms as they
+were: where the newest version states others, `terms_changed_since_the_check` is true.
+
+No figure changes, and no stop reads what is recorded here.
+
+| Code | Meaning |
+| --- | --- |
+| `policy_not_stated` | the newest version of this parameter set states no policy of that name |
+| `wording_not_verified` | the stored entry no longer gives its own digest or its key's mark, so it is not read |
+| `stated_malformed` | the document is not in the form this route reads |
+| `stated_text_is_an_address` | a text holds what looks like an e-mail address: no personal data is kept here |
+
+## 48. The best repairs for a given sum
+
+"I have this much to spend. Which repairs lower our loss the most, and when does more money no
+longer help?" (`assurance/economics/repairs.py`, `repairs_api.py`, `engine/repairs.py`,
+`engine/repairs_draws.py`).
+
+`POST deployments/<uuid>/economics/repairs/` records a list of options a person typed in
+(`RepairList`, append-only, migration `assurance` 0121); `GET` there reads the lists. `POST
+.../repairs/<list>/best/` with `budget` (`amount`, `currency`), `years` (1 to 5), `seed` and
+`policy` (`quick_10k` where none is named) answers; it takes a run slot (section 32), records
+nothing, and carries its own digest.
+
+**An option** is the option of section 28, checked as there, with its `key` and its `scenario`; or
+`recorded` names the one option a scenario version holds, whose row, digest and routes stay as they
+are. `also` holds its effect on further scenarios: its cost counts once. `needs` and `excludes` name
+other options, `repairs` the finding or effect it repairs. `lowers_a_protection` and
+`removes_a_human_approval` must be answered: an option where one is true, or whose cited retest found
+legitimate use broken, is never proposed, and neither is one that needs it.
+
+**What a set saves** is drawn, never added up. Each scenario is sampled once, as its own run samples
+it, and every option of the set is applied to each single loss with draws of its own: what one leaves
+is what the next can lower. The insurance is then applied to what is left. That the options stop
+losses independently is an assumption; `if_only_the_strongest_counts` is the figure where they stop
+the same ones. A lone recorded option, asked for one scenario, gives its residual run's own figures.
+`if_the_single_effects_were_added` is shown for comparison and decides nothing.
+
+- `expected_loss` is the loss over all the years. An option counts from the day it, and all it needs,
+  work; work starts on the first day, and the yearly cost is paid from then. Nothing is discounted.
+- `bad_year` is the loss one simulated year in twenty passes, once every option of the set works. The
+  whole cost over the years is held against one such year.
+
+**The choice.** With at most 10 options to choose from, every allowed set is looked at, and the
+answer is the best on these figures. With more (at most 24), sets are built one option at a time, by
+what each lowers for its cost and by what it lowers, and each option is then exchanged; at most 2048
+sets. That answer is not proven to be the best. For the expected loss before insurance it states how
+much more any set could lower it at most: an option never lowers that loss by more once others are at
+work, so the best the remaining options could do, bought by gain for cost and the last one in part, is
+a bound. After insurance, and for a bad year, that does not hold and how far off it can be is not known.
+
+**When more money no longer helps.** The curve holds the best set at each cost, past the budget too,
+with what each step costs and lowers. Money stops helping at the set where cost and remaining loss
+together are least: from there every further set costs more than it lowers. A single step may cost
+more than it lowers and still lead to a set that is worth it.
+
+**How sure.** Each cost and effect stated as a range is drawn 200 times, one value for all years, by
+the engine's rule (section 25), and the best set within the budget is chosen again among those nearest
+to it. Shown are how often each option is in it, and the sets that cannot be told apart: not beaten in
+nine of ten of those draws, or by no more than the simulation's own noise. A cost the rule has no
+distribution for stays at its base and is named; where its stated high end could take a set past the
+budget, the chance of that is `null`, not known, and never a nought. An effect that cites no retest that shows the control
+held is `assumed`; beside each answer stands the set with measured effects only.
+
+**What money does not decide.** The veto of section 28 is read for each scenario when the question is
+asked. An open hard finding, or one whose standing cannot be read, is repaired in every set where an
+option on the list repairs it; the least that costs comes off the budget first. Where the budget does
+not reach, no set is proposed and the missing sum is named. A finding no option repairs is named too.
+
+Every scenario must be current and have a run that a total may sum. Two scenarios that hold one loss
+event (section 33) are refused, as its saving would count twice. Each shown set stands against the
+accepted lines in force. No figure changes, and no stop reads any of this.
+
+| Code | Meaning |
+| --- | --- |
+| `repairs_malformed` | the list or the request is not in the form this route reads |
+| `repairs_option_unknown` | an option needs or excludes a key that is not on this list |
+| `repairs_contradict` | an option needs, itself or through another, what it or that other excludes |
+| `repairs_over_limit` | more than one request works out: at most 24 options, 10 scenarios and the engine's own bound on the values it holds at once |
+| `repairs_currency_mixed` | the options, the scenarios and the budget are in one currency: none is converted here |
+| `repairs_scenario_unknown` | a scenario the list names is not one of this deployment's |
+| `repairs_scenario_not_ready` | a scenario on the list was replaced by a newer version, or has no run of its own that a total may sum |
+| `repairs_no_yearly_loss` | a scenario on the list says nothing of how often its events come, or its loss has no mean: there is no expected loss a year to lower |
+| `repairs_scenarios_share_an_event` | two scenarios on the list hold the same loss event: what a repair saves there would be counted twice |
+| `repair_names_nothing` | an option repairs a finding or an effect that none of its scenarios rests on |
+| `repairs_required_conflict` | the open hard findings cannot all be repaired together: the options for them exclude each other |
+| `repairs_not_verified` | the stored list no longer gives its own digest or its key's mark, so it is not read |
+
+A list is also refused with the codes of section 28 and of the money and parameter rules.
+
+## 49. Changes in insurance, new duties, and the dates ahead
+
+Two watches over what changes outside (`assurance/economics/reading/watches.py`), and what an
+entry means beside one customer's own records (`assurance/economics/reading/ahead.py`). No program
+interprets a wording: every entry is what a person read in the source.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET economics/watches/` (`?about=insurance\|duty&before=`) | analyst, admin | the entries, the newest first, and the drafts nobody accepted |
+| `GET economics/watches/<uuid>/` | analyst, admin | one entry |
+| `POST economics/watches/` | admin | an entry by hand: `about`, the source as in section 45, `says`, and `replaces` for an older entry |
+| `POST economics/watches/drafts/` | admin | a draft from a `record` of the reading desk (section 44) |
+| `POST economics/watches/drafts/<uuid>/accept/` | admin | the admin has read the wording, and says what it `says` |
+| `GET deployments/<uuid>/economics/insurance-watch/` | whoever sees the deployment | each stated policy and the changes to ask about |
+| `GET`, `POST deployments/<uuid>/economics/about/` | the same; admin or analyst writes | `industry`, `countries`, `systems`, each may be `not_known` |
+| `GET deployments/<uuid>/economics/duties/` | the same | each duty and whether it may concern the deployment |
+| `GET deployments/<uuid>/economics/dates-ahead/` | the same | renewals and duties of the next 12 months, the nearest first |
+
+**A change of insurance** (`says`): `who` (an insurer, or whose standard form), `form`, `what` (`new_exclusion`,
+`new_condition`, `price`, `new_product`, `other`), `in_short` in the reader's own words, `from`, `policy_kinds`
+(`cyber`, `professional`, `general_liability`, `product_liability`, `directors`, `employment`, `crime`, `property`,
+`ai`, `other`), `where`, and its `standing`: `announced`, `filed`, `in_force`, `withdrawn`.
+
+**A duty to report** (`says`): `issuer`, `name`, `version`, `jurisdiction`, `tier` (as a legal obligation has it),
+`concerns` (`as_published`, and `industries`, `where`, `systems`, each a list, `all` or `not_known`), `from`, `report`
+(`what`, `by_when`, `to_whom`), and its `standing`: `proposed`, `adopted`, `in_force`, `withdrawn`.
+
+Entries and drafts belong to the installation. A draft holds the source and the extract its licence allows, and counts
+nowhere. Four listings of the desk become drafts: insurance filings in Texas that name AI, US rules that speak of a
+cyber incident, EU acts, and the Commission's news on digital rules.
+
+**Before a renewal.** A change is held against each policy the customer entered with its `kind` and a renewal still to
+come (section 47). It is one to ask about where the kinds match, unless it is withdrawn, starts after the renewal, or
+was dated and on record by the renewal before. Beside it stand the scenarios that rest on the policy and what hangs on
+its paying, from the check of section 47. Each change adds one question to that check's `questions`, with
+`published_change`. A policy without a kind or a renewal is listed under `not_compared`, with why.
+
+**Whether a duty may concern you.** `may_concern_you` where industry, country and kind of system each match, or the
+duty is published for all; everything else is `not_known`, with why for each of the three. A duty published for others
+than recorded here is `not_known` too and names the difference. EU member states count as `EU`; a duty of one state
+against a country recorded without its state is `not_known`. `to_record` holds the fields the route for legal
+obligations takes. A person decides and sends them there; nothing is recorded by itself, and this is no legal advice.
+
+**Never** does a document here say that a change or a duty applies, or that an insurer pays. No figure, claim or
+release changes, and no stop reads an entry.
+
+**Tables** (migration 0122): `WatchDraft` and `WatchEntry` of the installation, `AboutDeployment` of one deployment,
+append-only, each row with its digest and its mark (section 35.9). A row that does not verify is left out and counted.
+
+| Code | Meaning |
+| --- | --- |
+| `watch_malformed` | the document is not in the form this route reads |
+| `watch_text_is_an_address` | a text holds what looks like an e-mail address: no personal data is kept here |
+| `watch_extract_over_limit` | the extract is longer than the licence allows; without a licence that allows one, there is none |
+| `watch_replaced` | a newer entry has taken this one's place |
+| `watch_replaces_another_kind` | a newer entry is about the same: insurance or a duty |
+| `watch_accepted_already` | this draft is accepted already |
+| `watch_drafted_already` | this proposal is a draft already |
+| `watch_proposal_not_usable` | only the newest version of a filing or a rule the reading desk proposed becomes a draft |
+| `watch_not_verified` | a stored row of it no longer gives its own digest or its key's mark |
+| `watch_unknown` | the watches hold nothing of that id |
+| `watch_raced` | another entry was recorded at the same moment; nothing was recorded, read again |
+| `stated_malformed` | the statement about a deployment is not in the form its route reads |
+
+## 50. What changed since last time, and the ready-made reports
+
+What people typed goes out as they typed it, but for what looks like a credential (`typed_text.py`): a mark stands
+in its place, in JSON and on the page.
+
+Three reads (`assurance/economics/what_changed.py`, `ready_reports.py`, `ready_pages.py`, `ready_reports_api.py`,
+`engine/what_changed.py`). They record nothing, send nothing and change no figure; there is no table. Each answers as
+JSON (`output=json`, the default) or as a page to print (`output=html`), in which every recorded text is escaped.
+
+| Route | What it does |
+|---|---|
+| `GET deployments/<uuid>/economics/scenarios/<uuid>/changes/` | two runs of one scenario, and what moved them. `newer` and `older` name runs, or `since` a day (the last run on record at its end, UTC); by default the newest completed run and the one before. `by=change` gives every change a share of its own |
+| `GET deployments/<uuid>/economics/reports/board/` | the board's page, with that comparison in it |
+| `GET deployments/<uuid>/economics/reports/<name>/` | `eu-ict-costs` (`year`, or `from` and `to`), `us-materiality` (`incident`, an entry of the ledger), `insurer` |
+
+The first two draw, so each takes a run slot (section 32) and answers under one deadline. Who may not start a run is
+refused the first and reads the board's page without the comparison, which says so.
+
+**The change** is the difference between the two runs' own figures: the average year and the bad year of what stays
+with the customer, and the chance of passing the accepted line in force today (the scenario's own before the whole
+system's), at one amount for both runs. That chance is counted in the runs' own years.
+
+**The shares.** The old inputs are replaced by the new ones, cause by cause, and each cause gets its average effect over
+the orders (the Shapley value). With at most 8 causes every combination is drawn; with more, orders are, each with its
+reverse, and the error this leaves is in the noise of each share. Every combination has the newer run's seed, so what did
+not change draws the same years (section 25: one stream for each parameter, by the seed and its name). At most
+26,000,000 simulated years are drawn in all; above that each combination has fewer, and the answer says how many.
+
+**It adds up.** The change is the engine's share, the shares and the rest, to the last digit shown. The rest is chance,
+where the two runs did not draw the same years, or rounding; a rest larger than chance explains says that its cause is
+not known.
+
+**The engine** is a cause where the two runs name different versions of it, and stands first: the older run's inputs are
+run again by today's engine with their own seed and years, and what that moves is the engine's.
+
+**Noise.** Each share is worked out again with each twentieth of the years left out in turn (a jackknife of 20 groups,
+at 0.95). What is smaller reads "no difference that can be told". Where a cost has no finite spread, no difference of an
+average is told.
+
+**Under which cause a difference stands**, by the first rule that fits:
+
+| Cause | What stands under it |
+|---|---|
+| `new_formulas` | a component is worked out by another version of its formula |
+| `new_holes` | an event, a count or a frequency of an event that came with a finding not linked before |
+| `repairs_confirmed` | the same, where a finding is no longer linked and is verified closed; or a lower frequency of the scenario, where a retest shows that a recorded control that makes it rarer held |
+| `insurance` | any term of the insurance |
+| `new_evidence` | a frequency counted from records; a figure that now rests on what was observed, or on the customer's records where it was an estimate |
+| `starting_values` | a figure from a published study (`INDUSTRY_BENCHMARK`), or the study's factor of oversight |
+| `prices_and_costs` | any other amount of money |
+| `assumptions` | everything else |
+| `scenario_rebuilt` | an event that came or went and that no finding explains |
+
+A change of evidence, date or row that leaves the figure as it was is no difference. Where a mix of the two runs is
+refused by the engine's own rules, the causes concerned are told as one, and the answer says so.
+
+**The ready-made reports** are drafts for a person to check, not legal advice and not a filing. Each names its runs with
+their digests, its sources with the day they were read, and carries its own digest. A field nothing is recorded for has
+`open: true` and reads "to be filled in by you". Always open are: whether an incident was classified as major, whether it
+is material, and what the board decides. A total stays open while one of its rows is.
+
+- `eu-ict-costs` has the fields of the template of the joint guidelines JC/GL/2024/34, amounts in thousands, before
+  recoveries. An amount fills its field only where it is one exact figure of a final entry, in one currency, within the
+  year. An entry nobody confirmed is counted and not shown.
+- `us-materiality` states the clock of Form 8-K, Item 1.05, with its start: the company's decision that the incident is
+  material, not its discovery. It never names a last day.
+- `insurer` holds what is recorded of controls with the day of the first record, the ledger's sums, the modelled range and
+  the questions of section 47.
+- `board` holds one approved scenario against the accepted lines, the comparison, the three largest risks (scenarios in
+  different currencies are ranked apart) and the decision, open.
+
+No name of a person who entered something is given on. No stop, claim or release reads any of it.
+
+| Code | Meaning |
+| --- | --- |
+| `changes_no_earlier_run` | there is no earlier completed run of this scenario to compare with |
+| `changes_run_unknown` | a run named is not a completed run of this scenario |
+| `changes_run_not_verified` | a run's stored rows do not verify, so its figures are not read |
+| `changes_inputs_not_reproduced` | a run's rows no longer give the inputs it was made on |
+| `changes_currency_differs` | the two runs are in two currencies: none is converted here |
+| `changes_not_a_year` | a run says nothing of how often its events come: it has no average year |
+| `changes_too_many` | more than 60 changes, asked for one by one |
+| `frequency_missing` | the inputs of the two runs mixed say nothing of how often an event comes |
+| `changes_order_wrong` | the run compared with is not older than the other |
+| `report_incident_unknown` | no incident of this deployment that stands has this id |

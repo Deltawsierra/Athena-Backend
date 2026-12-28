@@ -55,9 +55,10 @@ from django.utils import timezone
 
 from ..append_only import HistoryForeignKey, HistoryQuerySet
 from . import row_mac as _row_mac
-from .engine import cost_index, figure_normalization, formulas, fx, governance, money, parameters
+from .engine import cost_index, figure_normalization, formulas, fx, governance, insurance_terms, money, parameters
 from .engine import pack_inputs as pack_schemas
 from .engine import parameter_set as pset
+from .engine import insurance_check as engine_insurance_check
 from .engine import stated as engine_stated
 from .engine import loss as engine_loss
 from .engine.provenance import LicenseClass, SourceType, TrustTier
@@ -69,7 +70,7 @@ _RATE_TYPE_CODES = [t.value for t in fx.RateType]
 #: What every refusal code means: the governance rules' (phase E0), the money,
 #: FX and cost-index engine's (phase E1), and the scenario engine's (parameters,
 #: formulas, loss events and the parameter set). A code two publish means the same.
-_REFUSAL_TEXT = {**parameters.REFUSALS, **money.REFUSALS, **governance.REFUSALS}
+_REFUSAL_TEXT = {**parameters.REFUSALS, **money.REFUSALS, **governance.REFUSALS, **insurance_terms.REFUSALS}
 #: The codes a stored simulation result is refused with on save (spec, section 25.6).
 SIMULATION_RECORD_REFUSALS = {
     "result_malformed": (
@@ -2473,6 +2474,9 @@ class CustomerParameterSet(_AppendOnly):
     pack = models.CharField(max_length=100, blank=True, default="")
     # The excluded families, sorted: the one part of a version that is not a parameter.
     insurance_exclusions = models.JSONField(default=list, blank=True)
+    # The insurance policies the version lists, in their one spelling, in place of one
+    # deductible and limit (engine/insurance_terms.py); empty where it lists none.
+    insurance_policies = models.JSONField(default=list, blank=True)
     variable_count = models.PositiveIntegerField()
     # "sha256:" + 64 hex over the version's canonical document.
     content_digest = models.CharField(max_length=71)
@@ -2517,6 +2521,7 @@ class CustomerParameterSet(_AppendOnly):
             set_key=set_key,
             pack=content.pack,
             insurance_exclusions=list(content.exclusions),
+            insurance_policies=[] if content.policies is None else [dict(policy) for policy in content.policies.document],
             variable_count=len(parameters_),
             content_digest=content.digest(),
             author=author,
@@ -2564,6 +2569,10 @@ class CustomerParameterSet(_AppendOnly):
             raise EconomicsRefused("prefill_not_accepted", "a version no signed-in person records")
         for row in rows:
             _require_accepted_version(row.evidence_ref, row.name)
+        for figure in version.policy_figures():
+            if version.author_id is None and _rests_on_prefill(figure.evidence_ref):
+                raise EconomicsRefused("prefill_not_accepted", "a version no signed-in person records")
+            _require_accepted_version(figure.evidence_ref, figure.name)
         for row in (version, *rows):
             row._mark_checked()
 
@@ -2587,6 +2596,12 @@ class CustomerParameterSet(_AppendOnly):
         if len(set(exclusions)) != len(exclusions):
             raise EconomicsRefused("duplicate_id", "insurance_exclusions names a family twice")
         self.insurance_exclusions = sorted(exclusions)
+        if not isinstance(self.insurance_policies, list):
+            raise EconomicsRefused("field_malformed", "insurance_policies is not a list")
+        if self.insurance_policies:
+            held = _engine_refusal(lambda: pset.insurance_policies(self.insurance_policies))
+            if [dict(policy) for policy in held.document] != self.insurance_policies:
+                raise EconomicsRefused("field_malformed", "insurance_policies is not in its one spelling")
         if type(self.variable_count) is not int or self.variable_count < 1:
             raise EconomicsRefused("field_missing", "variables: a version holds at least one variable")
         _refuse(governance.snapshot_hash_refusal(self.content_digest), detail="content_digest")
@@ -2615,6 +2630,12 @@ class CustomerParameterSet(_AppendOnly):
             )
         self.author_username = _signed_in(self.author).username
 
+    def policy_figures(self) -> list:
+        """Every figure of the insurance policies the version lists, as the engine reads it."""
+        if not self.insurance_policies:
+            return []
+        return [figure for _, figure in _engine_refusal(lambda: pset.insurance_policies(self.insurance_policies)).figures()]
+
     def parameter_rows(self) -> list[FinancialParameter]:
         """The version's parameters, as stored."""
         return list(FinancialParameter._base_manager.filter(parameter_set_id=self.pk).order_by("name", "id"))
@@ -2629,6 +2650,7 @@ class CustomerParameterSet(_AppendOnly):
                 self.insurance_exclusions,
                 {row.name: row.distribution for row in rows if row.distribution is not None},
                 pack=self.pack,
+                policies=self.insurance_policies,
             )
         )
 
@@ -2676,6 +2698,9 @@ class CustomerParameterSet(_AppendOnly):
             served["pack_inputs"] = {
                 name: entry(p, schema.inputs[name].as_dict()) for name, p in content.pack_inputs.items()
             }
+        # Only for a version that lists policies (spec, section 17.1).
+        if self.insurance_policies:
+            served[pset.POLICIES] = list(self.insurance_policies)
         return served
 
     def __str__(self) -> str:
@@ -5079,6 +5104,25 @@ def _stated_refused(code: str, detail: str = "") -> EngineRefused:
     return EngineRefused(code, engine_stated.REFUSALS[code], detail)
 
 
+def _second_person(row, account) -> str:
+    """The username of the ``account`` that confirms ``row``: signed in, not the one who
+    entered it, and whose role was not given by them or after it (as an override's
+    approver, T9b). Refused otherwise, and where the row no longer verifies."""
+    author = governance.Person(id=row.author_id, username=row.author_username)
+    confirmer = _signed_in(account)
+    if not confirmer.named or governance.same_person(author, confirmer):
+        raise SecondPersonRefused(
+            "stated_second_person_required", engine_stated.REFUSALS["stated_second_person_required"]
+        )
+    _refuse(
+        _role_grant_refusal(confirmer.id, asked_by=[author], approver=confirmer, asked_at=row.recorded_at),
+        SeparationOfDutiesRefused,
+    )
+    if not row.holds():
+        raise _stated_refused("stated_not_verified")
+    return confirmer.username
+
+
 def _read_stated(read, *args) -> dict:
     try:
         return read(*args)
@@ -5189,23 +5233,12 @@ class StatedConfirmation(_Marked):
         row = None if (self.line_id and self.loss_id) else model._base_manager.filter(pk=key).first()
         if row is None or row.deployment_id != self.deployment_id:
             raise EconomicsRefused("cross_tenant_reference", "a confirmation is of one entry of its deployment")
-        author = governance.Person(id=row.author_id, username=row.author_username)
-        confirmer = _signed_in(self.confirmer)
-        if not confirmer.named or governance.same_person(author, confirmer):
-            raise SecondPersonRefused(
-                "stated_second_person_required", engine_stated.REFUSALS["stated_second_person_required"]
-            )
-        _refuse(
-            _role_grant_refusal(confirmer.id, asked_by=[author], approver=confirmer, asked_at=row.recorded_at),
-            SeparationOfDutiesRefused,
-        )
-        if not row.holds():
-            raise _stated_refused("stated_not_verified")
+        confirmer = _second_person(row, self.confirmer)
         if model._base_manager.filter(**{field: key}).exists():
             raise _stated_refused("stated_replaced")
         if type(self)._base_manager.filter(line_id=self.line_id, loss_id=self.loss_id).exists():
             raise _stated_refused("stated_confirmed_already")
-        self.confirmer_username = confirmer.username
+        self.confirmer_username = confirmer
         self._mark()
 
     def __str__(self) -> str:
@@ -5246,3 +5279,185 @@ class TailReading(_Marked):
 
     def __str__(self) -> str:
         return f"tail reading of simulation {self.simulation_id}"
+
+
+class LossForecast(_Marked):
+    """ONE result kept as the forecast of ONE period, a quarter or a year, before that period
+    began: the scenario version, the run and its digest, and the figures a check needs
+    (:func:`assurance.economics.forecasts.fix_forecast` makes them; no caller states one). It is
+    never changed. A later one for the same period stands beside it, and the first one counts.
+    A ``made_up`` one exercises the arithmetic and is never counted with the real ones."""
+
+    scenario = models.ForeignKey(FinancialScenario, on_delete=models.CASCADE, related_name="+")
+    simulation = models.ForeignKey(SimulationResult, on_delete=models.CASCADE, related_name="+")
+    said = models.JSONField()
+    figures = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        # When it was fixed is what makes it a forecast, so the digest covers it.
+        return {"said": self.said, "scenario": self.scenario_id, "simulation": self.simulation_id,
+                "figures": self.figures, "author": self.author_username, "fixed_at": self.recorded_at.isoformat()}
+
+    def check_new(self) -> None:
+        self.said = _read_stated(engine_stated.forecast_period, {
+            "origin": self.said["origin"], "period": {key: self.said["period"][key] for key in ("from", "length")}})
+        self._own_scenario()
+        run = SimulationResult._base_manager.filter(pk=self.simulation_id).first()
+        if run is None or run.deployment_id != self.deployment_id or run.scenario_id != self.scenario_id:
+            raise EconomicsRefused("cross_tenant_reference", "the forecast's result is another scenario's")
+        named = tuple(self.figures.get(k) for k in ("result", "result_digest", "input_digest", "simulated_periods"))
+        if (
+            run.status != SIMULATION_COMPLETED or run.remediation_id is not None or _has_float(self.figures)
+            or named != (str(run.uuid), run.result_digest, run.input_digest, run.draws)
+        ):
+            raise EconomicsRefused("result_malformed", "the figures are not this result's, or hold a float")
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+        if self.said["origin"] == engine_stated.REAL and self.said["period"]["from"] <= _day_of(self.recorded_at):
+            raise _stated_refused("forecast_period_has_begun", f"it begins on {self.said['period']['from']}")
+
+    def __str__(self) -> str:
+        return f"loss forecast {self.uuid}"
+
+
+def _day_of(moment: datetime) -> str:
+    return moment.astimezone(dt_timezone.utc).date().isoformat()
+
+
+class PeriodStatement(_Marked):
+    """Somebody's word that every loss of a forecast's period is in the ledger, so that no
+    entry can be read as no loss; for a made-up period, what is made up of it. It counts only
+    once a second person confirmed it, and once one is confirmed the period takes no other."""
+
+    forecast = models.ForeignKey(LossForecast, on_delete=models.CASCADE, related_name="+")
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"forecast": self.forecast_id, "said": self.said, "author": self.author_username}
+
+    def check_new(self) -> None:
+        forecast = LossForecast._base_manager.filter(pk=self.forecast_id).first()
+        if forecast is None or forecast.deployment_id != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", "a statement is of a forecast of its deployment")
+        if not forecast.holds():
+            raise _stated_refused("stated_not_verified")
+        origin = forecast.said["origin"]
+        self.said = _read_stated(engine_stated.period_complete, self.said, origin, forecast.figures["currency"])
+        if PeriodConfirmation._base_manager.filter(statement__forecast_id=self.forecast_id).exists():
+            raise _stated_refused("stated_confirmed_already")
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+        if origin == engine_stated.REAL and _day_of(self.recorded_at) <= forecast.said["period"]["to"]:
+            raise _stated_refused("forecast_period_not_over", f"it ends on {forecast.said['period']['to']}")
+
+    def __str__(self) -> str:
+        return f"period statement {self.uuid}"
+
+
+class PeriodConfirmation(_Marked):
+    """The second person of ONE period statement, by the ledger's own rule."""
+
+    statement = models.OneToOneField(PeriodStatement, on_delete=models.CASCADE, related_name="+")
+    confirmer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    confirmer_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"statement": self.statement_id, "confirmer": self.confirmer_username}
+
+    def check_new(self) -> None:
+        row = PeriodStatement._base_manager.filter(pk=self.statement_id).first()
+        if row is None or row.deployment_id != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", "a confirmation is of one statement of its deployment")
+        self.confirmer_username = _second_person(row, self.confirmer)
+        if type(self)._base_manager.filter(statement__forecast_id=row.forecast_id).exists():
+            raise _stated_refused("stated_confirmed_already")
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"period confirmation {self.uuid}"
+
+
+class PolicyWording(_Marked):
+    """What ONE person typed in of ONE policy: the passages that speak of AI, each with its
+    place and what that person reads it to say, and the day the policy renews
+    (:mod:`.engine.insurance_check`). It keeps the digest of the policy's stated terms as they
+    were that day, so that a later change shows. It is never changed: a newer entry for the
+    same policy takes its place. It moves no figure, and no stop, claim or release reads it."""
+
+    said = models.JSONField()
+    terms_digest = models.CharField(max_length=71, editable=False)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "terms": self.terms_digest, "author": self.author_username}
+
+    def check_new(self) -> None:
+        from .insurance_check import terms_digest_now
+
+        self.said = _read_stated(engine_insurance_check.wording, self.said)
+        self.terms_digest = terms_digest_now(self.deployment_id, self.said["parameter_set"], self.said["policy"])
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"policy wording {self.uuid}"
+
+
+class RepairList(_Marked):
+    """What ONE person typed in: several repair options side by side, for one or more scenarios of
+    the deployment, each with its cost, its time, its effect and which others it needs or excludes
+    (:mod:`.engine.repairs`). More than one option for a scenario stands here; the one option of a
+    scenario version (:class:`RemediationOption`) is named and never changed. It is never changed
+    itself: a newer list is another row. It moves no figure, and no stop, claim or release reads it."""
+
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "author": self.author_username}
+
+    def check_new(self) -> None:
+        from . import remediation_service, repairs
+        from .engine import remediation
+        from .engine import repairs as engine_repairs
+
+        try:
+            self.said = repairs.stated_list(self.deployment_id, self.said)
+        except engine_repairs.RepairsRefused as refused:
+            raise EngineRefused(refused.code, engine_repairs.REFUSALS[refused.code], refused.detail) from None
+        except remediation.RemediationRefused as refused:
+            raise EngineRefused(refused.code, remediation.REFUSALS[refused.code], refused.detail) from None
+        except remediation_service._EngineCode as refused:
+            raise EngineRefused(refused.code, refused.meaning, refused.detail) from None
+        except money.MoneyRefused as refused:
+            raise EngineRefused(refused.code, "a figure of the list is refused", refused.detail) from None
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"repair list {self.uuid}"

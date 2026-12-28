@@ -28,7 +28,7 @@ logger = logging.getLogger(__name__)
 # parameter-set routes, the scenario builder's, the scenario endpoints with the report,
 # the remediation option with its ROI, the data routes (data health, and step 12's
 # normalization, section 12.9), the portfolio's, the abuse-costs route and the reading
-# desk's (assurance.economics.reading), none of them a stop. Each is imported GUARDED,
+# desk's with the collection of incidents and the watches (assurance.economics.reading), none of them a stop. Each is imported GUARDED,
 # in a guard of its own. This module is the root URLconf's, and an import that
 # raised here would take the URLconf down, and every
 # route with it: the scan's Stop, every other stop, and the URL check
@@ -88,6 +88,41 @@ except Exception:
     )
     economics_frequency_evidence_urlpatterns = []
 try:
+    from .economics.outside_evidence_api import (
+        urlpatterns as economics_outside_evidence_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's outside-evidence routes could not be loaded; they are not served, and nothing else is"
+    )
+    economics_outside_evidence_urlpatterns = []
+try:
+    from .economics.repairs_api import urlpatterns as economics_repairs_urlpatterns
+except Exception:
+    logger.exception("Economic Exposure's repair routes could not be loaded; they are not served, and nothing else is")
+    economics_repairs_urlpatterns = []
+try:
+    from .economics.ready_reports_api import urlpatterns as economics_ready_reports_urlpatterns
+except Exception:
+    logger.exception("Economic Exposure's ready-made reports could not be loaded; they are not served, and nothing else is")
+    economics_ready_reports_urlpatterns = []
+try:
+    from .economics.provider_concentration_api import (
+        urlpatterns as economics_provider_concentration_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's provider-concentration route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_provider_concentration_urlpatterns = []
+try:
+    from .economics.insurance_check_api import urlpatterns as economics_insurance_check_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's insurance-check route could not be loaded; it is not served, and nothing else is"
+    )
+    economics_insurance_check_urlpatterns = []
+try:
     from .economics.health_api import urlpatterns as economics_health_urlpatterns
 except Exception:
     logger.exception(
@@ -117,12 +152,43 @@ except Exception:
     )
     economics_stated_urlpatterns = []
 try:
+    from .economics.forecast_api import urlpatterns as economics_forecast_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's forecast routes could not be loaded; they are not served, and nothing else is"
+    )
+    economics_forecast_urlpatterns = []
+try:
     from .economics.reading.api import urlpatterns as economics_reading_urlpatterns
 except Exception:
     logger.exception(
         "Economic Exposure's reading-desk routes could not be loaded; they are not served, and nothing else is"
     )
     economics_reading_urlpatterns = []
+try:
+    from .economics.reading.incident_api import urlpatterns as economics_incident_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of the collection of incidents could not be loaded; they are not served, and "
+        "nothing else is"
+    )
+    economics_incident_urlpatterns = []
+try:
+    from .economics.reading.watch_api import urlpatterns as economics_watch_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of the watches over insurance and duties could not be loaded; they are not served, "
+        "and nothing else is"
+    )
+    economics_watch_urlpatterns = []
+try:
+    from .economics.reading.ahead_api import urlpatterns as economics_ahead_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of what lies ahead of a deployment could not be loaded; they are not served, and "
+        "nothing else is"
+    )
+    economics_ahead_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -193,13 +259,22 @@ urlpatterns = (
     + economics_report_urlpatterns
     + economics_revoke_urlpatterns
     + economics_remediation_urlpatterns
+    + economics_repairs_urlpatterns
+    + economics_ready_reports_urlpatterns
     + economics_occurrence_urlpatterns
     + economics_frequency_evidence_urlpatterns
+    + economics_outside_evidence_urlpatterns
+    + economics_provider_concentration_urlpatterns
+    + economics_insurance_check_urlpatterns
     + economics_health_urlpatterns
     + economics_portfolio_urlpatterns
     + economics_abuse_costs_urlpatterns
     + economics_stated_urlpatterns
+    + economics_forecast_urlpatterns
     + economics_reading_urlpatterns
+    + economics_incident_urlpatterns
+    + economics_watch_urlpatterns
+    + economics_ahead_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns

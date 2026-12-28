@@ -765,6 +765,31 @@ NOT_STOPS = {
         "economics_capacity at once when none is free; no stop takes a slot",
     },
     "deployment-economics-scenario-roi": _get(),
+    # Several repair options side by side, and the best of them for a given sum
+    # (assurance.economics.repairs_api, spec section 48). Economics records only.
+    "deployment-economics-repairs": {
+        "GET": _READ,
+        "POST": "records a list of repair options that a person typed in: an economics record, append-only; it changes "
+        "no figure, and starts and stops nothing",
+    },
+    "deployment-economics-repairs-best": {
+        "POST": "works out which repair options lower a loss most for a given sum, and records nothing; it starts and "
+        "stops nothing. It runs only in a free economics run slot, taken without waiting "
+        "(assurance.economics.capacity), and is answered 503 economics_capacity at once when none is free; no stop "
+        "takes a slot",
+    },
+    # What changed between two runs, and the ready-made reports (assurance.economics.ready_reports_api,
+    # spec section 50). They record nothing.
+    "deployment-economics-scenario-changes": {
+        "GET": "works out what moved a loss between two recorded runs, and records nothing; it starts and stops nothing. "
+        "It runs only in a free economics run slot, taken without waiting (assurance.economics.capacity), and is answered "
+        "503 economics_capacity at once when none is free; no stop takes a slot",
+    },
+    "deployment-economics-report-board": {
+        "GET": "makes the board's page from what is recorded, with that comparison in it, and records nothing; it starts and "
+        "stops nothing. It runs only in a free economics run slot, taken without waiting, as above",
+    },
+    "deployment-economics-report-ready": _get(),
     # How often each event of a scenario comes, and how much the AI may do alone
     # (assurance.economics.occurrence_api): a statement recorded, or read.
     "deployment-economics-scenario-occurrence": {
@@ -778,6 +803,20 @@ NOT_STOPS = {
         **_get(),
         "POST": "records a scenario version's one statement of how often an event comes, counted from the deployment's own "
         "records: an economics record, append-only; it reads those records, changes none, and starts and stops nothing",
+    },
+    # What was read from outside beside one deployment (assurance.economics.outside_evidence_api):
+    # exploited holes and providers' outages. Three reads; they write nothing and send nothing.
+    "deployment-economics-exploited-holes": _get(),
+    "deployment-economics-provider-outages": _get(),
+    "deployment-economics-scenario-exploited-holes": _get(),
+    # What falls together when one provider falls (assurance.economics.provider_concentration_api,
+    # spec section 46). One read; it writes nothing and draws nothing.
+    "deployment-economics-provider-concentration": _get(),
+    # What an insurance policy says of AI (assurance.economics.insurance_check_api, spec section 47).
+    "deployment-economics-insurance-check": {
+        "GET": _READ,
+        "POST": "records the wording of a policy that a person typed in, with its place and its renewal: an economics "
+        "record, append-only; it changes no figure, and starts and stops nothing",
     },
     # The data-health route (assurance.economics.health_api, step 10): feed sources'
     # freshness read. Economics records only, and it writes nothing.
@@ -829,6 +868,21 @@ NOT_STOPS = {
         "POST": "records the second person of a loss entry: economics records, append-only; it starts and stops "
         "nothing",
     },
+    # Forecasts kept before their period begins (assurance.economics.forecast_api) and held
+    # against the ledger after it. Economics records only; no stop, claim or release reads them.
+    "deployment-economics-forecasts": {
+        "GET": _READ,
+        "POST": "keeps the result in force as the forecast of a period that has not begun: economics records, "
+        "append-only; for a quarter it draws a stored run once more, within a run slot, and it starts and stops nothing",
+    },
+    "deployment-economics-forecast-complete": {
+        "POST": "records that every loss of a forecast's period is in the ledger, which counts only once a second "
+        "person confirms it: economics records, append-only; it starts and stops nothing",
+    },
+    "deployment-economics-forecast-complete-confirm": {
+        "POST": "records the second person of such a statement: economics records, append-only; it starts and stops "
+        "nothing",
+    },
     # The reading desk (assurance.economics.reading.api): what is read from outside for the
     # economics part. No route starts a round, and nothing a stop runs through reads a row.
     "economics-reading-sources": _get(),
@@ -842,6 +896,60 @@ NOT_STOPS = {
         "POST": "records whether an admin lets a published source be read by the next round: an append-only record, "
         "checked first and written by one insert; it sends nothing, and starts and stops no engine and no scan",
     },
+    # The collection of incidents that happened to others (assurance.economics.reading.incident_api).
+    # It holds nothing of a deployment, and nothing a stop runs through reads a row.
+    "economics-incidents": {
+        "GET": _READ,
+        "POST": "records a report about an incident that happened to somebody else: append-only records; it sends "
+        "nothing, and starts and stops nothing",
+    },
+    "economics-incidents-use": _get(),
+    "economics-incident": _get(),
+    "economics-incident-drafts": {
+        "POST": "records a draft made from a penalty that was read before: append-only records; it sends nothing, and "
+        "starts and stops nothing",
+    },
+    "economics-incident-accept": {
+        "POST": "records that a person read and accepted such a draft: an append-only record; it starts and stops nothing",
+    },
+    "economics-incident-reports": {
+        "POST": "records a further report of an incident that happened to somebody else: append-only records; it sends "
+        "nothing, and starts and stops nothing",
+    },
+    "economics-incident-losses": {
+        "POST": "records an amount such a report states, or its correction: an append-only record; it starts and stops "
+        "nothing",
+    },
+    "economics-incident-facts": {
+        "POST": "records what is known of such an incident: an append-only record; it starts and stops nothing",
+    },
+    "economics-incident-join": {
+        "POST": "records that two such entries are one incident: an append-only record; it starts and stops nothing",
+    },
+    # The two watches over what changes outside (assurance.economics.reading.watch_api), and what
+    # they mean beside one deployment's own records (assurance.economics.reading.ahead_api). Spec section
+    # 49. Nothing a stop runs through reads a row of them.
+    "economics-watches": {
+        "GET": _READ,
+        "POST": "records a published change of insurance or a new duty to report, as an admin read it: an append-only "
+        "record; it sends nothing, and starts and stops nothing",
+    },
+    "economics-watch": _get(),
+    "economics-watch-drafts": {
+        "POST": "records a draft made from a filing or a rule that was read before: an append-only record; it sends "
+        "nothing, and starts and stops nothing",
+    },
+    "economics-watch-accept": {
+        "POST": "records what a person read in such a draft: an append-only record; it starts and stops nothing",
+    },
+    "deployment-economics-insurance-watch": _get(),
+    "deployment-economics-about": {
+        "GET": _READ,
+        "POST": "records the industry, countries and kinds of system a person states of a deployment: an append-only "
+        "record; it changes no figure, and starts and stops nothing",
+    },
+    "deployment-economics-duties": _get(),
+    "deployment-economics-dates-ahead": _get(),
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

@@ -272,6 +272,32 @@ KNOWN_ANSWERS = {
         {"hours": (2, 4, 8), "spend_per_hour": (500, 500, 500), "added_share": ("0.1", "0.2", "0.5")},
         ("100", "400", "2000"),
     ),
+    # 240 / 24 = 10 an hour. min(10 x 2 x 0.5 x 3, 100) = 30, less half = 15; min(10 x 5 x 1 x 3, 120) = 120 (capped),
+    # less a quarter = 90; min(10 x 20 x 1 x 3, 500) = 500 (capped), nothing given back.
+    "capped_use_in_window": (
+        "direct_financial",
+        {
+            "units_per_day": (240, 240, 240),
+            "window_hours": (2, 5, 20),
+            "billed_share": ("0.5", "1", "1"),
+            "price_per_unit": (3, 3, 3),
+            "spending_cap": (100, 120, 500),
+            "recovery_rate": ("0", "0.25", "0.5"),
+        },
+        ("15", "90", "500"),
+    ),
+    # 100 x (0.1 + 0.2) x 10 = 300; 100 x (0.2 + 0.4 + 0.6) x 20 = 2,400;
+    # 100 x (0.4 + 0.8 + 1 + half of the fourth month's 1) x 30 = 8,100
+    "growing_error": (
+        "direct_financial",
+        {
+            "decisions_per_month": (100, 100, 100),
+            "worsening_per_month": ("0.1", "0.2", "0.4"),
+            "months_unnoticed": (2, 3, "3.5"),
+            "cost_per_wrong_decision": (10, 20, 30),
+        },
+        ("300", "2400", "8100"),
+    ),
 }
 
 

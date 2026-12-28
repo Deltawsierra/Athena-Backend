@@ -224,6 +224,7 @@ def load_input(scenario: FinancialScenario, *, remediation: RemediationOption | 
         remediation=None if remediation is None else remediation_of(remediation),
         normalizations=run_normalization.normalization_records(scenario),
         occurrence=statement,
+        insurance=run_normalization.policies_of(build_row),
     )
 
 

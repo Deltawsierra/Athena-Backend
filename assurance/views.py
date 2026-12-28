@@ -18,7 +18,7 @@ import uuid as uuidlib
 
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db.models import Count, Exists, OuterRef, Prefetch
+from django.db.models import Case, Count, Exists, IntegerField, OuterRef, Prefetch, Value, When
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import mixins, permissions, status, viewsets
@@ -4445,7 +4445,45 @@ class FindingViewSet(
         ctx = super().get_serializer_context()
         ctx["latest_seen"] = latest_seen_by_deployment(Finding.objects.all())
         ctx["now"] = timezone.now()
+        ctx["exploited"] = self._exploited()
         return ctx
+
+    def _exploited(self):
+        """The newest catalogue of exploited holes, read once per request, or None: with none
+        on record, or one that cannot be read, no finding is marked and the order is as it was."""
+        if not hasattr(self, "_catalogue"):
+            self._catalogue = None
+            if self.request is not None and self.request.method == "GET":
+                try:
+                    from .economics.outside_evidence import catalogue
+
+                    self._catalogue = catalogue()
+                except Exception:
+                    logging.getLogger(__name__).exception("the catalogue of exploited holes could not be read; no finding is marked")
+        return self._catalogue
+
+    def filter_queryset(self, queryset):
+        """In the list of ONE deployment the open findings the catalogue says are being
+        exploited stand first, then the newest: an order for the person who reads, which no
+        decision and no stop takes. Every other list keeps its order."""
+        queryset = super().filter_queryset(queryset)
+        if self.action != "list" or not self.request.query_params.get("deployment") or self._exploited() is None:
+            return queryset
+        try:
+            from .economics.outside_evidence import exploited_first
+
+            first = exploited_first(
+                Finding.objects.filter(pk__in=queryset.order_by().values("pk")), self._exploited()
+            )
+        except Exception:
+            # A fault in the economics part takes no finding from anybody: the list as it was.
+            logging.getLogger(__name__).exception("the exploited findings could not be put first; the order is as it was")
+            return queryset
+        if not first:
+            return queryset
+        return queryset.annotate(
+            _exploited_first=Case(When(pk__in=first, then=Value(0)), default=Value(1), output_field=IntegerField())
+        ).order_by("_exploited_first", "-last_seen", "-pk")
 
     def get_queryset(self):
         # The serializer reads deployment.uuid, asset.uuid/name, and owner.username;

@@ -191,6 +191,11 @@ LOSS_TABLES = {
     "0111_tolerance_losses_and_tail_readings": ("ToleranceLine", "LossEntry", "StatedConfirmation", "TailReading"),
     "0112_scenario_occurrence": ("ScenarioOccurrence",),
     "0113_frequency_evidence": ("FrequencyEvidence",),
+    "0115_loss_forecasts": ("LossForecast", "PeriodStatement", "PeriodConfirmation"),
+    "0119_incident_collection": ("Incident", "IncidentReport", "IncidentMark", "IncidentLoss", "IncidentAct"),
+    "0120_policy_wording": ("PolicyWording",),
+    "0121_repair_list": ("RepairList",),
+    "0122_outside_watches": ("AboutDeployment", "WatchDraft", "WatchEntry"),
 }
 #: The same for the orders that removed a customer: without them nobody can say what went.
 ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}
@@ -200,6 +205,7 @@ READING_TABLES = {
         "OutsideLicenceReview", "OutsideSourceSwitch", "OutsideRound", "OutsideRoundEnd", "OutsideRoundLine",
         "OutsideRecord", "OutsideSighting",
     ),
+    "0117_outside_contents": ("OutsideContents",),
 }
 
 

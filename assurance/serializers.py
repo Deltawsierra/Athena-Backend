@@ -8,6 +8,8 @@ responses, and the API surfaces structured columns, not raw target material.
 
 from __future__ import annotations
 
+import logging
+
 from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
@@ -200,6 +202,20 @@ class FindingSerializer(serializers.ModelSerializer):
     # fix's attack retest failed AND its legitimate-work control succeeded, on every
     # property. Read-only and additive: no field above changes for it.
     repair = serializers.SerializerMethodField()
+    # Whether the newest catalogue of exploited holes names this finding's CVE number
+    # (assurance.economics.outside_evidence): the word to show and the numbers, or null. The
+    # catalogue's own word, as the reading desk read it; it changes no field above, and null
+    # says nothing: a hole that is not in the catalogue may be exploited all the same.
+    exploited = serializers.SerializerMethodField()
+
+    def get_exploited(self, obj) -> dict | None:
+        held = self.context.get("exploited")
+        try:
+            return held.mark(obj) if held is not None else None
+        except Exception:
+            # A fault in the economics part takes no finding from anybody: this one is unmarked.
+            logging.getLogger(__name__).exception("a finding could not be held against the catalogue of exploited holes")
+            return None
 
     def get_status_must_not_imply(self, obj) -> str | None:
         return Finding.MUST_NOT_IMPLY.get(obj.status)
@@ -246,6 +262,7 @@ class FindingSerializer(serializers.ModelSerializer):
             "closure",
             "retest_checks",
             "repair",
+            "exploited",
             "evidence_class",
             "evidence",
             "asset_uuid",

@@ -18,6 +18,7 @@ from django.db import models
 from django.db.models import Q
 from django.utils import timezone
 
+from assurance.advisories import packing
 from assurance.append_only import HistoryQuerySet, insert_only
 
 #: The four states of a source's licence.
@@ -33,7 +34,8 @@ PROPOSAL = "proposal"
 READ_ONLY = "read_only"
 LANES = (STRAIGHT, PROPOSAL, READ_ONLY)
 
-#: The one state a proposal has: it waits for a person. Accepting one is not built.
+#: The one state a proposal has: it waits for a person. A penalty can be made a draft of
+#: the collection of incidents (:mod:`.incidents`), which leaves its record here as it is.
 WAITING = "waiting"
 
 #: What became of one source in one round.
@@ -243,3 +245,23 @@ class OutsideSighting(ReadingRow):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=["round", "record"], name="uq_reading_sighting")]
+
+
+class OutsideContents(ReadingRow):
+    """The facts of one answer that was read whole: the catalogue of exploited holes, or a
+    provider's status history. Beside its record, which says where and when it was read."""
+
+    record = models.OneToOneField(OutsideRecord, on_delete=models.PROTECT, related_name="+")
+    form = models.CharField(max_length=16)
+    #: When the publisher says the file was made; null where the form says none.
+    made_at = models.DateTimeField(null=True, blank=True)
+    total = models.PositiveIntegerField()
+    #: The facts, as :func:`assurance.advisories.packing.pack` made them, and their digest.
+    packed = models.BinaryField()
+    digest = models.CharField(max_length=71)
+
+    class Meta:
+        ordering = ["-id"]
+
+    def facts(self) -> dict:
+        return packing.unpack(self.packed)

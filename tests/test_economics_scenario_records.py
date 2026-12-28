@@ -741,11 +741,28 @@ def test_no_economics_route_is_a_stop():
         "deployment-economics-abuse-costs",
         "deployment-economics-tolerance", "deployment-economics-tolerance-confirm",
         "deployment-economics-losses", "deployment-economics-loss-confirm",
+        "deployment-economics-forecasts", "deployment-economics-forecast-complete",
+        "deployment-economics-forecast-complete-confirm",
+        "deployment-economics-exploited-holes", "deployment-economics-provider-outages",
+        "deployment-economics-provider-concentration", "deployment-economics-insurance-check",
+        "deployment-economics-scenario-exploited-holes",
         # How often each event comes and the level of oversight (spec, section 41).
         "deployment-economics-scenario-occurrence", "deployment-economics-scenario-frequency-evidence",
         # The reading desk (spec, section 44).
         "economics-reading-sources", "economics-reading-rounds", "economics-reading-records",
         "economics-reading-licence-reviews", "economics-reading-switch",
+        # The collection of incidents that happened to others (spec, section 45).
+        "economics-incidents", "economics-incidents-use", "economics-incident", "economics-incident-drafts",
+        "economics-incident-accept", "economics-incident-reports", "economics-incident-losses",
+        "economics-incident-facts", "economics-incident-join",
+        # The best repairs for a given sum (spec, section 48).
+        "deployment-economics-repairs", "deployment-economics-repairs-best",
+        # What changed since last time, and the reports ready to print (spec, section 50).
+        "deployment-economics-scenario-changes", "deployment-economics-report-board", "deployment-economics-report-ready",
+        # The watches over insurance, fines and new duties (spec, section 49).
+        "economics-watches", "economics-watch", "economics-watch-drafts", "economics-watch-accept",
+        "deployment-economics-insurance-watch", "deployment-economics-about", "deployment-economics-duties",
+        "deployment-economics-dates-ahead",
     }
     revoke = "deployment-economics-override-revoke"
     for name in set(found) - {revoke}:

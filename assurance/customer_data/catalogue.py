@@ -74,13 +74,13 @@ CATALOGUE: tuple[Kind, ...] = (
     ),
     # --- what a system's record is made of
     *_of_a_system(
-        "AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AuthorityChain "
+        "AboutDeployment AchillesScanRefusal AchillesScanResult ApprovalVersion ApprovedWorkflow Asset AssuranceClaim AuthorityChain "
         "AuthorityEdgeVersion ChainBirth ClaimEvidence ClaimFooting CollectedRecord ConnectorBinding CopyTable CorrelationGroup "
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
-        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence IdentityEvidence LatentCondition LegalReviewOwed LossEntry MeasuredRun "
-        "OwnedList PairedRun PeopleCount PortfolioResult PostureBinding RemediationOption RetestRequirement ScenarioBuild ScenarioOccurrence "
+        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence IdentityEvidence LatentCondition LegalReviewOwed LossEntry LossForecast MeasuredRun "
+        "OwnedList PairedRun PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding RemediationOption RepairList RetestRequirement ScenarioBuild ScenarioOccurrence "
         "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown WorkflowChainOutcome",
         "deployment",
     ),
@@ -185,6 +185,20 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.ProviderAssertion", "what providers say"),
         )
     ),
+    # What happened to others and what changed outside: an admin types what reports and notices say, and no row names a system.
+    *(
+        Kind(label, said, KEEP, searched=True, why="A row stands for every customer at once and belongs to none.")
+        for label, said in (
+            ("assurance.Incident", "incidents that happened to others"),
+            ("assurance.IncidentReport", "reports of those incidents"),
+            ("assurance.IncidentMark", "case numbers of those reports"),
+            ("assurance.IncidentAct", "what was done with those entries"),
+            ("assurance.IncidentLoss", "amounts those reports state"),
+            ("assurance.OutsideLicenceReview", "licence reviews of outside sources"),
+            ("assurance.WatchDraft", "outside changes that wait for a person"),
+            ("assurance.WatchEntry", "published changes of insurance and duties to report"),
+        )
+    ),
     # --- one table for everybody, that this service fills itself
     *(
         Kind(label, said, SHARED)
@@ -192,13 +206,13 @@ CATALOGUE: tuple[Kind, ...] = (
             ("assurance.AssuranceInstallation", "this installation"),
             ("assurance.AssuranceInstallationId", "this installation's id"),
             ("assurance.AdvisoryCopy", "copies of public advisories"),
-            ("assurance.OutsideLicenceReview", "licence reviews of outside sources"),
             ("assurance.OutsideSourceSwitch", "outside sources switched on or off"),
             ("assurance.OutsideRound", "rounds of outside reading"),
             ("assurance.OutsideRoundEnd", "ends of those rounds"),
             ("assurance.OutsideRoundLine", "what became of each source in a round"),
             ("assurance.OutsideRecord", "what was read from outside"),
             ("assurance.OutsideSighting", "what was read again unchanged"),
+            ("assurance.OutsideContents", "the facts of answers that were read whole"),
             ("safety.SignInCount", "sign-in counts"),
             ("safety.WorkTaken", "counts of costly work"),
             ("safety.UsedStatement", "digests of the provider's sign-in statements that were used"),

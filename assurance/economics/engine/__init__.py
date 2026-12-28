@@ -47,8 +47,11 @@ fixtures and the tests all read the same codes:
   exceedance curve and histogram, on the run's own draws (numpy too);
 - :mod:`.tail_shapes`: a stored run's bad-year figure under a lighter and a heavier tail,
   and how its years are spread, on the run's own draws (numpy too);
-- :mod:`.stated`: what a person states by hand, a tolerance line and a real loss, read
-  strictly;
+- :mod:`.stated`: what a person states by hand, a tolerance line, a real loss and the
+  period of a forecast, read strictly;
+- :mod:`.forecast_check`: a forecast held against what happened, its marks, its score and
+  the exact binomial interval; :mod:`.quarter`: how a quarter of a stored run's years is
+  spread, on the run's own draws (the second with numpy);
 - :mod:`.remediation` (MVP step 13): a remediation option's form and digest, and its
   economics from two stored runs;
 - :mod:`.occurrence` and :mod:`.occurrence_draws` (spec section 41): how often each event
@@ -56,6 +59,17 @@ fixtures and the tests all read the same codes:
   draws of such a run (the second with numpy);
 - :mod:`.frequency_evidence` (spec section 41.4): an event's yearly frequency as attempts
   a year x share that succeeds x share that does harm, made from counted records;
+- :mod:`.insurance_terms` and :mod:`.insurance_draws` (spec section 17.1): the terms of real
+  insurance policies as the customer states them, one loss through every policy exactly, and
+  the same over every simulated year (the second with numpy);
+- :mod:`.concentration` (spec section 46): what one outage costs where many losses depend on
+  one provider; :mod:`.insurance_check` (spec section 47): what a policy says about AI, beside
+  its stated terms;
+- :mod:`.repairs` and :mod:`.repairs_draws` (spec section 48): the best repairs for a given
+  sum, the list and the question, and each set of options applied to each single loss (the
+  second with numpy);
+- :mod:`.what_changed` (spec section 50): what moved a loss between two runs of one scenario,
+  each cause with its share (numpy);
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a
@@ -72,7 +86,8 @@ fixtures and the tests all read the same codes:
 - :mod:`.pack_inputs`, :mod:`.pack_base`, :mod:`.pack_registry` and the industry
   packs (E7, spec section 37: :mod:`.pack_insurance`, :mod:`.pack_healthcare`,
   :mod:`.pack_saas`, :mod:`.pack_regulated_enterprise`, :mod:`.pack_government`,
-  :mod:`.pack_manufacturing`, :mod:`.pack_mobility`): each vertical's scenario
+  :mod:`.pack_manufacturing`, :mod:`.pack_mobility`; and :mod:`.pack_ai`, the losses
+  that come with AI itself, in any industry): each vertical's scenario
   library and customer-input schema beside the banking pack. :mod:`.pack_inputs` is
   the schema alone, which the parameter set reads; the registry and the packs import
   the templates, and only the builder and the route modules imported GUARDED import

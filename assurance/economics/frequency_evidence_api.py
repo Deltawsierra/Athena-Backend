@@ -56,9 +56,13 @@ def record_statement(scenario: FinancialScenario, body, *, author) -> tuple[Freq
             return found, False
         raise EconomicsRefused("evidence_held", f"scenario {scenario.uuid}")
     engine = pset.probabilistic_engine("frequency evidence")
+    from .outside_evidence import refuse_unknown
     from .simulation_service import load_input
 
     document = records.document_of(scenario.deployment, body, stated_by=getattr(author, "username", ""))
+    unknown = refuse_unknown(scenario.deployment, document)
+    if unknown is not None:
+        raise _refused("outside_reading_unknown", unknown)
     evidence = fe.parse(document)
     si = load_input(scenario)
     whole = fe.joined(si.occurrence, evidence)

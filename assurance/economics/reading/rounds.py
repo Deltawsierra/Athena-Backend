@@ -12,7 +12,9 @@ with one, the next one is read.
 :func:`assurance.economics.feeds.fetch`, which registers a version of it at trust tier
 ``unverified``, and its own rules decide what a run may use. A listing is read by
 :func:`_listing`, which knows no such door: it writes :class:`.models.OutsideRecord` and
-nothing else, as a proposal that waits or as something to read only.
+nothing else, as a proposal that waits or as something to read only. A source that is one
+answer (:func:`_facts`: the exploited holes, a status history) is one record, and its facts
+stand beside it.
 
 **Append-only.** The same content again is a sighting of the record there is. An item the
 publisher changed is a new record that follows the old one.
@@ -35,20 +37,21 @@ import json
 import logging
 import time
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from datetime import time as clock
 from datetime import timezone as dt_timezone
 
 from django.db import DatabaseError, IntegrityError, transaction
 from django.utils import timezone
 
+from assurance.advisories import packing
 from assurance.economics import feeds
 from assurance.economics.engine import catalogs
 from assurance.economics.engine import feeds as engine
 from assurance.economics.engine.money import MoneyRefused
 from assurance.short_writes import in_short_writes
 
-from . import desk, text
+from . import desk, exploited, outages, text
 from . import sources as listing
 from .models import (
     ALLOWED,
@@ -59,6 +62,7 @@ from .models import (
     STRAIGHT,
     UNCHANGED,
     WAITING,
+    OutsideContents,
     OutsideRecord,
     OutsideRound,
     OutsideRoundEnd,
@@ -169,7 +173,7 @@ def _one(row: OutsideRound, source: listing.OutsideSource, transport) -> bool:
                 found = _Found(REFUSED, now.reasons[0])
             else:
                 bounded = _Bounded(source, now.requests_left, transport)
-                read = _straight if source.lane == STRAIGHT else _listing
+                read = _straight if source.lane == STRAIGHT else _facts if source.form in listing.WHOLE else _listing
                 found = read(row, source, now.review, bounded)
     except feeds.TransportFailed as failed:
         found = _Found(FAILED, failed.code)
@@ -286,6 +290,33 @@ def _listing(row, source, review, bounded) -> _Found:
     return found
 
 
+def _facts(row, source, review, bounded) -> _Found:
+    """One answer read whole into its facts, or refused whole. The facts are written after
+    their record; a record that has none yet, because the database did not take them, gets
+    them when the same answer is read again."""
+    raw = bounded.send(engine.FeedRequest("GET", source.address, max_bytes=source.most_bytes), "")
+    if source.form == exploited.FORM:
+        facts = exploited.read(raw)
+        made_at, total = datetime.fromisoformat(facts["made_at"]), len(facts["holes"])
+        says = f"catalogue {facts['version']}, made {facts['made_at']}: {total} holes that are being exploited"
+    else:
+        facts = outages.read(source.form, raw)
+        made_at, total = None, len(facts["entries"])
+        says = f"{total} entries, the oldest of {facts['entries'][-1]['began']}. {outages.OWN_WORD}"
+    try:
+        packed, digest = packing.pack(facts), packing.digest_of(facts)
+    except packing.TooLarge:
+        raise engine.FeedRefused("feed_over_limit", "more facts than one row holds") from None
+    item = _Item(identity=source.key, says=says, published_at=made_at, digest=digest)
+    found = _keep(row, source, review, bounded, [item])
+    record = OutsideRecord.objects.filter(source_key=source.key).order_by("-id").first()
+    if not OutsideContents.objects.filter(record=record).exists():
+        OutsideContents(
+            record=record, form=source.form, made_at=made_at, total=total, packed=packed, digest=digest
+        ).save()
+    return found
+
+
 def _rss_items(raw: bytes) -> list[_Item]:
     return [
         _Item(
@@ -308,6 +339,14 @@ def _rss_date(stated: str | None) -> datetime | None:
         return None
 
 
+def _day(stated: str, column: str) -> date:
+    """A day as a CSV listing writes it: MM/DD/YYYY, or YYYY-MM-DD with a time or without."""
+    try:
+        return datetime.fromisoformat(stated).date()
+    except ValueError:
+        return catalogs._us_date(stated, column)
+
+
 def _csv_items(source: listing.OutsideSource, raw: bytes) -> list[_Item]:
     header, *lines = engine._csv(raw)
     if tuple(header) != source.columns:
@@ -318,13 +357,13 @@ def _csv_items(source: listing.OutsideSource, raw: bytes) -> list[_Item]:
             raise engine.FeedRefused("feed_partial")
         cell = {name: value.strip() for name, value in zip(header, line, strict=True)}
         try:
-            day = catalogs._us_date(cell[source.dated], source.dated)
+            day = _day(cell[source.dated], source.dated)
         except engine.FeedRefused:
             day = None
         items.append(_Item(
             identity=json.dumps([cell[name] for name in source.identity]),
             says="; ".join(f"{name}: {value}" for name, value in cell.items() if value and name != source.linked),
             published_at=datetime.combine(day, clock(), tzinfo=dt_timezone.utc) if day else None,
-            link=cell[source.linked],
+            link=cell[source.linked] if source.linked else "",
         ))
     return items

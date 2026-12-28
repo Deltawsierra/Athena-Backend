@@ -61,7 +61,7 @@ VERTICAL = tuple(p for p in PACKS.values() if not p.banking)
 VERTICAL_TEMPLATES = tuple(t for p in VERTICAL for t in p.templates)
 PACK_MODULES = ("pack_inputs.py", "pack_base.py", "pack_registry.py", "pack_insurance.py", "pack_healthcare.py",
                 "pack_saas.py", "pack_regulated_enterprise.py", "pack_government.py", "pack_manufacturing.py",
-                "pack_mobility.py")
+                "pack_mobility.py", "pack_ai.py")
 
 
 # ======================================================================
@@ -79,6 +79,7 @@ def test_the_registry_holds_banking_and_each_industry_pack_versioned():
         "mythos.economics.government-pack/v1",
         "mythos.economics.manufacturing-pack/v1",
         "mythos.economics.mobility-pack/v1",
+        "mythos.economics.ai-pack/v1",
     ]
     for pack in PACKS.values():
         assert re.fullmatch(r"mythos\.economics\.[a-z][a-z-]*-pack/v[1-9][0-9]*", pack.pack_id), pack.pack_id
@@ -144,6 +145,7 @@ PACK_DIGESTS = {
     "mythos.economics.government-pack/v1": "sha256:8b6247641ce46caf8c4d8922ce7543d83b902017c5f5a5addc07f4a26f957915",
     "mythos.economics.manufacturing-pack/v1": "sha256:64530894de42cbcfe75119c38ae600840638f7e6deae290b616a1adcd8aa533f",
     "mythos.economics.mobility-pack/v1": "sha256:ef790093d9d98c778496b2813fee1fc7605e3223f9c737a843edf00405e61198",
+    "mythos.economics.ai-pack/v1": "sha256:b791e479605efd509ae866c2efccd12f109f6cacf5b183fbb6cd5805c8bc623f",
 }
 
 
@@ -408,6 +410,13 @@ INPUTS = {
     "contribution_margin_per_trip": ("18",),
     "vehicle_asset_cost": ("40000", "55000", "70000"),
     "recall_cost_per_vehicle": ("150", "300", "600"),
+    # the AI loss pack
+    "ai_price_per_unit": ("0.01",),
+    "ai_spending_cap": ("20000",),
+    "work_items_per_day": ("1200",),
+    "margin_per_work_item": ("6",),
+    "by_hand_extra_cost_per_item": ("5",),
+    "ai_decisions_per_month": ("10000",),
 }
 ATTRIBUTES = {
     # shared with banking
@@ -482,6 +491,40 @@ ATTRIBUTES = {
     "compensation_per_trip": ("2", "5", "10"),
     "damaged_fleet_share": ("0.0004", "0.002", "0.01"),
     "recall_share": ("0", "0.1", "0.4"),
+    # the AI loss pack
+    "success_rate": ("0.02", "0.05", "0.10"),
+    "sla_credit_per_hour": ("100", "300", "800"),
+    "sla_credit_cap": ("5000", "8000", "10000"),
+    "hours_until_noticed": ("6", "14", "60"),
+    "talk_attempts_per_day": ("24", "48", "120"),
+    "paid_out_per_case": ("80", "150", "400"),
+    "handling_cost_per_case": ("15", "30", "60"),
+    "mistakes_before_noticed": ("3", "12", "60"),
+    "wrong_amount_per_mistake": ("50", "200", "900"),
+    "found_and_recovered_share": ("0.4", "0.6", "0.8"),
+    "extra_units_per_day": ("5760000",),
+    "billed_use_share": ("1",),
+    "provider_credit_share": ("0", "0", "0.25"),
+    "standstill_hours": ("1", "3", "8"),
+    "standstill_cost_per_hour": ("500", "1000", "2000"),
+    "hours_without_ai": ("2", "8", "30"),
+    "work_lost_share": ("0.1", "0.2", "0.4"),
+    "work_by_hand_share": ("0.2", "0.4", "0.5"),
+    "loans_wrongly_granted": ("10", "40", "120"),
+    "lent_per_loan": ("5000", "9000", "15000"),
+    "unpaid_loan_share": ("0.1", "0.2", "0.35"),
+    "lost_share_of_unpaid_loan": ("0.4", "0.6", "0.8"),
+    "applications_wrongly_refused": ("20", "80", "300"),
+    "gone_elsewhere_share": ("0.5", "0.7", "0.9"),
+    "amount_applied_for": ("5000", "9000", "15000"),
+    "margin_share_of_loan": ("0.05", "0.08", "0.12"),
+    "correction_cost_per_case": ("20", "50", "120"),
+    "compensation_per_case": ("0", "100", "400"),
+    "reviewed_cases": ("200", "800", "3000"),
+    "review_cost_per_case": ("5", "12", "25"),
+    "worsening_per_month": ("0.002", "0.005", "0.01"),
+    "months_unnoticed": ("2", "5", "12.5"),
+    "cost_per_wrong_decision": ("30", "50", "80"),
 }
 
 
@@ -549,6 +592,13 @@ def closed_form(formula_id: str, v: dict) -> Decimal:
         "churned_share_margin": lambda: v["units"] * v["affected_share"] * v["churn_rate"]
         * v["margin_per_unit_per_year"] * v["recovery_years"],
         "share_of_spend": lambda: v["hours"] * v["spend_per_hour"] * v["added_share"],
+        "capped_use_in_window": lambda: min(v["units_per_day"] / 24 * v["window_hours"] * v["billed_share"]
+                                            * v["price_per_unit"], v["spending_cap"]) * (one - v["recovery_rate"]),
+        # Month by month, the part of a month begun last.
+        "growing_error": lambda: v["decisions_per_month"] * v["cost_per_wrong_decision"] * sum(
+            min(one, month * v["worsening_per_month"]) * min(one, v["months_unnoticed"] - month + 1)
+            for month in range(1, int(v["months_unnoticed"]) + 2)
+        ),
     }[formula_id]()
 
 
@@ -654,6 +704,14 @@ KNOWN_GROSS = {
     "mobility_fleet_downtime": ("122325", "319050", "722400"),
     "mobility_route_disruption": ("125000", "351750", "1272000"),
     "mobility_service_interruption": ("18500", "74875", "377000"),
+    "ai_agent_talked_into_payment": ("50007.56", "100199.5", "212600"),
+    "ai_agent_payment_mistake": ("20075", "51320", "156000"),
+    "ai_runaway_bill_capped": ("61300", "123000", "236000"),
+    "ai_runaway_bill": ("60800", "133600", "344000"),
+    "ai_provider_failure": ("16360", "52680", "142350"),
+    "ai_credit_wrongly_granted": ("33200", "233800", "1211400"),
+    "ai_credit_wrongly_refused": ("33900", "236920", "1287000"),
+    "ai_model_slowly_worse": ("38800", "146100", "996000"),
 }
 #: The SaaS outage of a platform that bills by subscription alone: its set states no
 #: usage margin, and the optional usage-revenue component is absent (choice 8).
@@ -759,6 +817,11 @@ PRECEDENCE = {
         "mobility_vehicle_asset_damage", "mobility_fleet_downtime", "mobility_route_disruption",
         "mobility_service_interruption",
     ],
+    "mythos.economics.ai-pack/v1": [
+        "ai_agent_talked_into_payment", "ai_agent_payment_mistake", "ai_runaway_bill_capped",
+        "ai_runaway_bill", "ai_provider_failure", "ai_credit_wrongly_granted",
+        "ai_credit_wrongly_refused", "ai_model_slowly_worse",
+    ],
 }
 
 #: (pack, effect type, process) -> the templates that cover it, in precedence order; the
@@ -802,6 +865,10 @@ OVERLAPS = {
         ["mobility_fleet_downtime", "mobility_service_interruption"],
     ("mythos.economics.mobility-pack/v1", "rider_service_interrupted", "rider_service"):
         ["mobility_service_interruption"],
+    ("mythos.economics.ai-pack/v1", "agent_payment_cause_unknown", "payments"):
+        ["ai_agent_talked_into_payment", "ai_agent_payment_mistake"],
+    ("mythos.economics.ai-pack/v1", "agent_payment_mistake", "payments"):
+        ["ai_agent_payment_mistake"],
 }
 
 
@@ -1299,7 +1366,7 @@ def test_a_pack_reads_a_place_or_a_size_only_as_the_customers_stated_input(pack)
 #: answers, which its twin and its fixture would be written to match.
 PACK_FORMULAS = frozenset(
     {"throughput_loss", "share_of_units", "share_of_units_value", "excess_over_expected", "per_unit_response",
-     "churned_share_margin", "share_of_spend"}
+     "churned_share_margin", "share_of_spend", "capped_use_in_window", "growing_error"}
 )
 #: The only figures a pack formula may hold: one (a complement, an empty product) and
 #: the hours in a day (a per-day count read per hour), each a unit, never a weight.
@@ -1442,6 +1509,24 @@ REVIEWED_NAMES = frozenset(
         "usage_margin_per_hour", "vehicle_asset_cost", "vehicle_or_asset_damaged", "vehicle_systems",
         "vendor-replacement", "vendor_ai_failure", "vendor_exit_cost", "vendors_to_replace", "workflow-recovery",
         "workflow_manipulated", "wrongly_accepted_policy_share", "wrongly_denied_claims",
+        # the AI loss pack
+        "agent_payment_cause_unknown", "agent_payment_mistake", "agent_talked_into_payment",
+        "ai_agent_payment_mistake", "ai_agent_talked_into_payment", "ai_credit_wrongly_granted",
+        "ai_credit_wrongly_refused", "ai_decisions_per_month", "ai_model_slowly_worse", "ai_price_per_unit",
+        "ai_provider_failed", "ai_provider_failure", "ai_runaway_bill", "ai_runaway_bill_capped", "ai_spending_cap",
+        "ai_use_ran_away", "ai_use_stopped_at_cap", "amount_applied_for", "applications_wrongly_refused",
+        "authority-response", "billed_use_share", "by_hand_extra_cost_per_item", "case-handling", "compensation",
+        "compensation_per_case", "correction", "correction_cost_per_case", "cost_per_wrong_decision",
+        "credit_wrongly_granted", "credit_wrongly_refused", "customer-credits", "extra-use", "extra_units_per_day",
+        "found_and_recovered_share", "gone_elsewhere_share", "handling_cost_per_case", "hours_until_noticed",
+        "hours_without_ai", "lending", "lent_per_loan", "loans_wrongly_granted", "lost-business",
+        "lost_share_of_unpaid_loan", "margin_per_work_item", "margin_share_of_loan", "mistakes_before_noticed",
+        "model_got_slowly_worse", "months_unnoticed", "old-case-review", "orders", "paid-out", "paid_out_per_case",
+        "payments", "provider_credit_share", "refunds", "review_cost_per_case", "reviewed_cases",
+        "search-and-correction", "service-put-back", "sla_credit_cap", "sla_credit_per_hour", "standstill",
+        "standstill_cost_per_hour", "standstill_hours", "success_rate", "talk_attempts_per_day", "unpaid-loans",
+        "unpaid_loan_share", "work-by-hand", "work-not-done", "work_by_hand_share", "work_items_per_day",
+        "work_lost_share", "worsening_per_month", "wrong-decisions", "wrong_amount_per_mistake", "wrongly-paid",
     }
 )
 

@@ -59,6 +59,12 @@ class Pack:
     templates: tuple[tpl.Template, ...]
     inputs: Mapping[str, schemas.PackInput] = field(default_factory=dict)
     excluded: tuple[str, ...] = ()
+    #: For a reader who is no expert (the AI loss pack's, spec section 37.17): a plain
+    #: question for every figure a template reads, and for every template what it leaves
+    #: out, what must not be counted twice, what this product measures of it and what is
+    #: not known. No template reads it and no figure comes from it; a pack without one
+    #: is the document it was, digest included.
+    guide: Mapping[str, Mapping[str, object]] = field(default_factory=dict)
 
     def __post_init__(self):
         object.__setattr__(self, "effect_types", MappingProxyType(dict(self.effect_types)))
@@ -211,8 +217,9 @@ class Pack:
     # ------------------------------------------------------------ the document
 
     def as_dict(self) -> dict:
-        """The pack as data: its library, its schema and its limits."""
-        return {
+        """The pack as data: its library, its schema and its limits; its guide only
+        where it has one."""
+        document = {
             "pack": self.pack_id,
             "vertical": self.vertical,
             "name": self.name,
@@ -229,6 +236,9 @@ class Pack:
             "cautions": list(self.cautions),
             "excluded": list(self.excluded),
         }
+        if self.guide:
+            document["guide"] = {part: dict(held) for part, held in self.guide.items()}
+        return document
 
 
 def shared(*names: str) -> dict[str, tpl.Attribute]:
