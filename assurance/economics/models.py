@@ -5421,3 +5421,43 @@ class PolicyWording(_Marked):
 
     def __str__(self) -> str:
         return f"policy wording {self.uuid}"
+
+
+class RepairList(_Marked):
+    """What ONE person typed in: several repair options side by side, for one or more scenarios of
+    the deployment, each with its cost, its time, its effect and which others it needs or excludes
+    (:mod:`.engine.repairs`). More than one option for a scenario stands here; the one option of a
+    scenario version (:class:`RemediationOption`) is named and never changed. It is never changed
+    itself: a newer list is another row. It moves no figure, and no stop, claim or release reads it."""
+
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "author": self.author_username}
+
+    def check_new(self) -> None:
+        from . import remediation_service, repairs
+        from .engine import remediation
+        from .engine import repairs as engine_repairs
+
+        try:
+            self.said = repairs.stated_list(self.deployment_id, self.said)
+        except engine_repairs.RepairsRefused as refused:
+            raise EngineRefused(refused.code, engine_repairs.REFUSALS[refused.code], refused.detail) from None
+        except remediation.RemediationRefused as refused:
+            raise EngineRefused(refused.code, remediation.REFUSALS[refused.code], refused.detail) from None
+        except remediation_service._EngineCode as refused:
+            raise EngineRefused(refused.code, refused.meaning, refused.detail) from None
+        except money.MoneyRefused as refused:
+            raise EngineRefused(refused.code, "a figure of the list is refused", refused.detail) from None
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"repair list {self.uuid}"

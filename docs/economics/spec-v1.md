@@ -10134,3 +10134,80 @@ No figure changes, and no stop reads what is recorded here.
 | `wording_not_verified` | the stored entry no longer gives its own digest or its key's mark, so it is not read |
 | `stated_malformed` | the document is not in the form this route reads |
 | `stated_text_is_an_address` | a text holds what looks like an e-mail address: no personal data is kept here |
+
+## 48. The best repairs for a given sum
+
+"I have this much to spend. Which repairs lower our loss the most, and when does more money no
+longer help?" (`assurance/economics/repairs.py`, `repairs_api.py`, `engine/repairs.py`,
+`engine/repairs_draws.py`).
+
+`POST deployments/<uuid>/economics/repairs/` records a list of options a person typed in
+(`RepairList`, append-only, migration `assurance` 0121); `GET` there reads the lists. `POST
+.../repairs/<list>/best/` with `budget` (`amount`, `currency`), `years` (1 to 5), `seed` and
+`policy` (`quick_10k` where none is named) answers; it takes a run slot (section 32), records
+nothing, and carries its own digest.
+
+**An option** is the option of section 28, checked as there, with its `key` and its `scenario`; or
+`recorded` names the one option a scenario version holds, whose row, digest and routes stay as they
+are. `also` holds its effect on further scenarios: its cost counts once. `needs` and `excludes` name
+other options, `repairs` the finding or effect it repairs. `lowers_a_protection` and
+`removes_a_human_approval` must be answered: an option where one is true, or whose cited retest found
+legitimate use broken, is never proposed, and neither is one that needs it.
+
+**What a set saves** is drawn, never added up. Each scenario is sampled once, as its own run samples
+it, and every option of the set is applied to each single loss with draws of its own: what one leaves
+is what the next can lower. The insurance is then applied to what is left. That the options stop
+losses independently is an assumption; `if_only_the_strongest_counts` is the figure where they stop
+the same ones. A lone recorded option, asked for one scenario, gives its residual run's own figures.
+`if_the_single_effects_were_added` is shown for comparison and decides nothing.
+
+- `expected_loss` is the loss over all the years. An option counts from the day it, and all it needs,
+  work; work starts on the first day, and the yearly cost is paid from then. Nothing is discounted.
+- `bad_year` is the loss one simulated year in twenty passes, once every option of the set works. The
+  whole cost over the years is held against one such year.
+
+**The choice.** With at most 10 options to choose from, every allowed set is looked at, and the
+answer is the best on these figures. With more (at most 24), sets are built one option at a time, by
+what each lowers for its cost and by what it lowers, and each option is then exchanged; at most 2048
+sets. That answer is not proven to be the best. For the expected loss before insurance it states how
+much more any set could lower it at most: an option never lowers that loss by more once others are at
+work, so the best the remaining options could do, bought by gain for cost and the last one in part, is
+a bound. After insurance, and for a bad year, that does not hold and how far off it can be is not known.
+
+**When more money no longer helps.** The curve holds the best set at each cost, past the budget too,
+with what each step costs and lowers. Money stops helping at the set where cost and remaining loss
+together are least: from there every further set costs more than it lowers. A single step may cost
+more than it lowers and still lead to a set that is worth it.
+
+**How sure.** Each cost and effect stated as a range is drawn 200 times, one value for all years, by
+the engine's rule (section 25), and the best set within the budget is chosen again among those nearest
+to it. Shown are how often each option is in it, and the sets that cannot be told apart: not beaten in
+nine of ten of those draws, or by no more than the simulation's own noise. A cost the rule has no
+distribution for stays at its base and is named. An effect that cites no retest that shows the control
+held is `assumed`; beside each answer stands the set with measured effects only.
+
+**What money does not decide.** The veto of section 28 is read for each scenario when the question is
+asked. An open hard finding, or one whose standing cannot be read, is repaired in every set where an
+option on the list repairs it; the least that costs comes off the budget first. Where the budget does
+not reach, no set is proposed and the missing sum is named. A finding no option repairs is named too.
+
+Every scenario must be current and have a run that a total may sum. Two scenarios that hold one loss
+event (section 33) are refused, as its saving would count twice. Each shown set stands against the
+accepted lines in force. No figure changes, and no stop reads any of this.
+
+| Code | Meaning |
+| --- | --- |
+| `repairs_malformed` | the list or the request is not in the form this route reads |
+| `repairs_option_unknown` | an option needs or excludes a key that is not on this list |
+| `repairs_contradict` | an option needs, itself or through another, what it or that other excludes |
+| `repairs_over_limit` | more than one request works out: at most 24 options, 10 scenarios and the engine's own bound on the values it holds at once |
+| `repairs_currency_mixed` | the options, the scenarios and the budget are in one currency: none is converted here |
+| `repairs_scenario_unknown` | a scenario the list names is not one of this deployment's |
+| `repairs_scenario_not_ready` | a scenario on the list was replaced by a newer version, or has no run of its own that a total may sum |
+| `repairs_no_yearly_loss` | a scenario on the list says nothing of how often its events come, or its loss has no mean: there is no expected loss a year to lower |
+| `repairs_scenarios_share_an_event` | two scenarios on the list hold the same loss event: what a repair saves there would be counted twice |
+| `repair_names_nothing` | an option repairs a finding or an effect that none of its scenarios rests on |
+| `repairs_required_conflict` | the open hard findings cannot all be repaired together: the options for them exclude each other |
+| `repairs_not_verified` | the stored list no longer gives its own digest or its key's mark, so it is not read |
+
+A list is also refused with the codes of section 28 and of the money and parameter rules.

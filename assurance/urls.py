@@ -97,6 +97,11 @@ except Exception:
     )
     economics_outside_evidence_urlpatterns = []
 try:
+    from .economics.repairs_api import urlpatterns as economics_repairs_urlpatterns
+except Exception:
+    logger.exception("Economic Exposure's repair routes could not be loaded; they are not served, and nothing else is")
+    economics_repairs_urlpatterns = []
+try:
     from .economics.provider_concentration_api import (
         urlpatterns as economics_provider_concentration_urlpatterns,
     )
@@ -225,6 +230,7 @@ urlpatterns = (
     + economics_report_urlpatterns
     + economics_revoke_urlpatterns
     + economics_remediation_urlpatterns
+    + economics_repairs_urlpatterns
     + economics_occurrence_urlpatterns
     + economics_frequency_evidence_urlpatterns
     + economics_outside_evidence_urlpatterns

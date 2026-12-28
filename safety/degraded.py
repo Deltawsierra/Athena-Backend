@@ -188,6 +188,8 @@ ROUTES = {
     "deployment-economics-scenario-mitigations": {"POST": _E},
     "deployment-economics-mitigation-simulate": {"POST": _E},
     "deployment-economics-scenario-roi": {"GET": _A},
+    "deployment-economics-repairs": {"GET": _R, "POST": _E},
+    "deployment-economics-repairs-best": {"POST": _E},
     "deployment-economics-scenario-occurrence": {"GET": _R, "POST": _E},
     "deployment-economics-scenario-frequency-evidence": {"GET": _R, "POST": _E},
     "deployment-economics-exploited-holes": {"GET": _R},

@@ -765,6 +765,19 @@ NOT_STOPS = {
         "economics_capacity at once when none is free; no stop takes a slot",
     },
     "deployment-economics-scenario-roi": _get(),
+    # Several repair options side by side, and the best of them for a given sum
+    # (assurance.economics.repairs_api, spec section 48). Economics records only.
+    "deployment-economics-repairs": {
+        "GET": _READ,
+        "POST": "records a list of repair options that a person typed in: an economics record, append-only; it changes "
+        "no figure, and starts and stops nothing",
+    },
+    "deployment-economics-repairs-best": {
+        "POST": "works out which repair options lower a loss most for a given sum, and records nothing; it starts and "
+        "stops nothing. It runs only in a free economics run slot, taken without waiting "
+        "(assurance.economics.capacity), and is answered 503 economics_capacity at once when none is free; no stop "
+        "takes a slot",
+    },
     # How often each event of a scenario comes, and how much the AI may do alone
     # (assurance.economics.occurrence_api): a statement recorded, or read.
     "deployment-economics-scenario-occurrence": {
