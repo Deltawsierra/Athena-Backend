@@ -1,9 +1,10 @@
 """The fixed list of what the reading desk may read, in code.
 
-Every address here is one the feeds of :mod:`assurance.economics.feeds` already know: it is
-taken from their registry and written nowhere twice. No page was fetched to fill the list,
-and none of the publishers' terms was read: every source begins as not reviewed, which is no
-row at all, and a review is a record a person makes (:func:`.desk.record_review`).
+An address the feeds of :mod:`assurance.economics.feeds` know is taken from their registry
+and written nowhere twice. The five that are to read only stand here alone: their address and
+their form were looked up once, on 28 December 2026, in what each publisher says of them. No
+publisher's terms were judged: every source begins as not reviewed, which is no row at all,
+and a review is a record a person makes (:func:`.desk.record_review`).
 
 A source's lane is checked against that registry when the list is made (:func:`listed`), so a
 label alone moves nothing:
@@ -12,7 +13,10 @@ label alone moves nothing:
   on. It is read by :func:`assurance.economics.feeds.fetch` and by nothing else;
 - *proposal* and *to read only* never one of those.
 
-No source is to read only yet: no address of news or of market data stands in this repository.
+To read only are the catalogue of holes that are being exploited (:mod:`.exploited`) and the
+status histories of providers (:mod:`.outages`). Each is one answer, read whole or refused, and
+kept as facts beside its record; no figure reads one. Left out, because no published
+machine-readable history was confirmed: AWS and Azure.
 
 How many requests a source is sent in a day, and the limits of one reading, are this desk's
 own. What a publisher allows is for the licence review to find out.
@@ -32,7 +36,8 @@ from assurance.economics import feeds
 from assurance.economics.engine import catalogs
 from assurance.economics.engine import feeds as engine
 
-from .models import LANES, PROPOSAL, STRAIGHT
+from . import exploited, outages
+from .models import LANES, PROPOSAL, READ_ONLY, STRAIGHT
 
 #: When a round is proposed: 7 in the morning and 5 in the afternoon in US Eastern time,
 #: named by its zone so that summer time is right.
@@ -41,6 +46,8 @@ PROPOSED_TIMES = (time(7, 0), time(17, 0))
 
 #: How a listing is read: an RSS 2.0 channel, or a CSV export with a stated header.
 RSS, CSV = "rss", "csv"
+#: The forms that are one answer, read whole into facts.
+WHOLE = (exploited.FORM, *outages.FORMS)
 
 
 @dataclass(frozen=True)
@@ -70,6 +77,8 @@ class OutsideSource:
     identity: tuple[str, ...] = ()
     dated: str = ""
     linked: str = ""
+    #: A status history: the names a deployment may declare its provider by.
+    providers: tuple[str, ...] = ()
 
 
 def _figures(feed: engine.FeedSource | None) -> bool:
@@ -83,6 +92,8 @@ def listed(*sources: OutsideSource) -> tuple[OutsideSource, ...]:
     if len({source.key for source in sources}) != len(sources):
         raise ValueError("a source is listed once")
     for source in sources:
+        if source.form in WHOLE and source.lane != READ_ONLY:
+            raise ValueError(f"{source.key}: what is kept as facts is to read only")
         feed = feeds.known_source(source.key)
         if source.lane not in LANES or not source.address.startswith("https://"):
             raise ValueError(f"{source.key}: a lane of {LANES} and an https address")
@@ -122,6 +133,14 @@ def _penalties(key: str, name: str, publisher: str) -> OutsideSource:
     )
 
 
+def _status(key: str, name: str, address: str, form: str, *providers: str, most_bytes: int = engine.MAX_RESPONSE_BYTES):
+    """A provider's public status history: its own word, to read only."""
+    return OutsideSource(
+        key=key, name=name, address=address, publisher=providers[0], holds="the provider's own list of its outages",
+        lane=READ_ONLY, changes="when the provider writes an entry", form=form, most_bytes=most_bytes, providers=providers,
+    )
+
+
 SOURCES: tuple[OutsideSource, ...] = listed(
     _official("ecb-eur-reference-rates", "Euro reference rates", "European Central Bank"),
     _official("fed-h10-daily-rates", "H.10 exchange rates", "Federal Reserve Board (US)"),
@@ -138,6 +157,30 @@ SOURCES: tuple[OutsideSource, ...] = listed(
     _penalties("occ-enforcement-actions", "National bank enforcement", "Office of the Comptroller of the Currency (US)"),
     _penalties("fdic-enforcement-orders", "Bank enforcement orders", "Federal Deposit Insurance Corporation (US)"),
     _penalties("frb-enforcement-actions", "Federal Reserve enforcement", "Federal Reserve Board (US)"),
+    OutsideSource(
+        key="cisa-known-exploited", name="Known exploited vulnerabilities",
+        address="https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json",
+        publisher="Cybersecurity and Infrastructure Security Agency (US)",
+        holds="holes the agency knows to be exploited, by CVE number", lane=READ_ONLY,
+        changes="on working days, when an entry is new or changed", form=exploited.FORM,
+    ),
+    _status(
+        "openai-status", "OpenAI status history", "https://status.openai.com/api/v2/incidents.json", outages.STATUSPAGE,
+        "OpenAI",
+    ),
+    _status(
+        "claude-status", "Claude status history", "https://status.claude.com/api/v2/incidents.json", outages.STATUSPAGE,
+        "Anthropic", "Claude",
+    ),
+    _status(
+        "cloudflare-status", "Cloudflare status history", "https://www.cloudflarestatus.com/api/v2/incidents.json",
+        outages.STATUSPAGE, "Cloudflare",
+    ),
+    _status(
+        "google-cloud-status", "Google Cloud status history", "https://status.cloud.google.com/incidents.json",
+        outages.GOOGLE, "Google Cloud", "Google Cloud Platform", "GCP", "Google Vertex AI", "Vertex AI",
+        most_bytes=16 * 1024 * 1024,
+    ),
 )
 
 

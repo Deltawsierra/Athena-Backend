@@ -779,6 +779,11 @@ NOT_STOPS = {
         "POST": "records a scenario version's one statement of how often an event comes, counted from the deployment's own "
         "records: an economics record, append-only; it reads those records, changes none, and starts and stops nothing",
     },
+    # What was read from outside beside one deployment (assurance.economics.outside_evidence_api):
+    # exploited holes and providers' outages. Three reads; they write nothing and send nothing.
+    "deployment-economics-exploited-holes": _get(),
+    "deployment-economics-provider-outages": _get(),
+    "deployment-economics-scenario-exploited-holes": _get(),
     # The data-health route (assurance.economics.health_api, step 10): feed sources'
     # freshness read. Economics records only, and it writes nothing.
     "deployment-economics-data-health": _get(),
