@@ -4,6 +4,8 @@
 - :mod:`.desk`: whether a source may be read now and why not, the two acts of an admin (a
   licence review, a switch), and what the routes show;
 - :mod:`.rounds`: one round through the list, for ``manage.py read_outside_sources``;
+- :mod:`.exploited` and :mod:`.outages`: the readers of the two kinds of answer that are kept
+  as facts: holes that are being exploited, and providers' own status histories;
 - :mod:`.text`: what is done to a text from outside before it is kept;
 - :mod:`.models`: the tables, all append-only;
 - :mod:`.api`: the routes.

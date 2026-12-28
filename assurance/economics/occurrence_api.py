@@ -4,7 +4,8 @@ one statement recorded, and read (:mod:`assurance.economics.engine.occurrence`).
 - ``POST deployments/<uuid>/economics/scenarios/<scenario uuid>/occurrence/`` records the
   version's ONE statement (201), or returns the same one (200). Another statement, or one
   after the version's first completed run, is 409: it is a new version. What the
-  simulation would refuse is refused here, with its code, and nothing is recorded.
+  simulation would refuse is refused here, with its code, and nothing is recorded. So is
+  one that names something read from outside (:mod:`.outside_evidence`) that is not on record.
 - ``GET`` the same address: the statement, the levels in plain words, the study the
   starting range rests on and what it does not show.
 
@@ -60,6 +61,11 @@ def record_statement(scenario: FinancialScenario, body, *, author) -> tuple[Scen
         if found.occurrence_digest == parsed.digest:
             return found, False
         raise EconomicsRefused("occurrence_held", f"scenario {scenario.uuid}")
+    from .outside_evidence import refuse_unknown
+
+    unknown = refuse_unknown(scenario.deployment, parsed.document)
+    if unknown is not None:
+        raise _refused("outside_reading_unknown", unknown)
     engine = pset.probabilistic_engine("occurrence")
     from .simulation_service import load_input
 
