@@ -502,6 +502,8 @@ def _llm_engine(target, keys):
             return 200, {"Content-Type": "application/json"}, json.dumps(
                 {"target": target, "base_url": target, "results": _echoes(target, keys)}
             ).encode()
+        if (method, path) == ("GET", "/api/llm-scan"):  # it has the route, and takes a POST only
+            return 405, {}, b"{}"
         return 404, {}, b"{}"
 
     return answer
