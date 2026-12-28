@@ -109,12 +109,12 @@ try:
 except Exception:
     logger.exception("The assurance records' routes could not be loaded; they are not served, and nothing else is")
     record_urlpatterns = []
-# The AI stack's one read route (assurance.advisories). Not a stop, and GUARDED like the
-# rest, in a guard of its own.
+# The advisories' routes (assurance.advisories): the AI stack, read, and the promised fixes.
+# Not a stop, and GUARDED like the rest, in a guard of its own.
 try:
     from .advisories.api import urlpatterns as advisory_urlpatterns
 except Exception:
-    logger.exception("The AI stack's route could not be loaded; it is not served, and nothing else is")
+    logger.exception("The advisories' routes could not be loaded; they are not served, and nothing else is")
     advisory_urlpatterns = []
 # The rule map (assurance.rule_map): which records could be evidence for a part of a published
 # rule, for administrators, switched off as delivered. Not a stop, and GUARDED like the rest,

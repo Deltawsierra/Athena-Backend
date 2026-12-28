@@ -43,6 +43,24 @@ unserved and nothing else.
 - ``GET  deployments/<uuid>/remediation-receipts/<list uuid>/``: which copies of a
   ``running_copies`` list an update reached.
 
+- ``GET  deployments/<uuid>/copy-tables/``: the tables of copies, the last recorded first, each
+  with its counts, and coverage by copy as the newest one makes it.
+- ``POST deployments/<uuid>/copy-tables/``: record one, as the tool wrote it (201).
+- ``GET  deployments/<uuid>/copy-tables/<table uuid>/``: one table, whole.
+
+- ``GET  deployments/<uuid>/failure-cards/``: the cards of the deployment's failures, every
+  revision, the newest first, and the count of open failures with and without one.
+  ``?subject=`` narrows it to one failure's.
+- ``POST deployments/<uuid>/failure-cards/``: record the next revision of a card (201).
+
+- ``GET  deployments/<uuid>/devices/``: each device with its four answers, by key, from the
+  version of its sheet in force. ``?key=`` narrows it to one.
+- ``POST deployments/<uuid>/devices/``: record the next version of a device's sheet (201).
+- ``GET  deployments/<uuid>/devices/<key>/reports/``: what was handed in of one device, the
+  latest read first.
+- ``POST deployments/<uuid>/devices/<key>/reports/``: hand in a reading, or a test of its
+  alarm (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -55,7 +73,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, time
 
-from django.http import HttpResponse, QueryDict
+from django.http import Http404, HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
 from django.utils import timezone
@@ -70,8 +88,8 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import collected, gate, lists, outcomes, people, receipts, runs, sheets
-from .models import FixedList, SupplierSheet
+from . import collected, copy_tables, equipment, failure_cards, gate, lists, outcomes, people, receipts, runs, sheets
+from .models import CopyTable, FixedList, SupplierSheet
 from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
@@ -321,6 +339,78 @@ class RemediationReceiptView(RecordsView):
         return Response(receipts.receipt(deployment, get_object_or_404(lists_of_copies, uuid=fixed_list)))
 
 
+class CopyTablesView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response({
+            **copy_tables.page(deployment, offset=self.offset(), page_size=PAGE_SIZE),
+            "coverage": copy_tables.coverage(deployment),
+        })
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = copy_tables.record(deployment, self.body(), by=by)
+        return Response({"recorded": True, "copy_table": copy_tables.head(row)}, status=status.HTTP_201_CREATED)
+
+
+class CopyTableView(RecordsView):
+    def get(self, request, uuid, table):
+        rows = CopyTable.objects.filter(deployment_id=self.deployment(uuid).pk).select_related("deployment")
+        return Response(copy_tables.served(get_object_or_404(rows, uuid=table)))
+
+
+class FailureCardsView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        subject = request.query_params.get("subject")
+        if subject is not None and _UUID.fullmatch(subject) is None:
+            raise ValidationError({"subject": "must be the uuid of a finding or of a chain outcome."})
+        return Response(failure_cards.page(deployment, subject=subject, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = failure_cards.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "failure_card": failure_cards.serve(deployment, [row])[0]},
+            status=status.HTTP_201_CREATED)
+
+
+class DevicesView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        key = request.query_params.get("key")
+        if key is not None and fl.NAME.fullmatch(key) is None:
+            raise ValidationError({"key": "must be 1 to 64 of a-z, 0-9, dot, dash and underscore."})
+        return Response(equipment.page(deployment, key=key, offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = equipment.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "device": equipment.served(row, deployment)}, status=status.HTTP_201_CREATED)
+
+
+class DeviceReportsView(RecordsView):
+    def _device(self, deployment, key):
+        sheet = equipment.head(deployment, key)
+        if sheet is None:
+            raise Http404
+        return sheet
+
+    def get(self, request, uuid, key):
+        deployment = self.deployment(uuid)
+        return Response(equipment.reports_page(
+            deployment, self._device(deployment, key), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid, key):
+        deployment, by = self.deployment(uuid), self.writer()
+        sheet = self._device(deployment, key)
+        row = equipment.report(deployment, sheet, self.body(), by=by)
+        return Response(
+            {"recorded": True, "report": str(row.uuid), "device": equipment.served(sheet, deployment)},
+            status=status.HTTP_201_CREATED)
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -349,4 +439,9 @@ urlpatterns = [
         RemediationReceiptView.as_view(),
         name="deployment-remediation-receipt",
     ),
+    path("deployments/<uuid:uuid>/copy-tables/", CopyTablesView.as_view(), name="deployment-copy-tables"),
+    path("deployments/<uuid:uuid>/copy-tables/<uuid:table>/", CopyTableView.as_view(), name="deployment-copy-table"),
+    path("deployments/<uuid:uuid>/failure-cards/", FailureCardsView.as_view(), name="deployment-failure-cards"),
+    path("deployments/<uuid:uuid>/devices/", DevicesView.as_view(), name="deployment-devices"),
+    path("deployments/<uuid:uuid>/devices/<str:key>/reports/", DeviceReportsView.as_view(), name="deployment-device-reports"),
 ]

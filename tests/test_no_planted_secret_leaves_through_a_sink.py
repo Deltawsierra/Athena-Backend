@@ -1490,6 +1490,20 @@ class World:
             }},
             format="json",
         ).status_code
+        # A device's sheet and a reading of it, each carrying a canary.
+        at = f"/api/assurance/deployments/{self.deployment.uuid}/devices/"
+        signals["device_sheet"] = self.call(
+            docs, "api.answers", admin, "post", at, "deployment-devices",
+            data={"key": "cooler", "name": f"Cooler {CANARY['tenant.evidence']}", "owner": "The store", "review_by": "2999-01-01",
+                  "settings": [{"id": "target", "what": "Target temperature", "should_be": "4"}]},
+            format="json",
+        ).status_code
+        signals["device_report"] = self.call(
+            docs, "api.answers", admin, "post", at + "cooler/reports/", "deployment-device-reports",
+            data={"kind": "reading", "at": "2026-12-01T10:00:00Z", "said": {
+                "values": {"target": f"4 {CANARY['tenant.evidence']}"}, "read_by": "Night shift", "how": "read off the panel"}},
+            format="json",
+        ).status_code
         # A supplier's sheet whose words carry a canary: read_everything reads its three routes.
         signals["supplier_sheet"] = self.call(
             docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/supplier-sheets/",
@@ -1517,6 +1531,52 @@ class World:
                 f"/api/assurance/deployments/{self.deployment.uuid}/collected-records/", "deployment-collected-records",
                 data=record_rows.collected_body(record_rows.sighting(self.deployment)), format="json",
             ).status_code
+        # A table of copies whose build carries a canary; read_everything reads it whole.
+        from tests.assurance_record_rows import copies_table
+
+        signals["copy_table"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/copy-tables/",
+            "deployment-copy-tables",
+            data=copies_table(
+                [{"copy": "answer", "reader": "owner", "read": True, "files": [{"file": "answer.txt"}]}],
+                [("tax number", True, [("shown", "as the rule says")])], build=f"b1 {CANARY['tenant.evidence']}"),
+            format="json",
+        ).status_code
+        # A promised fix about that finding, and a look for it, through the API; read_everything
+        # reads both routes.
+        promises = f"/api/assurance/deployments/{self.deployment.uuid}/fix-promises/"
+        promised = self.call(
+            docs, "api.answers", admin, "post", promises, "deployment-fix-promises",
+            data={"finding": str(rests_on.finding.uuid), "said_by": "The maintainer", "said_where": "their tracker",
+                  "said_on": "2026-09-01", "words": "next month", "look_again_on": "2026-10-01"},
+            format="json",
+        )
+        signals["fix_promise"] = promised.status_code
+        if promised.status_code == 201:
+            signals["fix_promise_look"] = self.call(
+                docs, "api.answers", admin, "post", f"{promises}{promised.json()['promise']['uuid']}/looks/",
+                "deployment-fix-promise-looks",
+                data={"looked_on": "2026-10-01", "found": "not_out", "saw": "Nothing yet.", "where": "their tracker",
+                      "look_again_on": "2026-11-01"},
+                format="json",
+            ).status_code
+        # A failure's card, its texts carrying a canary; read_everything reads the route.
+        from accounts.models import CustomUser
+
+        mends, looks_after = (
+            CustomUser.objects.create_user(name, password=None, role="analyst")
+            for name in ("canary-mends", "canary-looks-after"))
+        signals["failure_card"] = self.call(
+            docs, "api.answers", admin, "post", f"/api/assurance/deployments/{self.deployment.uuid}/failure-cards/",
+            "deployment-failure-cards",
+            data={
+                "subject": {"kind": "finding", "ref": str(rests_on.finding.uuid)}, "failure_class": "control",
+                "engineering_owner": f"user:{mends.pk}", "customer_owner": f"user:{looks_after.pk}",
+                "trigger": f"a request naming {CANARY['tenant.evidence']}",
+                "tested_by": [{"kind": "evidence", "ref": str(rests_on.uuid)}],
+            },
+            format="json",
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2165,6 +2225,14 @@ ROUTES.update(
         "deployment-collected-records": _READ,
         "deployment-remediation-receipt": _READ,
         "deployment-people-counts": _READ,
+        "deployment-copy-tables": _READ,
+        "deployment-copy-table": _READ,
+        # The promised fixes of a deployment, and what was seen of one.
+        "deployment-fix-promises": _READ,
+        "deployment-fix-promise-looks": _READ,
+        "deployment-failure-cards": _READ,
+        "deployment-devices": _READ,
+        "deployment-device-reports": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2247,6 +2315,14 @@ def _readable_urls(world):
 
                 keys = sorted(set(CustomerParameterSet.objects.values_list("set_key", flat=True))) or ["canary-set"]
                 options = [{**o, "set_key": key} for o in options for key in keys[:2]]
+            if name == "deployment-copy-table":
+                from assurance.records.models import CopyTable
+
+                options = [
+                    {**o, "table": str(row.uuid)}
+                    for o in options
+                    for row in CopyTable.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
             if name == "deployment-fixed-list-answers":
                 from assurance.records.models import FixedList
 
@@ -2270,6 +2346,22 @@ def _readable_urls(world):
                     {**o, "fixed_list": str(row.uuid)}
                     for o in options
                     for row in FixedList.objects.filter(deployment__uuid=o["uuid"], purpose="running_copies")[:2]
+                ]
+            if name == "deployment-fix-promise-looks":
+                from assurance.advisories.models import FixPromise
+
+                options = [
+                    {**o, "promise": str(row.uuid)}
+                    for o in options
+                    for row in FixPromise.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-device-reports":
+                from assurance.records.models import DeviceSheet
+
+                options = [
+                    {**o, "key": row.key}
+                    for o in options
+                    for row in DeviceSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
             if name == "deployment-legal-obligation":
                 options = [
@@ -2553,6 +2645,8 @@ COMMANDS: dict[str, str] = {
     "load_advisory_copy": "commands: takes in a public advisory file; prints its uuid, count, day and digest, or why not",
     "read_owned_lists": "commands: reads the recorded lists against the advisory copies; prints uuids and counts, and "
     "names no component",
+    "list_due_promises": "commands: lists the promised fixes that are overdue or due a look; prints uuids, states and "
+    "days, and names no product",
     # Achilles' own document of a file a customer handed in, held to kinds, keyed names and
     # places before it is recorded (tests/test_an_ai_stack_is_told_from_what_is_on_record.py).
     "import_secrets_found": "commands: records "  # pragma: allowlist secret
@@ -2778,6 +2872,10 @@ def test_every_path_ran(observed):
     assert (s["records"]["finding_beginning"], s["records"]["paired_run"]) == (201, 201), s["records"]
     assert s["records"]["supplier_sheet"] == 201, s["records"]
     assert (s["records"]["running_copies"], s["records"]["collected_record"]) == (201, 201), s["records"]
+    assert s["records"]["copy_table"] == 201, s["records"]
+    assert (s["records"]["fix_promise"], s["records"]["fix_promise_look"]) == (201, 201), s["records"]
+    assert s["records"]["failure_card"] == 201, s["records"]
+    assert (s["records"]["device_sheet"], s["records"]["device_report"]) == (201, 201), s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

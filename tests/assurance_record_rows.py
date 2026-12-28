@@ -13,13 +13,21 @@ from django.utils import timezone
 from mythos_core import outcome as oc
 
 from assurance import observed_outcomes
+from accounts.models import CustomUser
 from assurance.models import Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, outcomes, paired_inputs, people, run_inputs, runs, sheets, suppliers
+from assurance.records import (
+    copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, paired_inputs, people, run_inputs, runs,
+    sheets, suppliers,
+)
 from assurance.records.models import (
     AssuranceRecord,
     CollectedRecord,
+    CopyTable,
+    DeviceReport,
+    DeviceSheet,
+    FailureCard,
     FindingBeginning,
     FixedList,
     ListAnswer,
@@ -92,8 +100,12 @@ class Rows:
         self.finding = finding
         self.evidence = [{"kind": "evidence", "ref": str(
             Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
+        self.finding, self.card = finding, None
+        self.owners = [
+            CustomUser.objects.create_user(f"owner-{next(_numbers)}", password=None, role="analyst") for _ in range(2)]
         self.answered = self.fixed_list()
         self.incident, self.last_count = str(finding.uuid), None
+        self.device = self.device_sheet()
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -148,11 +160,45 @@ class Rows:
         return collected.record(
             self.deployment, collected_body(sighting(self.deployment, copy=f"copy-{next(_numbers)}")), by=self.by)
 
+    def copy_table(self) -> CopyTable:
+        """A table about as large as a body may be."""
+        copies = [{"copy": f"copy {n}", "reader": "owner", "read": True, "files": [{"file": f"{n}.txt"}]} for n in range(20)]
+        return copy_tables.record(self.deployment, copies_table(copies, [
+            (f"field {n}", True, [("shown", copy_cells.AS_RULED)] * 20) for n in range(20)
+        ], build=f"build {next(_numbers)}"), by=self.by)
+
+    def failure_card(self) -> FailureCard:
+        """The next revision of one failure's card, its texts as long as they may be."""
+        body = {
+            "subject": {"kind": "finding", "ref": str(self.finding.uuid)},
+            "supersedes": None if self.card is None else str(self.card.uuid),
+            "engineering_owner": f"user:{self.owners[0].pk}", "customer_owner": f"user:{self.owners[1].pk}",
+            "trigger": f"{next(_numbers)} ".ljust(failure_cards.MAX_TEXT, "x"),
+            "effect": "x" * failure_cards.MAX_TEXT, "noticed_by": "x" * failure_cards.MAX_TEXT, "tested_by": self.evidence,
+        }
+        self.card = failure_cards.record(self.deployment, body, by=self.by)
+        return self.card
+
+    def device_sheet(self) -> DeviceSheet:
+        """A sheet with as many settings as one may have."""
+        settings = [{"id": f"setting-{n}", "what": "x" * 300, "should_be": "4"} for n in range(devices.MAX_SETTINGS)]
+        return equipment.record(self.deployment, {
+            "key": f"device-{next(_numbers)}", "name": "Cooler", "settings": settings, "owner": "The store",
+            "review_by": "2999-01-01"}, by=self.by)
+
+    def device_report(self) -> DeviceReport:
+        # Its sheet is read first, as the route reads it.
+        return equipment.report(self.deployment, equipment.head(self.deployment, self.device.key), {
+            "kind": "reading", "at": "2026-12-01T10:00:00Z", "said": {
+                "values": {f"setting-{n}": "4" for n in range(devices.MAX_SETTINGS)}, "read_by": "Night shift",
+                "how": "read off the panel"}}, by=self.by)
+
     def writer(self, table):
         return {
             FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
             FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
-            CollectedRecord: self.collected_record, PeopleCount: self.people_count,
+            CollectedRecord: self.collected_record, PeopleCount: self.people_count, CopyTable: self.copy_table,
+            FailureCard: self.failure_card, DeviceSheet: self.device_sheet, DeviceReport: self.device_report,
         }[table]
 
 
@@ -184,6 +230,27 @@ def counted(sources: int = 1, rows: int = 3) -> dict:
         "doubles": {"within_a_source": 0, "between_sources": 0, "most_rows_of_one_person": 1},
         "people": {"at_least": rows * sources, "at_most": rows * sources},
     }
+
+
+def copies_table(copies, fields, *, build="helpdesk 4.2", collected_on="2026-01-05", unnamed=()) -> dict:
+    """A table of copies as the tool writes one: ``copies`` as they stand in it, and ``fields``
+    as (name, planted, [(rule, reading) for each copy])."""
+    said = {
+        copy_cells.MORE: {"how": "as it is", "file": "export.csv", "line": 2},
+        copy_cells.NOT_READ: {"why": "app.log: it is not in the folder"},
+    }
+    rows = []
+    for name, planted, cells in fields:
+        made = [
+            {"copy": copy["copy"], "reader": copy["reader"], "rule": rule, "reads": reads, **said.get(reads, {})}
+            for copy, (rule, reads) in zip(copies, cells, strict=True)]
+        rows.append({"field": name, "planted": planted, "reads": copy_cells.field_reads(made), "copies": made})
+    table = {
+        "format": copy_cells.FORMAT, "build": build, "collected_on": collected_on, "plan_sha256": "ab" * 32,
+        "fields": rows, "copies": copies, "named_by_no_copy": list(unnamed),
+        "not_looked_for": ["a value that is reworded, or spread over sentences"], "said": ["One sentence of the tool."],
+    }
+    return {**table, "counts": copy_cells.counts(table)}
 
 
 def words(monkeypatch) -> None:

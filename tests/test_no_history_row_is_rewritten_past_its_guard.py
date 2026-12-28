@@ -56,7 +56,7 @@ from __future__ import annotations
 
 import inspect
 import uuid
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
 import pytest
 from asgiref.sync import async_to_sync
@@ -111,7 +111,15 @@ from assurance.models import (
     ToolContractRewriteRefused,
 )
 from assurance.advisories import packing
-from assurance.advisories.models import AdvisoryCopy, AdvisoryReading, AdvisoryRecordRewriteRefused, OwnedList, SecretsFound
+from assurance.advisories.models import (
+    AdvisoryCopy,
+    AdvisoryReading,
+    AdvisoryRecordRewriteRefused,
+    FixPromise,
+    OwnedList,
+    PromiseLook,
+    SecretsFound,
+)
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.customer_data.models import CustomerRemovalOrder, CustomerRemovalRewriteRefused, CustomerRemovalStep
 from assurance.repair_contract import ContractIsAppendOnly
@@ -119,6 +127,10 @@ from assurance.records import collected, copies, fixed_lists, run_inputs, runs
 from assurance.records.models import (
     AssuranceRecordRewriteRefused,
     CollectedRecord,
+    CopyTable,
+    DeviceReport,
+    DeviceSheet,
+    FailureCard,
     FindingBeginning,
     FixedList,
     ListAnswer,
@@ -181,8 +193,14 @@ APPEND_ONLY = {
     CollectedRecord: AssuranceRecordRewriteRefused,
     SupplierSheet: AssuranceRecordRewriteRefused,
     PeopleCount: AssuranceRecordRewriteRefused,
+    DeviceSheet: AssuranceRecordRewriteRefused,
+    DeviceReport: AssuranceRecordRewriteRefused,
     CustomerRemovalOrder: CustomerRemovalRewriteRefused,
     CustomerRemovalStep: CustomerRemovalRewriteRefused,
+    CopyTable: AssuranceRecordRewriteRefused,
+    FixPromise: AdvisoryRecordRewriteRefused,
+    PromiseLook: AdvisoryRecordRewriteRefused,
+    FailureCard: AssuranceRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -291,6 +309,9 @@ class World:
         # A list for the readings built, so that their build reads nothing.
         self.owned_list = _owned_list(self, 900)
         self.owned_list.save()
+        # And a promise for the looks built.
+        self.promise = _fix_promise(self, 900)
+        self.promise.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         self.rows = {}
@@ -358,6 +379,10 @@ class World:
             return row
         if model is OwnedList:
             row = _owned_list(self, 1000 + n)
+            row.save()
+            return row
+        if model is FixPromise:
+            row = _fix_promise(self, 1000 + n)
             row.save()
             return row
         if model is econ.FinancialSource:
@@ -564,6 +589,20 @@ def _status_change(w, n):
         finding=w.finding, from_status="open", to_status="false_positive", changed_by_ref=f"user:{n}")
 
 
+def _device_sheet(w, n):
+    return DeviceSheet(
+        deployment=w.dep, key=f"device-{n}", version=1, said={"n": n}, content_digest="sha256:" + f"{n:064x}",
+        recorded_by_ref="user:1",
+    )
+
+
+def _device_report(w, n):
+    return DeviceReport(
+        deployment=w.dep, device="device-1", kind="reading", at=NOW, said={"n": n},
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
 def _supplier_sheet(w, n):
     return SupplierSheet(
         deployment=w.dep, key="printer", supplier="Example Print", version=n, copies=[],
@@ -595,6 +634,35 @@ def _removal_step(w, n):
         w.ordered = _removal_order(w, n)
         w.ordered.save()
     return CustomerRemovalStep(order=w.ordered, kind="stopped", recorded_by_ref=f"user:{n}")
+
+
+def _copy_table(w, n):
+    return CopyTable(
+        deployment=w.dep, build=f"build {n}", collected_on=date(2026, 1, 5), table={"n": n},
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
+def _fix_promise(w, n):
+    return FixPromise(
+        deployment=w.dep, product_id="pkg:pypi/sample", said_by=f"maintainer {n}", said_where="their tracker",
+        said_on=NOW.date(), words="next month", look_again_on=NOW.date(), recorded_by_ref="user:1",
+    )
+
+
+def _promise_look(w, n):
+    return PromiseLook(
+        promise=w.promise, looked_on=NOW.date(), found="not_out", saw=f"nothing yet ({n})", where="their tracker",
+        look_again_on=NOW.date() + timedelta(days=1), recorded_by_ref="user:1",
+    )
+
+
+def _failure_card(w, n):
+    return FailureCard(
+        deployment=w.dep, subject_kind="finding", subject_ref=f"00000000-0000-4000-8000-{n:012x}", revision=1,
+        engineering_owner_ref="user:1", engineering_owner_name="one", customer_owner_ref="user:2", customer_owner_name="two",
+        recorded_by_ref=f"user:{n}",
+    )
 
 
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
@@ -643,8 +711,14 @@ RECORDS = {
     CollectedRecord: (_collected_record, "recorded_by_ref", "user:99"),
     SupplierSheet: (_supplier_sheet, "supplier", "Another Print"),
     PeopleCount: (_people_count, "reason", "nothing changed"),
+    DeviceSheet: (_device_sheet, "said", {}),
+    DeviceReport: (_device_report, "said", {}),
     CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
     CustomerRemovalStep: (_removal_step, "kind", "finished"),
+    CopyTable: (_copy_table, "table", {}),
+    FixPromise: (_fix_promise, "words", "last month"),
+    PromiseLook: (_promise_look, "saw", "it is there"),
+    FailureCard: (_failure_card, "effect", "nothing went wrong"),
 }
 
 ECONOMICS_ROWS = (
@@ -959,6 +1033,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             theirs = world._finding("fp-scoped-elsewhere", deployment=world.other)
             asset = Asset.objects.create(deployment=world.other, kind=Asset.Kind.MCP_SERVER, name="crm", identifier="s")
             row = _scope_revision(world, 6, theirs, world._scope(theirs, asset))
+        elif model is PromiseLook:
+            row.promise = _fix_promise(world, 901)
+            row.promise.deployment = world.other
+            row.promise.save()
         elif model is ListAnswer:
             row.list = _fixed_list(world, 901)
             row.list.deployment = world.other
@@ -987,6 +1065,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[ListAnswer] = world.rows[ListAnswer].pk
     gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
     gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
+    gone[PromiseLook] = world.rows[PromiseLook].pk
     # A role grant is an account's, and an advisory copy the installation's. An order that
     # removed a customer is of no deployment, and outlives them all. The gateway's rows are
     # of the installation too.

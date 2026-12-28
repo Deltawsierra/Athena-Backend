@@ -49,6 +49,7 @@ from assurance.advisories import (
 from assurance.advisories.models import (
     AdvisoryCopy,
     AdvisoryReading,
+    AdvisoryRecord,
     AdvisoryRecordRewriteRefused,
     OwnedList,
 )
@@ -328,11 +329,17 @@ def test_a_reverse_that_would_drop_a_recorded_row_is_refused_with_nothing_unappl
     loader = MigrationLoader(None, ignore_no_migrations=True)
     [made] = [
         migration for (app, _), migration in loader.disk_migrations.items() if app == "assurance"
-        and {getattr(o, "name", "") for o in migration.operations if type(o).__name__ == "CreateModel"} & set(signals.TABLES)
+        and "OwnedList" in {getattr(o, "name", "") for o in migration.operations if type(o).__name__ == "CreateModel"}
     ]
     [(_, before)] = [key for key in made.dependencies if key[0] == "assurance"]
     created = {o.name for o in made.operations if type(o).__name__ == "CreateModel"}
-    assert created == set(signals.TABLES)
+    every = {
+        o.name for (app, _), migration in loader.disk_migrations.items() if app == "assurance"
+        for o in migration.operations if type(o).__name__ == "CreateModel"
+    }
+    assert created <= set(signals.TABLES) <= every
+    ours = {model.__name__ for model in apps.get_models() if issubclass(model, AdvisoryRecord)}
+    assert ours == set(signals.TABLES), "every table of the package is one a reverse is refused for"
 
     def tables(database):
         db = sqlite3.connect(database)
@@ -538,4 +545,4 @@ def test_a_served_process_loads_the_tables_and_none_of_the_readers():
         ["assurance.advisories", "assurance.advisories.ai_products", "assurance.advisories.ai_stack",
          "assurance.advisories.api", "assurance.advisories.models", "assurance.advisories.packing",
          "assurance.advisories.product_ids",
-         "assurance.advisories.signals"])
+         "assurance.advisories.signals", "assurance.advisories.watch"])

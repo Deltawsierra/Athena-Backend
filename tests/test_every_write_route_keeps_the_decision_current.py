@@ -669,6 +669,29 @@ def _run_a_list_on_two_versions():
     return dep, lambda c: c.post(_base(dep) + "paired-runs/", {"inputs": inputs}, format="json")
 
 
+_DEVICE = {
+    "key": "cooler", "name": "Cooler", "owner": "The store", "review_by": "2999-01-01",
+    "settings": [{"id": "target", "what": "Target temperature", "should_be": "4"}],
+}
+
+
+def _record_a_devices_sheet():
+    dep = _scanned()
+    recompute_decision(dep)
+    return dep, lambda c: c.post(_base(dep) + "devices/", _DEVICE, format="json")
+
+
+def _report_a_device():
+    from assurance.records import equipment
+
+    dep = _scanned()
+    equipment.record(dep, _DEVICE, by=dep.owner)
+    recompute_decision(dep)
+    said = {"values": {"target": "9"}, "read_by": "Night shift", "how": "read off the panel"}
+    return dep, lambda c: c.post(
+        _base(dep) + "devices/cooler/reports/", {"kind": "reading", "at": "2026-12-01T10:00:00Z", "said": said}, format="json")
+
+
 def _record_a_suppliers_sheet():
     dep = _scanned()
     recompute_decision(dep)
@@ -692,6 +715,60 @@ def _collect_a_sighting():
             return client.post(_base(dep) + "collected-records/", body, format="json")
 
     return dep, write
+
+
+def _record_a_table_of_copies():
+    from assurance.records import copy_cells as cc
+    from tests.assurance_record_rows import copies_table
+
+    dep = _scanned()
+    copies = [
+        {"copy": "answer", "reader": "owner", "read": True, "files": [{"file": "answer.txt"}]},
+        {"copy": "nightly export", "reader": "support", "read": True, "files": [{"file": "export.csv"}]}]
+    table = copies_table(copies, [("tax number", True, [("shown", cc.AS_RULED), ("hidden", cc.MORE)])])
+    return dep, lambda c: c.post(_base(dep) + "copy-tables/", table, format="json")
+
+
+def _promised(dep, **over):
+    return {
+        "product_id": "pkg:pypi/sample", "said_by": "The maintainer", "said_where": "their tracker",
+        "said_on": "2026-09-01", "words": "next month", "promised_for": "2026-10-31", "look_again_on": "2026-10-01",
+        **over,
+    }
+
+
+def _record_a_promise():
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    about = {name: value for name, value in _promised(dep).items() if name != "product_id"}
+    return dep, lambda c: c.post(_base(dep) + "fix-promises/", {**about, "finding": str(finding.uuid)}, format="json")
+
+
+def _look_for_a_promised_fix():
+    dep = _scanned()
+
+    def write(client):
+        promise = client.post(_base(dep) + "fix-promises/", _promised(dep), format="json").json()["promise"]["uuid"]
+        return client.post(
+            _base(dep) + f"fix-promises/{promise}/looks/",
+            {"looked_on": "2026-10-01", "found": "out", "saw": "The release is there.", "where": "their tracker"},
+            format="json")
+
+    return dep, write
+
+
+def _card_a_failure():
+    dep = _scanned()
+    finding = _finding(dep)
+    mends, looks_after = (
+        User.objects.create_user(username=name, password=None, role="analyst") for name in ("mends", "looks-after"))
+    recompute_decision(dep)
+    card = {
+        "subject": {"kind": "finding", "ref": str(finding.uuid)}, "failure_class": "control",
+        "engineering_owner": f"user:{mends.pk}", "customer_owner": f"user:{looks_after.pk}",
+    }
+    return dep, lambda c: c.post(_base(dep) + "failure-cards/", card, format="json")
 
 
 def _finding(dep):
@@ -1354,6 +1431,15 @@ CANNOT_MOVE = {
         "the count names its finding and never writes it",
         _count_people,
     ),
+    ("DevicesView", "post", "post"): (
+        "records what a device should be set to in its own append-only table; the decision reads no device",
+        _record_a_devices_sheet,
+    ),
+    ("DeviceReportsView", "post", "post"): (
+        "records what somebody read at a device, a wrong setting included, in its own append-only table; the decision "
+        "reads no device",
+        _report_a_device,
+    ),
     ("SupplierSheetsView", "post", "post"): (
         "records what one supplier holds of a customer's data in its own append-only table; the decision reads no sheet",
         _record_a_suppliers_sheet,
@@ -1362,6 +1448,26 @@ CANNOT_MOVE = {
         "records what a collector saw a copy run in its own append-only table, the wrong version included; the decision "
         "reads no collected record",
         _collect_a_sighting,
+    ),
+    ("CopyTablesView", "post", "post"): (
+        "records which copies of a planted value hold more than a rule gives in its own append-only table, a copy "
+        "that does included; the decision reads no table of copies, and the table makes no finding",
+        _record_a_table_of_copies,
+    ),
+    ("FixPromisesView", "post", "post"): (
+        "records what somebody said of when a fix will be out in its own append-only table; the decision reads no "
+        "promise, and a promise about a finding reads that it is there and never writes it",
+        _record_a_promise,
+    ),
+    ("PromiseLooksView", "post", "post"): (
+        "records what a person saw when they looked for a promised fix in its own append-only table; the decision "
+        "reads no look",
+        _look_for_a_promised_fix,
+    ),
+    ("FailureCardsView", "post", "post"): (
+        "records who mends a failure and who looks after the customer in its own append-only table; the decision reads no "
+        "card, and the card reads the failure it is of, never writes it",
+        _card_a_failure,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

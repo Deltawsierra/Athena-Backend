@@ -1311,8 +1311,8 @@ next version, which is answered from nothing, and the version before it keeps it
   `not_checked` or `not_applicable`) and `evidence`, 1 to 10 records as `{"kind", "ref"}`.
   `not_applicable` needs a `reason`, one line of at most 500 characters, and may name no
   record; no other answer takes a reason. A kind is
-  `evidence`, `finding`, `unknown`, `chain_outcome` or `effect_receipt`, and each must be a
-  record of this deployment that stands now; another deployment's is refused as one that
+  `evidence`, `finding`, `unknown`, `chain_outcome`, `effect_receipt` or `copy_table`, and
+  each must be a record of this deployment that stands now; another deployment's is refused as one that
   does not exist. A `not_checked` names the record that says why.
 
 | What is on record | `release` |
@@ -1368,6 +1368,28 @@ A sheet is what an administrator recorded. Nothing here reads a supplier's syste
 checks a sheet against them, and every reading says so. A field name that reads like a
 value (an address, a long number, a date) is refused, and the refusal does not repeat it.
 A trial is the customer's own word: this service does not run the work.
+
+What a device is set to, a cooling controller for one, is kept as four answers that are
+never taken for one another (`assurance/records/devices.py`): what it should be set to, what
+it was read as, who read it and when, and whether an alarm apart from the device would sound.
+
+- `POST /api/assurance/deployments/<uuid>/devices/` records the next version of a device's
+  sheet (201): `key`, `name`, `settings` (`id`, `what`, `should_be`, `unit`), the `owner` of
+  its open questions, the day they are looked at again (`review_by`), and where they apply
+  `place`, `fresh_days` (how old a reading may be) and `supersedes`.
+- `POST .../devices/<key>/reports/` hands in a `reading` (`values`, `read_by`, `how`) or an
+  `alarm_test` (`alarm`, `sounded`, `separate`, `tested_by`, `how`), each with `at`, when it
+  was read or tested. A mistake is put right by another report of the same time.
+- `GET .../devices/`: each device by the sheet in force, 20 to a page (`?offset=`, `?key=`),
+  with its `reading`. A setting reads `as it should be`, `different` or `not known`; an alarm
+  `would_sound` `yes`, `no` or `not known`. `closed` is true only when every setting was read
+  as it should be and a tested alarm stands apart from the device.
+- `GET .../devices/<key>/reports/`: what was handed in, the latest read first. The four
+  answers are read from the latest 200 reports, and `older_reports_not_read` says so.
+
+Nothing here asks a device, a gateway or a maker's service anything. Who read a device, when
+and how is the word of whoever handed it in. The value of a password or a code is refused: a
+setting marked `secret` holds only whether it was as it was set (`as_set`, `not_as_set`).
 
 What a run measured is recorded beside them, as its counts and never as a figure:
 
@@ -1464,6 +1486,26 @@ Three records feed them, each append-only:
 A live share of wrong alarms moves without any change of ours, since new alarms come from new
 places, so nothing here compares two windows.
 
+Which copies of a planted value were read is recorded beside them. Made-up values are planted
+in a test system, every copy its workflow makes is collected (the answer, the export, the
+support view, the log), and Achilles' copy check writes one table, field by copy, of whether
+each copy holds no more than the rule gives whoever reads it:
+
+- `POST /api/assurance/deployments/<uuid>/copy-tables/` records that table as the tool wrote
+  it (201), at most 64 KiB. One that contradicts itself is refused (400 `table_refused`): a
+  cell its own rule rules out, a field that reads better than its cells, a count they do not
+  make. The table holds no planted value.
+- `GET` on the same route lists the tables, the last recorded first, with their counts, and
+  gives `coverage`. `GET .../copy-tables/<table uuid>/` gives one whole.
+
+`coverage` is read from the table collected last, and `GET .../coverage-manifest/` has it
+under `copies`. It says how many of the copies listed were read and how many of those hold
+more than a rule gives, always both, and names each. It is `complete` only where every copy
+listed was read, every value was judged in each, no file was left over, and no copy that an
+earlier table named is missing now. A table is posted by an admin and signed by nobody, so it
+reads `reported`; it makes no finding, and the release decision does not read it. A reworded
+value, and a copy nobody listed, are not looked for, and the answer says so.
+
 Acceptance criteria are written before the run they judge, by one admin, and agreed to by
 another. The same routes take them:
 
@@ -1531,6 +1573,28 @@ A sighting's envelope is the platform's signed outcome, `held`, with the workflo
 name that signs nothing else. No collector signs one yet: until one does and its key is
 filed, every receipt reads `NOT_RUN`. Nothing here asks a copy what it runs, starts an update
 or shows that the update closes the weakness it is for.
+
+Every failure can have a card: what brings it about, what goes wrong, who mends it and who
+looks after the customer meanwhile (`assurance/records/failure_cards.py`).
+
+- `GET /api/assurance/deployments/<uuid>/failure-cards/`: the cards, every revision, the
+  newest first, 20 to a page (`?offset=`, and `?subject=` for one failure's). Beside them,
+  `open_failures` counts the deployment's open failures, those with a card by kind, and
+  those without one, which it names. A missing card is never read as a kind.
+- `POST` on the same route records a card's next revision (201). The body is `subject`
+  (`{"kind", "ref"}`, a `finding`, or a `chain_outcome` that says violated),
+  `engineering_owner` and `customer_owner` as `user:<id>`, and what is known of
+  `failure_class`, `trigger`, `effect`, `noticed_by` and `tested_by`. After revision 1 it is
+  also `supersedes`, the `uuid` of the revision in force.
+
+`failure_class` is `authority`, `control`, `detection`, `evidence`, `availability`,
+`recovery` or `undetermined`, which is what it is when nobody says. The two owners are two
+people with active accounts: one person as both is refused (400 `owners_are_one_person`), by
+the database too. Someone whose account is removed later stays on the card by name, with
+"no longer an active account". What was not recorded is `null` and listed under
+`not_recorded`, and there is no score. `tested_by` names records of this deployment, and
+each says whether it stands now. A finding is open until somebody settled it, and a chain
+outcome that says violated until a later verdict displaces it.
 
 Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
 waits for it. Each write is checked first and is then one insert, and a row's deployment

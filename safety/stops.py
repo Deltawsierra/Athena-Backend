@@ -861,6 +861,27 @@ NOT_STOPS = {
         "read it",
     },
     "deployment-remediation-receipt": _get(),
+    "deployment-copy-tables": {
+        "GET": _READ,
+        "POST": "records which copies of a planted value were read and what each holds: an append-only record, checked "
+        "first and written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-copy-table": {"GET": _READ},
+    "deployment-failure-cards": {
+        "GET": _READ,
+        "POST": "records who mends a failure and who looks after the customer: an append-only record, checked first and "
+        "written by one insert; it moves no finding, starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-devices": {
+        "GET": _READ,
+        "POST": "records what a device should be set to: an append-only record, checked first and written by one insert; "
+        "nothing is sent to a device, and it starts and stops nothing",
+    },
+    "deployment-device-reports": {
+        "GET": _READ,
+        "POST": "records what somebody read at a device, or a test of its alarm: an append-only record, checked first and "
+        "written by one insert; nothing is asked of a device, and it starts and stops nothing",
+    },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).
@@ -871,6 +892,18 @@ NOT_STOPS = {
     # What is on record of a deployment's AI parts and of the secrets found in what was
     # handed in; reads.
     "deployment-ai-stack": _get(),
+    # Promised fixes, watched to their day (assurance.advisories.watch). No stop reads,
+    # writes or waits for one.
+    "deployment-fix-promises": {
+        "GET": _READ,
+        "POST": "records what somebody said of when a fix will be out: an append-only record, checked first and "
+        "written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-fix-promise-looks": {
+        "GET": _READ,
+        "POST": "records what a person saw when they looked for a promised fix: an append-only record, checked first "
+        "and written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
     "claims-file-version": _get(),
     "claims-file-current": _get(),
     "deployment-ai-bom": _get(),
