@@ -103,8 +103,14 @@ from assurance.models import (
 )
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.repair_contract import ContractIsAppendOnly
-from assurance.records import fixed_lists, run_inputs, runs
-from assurance.records.models import AssuranceRecordRewriteRefused, FixedList, ListAnswer, MeasuredRun
+from assurance.records import collected, copies, fixed_lists, run_inputs, runs
+from assurance.records.models import (
+    AssuranceRecordRewriteRefused,
+    CollectedRecord,
+    FixedList,
+    ListAnswer,
+    MeasuredRun,
+)
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -142,6 +148,7 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    CollectedRecord: AssuranceRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -452,6 +459,20 @@ def _measured_run(w, n, dep=None):
     )
 
 
+def _collected_record(w, n, dep=None):
+    dep = dep or w.dep
+    seen_at = datetime(2026, 1, 5, 9, n % 60, tzinfo=UTC)
+    document = {
+        "schema": copies.SCHEMA, "deployment": str(dep.uuid), "software": "payments-api", "copy": f"copy-{n}",
+        "event": "running", "artifact": "sha256:" + "ab" * 32, "seen_at": seen_at.strftime("%Y-%m-%dT%H:%M:%S.%fZ"),
+    }
+    return CollectedRecord(
+        deployment=dep, kind="running_copy", subject=f"copy-{n}", belongs_to="payments-api", event="running",
+        document=document, document_digest=collected.digest(document), basis="observed", envelope={"signed": True},
+        signer=collected.SIGNERS[0], key_id="kid", observed_at=seen_at, recorded_by_ref=f"user:{n}",
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -477,6 +498,8 @@ RECORDS = {
     ListAnswer: (_list_answer, "answer", "no"),
     # Not `basis`, nor what the inputs say: a row that is not what its inputs make is refused first.
     MeasuredRun: (_measured_run, "recorded_by_ref", "user:99"),
+    # Nor what a collected record's document says.
+    CollectedRecord: (_collected_record, "recorded_by_ref", "user:99"),
 }
 
 ECONOMICS_ROWS = (
@@ -797,6 +820,8 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             row.list.save()
         elif model is MeasuredRun:
             row = _measured_run(world, 6, world.other)
+        elif model is CollectedRecord:
+            row = _collected_record(world, 6, world.other)
         elif hasattr(row, "deployment_id"):
             row.deployment = world.other
         if model is ToolContract:

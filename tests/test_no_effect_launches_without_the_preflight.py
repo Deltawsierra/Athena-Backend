@@ -119,6 +119,7 @@ EFFECTS = {
     ("deployment-fixed-lists", "POST"): _RECORD,
     ("deployment-fixed-list-answers", "POST"): _RECORD,
     ("deployment-measured-runs", "POST"): _RECORD,
+    ("deployment-collected-records", "POST"): _RECORD,
     ("claims-file-versions", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,
     ("deployment-record-bom-drift", "POST"): _RECORD,

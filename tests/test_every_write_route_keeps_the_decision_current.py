@@ -643,6 +643,23 @@ def _measure_a_run():
     return dep, lambda c: c.post(_base(dep) + "measured-runs/", {"inputs": inputs}, format="json")
 
 
+def _collect_a_sighting():
+    from unittest import mock
+
+    from assurance import observed_outcomes
+    from tests import assurance_record_rows as record_rows
+
+    dep = _scanned()
+    recompute_decision(dep)
+    body = record_rows.collected_body(record_rows.sighting(dep, artifact=record_rows.OLD))
+
+    def write(client):
+        with mock.patch.object(observed_outcomes, "load_keyring", record_rows.keys):
+            return client.post(_base(dep) + "collected-records/", body, format="json")
+
+    return dep, write
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1281,6 +1298,11 @@ CANNOT_MOVE = {
         "records what a run measured in its own append-only table, a failure included; the decision reads no measured "
         "run, and the run reads the records it names, never writes them",
         _measure_a_run,
+    ),
+    ("CollectedRecordsView", "post", "post"): (
+        "records what a collector saw a copy run in its own append-only table, the wrong version included; the decision "
+        "reads no collected record",
+        _collect_a_sighting,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

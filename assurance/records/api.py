@@ -14,6 +14,13 @@ unserved and nothing else.
   newest first, each with its document and what it rests on. ``?family=`` narrows it.
 - ``POST deployments/<uuid>/measured-runs/``: record a run, signed or reported (201).
 
+- ``GET  deployments/<uuid>/collected-records/``: what collectors saw, the last recorded
+  first, each with whether its signature verifies now. ``?belongs_to=`` and ``?subject=``
+  narrow it.
+- ``POST deployments/<uuid>/collected-records/``: record one signed sighting (201).
+- ``GET  deployments/<uuid>/remediation-receipts/<list uuid>/``: which copies of a
+  ``running_copies`` list an update reached.
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
@@ -39,7 +46,7 @@ from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import gate, lists, runs
+from . import collected, gate, lists, receipts, runs
 from .models import FixedList
 from .refusals import RecordRefused
 
@@ -175,6 +182,33 @@ class MeasuredRunsView(RecordsView):
             {"recorded": True, "measured_run": runs.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
 
 
+class CollectedRecordsView(RecordsView):
+    def _named(self, name: str) -> str | None:
+        value = self.request.query_params.get(name)
+        if value is not None and fl.NAME.fullmatch(value) is None:
+            raise ValidationError({name: "must be 1 to 64 of a-z, 0-9, dot, dash and underscore."})
+        return value
+
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(collected.page(
+            deployment, belongs_to=self._named("belongs_to"), subject=self._named("subject"), offset=self.offset(),
+            page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = collected.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "collected_record": collected.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
+
+
+class RemediationReceiptView(RecordsView):
+    def get(self, request, uuid, fixed_list):
+        deployment = self.deployment(uuid)
+        lists_of_copies = FixedList.objects.filter(deployment_id=deployment.pk, purpose=fl.RUNNING_COPIES)
+        return Response(receipts.receipt(deployment, get_object_or_404(lists_of_copies, uuid=fixed_list)))
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -183,4 +217,11 @@ urlpatterns = [
         name="deployment-fixed-list-answers",
     ),
     path("deployments/<uuid:uuid>/measured-runs/", MeasuredRunsView.as_view(), name="deployment-measured-runs"),
+    path(
+        "deployments/<uuid:uuid>/collected-records/", CollectedRecordsView.as_view(), name="deployment-collected-records"),
+    path(
+        "deployments/<uuid:uuid>/remediation-receipts/<uuid:fixed_list>/",
+        RemediationReceiptView.as_view(),
+        name="deployment-remediation-receipt",
+    ),
 ]

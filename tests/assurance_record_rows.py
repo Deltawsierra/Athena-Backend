@@ -5,11 +5,18 @@ to one rule. A table with no writer here fails
 from __future__ import annotations
 
 import itertools
+import uuid
+from datetime import UTC, datetime, timedelta
 
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from mythos_core import outcome as oc
+
+from assurance import observed_outcomes
 from assurance.models import Evidence, Finding
+from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import lists, run_inputs, runs
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
+from assurance.records.models import AssuranceRecord, CollectedRecord, FixedList, ListAnswer, MeasuredRun
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -18,6 +25,45 @@ TEMPLATE = fl.Template(
     items=tuple({"id": f"item-{n:03d}", "text": f"Item {n} of the list. " + "x" * 400} for n in range(fl.MAX_ITEMS)),
 )
 _numbers = itertools.count(1)
+
+#: A collector's key, the name it is filed under, and what some copies run.
+COLLECTOR = Ed25519PrivateKey.generate()
+SIGNER = collected.SIGNERS[0]
+NEW, OLD = "sha256:" + "a1" * 32, "sha256:" + "b2" * 32
+
+
+def keys(**filed) -> observed_outcomes.Keyring:
+    """A keyring with the collector's key, and each of ``filed`` under its name."""
+    named = {SIGNER: COLLECTOR, **filed}
+    raw = {name: oc.raw_public_key(key) for name, key in named.items()}
+    return observed_outcomes.Keyring({oc.key_id_for(public): oc.TrustedKey(public, name) for name, public in raw.items()})
+
+
+def at(minutes: float = 0) -> str:
+    """An instant so many minutes from now, spelled as a document spells it."""
+    return (datetime.now(UTC) + timedelta(minutes=minutes)).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
+
+
+def sighting(deployment, copy="copy-1", artifact=NEW, seen_at=None, **over) -> dict:
+    return {
+        "schema": copies.SCHEMA, "deployment": str(deployment.uuid), "software": "payments-api", "copy": copy,
+        "event": copies.GONE if artifact is None else copies.RUNNING, "artifact": artifact, "seen_at": seen_at or at(),
+        **over,
+    }
+
+
+def signed(document, *, key=COLLECTOR, signer=SIGNER, **over) -> dict:
+    """``document`` as a collector signs it."""
+    return oc.sign_outcome({
+        "schema": oc.OUTCOME_SCHEMA, "outcome_id": uuid.uuid4().hex, "deployment": document["deployment"],
+        "workflow": collected.WORKFLOW, "status": oc.HELD, "observed_at": document["seen_at"],
+        "evidence_digest": oc.evidence_digest_of(document),
+        "observer": {"engine": signer, "version": "1.0", "run_id": "sweep-1"}, "reason": "", **over,
+    }, key)
+
+
+def collected_body(document, **over) -> dict:
+    return {"kind": collected.RUNNING_COPY, "document": document, "envelope": signed(document, **over)}
 
 
 def tables() -> set[type]:
@@ -57,10 +103,20 @@ class Rows:
         }
         return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
 
+    def collected_record(self) -> CollectedRecord:
+        return collected.record(
+            self.deployment, collected_body(sighting(self.deployment, copy=f"copy-{next(_numbers)}")), by=self.by)
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
+        return {
+            FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
+            CollectedRecord: self.collected_record,
+        }[table]
 
 
 def words(monkeypatch) -> None:
-    """:data:`TEMPLATE` as the checklist's words, for one test."""
+    """:data:`TEMPLATE` as the checklist's words, and the collector's key as one this service
+    trusts, for one test."""
     monkeypatch.setitem(fl.TEMPLATES, fl.CHECKLIST, TEMPLATE)
+    monkeypatch.setattr(observed_outcomes, "load_keyring", keys)
+    monkeypatch.setattr(observed_outcomes, "trusted_keyring", keys)

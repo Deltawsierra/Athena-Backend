@@ -1111,8 +1111,8 @@ is never `PASS`. These are machine words; show a person the counts.
 The words of the checklist and of the fraud follow-through are not set. Until they are, a
 list of either is refused (409 `template_not_set`), and `templates` says so.
 `assurance/records/DRAFT_WORDS.md` holds a draft of both that nobody has agreed to, and no
-code reads it. A `running_copies` list cannot be fixed yet, and nobody types an answer to
-one, nor to `acceptance_criteria`, which the measured runs answer (below). Every role that sees the deployment reads; only an admin writes. A refusal
+code reads it. Nobody types an answer to `acceptance_criteria`, which the measured runs
+answer, nor to `running_copies`, which what collectors saw answers (both below). Every role that sees the deployment reads; only an admin writes. A refusal
 has a `code` and `"recorded": false`.
 
 What a run measured is recorded beside them, as its counts and never as a figure:
@@ -1170,6 +1170,44 @@ passed over for one that does: the way on is a new version of the criteria, whic
 A run is judged only by the version it names (`criteria`, its `content_digest`), and only
 when it opened after that version was agreed to and before a later one was. Every other run
 that names it is listed under `not_judged` with why.
+
+After an emergency update, a receipt shows which running copies it reached, as they were
+seen and never as somebody says:
+
+- `POST .../fixed-lists/` with `purpose` `running_copies`, a `key`, `items` (1 to 500 copies,
+  each the `id` a collector knows it by and a `text`) and `terms`, which are exactly:
+  `update`, its name; `software`; `artifact`, the `sha256:` digest a repaired copy runs;
+  `began_at`; `listed_from`, where the list of copies came from; and `max_age_hours`, how long
+  a sighting counts, 1 to 720.
+- `POST /api/assurance/deployments/<uuid>/collected-records/` records one sighting (201):
+  `kind` `running_copy`, its `document` (`mythos.running-copy/v1`: `deployment`, `software`,
+  `copy`, `event` `running` or `gone`, `artifact`, `seen_at`) and the `envelope` that signs it.
+  One that nobody signed is refused. `GET` lists them, 20 to a page (`?belongs_to=` the
+  software, `?subject=` the copy, `?offset=`).
+- `GET /api/assurance/deployments/<uuid>/remediation-receipts/<list uuid>/`: the receipt.
+
+| A copy reads | When its last sighting |
+|---|---|
+| `committed` | shows it running the expected artifact |
+| `failed` | shows it running any other |
+| `gone` | shows it there no longer; it is counted apart |
+| `unknown` | is missing, is from before the update began or older than `max_age_hours`, has a signature that does not verify now, or is at odds with another of the same moment |
+
+`release` is `PASS` only where every listed copy is `committed` or `gone`, at least one still
+runs, and no copy that is on no list runs anything else or is unknown. Copies on no list are
+named under `unlisted`, one seen shortly before the update and never since included; at most
+100 are read, and where there are more, `all_seen_copies_read` is false and the receipt is
+never `PASS`. The receipt gives the number of copies expected and `listed_from`, since the
+list is the word of whoever fixed it, and says `"signed": false`. It is read again on every
+request. A job that finished, a provider that took the order and an operator's word are not
+inputs, and no route takes one.
+
+A sighting's envelope is the platform's signed outcome, `held`, with the workflow
+`running-copy`, whose evidence digest names the document and whose `observed_at` is its
+`seen_at`. Its key is filed in `ASSURANCE_OUTCOME_KEYRING` under `running-copy-collector`, a
+name that signs nothing else. No collector signs one yet: until one does and its key is
+filed, every receipt reads `NOT_RUN`. Nothing here asks a copy what it runs, starts an update
+or shows that the update closes the weakness it is for.
 
 Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
 waits for it. Each write is checked first and is then one insert, and a row's deployment

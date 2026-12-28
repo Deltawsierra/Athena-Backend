@@ -5,24 +5,30 @@
 left for the write is one insert in a short transaction of its own: the database's one
 write lock, which a stop needs too, is held for that insert and nothing else. Neither
 locks a row. Nobody types an answer to acceptance criteria: another administrator agrees to
-them, and the runs answer them (:mod:`assurance.records.gate`).
+them, and the runs answer them (:mod:`assurance.records.gate`). Nor to a list of running
+copies, which what the collectors saw answers (:mod:`assurance.records.receipts`).
 """
 
 from __future__ import annotations
 
 import re
+from datetime import timedelta
 
 from django.db import IntegrityError, transaction
 from django.db.models import Max, OuterRef, Subquery
+from django.utils import timezone
 
 from assurance.incident_scope import person_ref
 
 from . import acceptance as ac
+from . import copies
 from . import evidence as ev
 from . import fixed_lists as fl
 from .models import FixedList, ListAnswer
 from .refusals import RecordRefused, only
 
+#: How far ahead of this service's clock an update may say it began: clocks drift.
+MAX_SKEW = timedelta(minutes=5)
 _UUID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -67,21 +73,41 @@ def _template(purpose: str, body: dict) -> fl.Template:
     return template
 
 
+def _terms(purpose: str, body: dict) -> dict:
+    """What a list of running copies says of its update. No other list has terms."""
+    if purpose != fl.RUNNING_COPIES:
+        if "terms" in body:
+            raise RecordRefused("terms_not_taken", f"a {purpose} list has no terms")
+        return {}
+    terms = body.get("terms")
+    refused = copies.terms_refusal(terms)
+    if refused is not None:
+        raise RecordRefused("terms_refused", refused)
+    if copies.began(terms) > timezone.now() + MAX_SKEW:
+        raise RecordRefused("terms_refused", "the update has not begun yet: began_at is when it did")
+    return terms
+
+
 def _words(purpose: str, body: dict) -> tuple[list[dict], str]:
     """The items the list is to hold, and the version of the template they are of: criteria
-    are written for one deployment, and are of none."""
-    if purpose != fl.ACCEPTANCE_CRITERIA:
+    and the copies of an update are written for one deployment, and are of none."""
+    if purpose in fl.TEMPLATED:
         template = _template(purpose, body)
         return [dict(item) for item in template.items], template.version
     if "template_version" in body:
-        raise RecordRefused("template_not_taken", "criteria are written for one deployment, and are of no template")
+        raise RecordRefused("template_not_taken", f"a {purpose} list is written for one deployment, and is of no template")
+    if purpose == fl.RUNNING_COPIES:
+        refused = copies.items_refusal(body.get("items"))
+        if refused is not None:
+            raise RecordRefused("copies_refused", refused)
+        return body["items"], ""
     refused = ac.refusal(body.get("items"))
     if refused is not None:
         raise RecordRefused("criteria_refused", refused)
     return body["items"], ""
 
 
-_FIX_FIELDS = frozenset({"purpose", "key", "finding", "supersedes", "template_version", "items"})
+_FIX_FIELDS = frozenset({"purpose", "key", "finding", "supersedes", "template_version", "items", "terms"})
 
 
 def fix(deployment, body: object, *, by) -> FixedList:
@@ -92,10 +118,9 @@ def fix(deployment, body: object, *, by) -> FixedList:
         raise RecordRefused("purpose_unknown", f"a list's purpose is one of {', '.join(fl.PURPOSES)}")
     if not isinstance(key, str) or fl.NAME.fullmatch(key) is None:
         raise RecordRefused("key_malformed", "a list's key is 1 to 64 of a-z, 0-9, dot, dash and underscore")
-    if purpose == fl.RUNNING_COPIES:
-        raise RecordRefused("purpose_not_open", f"a {purpose} list cannot be fixed here yet")
     finding = _finding(deployment, purpose, body.get("finding"))
     items, template_version = _words(purpose, body)
+    terms = _terms(purpose, body)
     head = FixedList.objects.filter(deployment_id=deployment.pk, purpose=purpose, key=key).order_by("-version").first()
     if body.get("supersedes") != (None if head is None else head.content_digest):
         raise RecordRefused(
@@ -103,14 +128,15 @@ def fix(deployment, body: object, *, by) -> FixedList:
             "this list has no version yet, so its first supersedes none" if head is None
             else f"supersedes is the content_digest of the version in force, {head.version}",
         )
-    if head is not None and (head.finding_ref, head.template_version, head.items) == (finding, template_version, items):
+    said = (finding, template_version, items, terms)
+    if head is not None and (head.finding_ref, head.template_version, head.items, head.terms) == said:
         raise RecordRefused("nothing_changed", f"this is what version {head.version} already says")
     if head is not None and head.finding_ref != finding:
         raise RecordRefused("finding_moved", "a list stays with its incident: another incident's is another list")
     row = FixedList(
         deployment=deployment, finding_ref=finding, purpose=purpose, key=key,
         version=1 if head is None else head.version + 1, supersedes=None if head is None else head.content_digest,
-        terms={}, items=items, template_version=template_version, fixed_by_ref=person_ref(by.pk),
+        terms=terms, items=items, template_version=template_version, fixed_by_ref=person_ref(by.pk),
     )
     row.content_digest = fl.digest(as_fixed(row, deployment))
     refused = fl.unreadable(as_fixed(row, deployment))
@@ -192,12 +218,14 @@ def head_versions(deployment, rows: list[FixedList]) -> dict[int, int]:
 
 def readings(deployment, rows: list[FixedList]) -> dict[int, dict]:
     """The reading of each of ``rows``, by its key, in a fixed number of queries and those
-    its evidence takes. Criteria are only outlined: :func:`assurance.records.gate.reading`
-    reads the runs, one version at a time."""
-    from . import gate
+    its evidence takes. Criteria and running copies are only outlined: what the runs and the
+    collectors say of them (:func:`assurance.records.gate.reading`,
+    :func:`assurance.records.receipts.reading`) is read one version at a time."""
+    from . import gate, receipts
 
-    criteria = gate.outlines(deployment, [row for row in rows if row.purpose == fl.ACCEPTANCE_CRITERIA])
-    rows = [row for row in rows if row.pk not in criteria]
+    computed = gate.outlines(deployment, [row for row in rows if row.purpose == fl.ACCEPTANCE_CRITERIA])
+    computed |= receipts.outlines(deployment, [row for row in rows if row.purpose == fl.RUNNING_COPIES])
+    rows = [row for row in rows if row.pk not in computed]
     latest = (
         ListAnswer.objects.filter(list_id__in=[row.pk for row in rows])
         .order_by().values("list_id", "item_id").annotate(last=Max("id")).values_list("last", flat=True)
@@ -214,7 +242,7 @@ def readings(deployment, rows: list[FixedList]) -> dict[int, dict]:
                 by=one.answered_by_ref, at=one.answered_at.isoformat(),
             )
         )
-    return criteria | {row.pk: fl.read(as_fixed(row, deployment), answers.get(row.pk, ())) for row in rows}
+    return computed | {row.pk: fl.read(as_fixed(row, deployment), answers.get(row.pk, ())) for row in rows}
 
 
 def served(row: FixedList, reading: dict, in_force: int) -> dict:
@@ -248,10 +276,10 @@ def page(deployment, *, purpose: str | None, key: str | None, offset: int, page_
 
 def answers_page(deployment, fixed_list: FixedList, *, offset: int, page_size: int) -> dict:
     """One version's reading, and every answer recorded to it, the newest first."""
-    from . import gate
+    from . import gate, receipts
 
-    criteria = fixed_list.purpose == fl.ACCEPTANCE_CRITERIA
-    read = gate.reading(deployment, fixed_list) if criteria else readings(deployment, [fixed_list])[fixed_list.pk]
+    computed = {fl.ACCEPTANCE_CRITERIA: gate.reading, fl.RUNNING_COPIES: receipts.reading}.get(fixed_list.purpose)
+    read = computed(deployment, fixed_list) if computed else readings(deployment, [fixed_list])[fixed_list.pk]
     rows = ListAnswer.objects.filter(list_id=fixed_list.pk)
     total = rows.count()
     shown = list(rows.order_by("-id")[offset : offset + page_size])
