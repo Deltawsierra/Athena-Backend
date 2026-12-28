@@ -862,6 +862,36 @@ NOT_STOPS = {
         "POST": "records whether an admin lets a published source be read by the next round: an append-only record, "
         "checked first and written by one insert; it sends nothing, and starts and stops no engine and no scan",
     },
+    # The collection of incidents that happened to others (assurance.economics.reading.incident_api).
+    # It holds nothing of a deployment, and nothing a stop runs through reads a row.
+    "economics-incidents": {
+        "GET": _READ,
+        "POST": "records a report about an incident that happened to somebody else: append-only records; it sends "
+        "nothing, and starts and stops nothing",
+    },
+    "economics-incidents-use": _get(),
+    "economics-incident": _get(),
+    "economics-incident-drafts": {
+        "POST": "records a draft made from a penalty that was read before: append-only records; it sends nothing, and "
+        "starts and stops nothing",
+    },
+    "economics-incident-accept": {
+        "POST": "records that a person read and accepted such a draft: an append-only record; it starts and stops nothing",
+    },
+    "economics-incident-reports": {
+        "POST": "records a further report of an incident that happened to somebody else: append-only records; it sends "
+        "nothing, and starts and stops nothing",
+    },
+    "economics-incident-losses": {
+        "POST": "records an amount such a report states, or its correction: an append-only record; it starts and stops "
+        "nothing",
+    },
+    "economics-incident-facts": {
+        "POST": "records what is known of such an incident: an append-only record; it starts and stops nothing",
+    },
+    "economics-incident-join": {
+        "POST": "records that two such entries are one incident: an append-only record; it starts and stops nothing",
+    },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

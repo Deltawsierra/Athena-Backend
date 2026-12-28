@@ -10027,3 +10027,80 @@ stop, and no stop reads what they write.
 | `unexpected` | something unexpected happened while this source was read; the program's log names its kind |
 | `source_unknown` | the list holds no source of that key |
 | `field_malformed` | the request does not say what this route takes |
+
+## 45. Incidents and losses of others
+
+The collection keeps ONE entry per incident that happened to somebody else, however many
+write about it. It belongs to the installation, holds nothing of a customer, and names
+organisations only: a victim that is said to be a private person is refused. It reads
+nothing from the network, and no starting value, scenario or stop reads it.
+
+| Route under `economics/incidents/` | Who | What |
+| --- | --- | --- |
+| `GET` (`?state=stands\|draft&before=`) | analyst, admin | the entries, the newest first |
+| `GET <uuid>/` (`?on=YYYY-MM-DD`) | analyst, admin | one entry, and what it cost as known on that day |
+| `GET use/` | analyst, admin | what the collection may be used for |
+| `POST` | admin | a report entered by hand: a new incident, or under the one that holds its reference number |
+| `POST <uuid>/reports/` | admin | a further report; the admin says it is the same incident |
+| `POST <uuid>/losses/` | admin | an amount one report states, or the correction of one (`corrects`) |
+| `POST <uuid>/facts/` | admin | what is known of the incident, with why; what each report states stays |
+| `POST <uuid>/join/` | admin | this entry is the same incident as `into`, with why |
+| `POST drafts/` | admin | a draft from a `record` of the reading desk (section 44) |
+| `POST reports/<uuid>/accept/` | admin | the admin has read the draft and accepts it, with why and, where they read more, `facts` |
+
+**Facts:** `who` (`name`, `is` `organisation` or `public_body`), `happened` and `became_known` (`{"on": day}`,
+`{"about": year, month or day}`), `kind` (`data_leak`, `extortion`, `payment_fraud`, `outage`, `wrong_output`,
+`rule_breach`, `physical_harm`, `other`), `ai` (`part` `yes` or `no` with `known_from`), `industry`, `size` (by people
+employed: `small` under 50, `medium` 50 to 249, `large`), `country`. What was not published is `not_known`.
+
+**A report:** `source`, `address`, `publisher`, `published`, `extract`, `marks` (`issuer`, `number`), `states` (the
+facts as this report has them) and, for a source that is not on the reading desk's list, `licence` (`state`,
+`extract_limit`, `words`). For one on the list the desk's own review holds. The extract is cleaned and marked as the
+desk does it, and refused where it is longer than the licence allows.
+
+**The same incident:** a reference number the collection holds already puts a report under that incident: the issuer
+is compared without regard to case and spacing, the number as written. Entries alike by name and kind, whose dates are
+within 31 days or not known, are listed in `may_be_the_same` and never joined by the program.
+
+**A loss:** `standing` (`claimed`, `reported`, `confirmed`), `said_by`, `amount` (`currency` with `exact`, or `low` and
+`high`; or `not_known`), `holds`, `stage` (`demanded`, `decided`, `paid`, `not_known`) and `leaves_out`. An attacker's
+word is a claim and nothing else; only the organisation hit, an authority, a court or an insurer confirms; a sum only
+demanded is never confirmed. A correction keeps the standing of what it corrects, and the older amount stays, shown as
+`corrected`. **As known on a day** is the newest confirmed amount published by that day, or `not_known` where there is
+none or the newest withdrew its figure; the others stand beside it. Amounts are never added.
+
+**Drafts** are made only of the desk's penalties (seven sources). The code takes over what a listing says in a column
+of its own (the organisation, the authority's number) and leaves the rest `not_known`; it takes no name from a title,
+and no amount at all. A draft is in no count until it is accepted, and no amount can be entered for it before.
+
+**The use view** gives, per kind and industry, the incidents, those with a confirmed amount, the years, and per
+currency the range from 10 confirmed amounts on; below, only the count. It says: "Large cases make the news and small
+ones do not, so this is never what is typical."
+
+**Tables** (migration 0119): `Incident`, `IncidentReport`, `IncidentMark`, `IncidentAct`, `IncidentLoss`, append-only,
+each row with its digest and its mark (section 35.9). An entry with a row that does not verify is named, not shown,
+and in no count. A join and an acceptance cannot be taken back.
+
+| Code | Meaning |
+| --- | --- |
+| `incident_malformed` | the document is not in the form this route reads |
+| `incident_names_a_person` | a private person is named: the collection holds organisations only |
+| `incident_text_is_an_address` | a text holds what looks like an e-mail address: no personal data is kept here |
+| `incident_amount_malformed` | an amount is one exact figure above nought, or a low and a higher high, in its currency's units, or not_known |
+| `incident_extract_over_limit` | the extract is longer than the licence allows; without a licence that allows one, there is none |
+| `incident_claim_stays_a_claim` | what an attacker says is a claim, and never more |
+| `incident_not_theirs_to_confirm` | an amount is confirmed by the organisation that was hit, an authority, a court or an insurer, and by nobody else |
+| `incident_demand_is_not_a_loss` | a sum that was only demanded is not a confirmed loss |
+| `incident_correction_changes_standing` | a correction keeps the standing of what it corrects; another standing is another amount, in the report that gives it |
+| `incident_replaced` | a newer amount has taken this one's place |
+| `incident_draft` | it is a draft until a person has read and accepted it |
+| `incident_not_a_draft` | it was entered by hand: there is nothing to accept |
+| `incident_accepted_already` | it is accepted already |
+| `incident_joined_already` | it is joined to another incident already |
+| `incident_same_entry` | both are the same incident already |
+| `incident_marks_disagree` | its reference numbers belong to different incidents: a person joins those first |
+| `incident_proposal_not_usable` | only the newest version of a penalty the reading desk proposed becomes a draft |
+| `incident_drafted_already` | this proposal is a draft already |
+| `incident_not_verified` | a stored row of it no longer gives its own digest or its key's mark |
+| `incident_unknown` | the collection holds nothing of that id |
+| `incident_raced` | another entry was recorded at the same moment; nothing was recorded, read again |

@@ -17,6 +17,7 @@ from __future__ import annotations
 from django.core.management.base import BaseCommand, CommandError
 
 from assurance.economics import row_mac
+from assurance.economics.reading.incident_models import MARKED
 
 
 class Command(BaseCommand):
@@ -28,7 +29,7 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         try:
             counts = row_mac.bind_stored_rows(dry_run=options["dry_run"])
-            stated = row_mac.bind_stated_rows(dry_run=options["dry_run"])
+            stated = row_mac.bind_stated_rows(dry_run=options["dry_run"], also=MARKED)
         except RuntimeError as refused:
             raise CommandError(f"refused: {refused}") from None
         self.stdout.write(
