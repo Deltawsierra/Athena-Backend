@@ -2679,6 +2679,20 @@ string, so the FRED key reaches no log. The adapters are tested against format-f
 fixtures, not recorded responses, in `tests/fixtures/economics_feeds/`, under a socket
 guard; none of it is a stop.
 
+### The reading desk
+
+What is read from outside for the economics part comes in through one fixed list
+(`assurance/economics/reading/`). A source is read only when a person reviewed its licence
+and allowed it, an admin switched it on, and `ECONOMICS_LIVE_FEEDS_ENABLED` is on; every
+source begins as not reviewed. Three lanes: official figures go where the feeds above
+already go; penalties and losses are kept as proposals, which change no figure and which
+nothing accepts yet; the rest is to read only and reaches no figure. `manage.py
+read_outside_sources` goes through the list once and says for each source what was read,
+unchanged, refused or failed; nothing schedules it. A text from outside is kept as data:
+cut to what the licence allows, without the characters nobody sees, and marked where it
+looks as if it spoke to an AI. `GET /api/assurance/economics/reading/sources/`, `rounds/`
+and `records/` show it; an admin records a licence review or a switch there, with a reason.
+
 ### The primary source, and sources that disagree (step 12)
 
 A normalization (event-date FX, cost index, valuation-date FX; spec, section 12) reads

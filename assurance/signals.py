@@ -189,13 +189,20 @@ RECORD_TABLES = {
 }
 #: The same for the orders that removed a customer: without them nobody can say what went.
 ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}
+#: The same for the reading desk's: without them nobody can say who allowed what was read.
+READING_TABLES = {
+    "0114_reading_desk": (
+        "OutsideLicenceReview", "OutsideSourceSwitch", "OutsideRound", "OutsideRoundEnd", "OutsideRoundLine",
+        "OutsideRecord", "OutsideSighting",
+    ),
+}
 
 
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_assurance_record")
 def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEFAULT_DB_ALIAS, **kwargs):
-    """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES` or
-    :data:`ORDER_TABLES` while a row of its tables is recorded -- BEFORE it unapplies
-    anything, for the reason above. The records are append-only: a row dropped cannot be
+    """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES`,
+    :data:`ORDER_TABLES` or :data:`READING_TABLES` while a row of its tables is recorded
+    -- BEFORE it unapplies anything, for the reason above. The records are append-only: a row dropped cannot be
     written again from here. With none recorded the reverse is allowed."""
     if getattr(sender, "name", None) != "assurance" or not plan:
         return
@@ -205,7 +212,7 @@ def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEF
     for migration, backwards in plan:
         if not backwards or migration.app_label != "assurance":
             continue
-        for name in {**RECORD_TABLES, **ORDER_TABLES}.get(migration.name, ()):
+        for name in {**RECORD_TABLES, **ORDER_TABLES, **READING_TABLES}.get(migration.name, ()):
             recorded = apps.get_model("assurance", name).objects.using(using).count()
             if recorded:
                 raise IrreversibleError(

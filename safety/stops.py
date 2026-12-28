@@ -821,6 +821,18 @@ NOT_STOPS = {
     "deployment-economics-loss-confirm": {
         "POST": "records the second person of a loss entry: economics records, append-only; it starts and stops "
         "nothing",
+    # The reading desk (assurance.economics.reading.api): what is read from outside for the
+    # economics part. No route starts a round, and nothing a stop runs through reads a row.
+    "economics-reading-sources": _get(),
+    "economics-reading-rounds": _get(),
+    "economics-reading-records": _get(),
+    "economics-reading-licence-reviews": {
+        "POST": "records what an admin found in the licence of a published source: an append-only record, checked "
+        "first and written by one insert; it sends nothing, and starts and stops nothing",
+    },
+    "economics-reading-switch": {
+        "POST": "records whether an admin lets a published source be read by the next round: an append-only record, "
+        "checked first and written by one insert; it sends nothing, and starts and stops no engine and no scan",
     },
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags

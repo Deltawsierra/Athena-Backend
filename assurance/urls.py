@@ -27,8 +27,8 @@ logger = logging.getLogger(__name__)
 # section 33 for the portfolio's and section 39 for what abuse costs): the customer
 # parameter-set routes, the scenario builder's, the scenario endpoints with the report,
 # the remediation option with its ROI, the data routes (data health, and step 12's
-# normalization, section 12.9), the portfolio's and the abuse-costs route, none of them
-# a stop. Each is imported GUARDED,
+# normalization, section 12.9), the portfolio's, the abuse-costs route and the reading
+# desk's (assurance.economics.reading), none of them a stop. Each is imported GUARDED,
 # in a guard of its own. This module is the root URLconf's, and an import that
 # raised here would take the URLconf down, and every
 # route with it: the scan's Stop, every other stop, and the URL check
@@ -107,6 +107,13 @@ except Exception:
         "Economic Exposure's tolerance and loss routes could not be loaded; they are not served, and nothing else is"
     )
     economics_stated_urlpatterns = []
+try:
+    from .economics.reading.api import urlpatterns as economics_reading_urlpatterns
+except Exception:
+    logger.exception(
+        "Economic Exposure's reading-desk routes could not be loaded; they are not served, and nothing else is"
+    )
+    economics_reading_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -182,6 +189,7 @@ urlpatterns = (
     + economics_portfolio_urlpatterns
     + economics_abuse_costs_urlpatterns
     + economics_stated_urlpatterns
+    + economics_reading_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns
