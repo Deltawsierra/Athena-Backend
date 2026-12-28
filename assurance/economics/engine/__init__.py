@@ -68,6 +68,9 @@ fixtures and the tests all read the same codes:
 - :mod:`.repairs` and :mod:`.repairs_draws` (spec section 48): the best repairs for a given
   sum, the list and the question, and each set of options applied to each single loss (the
   second with numpy);
+- :mod:`.paths` (spec section 55): the ways recorded weaknesses lead to a costly event, and
+  the fewest repairs that cut them; :mod:`.information` (spec section 56): what it is worth to
+  know one figure before deciding, by regression on a run's draws (numpy);
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a

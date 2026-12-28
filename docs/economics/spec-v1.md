@@ -10452,3 +10452,82 @@ No name of a person who entered something is given on. No stop, claim or release
 | `changes_too_many` | more than 60 changes, asked for one by one |
 | `changes_order_wrong` | the run compared with is not older than the other |
 | `report_incident_unknown` | no incident of this deployment that stands has this id |
+
+## 55. The path to the money
+
+"Which chain of weaknesses leads to this loss, and which one repair breaks it?"
+(`assurance/economics/paths.py`, `paths_api.py`, `engine/paths.py`). `GET
+deployments/<uuid>/economics/paths/`, with `?scenario=<uuid>` for one version. It takes a run slot
+(section 32), records nothing, and carries its own digest.
+
+**A step exists only where a record carries it.** Nothing is guessed, and no step of an attack is
+written down: a weakness appears by the title its finding has.
+
+| Step | Record | Open | Not confirmed | Repaired |
+| --- | --- | --- | --- | --- |
+| weakness | `EffectFinding`, with its finding | its evidence is an observation: technically or configuration verified | weaker or no evidence, invalidated, set aside as a false positive, no longer on record, or closed with no retest that shows it | a retest shows that the repair holds (`verified_within_scope`) |
+| authority | the graph of `assurance/access.py`: calls, acts as, is connected to | the reference names one component | it could mean several, or its row is out of date | |
+| gap | none | never | the finding names no component, or the graph holds no way from it to where the event happens | |
+
+A `prerequisite` is needed: a way holds every prerequisite of its effect together. An
+`alternate_path` is a way of its own. An `amplifier` makes the event worse and is no step. A way is
+counted only while every link of it is open. An accepted, contained or "repaired, not retested" weakness
+stays open, with that said. Findings on the way that no scenario names are listed beside it, never counted.
+
+**Bounds.** A way passes at most 8 hops and no component twice, so a cycle ends; 16 ways between two
+components, 64 to one event, 10 scenarios. What a bound leaves out is said. **The fewest repairs** that cut
+every open way are found exactly by a bounded search, starting at the number of ways that share no
+link (no fewer can do). Where the search meets its bound of 20,000 sets, the answer is the best found, with
+how many are needed at least.
+
+**What goes away** is worked out by the engine as an option of repair (section 48), on the seed and years of
+the scenario's own run. Where a repair cuts every known open way to an event, that event is stopped
+altogether. This is the most it can do, and `assumed`, as a way nobody recorded may exist. Where another
+known way stays open, the amount is not known and none is given. An option of the newest recorded list that repairs
+the weakness is shown with its own effect, assumed or measured; one that lowers a protection or removes a
+human approval is not. A stale run gives no figure. "No known way" is never told as "no way".
+
+A reader without the right to start a draw sees the ways, and why there is no figure.
+
+## 56. What to measure next
+
+"Which unknown, once measured, would change what we decide?" (`assurance/economics/measure_next.py`,
+`measure_next_api.py`, `engine/information.py`). `POST deployments/<uuid>/economics/measure-next/` with
+`seed`, and where wanted `policy` (at most 100,000 years), `scenario` and `repairs` (`list`, `budget`,
+`years`, as in section 48). It takes a run slot, records nothing, and carries its own digest.
+
+**The decisions.** Over or under each accepted line in force (section 40); and which repairs to buy: the set
+within the budget for which its cost and the loss it leaves come to least together, among the 12 nearest.
+Without a line and without a list there is no decision. Then that is said, and only the
+inputs that move the figure most are shown (section 26.1).
+
+**The method** is the expected value of partial perfect information, by regression on the run's own draws:
+M. Strong, J. E. Oakley and A. Brennan, "Estimating Multiparameter Partial Expected Value of Perfect
+Information from a Probabilistic Sensitivity Analysis Sample: A Nonparametric Regression Approach", Medical
+Decision Making 34(3), 2014, 311 to 326, doi:10.1177/0272989X13505910. For choices `d` and an input `X`
+
+    worth(X) = E[ max over d of E[gain(d) | X] ] - max over d of E[gain(d)]
+
+where the inner mean is the regression of each year's gain on `X`: on `X` and a natural cubic spline of its rank with
+five knots, or the mean at each value where it has at most 8. A year's own chance is noise to the
+regression, so one run is enough. One input at a time; nested draws are not used.
+
+- `chance_it_changes_the_decision`: the share of years whose value of `X` makes another choice the better one.
+- `when_it_does_today_costs`: the worth divided by that chance. In money for repairs; for a line in chance,
+  as a line has no price.
+- `error`: the standard error, from the coefficients drawn again 200 times. Ours differs from the paper's: the
+  residuals of 50 blocks of years are weighted at random, as bad years spread more than good ones.
+- `noise`: the most the same input reached in 199 shuffles of its draws. An input whose worth does not pass
+  that and twice its error "makes no difference that can be told", and no chance is given.
+
+**Checked by hand** (`tests/test_what_to_measure_next.py`): a choice 10 better or 30 worse at even odds is worth 5; a
+gain normal about -1 with spread 1 is worth 0.0833 (the unit normal loss); and, through the engine, a
+repair whose effect is a beta(3, 3) against a sure one.
+
+**What can be learnt.** A figure drawn once a year, an option's effect and cost, and the rate of an event, taken
+given the year's count. How many times it comes in one year is chance. A figure drawn anew each time has no one value.
+One stated as a single number is not uncertain on record: nothing can be said of it, and it is listed.
+
+Each input names how the product can measure it, with the route: a retest, a measured run or money test, the bill
+test, the ledger, a provider's history, or the count of attempts in the customer's own records. What a
+measurement costs is not known here. No figure changes, and no stop reads any of this.

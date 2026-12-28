@@ -790,6 +790,18 @@ NOT_STOPS = {
         "stops nothing. It runs only in a free economics run slot, taken without waiting, as above",
     },
     "deployment-economics-report-ready": _get(),
+    # Which recorded weaknesses lead to a costly event, and what to measure next
+    # (assurance.economics.paths_api and measure_next_api, spec sections 55 and 56).
+    "deployment-economics-paths": {
+        "GET": "shows which recorded weaknesses lead to a costly event and which repairs cut the ways, and records nothing; it "
+        "starts and stops nothing. It runs only in a free economics run slot, taken without waiting "
+        "(assurance.economics.capacity), and is answered 503 economics_capacity at once when none is free; no stop "
+        "takes a slot",
+    },
+    "deployment-economics-measure-next": {
+        "POST": "works out which unknown would most change a decision once it is known, and records nothing; it starts and "
+        "stops nothing. It runs only in a free economics run slot, taken without waiting, as above",
+    },
     # How often each event of a scenario comes, and how much the AI may do alone
     # (assurance.economics.occurrence_api): a statement recorded, or read.
     "deployment-economics-scenario-occurrence": {

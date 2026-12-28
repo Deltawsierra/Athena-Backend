@@ -102,6 +102,16 @@ except Exception:
     logger.exception("Economic Exposure's repair routes could not be loaded; they are not served, and nothing else is")
     economics_repairs_urlpatterns = []
 try:
+    from .economics.paths_api import urlpatterns as economics_paths_urlpatterns
+except Exception:
+    logger.exception("Economic Exposure's path route could not be loaded; it is not served, and nothing else is")
+    economics_paths_urlpatterns = []
+try:
+    from .economics.measure_next_api import urlpatterns as economics_measure_next_urlpatterns
+except Exception:
+    logger.exception("Economic Exposure's measure-next route could not be loaded; it is not served, and nothing else is")
+    economics_measure_next_urlpatterns = []
+try:
     from .economics.ready_reports_api import urlpatterns as economics_ready_reports_urlpatterns
 except Exception:
     logger.exception("Economic Exposure's ready-made reports could not be loaded; they are not served, and nothing else is")
@@ -260,6 +270,8 @@ urlpatterns = (
     + economics_revoke_urlpatterns
     + economics_remediation_urlpatterns
     + economics_repairs_urlpatterns
+    + economics_paths_urlpatterns
+    + economics_measure_next_urlpatterns
     + economics_ready_reports_urlpatterns
     + economics_occurrence_urlpatterns
     + economics_frequency_evidence_urlpatterns
