@@ -111,7 +111,15 @@ from assurance.models import (
     ToolContractRewriteRefused,
 )
 from assurance.advisories import packing
-from assurance.advisories.models import AdvisoryCopy, AdvisoryReading, AdvisoryRecordRewriteRefused, OwnedList, SecretsFound
+from assurance.advisories.models import (
+    AdvisoryCopy,
+    AdvisoryReading,
+    AdvisoryRecordRewriteRefused,
+    FixPromise,
+    OwnedList,
+    PromiseLook,
+    SecretsFound,
+)
 from assurance.claim_footing import FootingIsAppendOnly
 from assurance.customer_data.models import CustomerRemovalOrder, CustomerRemovalRewriteRefused, CustomerRemovalStep
 from assurance.repair_contract import ContractIsAppendOnly
@@ -183,6 +191,8 @@ APPEND_ONLY = {
     CustomerRemovalOrder: CustomerRemovalRewriteRefused,
     CustomerRemovalStep: CustomerRemovalRewriteRefused,
     CopyTable: AssuranceRecordRewriteRefused,
+    FixPromise: AdvisoryRecordRewriteRefused,
+    PromiseLook: AdvisoryRecordRewriteRefused,
     **{
         model: econ.EconomicsRewriteRefused
         for model in (
@@ -291,6 +301,9 @@ class World:
         # A list for the readings built, so that their build reads nothing.
         self.owned_list = _owned_list(self, 900)
         self.owned_list.save()
+        # And a promise for the looks built.
+        self.promise = _fix_promise(self, 900)
+        self.promise.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         self.rows = {}
@@ -358,6 +371,10 @@ class World:
             return row
         if model is OwnedList:
             row = _owned_list(self, 1000 + n)
+            row.save()
+            return row
+        if model is FixPromise:
+            row = _fix_promise(self, 1000 + n)
             row.save()
             return row
         if model is econ.FinancialSource:
@@ -597,6 +614,20 @@ def _copy_table(w, n):
     )
 
 
+def _fix_promise(w, n):
+    return FixPromise(
+        deployment=w.dep, product_id="pkg:pypi/sample", said_by=f"maintainer {n}", said_where="their tracker",
+        said_on=NOW.date(), words="next month", look_again_on=NOW.date(), recorded_by_ref="user:1",
+    )
+
+
+def _promise_look(w, n):
+    return PromiseLook(
+        promise=w.promise, looked_on=NOW.date(), found="not_out", saw=f"nothing yet ({n})", where="their tracker",
+        look_again_on=NOW.date() + timedelta(days=1), recorded_by_ref="user:1",
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -645,6 +676,8 @@ RECORDS = {
     CustomerRemovalOrder: (_removal_order, "reason", "customer_asked"),
     CustomerRemovalStep: (_removal_step, "kind", "finished"),
     CopyTable: (_copy_table, "table", {}),
+    FixPromise: (_fix_promise, "words", "last month"),
+    PromiseLook: (_promise_look, "saw", "it is there"),
 }
 
 ECONOMICS_ROWS = (
@@ -959,6 +992,10 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             theirs = world._finding("fp-scoped-elsewhere", deployment=world.other)
             asset = Asset.objects.create(deployment=world.other, kind=Asset.Kind.MCP_SERVER, name="crm", identifier="s")
             row = _scope_revision(world, 6, theirs, world._scope(theirs, asset))
+        elif model is PromiseLook:
+            row.promise = _fix_promise(world, 901)
+            row.promise.deployment = world.other
+            row.promise.save()
         elif model is ListAnswer:
             row.list = _fixed_list(world, 901)
             row.list.deployment = world.other
@@ -987,6 +1024,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[ListAnswer] = world.rows[ListAnswer].pk
     gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
     gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
+    gone[PromiseLook] = world.rows[PromiseLook].pk
     # A role grant is an account's, and an advisory copy the installation's. An order that
     # removed a customer is of no deployment, and outlives them all. The gateway's rows are
     # of the installation too.

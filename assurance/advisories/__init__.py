@@ -9,11 +9,13 @@
   record. :mod:`.readings`: each newest list read against the copies in force.
 - :mod:`.secrets_found`: which secrets a handed-in file holds, by kind and place, as Achilles
   wrote it. :mod:`.ai_products`: which components are part of an AI stack.
-  :mod:`.ai_stack`: the two together, for the one route (:mod:`.api`).
+  :mod:`.ai_stack`: the two together, for its route (:mod:`.api`).
+- :mod:`.watch`: promised fixes, and how each stands on a day, for its two routes and
+  ``list_due_promises``.
 
-The first three are pure readers: no Django, no database, no network. Four commands call the
+The first three are pure readers: no Django, no database, no network. Five commands call the
 rest (``import_owned_list``, ``load_advisory_copy``, ``read_owned_lists``,
-``import_secrets_found``), and nothing here sends a request. A reading
+``import_secrets_found``, ``list_due_promises``), and nothing here sends a request. A reading
 changes no finding, claim or decision.
 
 Nothing here is on a stop path. :mod:`assurance.models` loads :mod:`.models`, which

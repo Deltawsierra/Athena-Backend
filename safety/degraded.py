@@ -216,6 +216,8 @@ ROUTES = {
     "deployment-remediation-receipt": {"GET": _R},
     "deployment-copy-tables": {"GET": _R, "POST": _E},
     "deployment-copy-table": {"GET": _R},
+    "deployment-fix-promises": {"GET": _R, "POST": _E},
+    "deployment-fix-promise-looks": {"GET": _R, "POST": _E},
     "claims-file-versions": {"POST": _E},
     "claims-file-version": {"GET": _R},
     "claims-file-current": {"GET": _R},

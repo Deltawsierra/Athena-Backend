@@ -79,7 +79,7 @@ CATALOGUE: tuple[Kind, ...] = (
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
-        "FinancialValidityCard Finding FindingBeginning FixedList IdentityEvidence LatentCondition LegalReviewOwed MeasuredRun "
+        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList IdentityEvidence LatentCondition LegalReviewOwed MeasuredRun "
         "OwnedList PairedRun PortfolioResult PostureBinding RemediationOption RetestRequirement ScenarioBuild "
         "SecretsFound ServedRouteNote SimulationCharts SimulationResult SupplierSheet ToolContract ToolContractBinding Unknown WorkflowChainOutcome",
         "deployment",
@@ -100,6 +100,7 @@ CATALOGUE: tuple[Kind, ...] = (
     ),
     *_of_a_system("FinancialSourceTrustRaise", "from_version__deployment"),
     *_of_a_system("ListAnswer", "list__deployment"),
+    *_of_a_system("PromiseLook", "promise__deployment"),
     *_of_a_system("AdvisoryReading", "owned_list__deployment"),
     *_of_a_system("ClosureEvidenceForward", "record__finding__deployment"),
     # --- the records of stops

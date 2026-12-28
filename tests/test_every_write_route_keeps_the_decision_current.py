@@ -696,6 +696,35 @@ def _record_a_table_of_copies():
     return dep, lambda c: c.post(_base(dep) + "copy-tables/", table, format="json")
 
 
+def _promised(dep, **over):
+    return {
+        "product_id": "pkg:pypi/sample", "said_by": "The maintainer", "said_where": "their tracker",
+        "said_on": "2026-09-01", "words": "next month", "promised_for": "2026-10-31", "look_again_on": "2026-10-01",
+        **over,
+    }
+
+
+def _record_a_promise():
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    about = {name: value for name, value in _promised(dep).items() if name != "product_id"}
+    return dep, lambda c: c.post(_base(dep) + "fix-promises/", {**about, "finding": str(finding.uuid)}, format="json")
+
+
+def _look_for_a_promised_fix():
+    dep = _scanned()
+
+    def write(client):
+        promise = client.post(_base(dep) + "fix-promises/", _promised(dep), format="json").json()["promise"]["uuid"]
+        return client.post(
+            _base(dep) + f"fix-promises/{promise}/looks/",
+            {"looked_on": "2026-10-01", "found": "out", "saw": "The release is there.", "where": "their tracker"},
+            format="json")
+
+    return dep, write
+
+
 def _finding(dep):
     return Finding.objects.create(
         deployment=dep, fingerprint="fp-low", finding_type="t", title="T", severity="low"
@@ -1364,6 +1393,16 @@ CANNOT_MOVE = {
         "records which copies of a planted value hold more than a rule gives in its own append-only table, a copy "
         "that does included; the decision reads no table of copies, and the table makes no finding",
         _record_a_table_of_copies,
+    ),
+    ("FixPromisesView", "post", "post"): (
+        "records what somebody said of when a fix will be out in its own append-only table; the decision reads no "
+        "promise, and a promise about a finding reads that it is there and never writes it",
+        _record_a_promise,
+    ),
+    ("PromiseLooksView", "post", "post"): (
+        "records what a person saw when they looked for a promised fix in its own append-only table; the decision "
+        "reads no look",
+        _look_for_a_promised_fix,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

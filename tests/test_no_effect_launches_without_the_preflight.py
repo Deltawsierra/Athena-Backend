@@ -126,6 +126,8 @@ EFFECTS = {
     ("deployment-supplier-sheets", "POST"): _RECORD,
     ("deployment-collected-records", "POST"): _RECORD,
     ("deployment-copy-tables", "POST"): _RECORD,
+    ("deployment-fix-promises", "POST"): _RECORD,
+    ("deployment-fix-promise-looks", "POST"): _RECORD,
     ("claims-file-versions", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,
     ("deployment-record-bom-drift", "POST"): _RECORD,
