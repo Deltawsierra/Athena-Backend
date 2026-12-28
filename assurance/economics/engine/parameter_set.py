@@ -340,8 +340,9 @@ class ParameterSetContent:
         object.__setattr__(
             self, "distributions", MappingProxyType({k: v for k, v in sorted(dict(self.distributions).items())})
         )
-        if not self.variables:
-            raise ParameterRefused("field_missing", "variables: a version holds at least one variable")
+        # A pack's input or the frequency is a figure too: some scenarios read no variable at all.
+        if not self.variables and not self.pack_inputs and self.frequency is None:
+            raise ParameterRefused("field_missing", "variables: a version holds at least one figure")
         for name, parameter in self.variables.items():
             variable = VARIABLES.get(name)
             if variable is None:

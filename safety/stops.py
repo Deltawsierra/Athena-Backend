@@ -778,6 +778,29 @@ NOT_STOPS = {
         "(assurance.economics.capacity), and is answered 503 economics_capacity at once when none is free; no stop "
         "takes a slot",
     },
+    # A first answer without an expert (assurance.economics.first_answer_api, spec section 54): where
+    # money moves by what is recorded, and guided questions. Economics records only.
+    "deployment-economics-money-places": {
+        "GET": _READ,
+        "POST": "records that a person took or dropped a place where money moves: an economics record, append-only; it "
+        "changes no figure, and starts and stops nothing",
+    },
+    "deployment-economics-guided": {
+        "GET": _READ,
+        "POST": "records that a round of questions was begun: an economics record, append-only; it starts and stops nothing",
+    },
+    "deployment-economics-guided-round": _get(),
+    "deployment-economics-guided-answers": {
+        "POST": "records one answer of a person: an economics record, append-only; it starts and stops nothing",
+    },
+    "deployment-economics-guided-confirm": {
+        "POST": "records a customer parameter set and builds a scenario from a person's answers: economics records, "
+        "append-only, in short transactions of their own; it starts no run and stops nothing",
+    },
+    "economics-range-practice": {
+        "GET": _READ,
+        "POST": "records a person's own practice in giving ranges, for that person alone; it starts and stops nothing",
+    },
     # What changed between two runs, and the ready-made reports (assurance.economics.ready_reports_api,
     # spec section 50). They record nothing.
     "deployment-economics-scenario-changes": {

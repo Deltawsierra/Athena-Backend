@@ -16,7 +16,7 @@ from __future__ import annotations
 
 from django.core.management.base import BaseCommand, CommandError
 
-from assurance.economics import row_mac
+from assurance.economics import first_models, row_mac
 from assurance.economics.reading import incident_models, watch_models
 
 
@@ -29,7 +29,8 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         try:
             counts = row_mac.bind_stored_rows(dry_run=options["dry_run"])
-            stated = row_mac.bind_stated_rows(dry_run=options["dry_run"], also=(*incident_models.MARKED, *watch_models.MARKED))
+            stated = row_mac.bind_stated_rows(dry_run=options["dry_run"], also=(
+                *incident_models.MARKED, *watch_models.MARKED, *first_models.MARKED))
         except RuntimeError as refused:
             raise CommandError(f"refused: {refused}") from None
         self.stdout.write(
