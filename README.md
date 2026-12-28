@@ -1664,6 +1664,36 @@ it is refused whole, and nothing in it is run, opened or fetched. The file itsel
 kept, only its digest. An address loses its login and its query, and a path keeps its last
 three parts. Every text is served as text: whoever shows it must escape it.
 
+### The plan of a repair, and what was tried after it
+
+- `GET`/`POST /api/assurance/deployments/<uuid>/repair-plans/` (`?finding=`): the plan of a
+  finding's repair, every version. A version names `changes`, `repairs_by` and `answers_by`
+  (two people), `before`, `access` to be taken back, `attack` and `ordinary_work` (the two
+  tests) and `way_back`. A change is the next version, with `supersedes` and `why`.
+- `POST .../repair-plans/<plan uuid>/acts/`: `approve` (an admin who neither wrote the version
+  nor does the repair), `holds` or `taken_back` (an `item` of `before` or `access`), with the
+  digest of the version that was read as `plan`.
+- `GET .../repair-plans/<plan uuid>/text/`: one version as a page of plain text.
+- `GET .../repair-tries/` (`?finding=`): what a runner sent after each repair, item by item.
+
+A finding that has a plan is not closed, and its remediation not resolved, before the newest
+version has its yes and both tests stand under it (`assurance/records/repair_plans.py`). A
+finding without a plan is held to what it was held to before, and accepting a risk is never
+held. Access that was not taken back is said beside a repair that is done and holds nothing.
+
+The tests come from a runner alone, on `POST /api/assurance/findings/<uuid>/closure-evidence/`:
+beside the `document`, `tried` names what was sent, on which version and under which plan
+(`assurance/records/repair_tries.py`). A test that was not run reads "not tried".
+
+### What was looked at, copy by copy
+
+`GET /api/assurance/deployments/<uuid>/stage-coverage/` lists each running copy with its
+network, host, identity and application, each `looked at` or `not looked at` with why
+(`assurance/records/stages.py`). A look is posted to `collected-records/` with `kind`
+`stage_look`, signed by a collector's key. Every claim and measured run carries `comes_from`:
+a lab test, a test of the product itself, a test at the customer, or `not shown`
+(`assurance/claim_place.py`). It is never a higher word than the record gives.
+
 ## Legal staleness and the legal-obligations routes
 
 A claim carries two axes: its technical `status`, and its `legal_status` against
