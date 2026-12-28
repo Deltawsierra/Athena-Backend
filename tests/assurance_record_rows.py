@@ -247,11 +247,9 @@ class Rows:
             self.deployment, {"kind": "parser", "name": "report-parser", "version": f"1.0.{next(_numbers)}"}, by=self.by)
 
     def result_footing(self) -> ResultFooting:
-        used = self.part_version()
-        row = result_parts.record_footing(self.deployment, {
+        return result_parts.record_footing(self.deployment, {
             "test": f"test {next(_numbers)}", "result": self.evidence[0],
-            "parts": [{"kind": used.kind, "name": used.name, "version": used.version}]}, by=self.by)
-        return row
+            "parts": [{"kind": "parser", "name": "report-parser", "version": "0.9"}]}, by=self.by)
 
     def retest_owner(self) -> RetestOwner:
         return result_parts.record_owner(self.deployment, {
