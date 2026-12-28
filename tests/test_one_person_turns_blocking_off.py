@@ -46,7 +46,7 @@ def blocking(configure, engine):  # noqa: F811
 
 
 def _person(role="analyst", name="presser"):
-    return get_user_model().objects.create_user(username=name, password="pw", role=role)
+    return get_user_model().objects.create_user(username=name, password="pw", role=role)  # pragma: allowlist secret
 
 
 def _client(user=None, **extra):
