@@ -2440,6 +2440,9 @@ COMMANDS: dict[str, str] = {
     # path, address or login of (tests/test_a_component_list_is_read_to_products_and_versions.py),
     # and a public advisory file. A refusal repeats nothing of the file.
     "import_owned_list": "commands: records a component list; prints its uuid and counts, or why not",
+    "gateway_block": "commands: lets the gateway block again; prints that it does, or why not, and no password",
+    "work_limits": "commands: prints the limits on costly work by their id, whom each counts by an account's number, "
+    "and counts",
     "load_advisory_copy": "commands: takes in a public advisory file; prints its uuid, count, day and digest, or why not",
     "read_owned_lists": "commands: reads the recorded lists against the advisory copies; prints uuids and counts, and "
     "names no component",

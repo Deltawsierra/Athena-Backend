@@ -622,6 +622,7 @@ EXPECTED_STOP_PERMISSIONS = {
     "pentest:engagement_detail": {"accounts.permissions.IsAdminOrAnalyst"},
     "pentest:stop_pentest_scan": {"accounts.permissions.IsAdminOrAnalyst"},
     "deployment-economics-override-revoke": {"rest_framework.permissions.IsAuthenticated"},
+    "gateway-watch": {"accounts.permissions.IsAdminOrAnalyst"},
     "token_refresh": set(),
     "token_revoke": set(),
 }
@@ -896,7 +897,7 @@ def test_what_each_stop_view_reads_of_a_body_is_what_the_stop_set_says_it_reads(
     assert set(stops.EXEMPT_ROUTES) - set(stops.STOP_FIELDS) == {
         "failsafe:state", "failsafe:command-detail", "failsafe:submit-signature", "failsafe:cancel-command",
         "failsafe:pending", "pentest:stop_pentest_scan", "accounts:user-detail",
-        "deployment-economics-override-revoke", "token_refresh", "token_revoke",
+        "deployment-economics-override-revoke", "gateway-watch", "token_refresh", "token_revoke",
     }
 
 
@@ -1668,6 +1669,18 @@ def operator_key(configure):
     return key
 
 
+def _blocking_ended(client) -> int:
+    """The press that ends the gateway's blocking. What this process remembers of it is put
+    back, so that whatever a test asks next still meets the gateway it built."""
+    from safety import gateway
+
+    before = gateway._OFF[0]
+    try:
+        return client.post("/api/audit/gateway/watch/", {}, format="json").status_code
+    finally:
+        gateway._OFF[0] = before
+
+
 def _every_stop(client, operator, operator_key, anonymous=APIClient):
     """Every kind of stop an operator makes, each on its own row, the three
     stop-lane reads, the engine's poll, and the refresh that keeps an operator
@@ -1728,6 +1741,7 @@ def _every_stop(client, operator, operator_key, anonymous=APIClient):
         "admin demoted to analyst": client.patch(f"/api/accounts/users/{deputy.pk}/set_role/", {"role": "analyst"}, format="json").status_code,
         "operator removed": client.delete(f"/api/accounts/users/{leaver.pk}/").status_code,
         "override revoked": client.post(f"{base}/deployments/{held.uuid}/economics/overrides/{override.uuid}/revoke/", {"reason": "approved in error"}, format="json").status_code,
+        "blocking ended": _blocking_ended(client),
         "poll": _poll(anonymous()).status_code,
         "refresh": anonymous().post("/api/token/refresh/", {"refresh": str(RefreshToken.for_user(operator))}, format="json").status_code,
         "sign out": anonymous().post("/api/token/revoke/", {"refresh": str(RefreshToken.for_user(operator))}, format="json").status_code,
@@ -1755,6 +1769,7 @@ EVERY_STOP = {
     "admin demoted to analyst": ("accounts:user-set-role", "PATCH", 200),
     "operator removed": ("accounts:user-detail", "DELETE", 204),
     "override revoked": ("deployment-economics-override-revoke", "POST", 200),
+    "blocking ended": ("gateway-watch", "POST", 200),
     "poll": ("failsafe:pending", "GET", 200),
     "refresh": ("token_refresh", "POST", 200),
     "sign out": ("token_revoke", "POST", 200),
