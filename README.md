@@ -3100,9 +3100,23 @@ testing window that runs out by the clock, or a change made in the admin, is fou
 thread below: at the moment the window ends, or up to five seconds later for a scan it has not
 seen yet. A launch that is on its way asks once more before it is sent, and is not sent under
 an authority that was withdrawn. Giving the authority back takes no Stop back. `DELETE` of an
-engagement is refused with 409 while a scan of it is open. Two things it does not reach:
-retests, which are started at the engine and not known to this service, and a scan of a model
-endpoint, whose run the engine does not name; that one's result is not kept.
+engagement is refused with 409 while a scan of it is open. A scan of a model endpoint is not
+reached: the engine does not name its run, and its result is not kept.
+
+Where nothing is authorised any more, the engine is also asked to stop **everything it runs for
+that engagement** (`POST /api/engagements/abort`, with the engagement's number as the reference
+its scans were launched with), so a retest somebody else started under the same reference ends
+too. That Stop is owed and sent again like any other, and `engagement_stop` in the engagement's
+answer says what became of it: `owed`, `stopped`, or `not-known` for an engine that does not
+have the route. While it is owed, nothing new is launched for the engagement: delivered late, it
+would stop that as well. A scope that only got smaller stops its scans one by one and asks for
+no such stop, so a retest of a host that was taken out goes on.
+
+Every scan's launch tells the engine when its testing window ends (`testing_window_ends_at`), and
+an engine that reads it ends the run then by itself, whether or not this service can reach it. An
+engine that does not read it ignores it. A window changed later does not reach a run that is
+going on: made shorter, this service stops the scan at the new end; made longer, the engine
+still ends it at the first.
 
 **An owed Stop is sent again by itself** (`pentest/owed_stops.py`). Each process that
 serves this backend keeps one thread for it, from its start and whether or not it gets a
