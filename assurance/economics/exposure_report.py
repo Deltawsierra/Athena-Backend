@@ -93,6 +93,7 @@ FIGURE_LABELS = (
 TOTAL_HEADING = "Deployment total"
 EXPOSURE_HEADING = "Exposure"
 RESIDUAL_HEADING = "Residual exposure after controls"
+TOGETHER_HEADING = "Which costs rise together"
 OCCURRENCE_HEADING = "How often each event comes"
 EVIDENCE_HEADING = "Where the frequency comes from"
 OVERSIGHT_HEADING = "How much the AI may do alone"
@@ -107,7 +108,7 @@ JSON_SCHEMA = "mythos.economics.exposure-report/v1"
 #: Every key of the JSON document, in order.
 JSON_FIELDS = ("schema", "deployment", "title", "status", "scenario", "input_digest", "rule", "period", "basis",
                "kinds", "measures", "assumptions", "not_measured", "tolerance", "tail_shapes",
-               "earlier_forecasts", "digest")
+               "earlier_forecasts", "together", "digest")
 #: The keys of an assumption, as stated (the JSON document's ``assumptions.inputs``).
 INPUT_FIELDS = ("name", "unit", "currency", "low", "base", "high", "source_type", "evidence_ref", "effective_date",
                 "withheld")
@@ -533,6 +534,37 @@ def _how_often(occurrence: dict) -> list[tuple[str, str]]:
     return rows
 
 
+def _together(together: dict, currency: str) -> list[tuple[str, str]]:
+    """What was stated to rise together and what that does to the average and to the bad year;
+    or that nobody stated anything."""
+    if not together["stated"]:
+        return [("Beside the bad year", together["says"])]
+    rows = [("What this is", ("What a person stated of these costs. How far a word goes is an assumption of ours; nobody "
+                              "measured it here."))]
+    for link in together["statement"]["links"]:
+        said = (f"rise {link['how']} together: {', '.join(link['figures'])}" if "how" in link else
+                f"follow \u201c{link['cause']}\u201d: " + ", ".join(f"{one['figure']} {one['how']}" for one in link["follow"]))
+        rows.append(("Stated", f"{said}. Why: {link['because']}"))
+    for pair in together["pairs"]:
+        far = pair["costliest_twentieth"]
+        rows.append((" and ".join(pair["figures"]), (
+            f"of the {far['draws']} draws in which the first is in its costliest twentieth, the second is too in "
+            f"{far['of_them_both']} (by chance: about {far['draws'] // 20})")))
+    if together["drawn_apart"]["figures"]:
+        rows.append(("Not stated", f"{', '.join(together['drawn_apart']['figures'])}: {together['drawn_apart']['statement']}"))
+    before, now = together["without_it"], together["with_it"]
+    if before is not None:
+        for label, key in (("The average", "mean"), ("The bad year or loss", "severe_plausible")):
+            if before[key] is not None and now[key] is not None:
+                rows.append((label, f"{now[key]} {currency} as stated; {before[key]} {currency} with every cost on its own"))
+        if now["standard_error_of_mean"] is not None:
+            rows.append(("What it changes", (
+                "Each figure keeps its very values, so before insurance the average moves by the simulation's own noise "
+                f"only (its standard error is {now['standard_error_of_mean']} {currency}). A policy's deductible and limit "
+                "can move the average that stays with you.")))
+    return rows
+
+
 def _short(value: str) -> str:
     """A figure of a part to three significant digits: more would read as known."""
     return f"{+Context(prec=3).create_decimal(value):f}"
@@ -667,7 +699,7 @@ def document(deployment) -> dict:
     selected, passed_over = select(deployment)
     gaps: list[str] = list(passed_over)
     held: list[em.Figure] = []
-    scenario, inputs, occurrence, insurance = None, [], None, None
+    scenario, inputs, occurrence, insurance, together = None, [], None, None, None
     beside = {"tolerance": None, "tail_shapes": None, "earlier_forecasts": None}
     sections = []
     versions = []
@@ -701,6 +733,9 @@ def document(deployment) -> dict:
         exposure = [("Basis", summary["basis"]), ("Currency", f"{built['currency']['code']} ({built['currency']['rounding']})")]
         sections.append((EXPOSURE_HEADING, exposure + _lines(summary, "", gaps, em.scenario_run(built),
                                                              EXPOSURE_HEADING, held)))
+        together = built.get("together")
+        if together is not None:
+            sections.append((TOGETHER_HEADING, _together(together, built["currency"]["code"])))
         beside = {key: built[key] for key in beside}
         sections += _beside(built, gaps, held)
         sections.append((RESIDUAL_HEADING, _residual(version, gaps, held, said)
@@ -754,6 +789,7 @@ def document(deployment) -> dict:
     return {"title": f"{TITLE}: {deployment.name}", "status": status, "sections": sections,
             "measures": em.served(held), "deployment": str(deployment.uuid), "scenario": scenario,
             "assumptions": inputs, "not_measured": list(gaps), "occurrence": occurrence, "insurance": insurance,
+            "together": together,
             **beside}
 
 
@@ -781,6 +817,7 @@ def json_document(served: dict) -> dict:
         "tolerance": served.get("tolerance"),
         "tail_shapes": served.get("tail_shapes"),
         "earlier_forecasts": served.get("earlier_forecasts"),
+        "together": served.get("together"),
     }
     if served.get("occurrence") is not None:
         # Only where the scenario shown states how often its events come.

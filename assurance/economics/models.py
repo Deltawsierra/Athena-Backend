@@ -60,6 +60,7 @@ from .engine import pack_inputs as pack_schemas
 from .engine import parameter_set as pset
 from .engine import insurance_check as engine_insurance_check
 from .engine import stated as engine_stated
+from .engine import together as engine_together
 from .engine import loss as engine_loss
 from .engine.provenance import LicenseClass, SourceType, TrustTier
 
@@ -5461,3 +5462,94 @@ class RepairList(_Marked):
 
     def __str__(self) -> str:
         return f"repair list {self.uuid}"
+
+
+# ---------------------------------------------------------------------------
+# Which costs of a scenario version rise together (spec, section 51), and a value
+# measured in a money test (spec, section 52)
+# ---------------------------------------------------------------------------
+
+
+def _together_refused(code: str, detail: str = "") -> EngineRefused:
+    return EngineRefused(code, engine_together.REFUSALS.get(code) or parameters.REFUSALS[code], detail)
+
+
+class CostsTogether(_Marked):
+    """What ONE person stated of ONE scenario version: which of its costs rise together, how far,
+    or by which common cause, and why (:mod:`.engine.together`). ONE per version
+    (``together_held``), and only before the version's first completed run
+    (``together_after_run``), so every run of a version reads the same: a change is a new
+    version. A version without one runs as it always did. No stop, claim or release reads it."""
+
+    scenario = models.OneToOneField(FinancialScenario, on_delete=models.CASCADE, related_name="+")
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"scenario": self.scenario_id, "said": self.said, "author": self.author_username}
+
+    def statement(self):
+        """The statement as the engine reads it; refused where the row no longer holds."""
+        if not self.holds():
+            raise _together_refused("together_not_verified", str(self.uuid))
+        try:
+            return engine_together.parse(self.said)
+        except parameters.ParameterRefused as refused:
+            raise _together_refused("together_not_verified", f"{refused.code}: {refused.detail}") from None
+
+    def check_new(self) -> None:
+        self._own_scenario()
+        try:
+            self.said = dict(engine_together.parse(self.said).document)
+        except parameters.ParameterRefused as refused:
+            raise _together_refused(refused.code, refused.detail) from None
+        if type(self)._base_manager.filter(scenario_id=self.scenario_id).exists():
+            raise _together_refused("together_held")
+        if SimulationResult._base_manager.filter(scenario_id=self.scenario_id, status=SIMULATION_COMPLETED).exists():
+            raise _together_refused("together_after_run")
+        self.author_username = _signed_in(self.author).username
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"costs that rise together, scenario {self.scenario_id}"
+
+
+class ValueFromTest(_Marked):
+    """ONE value a money test measured on a copy of its own, chosen by ONE person for this
+    deployment: the file's digest, the one run, what it stands for and does not show, and why
+    it holds here (:mod:`.money_tests`). It is an estimate for this system and never a
+    frequency. A person puts it into a scenario or a parameter set; by itself it moves no
+    figure, and no stop, claim or release reads it."""
+
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"said": self.said, "author": self.author_username}
+
+    def check_new(self) -> None:
+        from . import money_tests
+
+        try:
+            self.said = money_tests.read(self.said, str(self._own_deployment()))
+        except money_tests.MoneyTestRefused as refused:
+            raise EngineRefused(refused.code, money_tests.REFUSALS[refused.code], refused.detail) from None
+        except money.MoneyRefused as refused:
+            raise EngineRefused(refused.code, "a figure of the file is refused", refused.detail) from None
+        self.author_username = _signed_in(self.author).username
+        self._mark()
+
+    def _own_deployment(self):
+        return type(self)._meta.get_field("deployment").related_model._base_manager.values_list(
+            "uuid", flat=True).get(pk=self.deployment_id)
+
+    def __str__(self) -> str:
+        return f"value from a money test {self.uuid}"

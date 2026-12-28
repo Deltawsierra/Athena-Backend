@@ -53,6 +53,11 @@ of events or of a year), and the events are summed to the scenario. The rules:
   lists them in place of one deductible and limit). Every loss of a year goes through them
   in the order of its time, so a yearly term holds over the year; the inputs and the record
   then carry the policies, and every other run stays exactly as it was.
+- **Costs that rise together** (:mod:`.together`, only where a person states which). Every
+  figure keeps the very values it drew; only which year gets which is changed. The inputs and
+  the record then carry the statement, and the record the same run without it. A run without a
+  statement stays exactly as it was: its costs are drawn as if they had nothing to do with each
+  other.
 - **Exact where nothing is uncertain.** A component whose every input is a point
   mass is computed once, by its Decimal formula (the source of truth); an event
   whose every component is so (and its policy's terms point masses) has its lines
@@ -93,6 +98,8 @@ from . import insurance_terms as it
 from . import occurrence as oc
 from . import occurrence_draws as od
 from . import simulation as sim
+from . import together as tg
+from . import together_draws as td
 from . import twins as tw
 from .formulas import COMPONENT_FAMILIES, ESTIMATED, MARKET_VALUE, Direction, LossComponent
 from .loss import NEVER_COVERED, InsurancePolicy, LossEvent, assess
@@ -919,6 +926,8 @@ class ScenarioInput:
     occurrence: oc.Occurrence | None = None
     #: The insurance policies the parameter set lists, in place of ``policy``, never beside it.
     insurance: it.Terms | None = None
+    #: Which costs rise together, where a person stated it; ``None`` draws each on its own.
+    together: tg.Together | None = None
 
     @property
     def insured(self) -> bool:
@@ -1063,6 +1072,11 @@ def versions(si: ScenarioInput) -> dict:
         found["occurrence"] = {"version": oc.VERSION, **od.limits()}
     if si.insurance is not None:
         found["insurance"] = it.VERSION  # only a run under stated policies
+    if si.together is not None:  # only a run whose costs are stated to rise together
+        found["together"] = {
+            "version": tg.VERSION, "method": td.METHOD, "stream_domain": td.STREAM_DOMAIN,
+            "degrees_of_freedom": str(td.FREEDOM), "levels": {how: str(value) for how, value in tg.LEVELS.items()},
+        }
     return found
 
 
@@ -1193,6 +1207,8 @@ def canonical_inputs(si: ScenarioInput, *, severe_percentile=sim.DEFAULT_SEVERE_
             "policies": json.loads(json.dumps([dict(policy) for policy in si.insurance.document])),
             "terms": {role: term.name for role, term in si.insurance.figures()},
         }
+    if si.together is not None:
+        document["together"] = {"digest": si.together.digest, "statement": json.loads(json.dumps(dict(si.together.document)))}
     return document
 
 
@@ -1319,6 +1335,10 @@ class _Plan:
     remediation: _RemedyPlan | None = None
     #: How often each event comes, where it is stated; ``None`` for one frequency.
     occurrence: od.Plan | None = None
+    #: Which figures rise together, where it is stated, and those of them that raise their
+    #: cost as they fall.
+    together: tg.Together | None = None
+    falling: frozenset[str] = frozenset()
 
     @property
     def annual(self) -> bool:
@@ -1579,7 +1599,89 @@ def plan(si: ScenarioInput) -> _Plan:
         exact_scenario,
         remedy,
         occurrence,
+        si.together,
+        frozenset() if si.together is None else _check_together(si, components, named, resolved, terms),
     )
+
+
+def _figures(parameter: Parameter) -> dict[str, Decimal]:
+    return {"low": _amount(parameter.low), "base": _amount(parameter.base), "high": _amount(parameter.high)}
+
+
+def _multiplied(c: _Component, a: str, b: str, named: Mapping[str, Parameter]) -> bool:
+    """Whether component ``c`` multiplies its figures ``a`` and ``b`` (or otherwise lets one change
+    what the other costs), rather than adding them: asked of its formula at their lows and highs,
+    with everything else at its base and at its high."""
+    for rest in ("base", "high"):
+        def cost(at_a: str, at_b: str, rest: str = rest) -> float:
+            at = {a: at_a, b: at_b}
+            return float(c.twin({
+                name: np.array([float(_figures(named[source])[at.get(source, rest)])])
+                for name, source in c.reads.items()})[0])
+
+        corners = cost("low", "low"), cost("low", "high"), cost("high", "low"), cost("high", "high")
+        if abs(corners[0] - corners[1] - corners[2] + corners[3]) > 1e-9 * max(map(abs, corners)):
+            return True
+    return False
+
+
+def linkable(si: ScenarioInput) -> list[dict]:
+    """The figures of ``si`` a person may state to rise together, by name: the costs each one
+    drives, which way, its range, and the figures one cost multiplies it with, which it cannot
+    be linked with."""
+    p = plan(replace(si, together=None))
+    named = _named(si)
+    found = {}
+    for c in p.components:
+        if not c.estimated:
+            continue
+        for cited in c.component.inputs:
+            name = cited.parameter.name
+            if not p.resolved[name].drawn or name in p.terms.values():
+                continue
+            row = found.setdefault(name, {"costs": [], "ways": set(), "not_with": set()})
+            row["costs"].append(f"{si.events[c.event].loss_event_id}/{c.component.component_id}")
+            row["ways"].add(cited.input.direction.value)
+    for c in p.components:
+        mine = sorted(name for name in set(c.reads.values()) if name in found) if c.estimated else []
+        for i, a in enumerate(mine):
+            for b in mine[i + 1:]:
+                if _multiplied(c, a, b, named):
+                    found[a]["not_with"].add(b)
+                    found[b]["not_with"].add(a)
+    return [{
+        "figure": name, "costs": sorted(set(row["costs"])), "unit": named[name].unit.value,
+        **{point: decimal_text(figure) for point, figure in _figures(named[name]).items()},
+        "cost_rises_as_it": "rises" if row["ways"] == {"increases"} else "falls",
+        "not_with": sorted(row["not_with"]),
+    } for name, row in sorted(found.items()) if len(row["ways"]) == 1]
+
+
+def _check_together(si: ScenarioInput, components, named: Mapping[str, Parameter], resolved: Mapping[str, Resolved],
+                    terms: Mapping[str, str]) -> frozenset[str]:
+    """Hold the statement to the scenario's figures: each one an uncertain figure of a known
+    cost, no two that one cost multiplies, all of a block drawn alike. Returns those whose cost
+    rises as they fall."""
+    readers = {name: [c for c in components if c.estimated and name in c.reads.values()] for name in si.together.figures}
+    falling = set()
+    for name, found in readers.items():
+        if not found or name in terms.values():
+            raise tg.TogetherRefused("together_figure_unknown", name)
+        if not resolved[name].drawn:
+            raise tg.TogetherRefused("together_figure_fixed", name)
+        ways = {cited.input.direction for c in found for cited in c.component.inputs if cited.parameter.name == name}
+        if len(ways) != 1:
+            raise tg.TogetherRefused("together_two_ways", name)
+        if ways == {Direction.DECREASES}:
+            falling.add(name)
+    for pair in si.together.pairs:
+        a, b = pair.figures
+        both = [c for c in readers[a] if b in c.reads.values()]
+        if any(_multiplied(c, a, b, named) for c in both):
+            raise tg.TogetherRefused("together_same_cost", f"{a} and {b}")
+        if (si.frequency is not None or si.occurrence is not None) and resolved[a].variation != resolved[b].variation:
+            raise tg.TogetherRefused("together_drawn_differently", f"{a} and {b}")
+    return frozenset(falling)
 
 
 # ---------------------------------------------------------------- the draws
@@ -1679,6 +1781,8 @@ def values_held(p: _Plan, length: int, years: int | None = None) -> int:
         held += od.extra_values(p.occurrence, length, years)
     if p.si.insurance is not None:
         held += idr.extra_values(p.si.insurance, length if years is None else years)
+    if p.together is not None:
+        held += td.values_held(p.together, max(length, years or 0))
     return held
 
 
@@ -1743,6 +1847,18 @@ def _draw(r: Resolved, random: sim.RunRandom, length: int) -> np.ndarray | float
     return _checked_draws(r, merged)
 
 
+def order_of(p: _Plan, random: sim.RunRandom) -> td.Order | None:
+    """The orders in which one sample's linked figures take their values; ``None`` where
+    nobody stated that costs rise together."""
+    return None if p.together is None else td.Order(p.together, random, p.falling)
+
+
+def draw_in_order(r: Resolved, random: sim.RunRandom, length: int, order: td.Order | None) -> np.ndarray | float:
+    """:func:`_draw`, and where ``r`` is linked to others the same values in the stated order."""
+    drawn = _draw(r, random, length)
+    return drawn if order is None or isinstance(drawn, float) else order.put(r.name, drawn)
+
+
 def draw_reduction(r: Resolved, random: sim.RunRandom, length: int) -> np.ndarray | float:
     """``length`` draws of a residual run's reduction ``r``, from its OWN stream
     (:func:`remediation_stream`), never a parameter's; a point mass is its value."""
@@ -1799,6 +1915,8 @@ class _Sample:
     moments: od.Moments | None = None
     #: What the stated policies did, where the scenario's insurance is stated so.
     insurance: idr.Outcome | None = None
+    #: The orders the linked figures were drawn in, where costs are stated to rise together.
+    order: td.Order | None = None
 
 
 def _zeros(n: int) -> np.ndarray:
@@ -1893,6 +2011,7 @@ def _sample(
     check_time("frequency")
 
     term_names = set(p.terms.values())
+    order = order_of(p, random)
     values: dict[str, np.ndarray | float] = {}
     yearly_terms: dict[str, np.ndarray | float] = {}
     for name in sorted(p.resolved):
@@ -1901,7 +2020,7 @@ def _sample(
             values[name] = yearly_terms[name] = float(r.point)
             continue
         if counts is not None and r.variation == SHARED:
-            yearly = _draw(r, random, draws)
+            yearly = draw_in_order(r, random, draws, order)
             if name in term_names:
                 yearly_terms[name] = yearly
                 if p.si.insurance is not None:
@@ -1909,7 +2028,7 @@ def _sample(
             values[name] = _checked_draws(r, np.repeat(yearly, counts))
             del yearly
         else:
-            values[name] = _draw(r, random, occurrences)
+            values[name] = draw_in_order(r, random, occurrences, order)
         check_time(f"parameter {name}")
 
     n = occurrences
@@ -2010,7 +2129,8 @@ def _sample(
         for key, vector in scenario.items():
             annual[key] = None if vector is None else _finite(sim.compound_annual(counts, vector), f"a year's {key}")
         check_time("years")
-    return _Sample(counts, occurrences, limit, components, events, scenario, annual, yearly_counts, moments, outcome)
+    return _Sample(counts, occurrences, limit, components, events, scenario, annual, yearly_counts, moments, outcome,
+                   order)
 
 
 def _ordered_vectors(p: _Plan, s: _Sample) -> list[tuple[str, np.ndarray]]:
@@ -2139,6 +2259,7 @@ def run(
     # The other levels of a stated oversight, each sampled and let go before the run's
     # own sample is held, so the peak stays one sample's.
     others = _other_levels(p, seed, draws, severe, check_time)
+    apart = _apart(p, seed, draws, severe, check_time)
     s = _sample(p, seed, draws, check_time)
     ordered = _ordered_vectors(p, s)
     digest_of_outcomes = outcomes_digest(ordered)
@@ -2298,6 +2419,8 @@ def run(
             record["oversight"] = _oversight_record(p, s, scenario_record, others)
     if s.insurance is not None:
         record["insurance"] = _insurance_record(p, s, scenario_record, severe)
+    if p.together is not None:
+        record["together"] = _together_record(p, s, scenario_record, apart)
     vectors = {label: _readonly(vector) for label, vector in ordered}
     return ScenarioSimulation(
         record=MappingProxyType(record),
@@ -2436,6 +2559,57 @@ def _other_levels(p: _Plan, seed: int, draws: int, severe, check_time: Callable[
             found[level] = (None, {"code": why.code, "detail": why.detail})
         check_time(f"oversight {level}")
     return found
+
+
+def _headline_inputs(p: _Plan) -> list[Resolved]:
+    found = [p.resolved[name] for c in p.components if c.cash and c.estimated for name in c.reads.values()]
+    return found + [p.resolved[name] for name in p.terms.values()] + p.frequencies()
+
+
+def _apart(p: _Plan, seed: int, draws: int, severe, check_time: Callable[[str], None]) -> dict | None:
+    """The headline line of the same run without the statement: the same seed, the same years and
+    the same value of every figure, each in its own order. None where nothing is stated, and for a
+    residual run: what the statement does is asked of the scenario as it is."""
+    if p.together is None or p.remediation is not None:
+        return None
+    sample = _sample(replace(p, together=None, falling=frozenset()), seed, draws, check_time)
+    vector = (sample.annual if p.annual else sample.scenario)[RETAINED_CASH if p.si.insured else GROSS_CASH]
+    del sample
+    found = _block(vector, currency=p.si.currency, severe=severe, annual=p.annual, inputs=_headline_inputs(p))
+    check_time("the costs apart")
+    return found
+
+
+def _together_record(p: _Plan, s: _Sample, scenario: Mapping, apart: Mapping | None) -> dict:
+    """What was stated, how often each linked pair was far out in one draw, and the figures of
+    the same run with and without the statement."""
+    pairs = []
+    for pair in p.together.pairs:
+        of, both = s.order.both_far_out(*pair.figures)
+        pairs.append({
+            "figures": list(pair.figures), "how": pair.word, "cause": pair.cause,
+            "correlation": dist.float_text(round(pair.value, 4)),
+            "costliest_twentieth": {"draws": of, "of_them_both": both},
+        })
+    linked = set(p.together.figures)
+    with_it = scenario[scenario["headline"]]
+    figures = ("mean", "standard_error_of_mean", *LEVEL_FIGURES)
+    return {
+        "digest": p.together.digest,
+        "statement": json.loads(json.dumps(dict(p.together.document))),
+        "method": td.METHOD,
+        "degrees_of_freedom": str(td.FREEDOM),
+        "pairs": pairs,
+        "rises_as_it_falls": sorted(p.falling),
+        "drawn_apart": {
+            "figures": sorted({name for c in p.components if c.estimated for name in c.reads.values()
+                               if p.resolved[name].drawn} - linked),
+            "statement": tg.APART,
+        },
+        "headline": scenario["headline"],
+        "with_it": {key: with_it.get(key) for key in figures},
+        "without_it": None if apart is None else {key: apart.get(key) for key in figures},
+    }
 
 
 def _oversight_record(p: _Plan, s: _Sample, scenario: Mapping, others: Mapping) -> dict:

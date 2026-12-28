@@ -196,6 +196,7 @@ LOSS_TABLES = {
     "0120_policy_wording": ("PolicyWording",),
     "0121_repair_list": ("RepairList",),
     "0122_outside_watches": ("AboutDeployment", "WatchDraft", "WatchEntry"),
+    "0124_costs_together_and_values_from_tests": ("CostsTogether", "ValueFromTest", "OtherNames"),
 }
 #: The same for the orders that removed a customer: without them nobody can say what went.
 ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}

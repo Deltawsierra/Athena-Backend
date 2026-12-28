@@ -189,6 +189,33 @@ except Exception:
         "nothing else is"
     )
     economics_ahead_urlpatterns = []
+try:
+    from .economics.together_api import (
+        urlpatterns as economics_together_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of costs that rise together could not be loaded; they are not served, and nothing else is"
+    )
+    economics_together_urlpatterns = []
+try:
+    from .economics.money_tests_api import (
+        urlpatterns as economics_money_tests_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of values from a money test could not be loaded; they are not served, and nothing else is"
+    )
+    economics_money_tests_urlpatterns = []
+try:
+    from .economics.reading.concerns_api import (
+        urlpatterns as economics_concerns_urlpatterns,
+    )
+except Exception:
+    logger.exception(
+        "Economic Exposure's routes of what the news means for a deployment could not be loaded; they are not served, and nothing else is"
+    )
+    economics_concerns_urlpatterns = []
 # The legal-obligations routes (the owner's freeze exception 22): a deployment's legal
 # obligations read, recorded and superseded. Not a stop, and GUARDED like the economics
 # modules, in a guard of its own: a fault there leaves those routes unserved and every
@@ -275,6 +302,9 @@ urlpatterns = (
     + economics_incident_urlpatterns
     + economics_watch_urlpatterns
     + economics_ahead_urlpatterns
+    + economics_together_urlpatterns
+    + economics_money_tests_urlpatterns
+    + economics_concerns_urlpatterns
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns

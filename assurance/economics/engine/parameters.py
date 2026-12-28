@@ -124,6 +124,10 @@ REFUSALS: Mapping[str, str] = MappingProxyType(
             "owner-approved model of it exists; the physical and operational effects are priced, and the harm is "
             "listed as excluded"
         ),
+        "money_test_not_a_frequency": (
+            "a money test measures a success_rate or an ai_spending_cap, as an EXPERT_ESTIMATE for this system: it is no "
+            "evidence of anything else, and never of how often somebody tries"
+        ),
     }
 )
 

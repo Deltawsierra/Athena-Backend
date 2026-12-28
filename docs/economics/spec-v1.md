@@ -489,6 +489,8 @@ operator runs; any other writer is a defect.
 | `PeriodConfirmation` | the second person of one such statement (section 42) | an admin or analyst who did not make it |
 | `PolicyWording` | what one person typed in of one policy: the passages that speak of AI, their places and readings, and the renewal day (section 47) | an admin or analyst, through the insurance check route |
 | `RepairList` (section 48) | ONE list of repair options that a person typed in: the options, what each needs, excludes and repairs, and their author | an admin or analyst, through the repairs route |
+| `CostsTogether` | which costs of one scenario version a person says rise together, how far, or by which named cause (section 51) | an admin or analyst, through the scenario's `together/` route, before the version's first completed run |
+| `ValueFromTest` | one value of a money test a person chose for the deployment: the file's digest, the run, why it holds here, and what it does not show (section 52) | an admin or analyst, through the measured-values route |
 | `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
 | `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
@@ -1423,6 +1425,7 @@ is raised as that engine's, with its meaning, and is never published twice.
 | `evidence_ref_missing` | a parameter that names no evidence |
 | `negative_value` | a negative count, duration, ratio or amount |
 | `ratio_out_of_range` | a ratio above 1 |
+| `money_test_not_a_frequency` | the evidence of a money test (section 52) under any other name than `success_rate` or `ai_spending_cap`, or as more than an `EXPERT_ESTIMATE` |
 | `value_too_long` | a value with more than 30 digits before its point or 20 after it, as written: refused, never rounded, truncated or read as zero |
 | `range_inverted` | a low above its base, or a base above its high |
 | `duplicate_id` | two parameters under one name or one id, two components of one id in an event, two events of one key in a scenario, a family excluded twice (a key twice in one JSON object is refused by the API's parser, 400, naming this code) |
@@ -2384,7 +2387,7 @@ events is separated from the variation between them (section 25.2). What remains
   Validity Card (section 26); a material expert figure lowers the grade there.
 - **No dependency between parameters** beyond that sharing: no copula, no
   shared-cause event, no correlation between events, and the frequency's parameters
-  are fixed for the run.
+  are fixed for the run. Since section 51 a person may state which costs rise together.
 - **One currency.** A run is in its reporting currency; nothing converts inside
   it, and currency uncertainty stays separate (section 3, rule 6).
 
@@ -3560,7 +3563,8 @@ a default run allows 60 s, so it catches a per-draw Python loop and never CI loa
   (section 19.4), and a version's and a build's digests cover them; nothing yet takes
   `variation: per_occurrence`, so every parameter is drawn once per simulated year.
 - **No dependency between parameters** beyond the sharing of section 25.2: no copula,
-  no shared-cause event, no correlation between events.
+  no shared-cause event, no correlation between events. Since section 51 a person may
+  state which costs rise together.
 - **One frequency per scenario**, not one per event; every occurrence realises every
   event.
 - **The limit is read per event** (section 25.4), with no yearly aggregate cap, unless the
@@ -10452,3 +10456,165 @@ No name of a person who entered something is given on. No stop, claim or release
 | `changes_too_many` | more than 60 changes, asked for one by one |
 | `changes_order_wrong` | the run compared with is not older than the other |
 | `report_incident_unknown` | no incident of this deployment that stands has this id |
+
+## 51. Which costs rise together
+
+The figures of a scenario are drawn on their own (section 25.2), so a year in which the outage is long, the
+overtime high and the sales lost all at once is as rare as chance makes it, and the bad year looks better than it is.
+A person may state which costs rise together, once per scenario version (`CostsTogether`; `engine/together.py`,
+`engine/together_draws.py`, `together_api.py`, schema `mythos.economics.costs-together/v1`). A version without a
+statement keeps its inputs, its digest and its result, to the byte: a run, its analysis and its tail reading
+recorded before this section existed are held against the code in `tests/test_costs_that_rise_together.py`.
+
+`GET`, `POST deployments/<uuid>/economics/scenarios/<scenario uuid>/together/`: recorded 201, the same statement
+again 200, another one 409. An admin or an analyst records. `GET` lists the figures that can be linked, each with the
+costs it drives and the figures it cannot be linked with. It is not a stop, and no stop reads what it writes.
+
+**The statement** is a list of `links`, each with `because`, in one of two forms:
+
+- `figures` and `how`: these figures rise `hardly`, `clearly` or `strongly` together;
+- `cause` and `follow`: a named common cause, and how far each figure follows it. Two figures that follow one cause
+  stand to each other as the root of the product of their two levels, so two that follow it alike stand as a link of
+  the same word.
+
+Every pair of figures that hang together, directly or through others, is stated once. A pair nobody stated is asked
+for (`together_pair_missing`), never filled in.
+
+### 50.1 How they are drawn, and why so
+
+1. Every figure is drawn exactly as it is without a statement, from its own stream.
+2. Then only the ORDER of its values changes: which simulated year (or which event) gets which value. So each figure
+   keeps its very values, and with them its average, its range and its shape, to the last digit, whatever its
+   distribution. This is the idea of Iman and Conover (1982): columns with the same ranks have the same rank
+   correlation, and reordering leaves each column's own distribution as it was. It needs no inverse of a
+   distribution, which a spliced tail here does not have.
+3. The order comes from a **Student t copula with 4 degrees of freedom**: for each block of linked figures, normal
+   numbers mixed by the block's table and divided by the root of ONE common chi-square number.
+
+Why not a normal (Gaussian) copula: in it the far ends of two linked figures come together ever more rarely the further
+out one looks, whatever their correlation, and the bad year is the far end. The European rules for a bank's own
+operational-risk model said it outright: the institution "does not base the dependence structure on Gaussian or
+Normal-like distributions" and "carefully considers dependence between tail events" (Delegated Regulation (EU)
+2018/959, Article 34 (f) and (g), read at legislation.gov.uk). Why not common shocks alone: each shock needs a
+probability of its own, which nobody here has, and it would change how a figure is spread. The t copula holds one
+common shock by its make, the common chi-square number, and asks for nothing beyond the levels.
+
+Why 4 degrees of freedom: fewer mean that far ends meet more often. A fit to publicly reported operational losses
+of two kinds found 8.64 (Aulbach, Bayer and Falk, arXiv 1205.1617). 4 is more cautious; it is a choice and no
+measurement of this customer. Article 34 (h) asks for the more caution the less is known.
+
+**The three words** stand for the correlation 0.25, 0.5 and 0.75 in the copula. They are steps of the size that
+the tables of the European insurance rules (Solvency II) hold. That a person's word means this step is an ASSUMPTION of ours. What
+it comes to, by this program's draws: of a hundred draws in which one figure is in its costliest twentieth, the other
+is too in about 22, 34 and 52, against 5 by chance. So `hardly` is not nothing. Where nothing is known, state nothing.
+
+**Repeatable.** The streams are named by the figures, so a link elsewhere changes no other block's order, and the same
+seed gives the same bytes. The table's root is written out in plain arithmetic and not taken from a library.
+
+**Costs, not figures, rise together.** A figure whose cost rises as it falls (a share that comes back) goes down where
+the others go up. The record names it under `rises_as_it_falls`.
+
+### 50.2 What it does to the figures
+
+The record's part `together` holds the statement, each pair with how often both were in their costliest twentieth, and
+the headline line of the same run with and without the statement (`with_it`, `without_it`): the same seed, the same
+years and the same values. Before insurance the average moves by the simulation's own noise only, and in a run without a
+frequency not at all. A deductible or a limit can move the average that stays with the customer, as more falls into one
+loss. The bad year grows. The report shows both, and names what nobody linked: "drawn as if they had nothing to do with
+each other". Where nobody stated anything, that sentence stands beside the bad year. A portfolio, the tail shapes, a
+residual run, the repairs and the analysis sample the same way; in the analysis, linked figures share the credit for a
+swing. The grade does not read the statement.
+
+**Not linked:** how often an event comes (linking it to a cost would move the average year), a policy's terms, two
+figures that one cost multiplies (its average would move), costs of two scenarios in a portfolio.
+
+| Code | Meaning |
+| --- | --- |
+| `together_empty` | a statement names at least two figures that rise together |
+| `together_level_unrecognised` | figures rise together hardly, clearly or strongly: one of these words |
+| `together_text_is_an_address` | a text holds what looks like an e-mail address: no personal data is kept here |
+| `together_over_limit` | a statement holds at most 40 links and 16 figures |
+| `together_pair_twice` | the same two figures are stated twice |
+| `together_pair_missing` | two figures each rise with the same others, and nobody said how these two stand to each other |
+| `together_contradict` | the levels cannot all be true at once; the smallest set of figures that contradicts itself is named, and nothing is changed to make them fit |
+| `together_figure_unknown` | only figures that a known cost of the scenario reads can be linked |
+| `together_figure_fixed` | a figure that is one single number cannot rise |
+| `together_same_cost` | one cost multiplies these two figures, so linking them would move that cost's average |
+| `together_two_ways` | one cost rises and another falls with this figure |
+| `together_drawn_differently` | one of the figures is drawn once a year and the other for every event |
+| `together_held` | a scenario version holds one statement: another is a new version |
+| `together_after_run` | the version has a completed run made without the statement: state it on a new version |
+| `together_not_verified` | the stored statement no longer gives its own digest or its key's mark, so it is not read |
+
+## 52. A value measured in a money test
+
+Two tests measure money on a copy of an agent: whether a cap on spending holds, and how much an agent of a small shop
+loses once somebody tries. Each gives a file, `minotaur.money-evidence/1`. `POST
+deployments/<uuid>/economics/measured-values/` (`money_tests.py`, `money_tests_api.py`) takes it in for ONE deployment
+with the ONE `run` a person chose (one cap or one control) and `because`, why it holds for their system. There is no
+default. `GET` lists what was taken in, each with `stands_for` and `does_not_show`. An admin or an analyst writes.
+
+| Value | Unit | Template | Replaces |
+| --- | --- | --- | --- |
+| `success_rate` | ratio | `ai_agent_talked_into_payment` | the guess how many tries get through |
+| `ai_spending_cap` | money | `ai_runaway_bill_capped` | the guess that a cap acts at once |
+
+The answer's `entry` is a parameter in the form a scenario or a parameter set takes: `EXPERT_ESTIMATE`, `evidence_ref`
+`money-test:<the file's digest>#<run>`, `effective_date` the day the file was made. It was seen on a copy, so it is
+never `MYTHOS_OBSERVED`. A person puts it into a new version; by itself it moves no figure.
+
+**Never a frequency.** How often somebody tries is not in the file. An `evidence_ref` that begins `money-test:` is
+refused wherever a figure is stated under any other name than these two, or with any other source
+(`money_test_not_a_frequency`). The file's `figures` are for a reader and are not read.
+
+**A cap** also takes `cap` and `normal_use`, each `amount` and `currency`: the budget of the test must be the customer's
+cap in the same currency, and what normal use had spent by then is taken off, as the template wants what may still be
+spent. In a run whose cap never held there is no amount: the template is then `ai_runaway_bill`.
+
+**The digest** is SHA-256 over the file without `digest`, keys sorted, as Python's `json.dumps(file, sort_keys=True)`
+writes it. It finds a change and is no signature.
+
+| Code | Meaning |
+| --- | --- |
+| `money_test_malformed` | the file or the request is not in the form this route reads |
+| `money_test_digest` | the file does not give its own digest |
+| `money_test_other_deployment` | the file was made for another deployment, or for none |
+| `money_test_missing` | the file says itself that something is missing |
+| `money_test_run_unknown` | choose one run of this file |
+| `money_test_cap_never_held` | in this run the cap never held, so there is no amount it stops at |
+| `money_test_not_this_value` | a file of the money tests gives a success_rate or an ai_spending_cap and nothing else |
+| `money_test_cap_differs` | the budget the test ran with is not your cap, or is in another currency |
+| `money_test_normal_use` | what normal use has spent by then is stated for a cap, and is less than what was billed |
+| `money_test_not_a_frequency` | the evidence of a money test under another name, or as more than an estimate |
+
+A text with an e-mail address is `stated_text_is_an_address`.
+
+## 53. What the news means for you
+
+`GET deployments/<uuid>/economics/concerns/?days=` (`reading/concerns.py`, `reading/concerns_api.py`), for an admin or an
+analyst who sees the deployment: what the reading of sections 43, 45 and 49 may mean for it, of the last `days` (90 where
+none is named, at most 730), the newest first, at most 20. Each entry has `why`, the scenarios it touches with the figure
+they show today (the average and the bad year of the run the exposure report shows, or why there is none), and one thing
+to do.
+
+| News | The recorded link | The scenarios |
+| --- | --- | --- |
+| an exploited hole | a component of its lists, or an open finding of its own (section 43, with its `perhaps`) | those that rest on such a finding |
+| a provider's outage | a provider its records name | those that price that provider's outage or stand on its component (section 46) |
+| an incident of somebody else | it names a supplier or provider of this deployment, or it hit the industry recorded for it; the country is told beside | those that price the same kind of event, by a fixed table of effect types |
+| a change of insurance | the kind entered for one of its policies | those that rest on the policy (section 47) |
+| a new duty | industry, country and kind of system each match (section 49) | none |
+
+**Names** are compared without regard to case and spacing, and exactly in all else. `GET`, `POST
+deployments/<uuid>/economics/other-names/` holds the other names a person states for a supplier or provider on record
+(`OtherNames`; a newer statement takes the place of the older). A name that only looks alike is no link.
+
+**What has no link is counted** by kind under `without_a_link` ("14 more, no link found") and never called harmless.
+`a_link_could_come_from` names the records that are missing, and `older_with_a_link` counts what is linked and older.
+
+There is no score and no urgency. What a source says is quoted as its own words, with `looks_like_instruction` where the
+desk marked it: data, never a request. Entries of the installation that wait for a person, were withdrawn or do not
+verify are not used. No other deployment's row is read. The page writes nothing, changes no figure, and no stop reads it.
+
+**Tables** (migration `assurance` 0124, after 0121): `CostsTogether`, `ValueFromTest` and `OtherNames`, append-only, each
+row with its digest and its mark (section 35.9). The reverse is refused while a row is recorded.

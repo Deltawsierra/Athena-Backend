@@ -2715,6 +2715,16 @@ concern the deployment, by what `about/` holds, or that it is not known; `dates-
 the next 12 months. Nothing here says that a change or a duty applies, and nothing is
 recorded as a legal obligation by itself. No figure changes, and no stop reads it.
 
+### Costs that rise together, values from a money test, and what the news means
+
+`deployments/<uuid>/economics/scenarios/<scenario>/together/` holds which costs of a scenario
+version rise together, as a person states it; the run then keeps every figure's own values and
+changes only which year gets which (spec, section 51). `deployments/<uuid>/economics/measured-values/`
+takes in one value of a money test, as an estimate and never as a frequency (section 52).
+`deployments/<uuid>/economics/concerns/` lists what the news from outside may mean for one
+deployment, only by links that are on record, and `other-names/` the other names of its
+suppliers (section 53). No stop reads any of it.
+
 ### The primary source, and sources that disagree (step 12)
 
 A normalization (event-date FX, cost index, valuation-date FX; spec, section 12) reads

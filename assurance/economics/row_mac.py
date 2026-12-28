@@ -128,7 +128,7 @@ def bind_stated_rows(*, dry_run: bool = False, also: tuple = ()) -> dict:
     counts = {"bound": 0, "left_unbound": 0}
     for model in (models.ToleranceLine, models.LossEntry, models.StatedConfirmation, models.TailReading,
                   models.LossForecast, models.PeriodStatement, models.PeriodConfirmation, models.PolicyWording,
-                  models.RepairList, *also):
+                  models.RepairList, models.CostsTogether, models.ValueFromTest, *also):
         for row in model._base_manager.filter(row_mac="").order_by("pk").iterator():
             if not row.digest_holds():
                 counts["left_unbound"] += 1
