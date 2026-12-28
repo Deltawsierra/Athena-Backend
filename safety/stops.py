@@ -914,6 +914,30 @@ NOT_STOPS = {
     "economics-incident-join": {
         "POST": "records that two such entries are one incident: an append-only record; it starts and stops nothing",
     },
+    # The two watches over what changes outside (assurance.economics.reading.watch_api), and what
+    # they mean beside one deployment's own records (assurance.economics.reading.ahead_api). Spec section
+    # 49. Nothing a stop runs through reads a row of them.
+    "economics-watches": {
+        "GET": _READ,
+        "POST": "records a published change of insurance or a new duty to report, as an admin read it: an append-only "
+        "record; it sends nothing, and starts and stops nothing",
+    },
+    "economics-watch": _get(),
+    "economics-watch-drafts": {
+        "POST": "records a draft made from a filing or a rule that was read before: an append-only record; it sends "
+        "nothing, and starts and stops nothing",
+    },
+    "economics-watch-accept": {
+        "POST": "records what a person read in such a draft: an append-only record; it starts and stops nothing",
+    },
+    "deployment-economics-insurance-watch": _get(),
+    "deployment-economics-about": {
+        "GET": _READ,
+        "POST": "records the industry, countries and kinds of system a person states of a deployment: an append-only "
+        "record; it changes no figure, and starts and stops nothing",
+    },
+    "deployment-economics-duties": _get(),
+    "deployment-economics-dates-ahead": _get(),
     # A deployment's legal obligations (assurance.legal_api; the owner's freeze exception
     # 22, 14 Oct): read by any role, recorded and superseded by an admin. A change flags
     # the bound deployments' current claims for a materiality review through

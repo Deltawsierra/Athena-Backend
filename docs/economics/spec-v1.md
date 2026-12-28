@@ -10098,13 +10098,16 @@ is compared without regard to case and spacing, the number as written. Entries a
 within 31 days or not known, are listed in `may_be_the_same` and never joined by the program.
 
 **A loss:** `standing` (`claimed`, `reported`, `confirmed`), `said_by`, `amount` (`currency` with `exact`, or `low` and
-`high`; or `not_known`), `holds`, `stage` (`demanded`, `decided`, `paid`, `not_known`) and `leaves_out`. An attacker's
+`high`; or `not_known`), `holds`, `stage` (`demanded`, `decided`, `paid`, `under_appeal`, `lifted`, `not_known`) and
+`leaves_out`. An attacker's
 word is a claim and nothing else; only the organisation hit, an authority, a court or an insurer confirms; a sum only
 demanded is never confirmed. A correction keeps the standing of what it corrects, and the older amount stays, shown as
 `corrected`. **As known on a day** is the newest confirmed amount published by that day, or `not_known` where there is
-none or the newest withdrew its figure; the others stand beside it. Amounts are never added.
+none or the newest withdrew its figure; the others stand beside it. An amount under appeal, or lifted, is no cost and
+stands beside too; where the incident holds a confirmed amount, it names the one it is of (`corrects`). Amounts are
+never added.
 
-**Drafts** are made only of the desk's penalties (seven sources). The code takes over what a listing says in a column
+**Drafts** are made only of the desk's penalties (eight sources). The code takes over what a listing says in a column
 of its own (the organisation, the authority's number) and leaves the rest `not_known`; it takes no name from a title,
 and no amount at all. A draft is in no count until it is accepted, and no amount can be entered for it before.
 
@@ -10126,6 +10129,7 @@ and in no count. A join and an acceptance cannot be taken back.
 | `incident_claim_stays_a_claim` | what an attacker says is a claim, and never more |
 | `incident_not_theirs_to_confirm` | an amount is confirmed by the organisation that was hit, an authority, a court or an insurer, and by nobody else |
 | `incident_demand_is_not_a_loss` | a sum that was only demanded is not a confirmed loss |
+| `incident_names_no_amount` | an appeal or a lifting says which confirmed amount of this incident it is of |
 | `incident_correction_changes_standing` | a correction keeps the standing of what it corrects; another standing is another amount, in the report that gives it |
 | `incident_replaced` | a newer amount has taken this one's place |
 | `incident_draft` | it is a draft until a person has read and accepted it |
@@ -10191,7 +10195,8 @@ states (section 17.1) and each kind of cost it holds, one answer: `covered`, `ex
 
 `POST` records what one person typed in of one policy (`PolicyWording`, append-only, migration
 `assurance` 0120): `parameter_set`, `policy`, `passages` (each with its `place` in the policy,
-its `words`, the `kinds` of cost and what the person reads it to say, `says`), and `renews_on`.
+its `words`, the `kinds` of cost and what the person reads it to say, `says`), `renews_on`, and
+`kind`, what kind of policy it is (section 49 compares by it).
 A newer entry takes the place of the one before. The program reads no policy and interprets no
 wording. A set that states one deductible and one limit has one policy, `stated-terms`.
 
@@ -10296,3 +10301,67 @@ accepted lines in force. No figure changes, and no stop reads any of this.
 | `repairs_not_verified` | the stored list no longer gives its own digest or its key's mark, so it is not read |
 
 A list is also refused with the codes of section 28 and of the money and parameter rules.
+
+## 49. Changes in insurance, new duties, and the dates ahead
+
+Two watches over what changes outside (`assurance/economics/reading/watches.py`), and what an
+entry means beside one customer's own records (`assurance/economics/reading/ahead.py`). No program
+interprets a wording: every entry is what a person read in the source.
+
+| Route | Who | What |
+| --- | --- | --- |
+| `GET economics/watches/` (`?about=insurance\|duty&before=`) | analyst, admin | the entries, the newest first, and the drafts nobody accepted |
+| `GET economics/watches/<uuid>/` | analyst, admin | one entry |
+| `POST economics/watches/` | admin | an entry by hand: `about`, the source as in section 45, `says`, and `replaces` for an older entry |
+| `POST economics/watches/drafts/` | admin | a draft from a `record` of the reading desk (section 44) |
+| `POST economics/watches/drafts/<uuid>/accept/` | admin | the admin has read the wording, and says what it `says` |
+| `GET deployments/<uuid>/economics/insurance-watch/` | whoever sees the deployment | each stated policy and the changes to ask about |
+| `GET`, `POST deployments/<uuid>/economics/about/` | the same; admin or analyst writes | `industry`, `countries`, `systems`, each may be `not_known` |
+| `GET deployments/<uuid>/economics/duties/` | the same | each duty and whether it may concern the deployment |
+| `GET deployments/<uuid>/economics/dates-ahead/` | the same | renewals and duties of the next 12 months, the nearest first |
+
+**A change of insurance** (`says`): `who` (an insurer, or whose standard form), `form`, `what` (`new_exclusion`,
+`new_condition`, `price`, `new_product`, `other`), `in_short` in the reader's own words, `from`, `policy_kinds`
+(`cyber`, `professional`, `general_liability`, `product_liability`, `directors`, `employment`, `crime`, `property`,
+`ai`, `other`), `where`, and its `standing`: `announced`, `filed`, `in_force`, `withdrawn`.
+
+**A duty to report** (`says`): `issuer`, `name`, `version`, `jurisdiction`, `tier` (as a legal obligation has it),
+`concerns` (`as_published`, and `industries`, `where`, `systems`, each a list, `all` or `not_known`), `from`, `report`
+(`what`, `by_when`, `to_whom`), and its `standing`: `proposed`, `adopted`, `in_force`, `withdrawn`.
+
+Entries and drafts belong to the installation. A draft holds the source and the extract its licence allows, and counts
+nowhere. Four listings of the desk become drafts: insurance filings in Texas that name AI, US rules that speak of a
+cyber incident, EU acts, and the Commission's news on digital rules.
+
+**Before a renewal.** A change is held against each policy the customer entered with its `kind` and a renewal still to
+come (section 47). It is one to ask about where the kinds match, unless it is withdrawn, starts after the renewal, or
+was dated and on record by the renewal before. Beside it stand the scenarios that rest on the policy and what hangs on
+its paying, from the check of section 47. Each change adds one question to that check's `questions`, with
+`published_change`. A policy without a kind or a renewal is listed under `not_compared`, with why.
+
+**Whether a duty may concern you.** `may_concern_you` where industry, country and kind of system each match, or the
+duty is published for all; everything else is `not_known`, with why for each of the three. A duty published for others
+than recorded here is `not_known` too and names the difference. EU member states count as `EU`; a duty of one state
+against a country recorded without its state is `not_known`. `to_record` holds the fields the route for legal
+obligations takes. A person decides and sends them there; nothing is recorded by itself, and this is no legal advice.
+
+**Never** does a document here say that a change or a duty applies, or that an insurer pays. No figure, claim or
+release changes, and no stop reads an entry.
+
+**Tables** (migration 0122): `WatchDraft` and `WatchEntry` of the installation, `AboutDeployment` of one deployment,
+append-only, each row with its digest and its mark (section 35.9). A row that does not verify is left out and counted.
+
+| Code | Meaning |
+| --- | --- |
+| `watch_malformed` | the document is not in the form this route reads |
+| `watch_text_is_an_address` | a text holds what looks like an e-mail address: no personal data is kept here |
+| `watch_extract_over_limit` | the extract is longer than the licence allows; without a licence that allows one, there is none |
+| `watch_replaced` | a newer entry has taken this one's place |
+| `watch_replaces_another_kind` | a newer entry is about the same: insurance or a duty |
+| `watch_accepted_already` | this draft is accepted already |
+| `watch_drafted_already` | this proposal is a draft already |
+| `watch_proposal_not_usable` | only the newest version of a filing or a rule the reading desk proposed becomes a draft |
+| `watch_not_verified` | a stored row of it no longer gives its own digest or its key's mark |
+| `watch_unknown` | the watches hold nothing of that id |
+| `watch_raced` | another entry was recorded at the same moment; nothing was recorded, read again |
+| `stated_malformed` | the statement about a deployment is not in the form its route reads |

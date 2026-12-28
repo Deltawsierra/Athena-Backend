@@ -2,7 +2,9 @@
 
 An address the feeds of :mod:`assurance.economics.feeds` know is taken from their registry
 and written nowhere twice. The five that are to read only stand here alone: their address and
-their form were looked up once, on 28 December 2026, in what each publisher says of them. No
+their form were looked up once, on 28 December 2026, in what each publisher says of them. So
+were those of the five listings at the end, for the watches (:mod:`.watches`) and the
+collection of incidents: each was read once that day and had the form stated here. No
 publisher's terms were judged: every source begins as not reviewed, which is no row at all,
 and a review is a record a person makes (:func:`.desk.record_review`).
 
@@ -12,6 +14,11 @@ label alone moves nothing:
 - *straight in* only a feed whose figures a run or a customer's own estimate may already rest
   on. It is read by :func:`assurance.economics.feeds.fetch` and by nothing else;
 - *proposal* and *to read only* never one of those.
+
+Of insurers' changes one official listing was found: the filings Texas publishes as open data,
+which hold a filing's name, number, days and state and not its wording. Left out: the filing
+system most US states share (no open interface), standard forms (they belong to who wrote
+them), and the largest private list of GDPR fines (its licence excludes commercial use).
 
 To read only are the catalogue of holes that are being exploited (:mod:`.exploited`) and the
 status histories of providers (:mod:`.outages`). Each is one answer, read whole or refused, and
@@ -141,6 +148,22 @@ def _status(key: str, name: str, address: str, form: str, *providers: str, most_
     )
 
 
+def _news(key: str, name: str, address: str, publisher: str, holds: str, changes: str) -> OutsideSource:
+    """A publisher's own RSS listing that no feed knows, as proposals."""
+    return OutsideSource(key=key, name=name, address=address, publisher=publisher, holds=holds, lane=PROPOSAL, changes=changes)
+
+
+_TDI_COLUMNS = (
+    "company_name", "received_date", "state_type_of_insurance", "state_subtype_of_insurance", "product_name", "serff_id",
+    "effective_date_new_business", "effective_date_renewal", "status", "closed_type",
+)
+_TDI_ADDRESS = (
+    "https://data.texas.gov/resource/ittv-5xew.csv?$select=" + ",".join(_TDI_COLUMNS)
+    + "&$where=upper(product_name)%20like%20%27%25GENERATIVE%25%27"
+    "%20or%20upper(product_name)%20like%20%27%25ARTIFICIAL%20INTEL%25%27&$order=received_date%20DESC&$limit=500"
+)
+
+
 SOURCES: tuple[OutsideSource, ...] = listed(
     _official("ecb-eur-reference-rates", "Euro reference rates", "European Central Bank"),
     _official("fed-h10-daily-rates", "H.10 exchange rates", "Federal Reserve Board (US)"),
@@ -180,6 +203,31 @@ SOURCES: tuple[OutsideSource, ...] = listed(
         "google-cloud-status", "Google Cloud status history", "https://status.cloud.google.com/incidents.json",
         outages.GOOGLE, "Google Cloud", "Google Cloud Platform", "GCP", "Google Vertex AI", "Vertex AI",
         most_bytes=16 * 1024 * 1024,
+    ),
+    OutsideSource(
+        key="tdi-ai-filings", name="Insurance filings in Texas that name AI", address=_TDI_ADDRESS,
+        publisher="Texas Department of Insurance (US)",
+        holds="property and casualty filings whose product name speaks of generative or artificial intelligence",
+        lane=PROPOSAL, changes="daily", form=CSV, columns=_TDI_COLUMNS, identity=("serff_id", "company_name", "product_name"),
+        dated="received_date",
+    ),
+    _news(
+        "edpb-news", "Fines and decisions on personal data in the EU", "https://www.edpb.europa.eu/feed/news_en",
+        "European Data Protection Board", "its news, with the national authorities' fines", "several times a month",
+    ),
+    _news(
+        "federal-register-cyber-incident", "US rules that speak of a cyber incident",
+        "https://www.federalregister.gov/api/v1/documents.rss?conditions%5Bterm%5D=%22cyber+incident%22"
+        "&conditions%5Btype%5D%5B%5D=RULE&conditions%5Btype%5D%5B%5D=PRORULE",
+        "Office of the Federal Register (US)", "rules and proposed rules of the last month", "on working days",
+    ),
+    _news(
+        "eur-lex-parliament-council", "EU acts", "https://eur-lex.europa.eu/EN/display-feed.rss?rssId=162",
+        "Publications Office of the European Union", "the newest acts of the Parliament and the Council, by title", "daily",
+    ),
+    _news(
+        "ec-digital-strategy", "EU digital rules, news", "https://digital-strategy.ec.europa.eu/en/rss.xml",
+        "European Commission", "news on the EU's rules for AI, data and online services", "several times a month",
     ),
 )
 

@@ -36,7 +36,7 @@ from .api import _answer, _asked
 
 #: The refusals that rest on what is recorded and not on what was sent: 409.
 CONFLICTS = frozenset({
-    "incident_replaced", "incident_draft", "incident_not_a_draft", "incident_accepted_already",
+    "incident_replaced", "incident_names_no_amount", "incident_draft", "incident_not_a_draft", "incident_accepted_already",
     "incident_joined_already", "incident_same_entry", "incident_marks_disagree", "incident_proposal_not_usable",
     "incident_drafted_already", "incident_not_verified", "incident_raced",
 })

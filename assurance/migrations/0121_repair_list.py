@@ -12,7 +12,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("assurance", "0120_policy_wording"),
+        ("assurance", "0122_outside_watches"),
         migrations.swappable_dependency(settings.AUTH_USER_MODEL),
     ]
 

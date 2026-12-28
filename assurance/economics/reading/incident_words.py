@@ -53,6 +53,7 @@ REFUSALS: Mapping[str, str] = MappingProxyType(
         "incident_not_theirs_to_confirm": "an amount is confirmed by the organisation that was hit, an authority, a "
         "court or an insurer, and by nobody else",
         "incident_demand_is_not_a_loss": "a sum that was only demanded is not a confirmed loss",
+        "incident_names_no_amount": "an appeal or a lifting says which confirmed amount of this incident it is of",
         "incident_correction_changes_standing": "a correction keeps the standing of what it corrects; another standing "
         "is another amount, in the report that gives it",
         "incident_replaced": "a newer amount has taken this one's place",
@@ -94,9 +95,11 @@ SIZES = ("small", "medium", "large", NOT_KNOWN)
 ORGANISATION, PUBLIC_BODY, PRIVATE_PERSON = "organisation", "public_body", "private_person"
 
 HOLDS = ("fine", "settlement", "response", "business_lost", "ransom", "other")
-DEMANDED = "demanded"
+DEMANDED, UNDER_APPEAL, LIFTED = "demanded", "under_appeal", "lifted"
 #: How far the money has gone. A fine demanded or decided is not a fine paid.
-STAGES = (DEMANDED, "decided", "paid", NOT_KNOWN)
+STAGES = (DEMANDED, "decided", "paid", UNDER_APPEAL, LIFTED, NOT_KNOWN)
+#: An amount somebody confirmed that is no cost of the incident, or not yet one.
+NOT_A_COST = (UNDER_APPEAL, LIFTED)
 
 MARKS_MAX = 10
 _ABOUT = re.compile(r"[0-9]{4}(-[0-9]{2}(-[0-9]{2})?)?")
@@ -145,8 +148,9 @@ def span(when) -> tuple[date, date] | None:
             date(year, month or 12, day or monthrange(year, month or 12)[1]))
 
 
-def _when(value, path: str, today: date):
-    """``{"on": day}``, ``{"about": year, month or day}`` or ``not_known``."""
+def _when(value, path: str, today: date | None):
+    """``{"on": day}``, ``{"about": year, month or day}`` or ``not_known``; not after ``today``,
+    where there is one."""
     if value == NOT_KNOWN:
         return NOT_KNOWN
     if not isinstance(value, dict) or set(value) not in ({"on"}, {"about"}):
@@ -158,7 +162,7 @@ def _when(value, path: str, today: date):
         first, _ = span({how: said})
     except ValueError:
         raise IncidentRefused("incident_malformed", f"{path} is no day of the calendar") from None
-    if first > today:
+    if today is not None and first > today:
         raise IncidentRefused("incident_malformed", f"{path} is not in the future")
     return {how: said}
 
@@ -224,9 +228,9 @@ def mark_key(issuer: str) -> str:
     return " ".join(issuer.casefold().split())
 
 
-def report(body, today: date, licensed: Mapping) -> dict:
-    """The stored document of one text about an incident, under the licence ``licensed``."""
-    fields(body, "the report", {"source", "address", "publisher", "published", "extract", "states"}, {"marks", "licence"})
+def origin(body: Mapping, today: date, licensed: Mapping, *also: str) -> dict:
+    """Where one text stands and what of it is kept, under the licence ``licensed``: a part of
+    a stored document. ``also``: what else is looked at for words that speak to an AI."""
     given = body["extract"]
     if not isinstance(given, str):
         raise IncidentRefused("incident_malformed", "extract is a text, and may be empty")
@@ -235,6 +239,18 @@ def report(body, today: date, licensed: Mapping) -> dict:
         raise IncidentRefused("incident_text_is_an_address", "extract")
     if len(kept) > licensed["extract_limit"]:
         raise IncidentRefused("incident_extract_over_limit", f"at most {licensed['extract_limit']} characters")
+    source, publisher = (words(body[name], name, 300) for name in ("source", "publisher"))
+    return {
+        "source": source, "address": _address(body["address"]), "publisher": publisher,
+        "published": _when(body["published"], "published", today), "licence": dict(licensed),
+        "extract": kept, "extract_cut": False, "invisible_removed": hidden,
+        "looks_like_instruction": any(text.looks_like_instruction(said) for said in (kept, source, publisher, *also)),
+    }
+
+
+def report(body, today: date, licensed: Mapping) -> dict:
+    """The stored document of one text about an incident, under the licence ``licensed``."""
+    fields(body, "the report", {"source", "address", "publisher", "published", "extract", "states"}, {"marks", "licence"})
     marks = body.get("marks", [])
     if not isinstance(marks, list) or len(marks) > MARKS_MAX:
         raise IncidentRefused("incident_malformed", f"marks is a list of at most {MARKS_MAX} reference numbers")
@@ -243,15 +259,8 @@ def report(body, today: date, licensed: Mapping) -> dict:
         fields(mark, f"marks[{at}]", {"issuer", "number"})
         held.append({name: words(mark[name], f"marks[{at}].{name}", 200) for name in ("issuer", "number")})
     states = facts(body["states"], today)
-    source, publisher = (words(body[name], name, 300) for name in ("source", "publisher"))
     name = "" if states["who"] == NOT_KNOWN else states["who"]["name"]
-    return {
-        "source": source, "address": _address(body["address"]), "publisher": publisher,
-        "published": _when(body["published"], "published", today), "licence": dict(licensed),
-        "extract": kept, "extract_cut": False, "invisible_removed": hidden,
-        "looks_like_instruction": any(text.looks_like_instruction(said) for said in (kept, source, publisher, name)),
-        "marks": held, "states": states,
-    }
+    return {**origin(body, today, licensed, name), "marks": held, "states": states}
 
 
 def loss(body) -> tuple[str, str, dict]:

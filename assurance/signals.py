@@ -190,6 +190,7 @@ RECORD_TABLES = {
     "0115_loss_forecasts": ("LossForecast", "PeriodStatement", "PeriodConfirmation"),
     "0120_policy_wording": ("PolicyWording",),
     "0121_repair_list": ("RepairList",),
+    "0122_outside_watches": ("AboutDeployment", "WatchDraft", "WatchEntry"),
 }
 #: The same for the orders that removed a customer: without them nobody can say what went.
 ORDER_TABLES = {"0101_customer_removal": ("CustomerRemovalOrder", "CustomerRemovalStep")}

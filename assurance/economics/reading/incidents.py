@@ -13,7 +13,8 @@ about a private person becomes none. A draft holds no amount and is in no count.
 
 **What a loss is worth.** Each amount keeps its standing, who says so and in which report. No
 amount is added to another. What an incident cost "as known on a day" is the newest confirmed
-amount published by that day (:func:`_as_known`), and otherwise not known. A correction takes
+amount published by that day (:func:`_as_known`), and otherwise not known: one under appeal or
+lifted is none. A correction takes
 the place of an amount and keeps its standing, so nothing becomes confirmed by being corrected.
 
 **What it is for.** :func:`use_document` counts, for each kind and industry, and gives a range
@@ -85,13 +86,14 @@ class _Listing:
     number: str = ""
 
 
-#: The proposals of the desk that state an incident. The four without columns are news
+#: The proposals of the desk that state an incident. Those without columns are news
 #: listings: whether a title names an organisation or a person, it does not say.
 PENALTIES = {
     "cfpb-enforcement-actions": _Listing(),
     "ftc-privacy-security-cases": _Listing(),
     "sec-litigation-releases": _Listing(),
     "hhs-ocr-hipaa-enforcement": _Listing(),
+    "edpb-news": _Listing(),
     "occ-enforcement-actions": _Listing("Bank Name", "Individual Name", "Docket Number"),
     "fdic-enforcement-orders": _Listing("Institution Name", "", "Docket Number"),
     "frb-enforcement-actions": _Listing("Banking Organization"),
@@ -425,6 +427,8 @@ def add_loss(person, uuid, body) -> dict:
             raise IncidentRefused("incident_replaced")
         if older.standing != standing:
             raise IncidentRefused("incident_correction_changes_standing")
+    elif standing == CONFIRMED and said["stage"] in spoken.NOT_A_COST and _confirmed(entry, _today()) is not None:
+        raise IncidentRefused("incident_names_no_amount")
     _insert(IncidentLoss(
         report=report, corrects=older, standing=standing, said_by=said_by, said=said, recorded_by_ref=by))
     return _document(_entry(uuid))
@@ -469,9 +473,10 @@ def _known_losses(entry: _Entry, on: date) -> tuple[list[IncidentLoss], dict[int
 
 def _confirmed(entry: _Entry, on: date) -> IncidentLoss | None:
     """The newest confirmed amount published by ``on`` that nothing took the place of, if it
-    says a figure."""
+    says a figure. One under appeal, or lifted, is not a cost and stands beside it."""
     known, corrected_by = _known_losses(entry, on)
-    newest = next((loss for loss in known if loss.standing == CONFIRMED and loss.pk not in corrected_by), None)
+    newest = next((loss for loss in known if loss.standing == CONFIRMED and loss.pk not in corrected_by
+                   and loss.said["stage"] not in spoken.NOT_A_COST), None)
     return newest if newest is not None and newest.said["amount"] != NOT_KNOWN else None
 
 

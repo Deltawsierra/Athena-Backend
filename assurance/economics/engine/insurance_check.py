@@ -3,7 +3,7 @@
 
 :func:`wording` reads one person's entry for one policy: each passage with its place in the
 policy, the kinds of cost it speaks of, and what that person reads it to say (``covered``,
-``excluded`` or ``unclear``); and the day the policy renews. An entry with no passage says
+``excluded`` or ``unclear``); the day the policy renews; and what kind of policy it is. An entry with no passage says
 that the person looked and found no word on AI.
 
 :func:`reading` puts the terms the customer stated (section 17.1) beside those passages, for
@@ -26,6 +26,9 @@ from .stated import StatedRefused, _fields, _one_of, day, text
 
 SCHEMA = "mythos.economics.insurance-check/v1"
 COVERED, EXCLUDED, UNCLEAR, NOT_NAMED = "covered", "excluded", "unclear", "not_named"
+#: What kind of policy a person says one is, as a published change names it.
+POLICY_KINDS = ("cyber", "professional", "general_liability", "product_liability", "directors", "employment", "crime",
+                "property", "ai", "other")
 SAYS = (COVERED, EXCLUDED, UNCLEAR)
 MAX_PASSAGES = 40
 #: The key of the one policy of a set that states a deductible and a limit and no policies.
@@ -41,7 +44,7 @@ REFUSALS: Mapping[str, str] = MappingProxyType({
 
 def wording(body) -> dict:
     """One person's entry for one policy, in its one spelling, or refused."""
-    body = _fields(body, "the entry", {"parameter_set", "policy", "passages"}, {"renews_on"})
+    body = _fields(body, "the entry", {"parameter_set", "policy", "passages"}, {"renews_on", "kind"})
     for name in ("parameter_set", "policy"):
         if not isinstance(body[name], str) or not _KEY.fullmatch(body[name]):
             raise StatedRefused("stated_malformed", f"{name} is a short key: lowercase letters, digits, - and _")
@@ -59,8 +62,11 @@ def wording(body) -> dict:
         passages.append({"place": text(one["place"], f"{path}.place"), "words": text(one["words"], f"{path}.words"),
                          "kinds": kinds, "says": _one_of(one["says"], SAYS, f"{path}.says")})
     renews = body.get("renews_on")
-    return {"parameter_set": body["parameter_set"], "policy": body["policy"], "passages": passages,
+    held = {"parameter_set": body["parameter_set"], "policy": body["policy"], "passages": passages,
             "renews_on": None if renews is None else day(renews, "renews_on")}
+    if body.get("kind") is not None:
+        held["kind"] = _one_of(body["kind"], POLICY_KINDS, "kind")
+    return held
 
 
 def reading(kind: str, *, listed: bool, excluded: bool, clause: str | None, passages: Iterable[Mapping] | None) -> dict:
@@ -104,5 +110,5 @@ def overall(kinds: Iterable[Mapping]) -> str:
     return next((word for word in (UNCLEAR, COVERED, EXCLUDED) if word in said), NOT_NAMED)
 
 
-__all__ = ["ASK", "BY_THE_WORDING", "COVERED", "EXCLUDED", "NOT_NAMED", "ONE_POLICY", "REFUSALS", "SCHEMA", "UNCLEAR",
+__all__ = ["ASK", "BY_THE_WORDING", "COVERED", "EXCLUDED", "NOT_NAMED", "ONE_POLICY", "POLICY_KINDS", "REFUSALS", "SCHEMA", "UNCLEAR",
            "overall", "reading", "wording"]
