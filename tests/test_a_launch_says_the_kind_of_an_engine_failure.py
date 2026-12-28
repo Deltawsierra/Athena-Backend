@@ -83,6 +83,8 @@ def world(monkeypatch):
     monkeypatch.setattr(cec, "SCAN_COLLECT_SECONDS", 0)
     monkeypatch.setattr("pentest.views.target_is_out_of_bounds", lambda url: None)
     monkeypatch.setattr("pentest.views.preflight.check", lambda client, tenant_id=None: {"verdict": "unchanged"})
+    # An engine that has the route: what it answers a launch is this file's subject.
+    monkeypatch.setattr(cec.CyberEngineClient, "serves_llm_scans", lambda self: True)
     preflight.clear_cache()
     user = get_user_model().objects.create_user(username=f"u-{uuid.uuid4().hex[:8]}", password=None, role="analyst")
     now = timezone.now()

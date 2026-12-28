@@ -656,6 +656,8 @@ class FakeEngine:
                 return _http(200, {"run_id": run["run_id"], "state": run["state"], "detail": "not running"})
             run["state"] = "aborting"
             return _http(200, {"run_id": run["run_id"], "state": "aborting", "reason": "x", "recorded": True})
+        if (method, path) == ("GET", "/api/llm-scan"):
+            return _http(405, {"detail": "Method Not Allowed"})
         if (method, path) == ("POST", "/api/llm-scan"):
             return _http(200, {"results": [{"type": "system_prompt_extraction", "severity": "high",
                                             "message": "the system prompt was disclosed"}]})

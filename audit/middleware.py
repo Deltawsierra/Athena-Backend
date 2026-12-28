@@ -33,6 +33,8 @@ from safety.gateway import ENFORCING, SHADOW
 from safety.ready import load_what_a_request_needs
 from safety.stops import answer_in_json, is_stop, is_way_to_a_stop, stands_before, view_name as stops_view_name
 
+from . import unanswered
+
 logger = logging.getLogger(__name__)
 
 
@@ -1402,7 +1404,8 @@ class DefenderMiddleware:
     Every other request is put to the engine under a
     total deadline of DEFENDER_TIMEOUT_SECONDS. Without an answer by then, or
     with no usable answer, the request is allowed and the failure is recorded:
-    this gateway FAILS OPEN, as it always has.
+    this gateway FAILS OPEN, as it always has. How often it did, for what and why
+    is counted and served (audit.unanswered).
     """
 
     def __init__(self, get_response):
@@ -1446,6 +1449,7 @@ class DefenderMiddleware:
         # (INSPECTED_IN_PART): counted here, under the same lock, and never in the
         # failure window above.
         self.inspected_in_part = 0
+        unanswered.LEDGER.blocks = lambda: not self.watches
 
         if not self.operator_key:
             logger.error(
@@ -1505,10 +1509,13 @@ class DefenderMiddleware:
             return self.get_response(request)
 
         ctx, unexpected = self._context(request)
+        asked = time.perf_counter()
         decision = self._ask_engine(ctx)
+        unanswered.LEDGER.asked(time.perf_counter() - asked)
         if not decision:
             self._say_in_part(ctx, unexpected)
-            return self.get_response(request)
+            why = unanswered.count(request, decision)
+            return unanswered.mark(request, self.get_response(request), why)
 
         held = _would_be(decision)
         if not held:
@@ -1654,10 +1661,11 @@ class DefenderMiddleware:
         """
         Ask the engine for a decision.
 
-        Returning None means "no decision", and the caller then allows the
-        request. That is the right default for a gateway, but it used to happen
-        in complete silence: a wrong header, an expired key or an engine that
-        was simply down turned this defensive layer off and nothing said so.
+        Returning an unanswered.NoDecision (it is false) means there is none, and why,
+        and the caller then allows the request. That is the right default for a
+        gateway, but it used to happen in complete silence: a wrong header, an
+        expired key or an engine that was simply down turned this defensive layer
+        off and nothing said so.
 
         The whole call has one deadline, DEFENDER_TIMEOUT_SECONDS from now. It
         used to be requests' timeout, which bounds each socket operation, not
@@ -1670,7 +1678,7 @@ class DefenderMiddleware:
         deadline = time.monotonic() + self.timeout
         if not self._slots.acquire(timeout=max(0.0, deadline - time.monotonic())):
             self._record_failure(f"all {self.max_in_flight} engine call slots are in use; not asking")
-            return None
+            return unanswered.NoDecision(unanswered.NO_FREE_CALL)
 
         outcome = {}
         done = threading.Event()
@@ -1678,7 +1686,7 @@ class DefenderMiddleware:
         def call():
             try:
                 outcome["result"] = self._call_engine(ctx, deadline)
-            except BaseException as exc:  # noqa: BLE001 - handed to the request thread, which raises it as before
+            except BaseException as exc:  # noqa: BLE001 - handed to the request thread, which records it
                 outcome["error"] = exc
             finally:
                 self._slots.release()
@@ -1689,18 +1697,25 @@ class DefenderMiddleware:
         except RuntimeError as exc:
             self._slots.release()
             self._record_failure(f"engine call could not start: {exc.__class__.__name__}")
-            return None
+            return unanswered.NoDecision(unanswered.NOT_ASKED)
 
         if not done.wait(max(0.0, deadline - time.monotonic())):
             self._record_failure(f"engine gave no decision within {self.timeout}s")
-            return None
+            return unanswered.NoDecision(unanswered.LATE)
         if "error" in outcome:
-            raise outcome["error"]
+            # It was raised here, and answered the request with a 500 that nobody chose.
+            self._record_failure(f"engine call failed in this gateway: {outcome['error'].__class__.__name__}")
+            return unanswered.NoDecision(unanswered.NOT_ASKED)
 
         decision, problem = outcome["result"]
         if problem:
             self._record_failure(problem)
-            return None
+            return unanswered.NoDecision(unanswered.reason_of(problem))
+        if not unanswered.says_yes_or_no(decision, _BLOCKING_ACTIONS):
+            # An empty object, or one with neither word, was taken for a yes and for a
+            # healthy engine.
+            self._record_failure("engine returned a decision that says neither yes nor no")
+            return unanswered.NoDecision(unanswered.SAYS_NEITHER)
         self._note_success()
         return decision
 

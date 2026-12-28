@@ -1532,11 +1532,12 @@ def test_a_call_that_cannot_start_gives_its_slot_back(enforcing, monkeypatch, co
     assert problems == ["engine call could not start: RuntimeError"] * 2
 
 
-def test_an_error_that_is_not_a_request_failure_is_raised_as_before(enforcing, monkeypatch):
+def test_an_error_that_is_not_a_request_failure_is_no_decision_like_any_other(enforcing, monkeypatch):
+    """It was raised into the request, which answered a 500 that nobody chose."""
     app, problems = enforcing
     monkeypatch.setattr("audit.middleware.outbound.post", mock.Mock(side_effect=ValueError("a bug")))
-    with pytest.raises(ValueError, match="a bug"):
-        app(_request("GET", "/api/failsafe/audit/", None, {}))
+    assert app(_request("GET", "/api/failsafe/audit/", None, {})).status_code == 200
+    assert problems == ["engine call failed in this gateway: ValueError"]
     assert app._slots.acquire(timeout=0)
     app._slots.release()
 

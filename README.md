@@ -155,6 +155,25 @@ whose route's bound cannot be read count toward the alert exactly as before, as 
 every other reason a body could not be fully inspected. Stops are judged before any
 of this and never reach it (`tests/test_a_body_within_its_routes_bound_is_not_hidden.py`).
 
+### Requests the gateway got no decision for
+
+The gateway lets a request go on when the engine gives no decision. Each one is counted
+(`audit/unanswered.py`), by hour, by why there was none, and by the class
+`safety/degraded.py` gives its route, for the last 48 hours. There are seven reasons:
+`no_answer`, `late`, `error_code`, `unreadable`, `says_neither` (an answer without a yes
+or a no, which used to pass for a yes and for a healthy engine), `no_free_call` and
+`not_asked`. `GET /api/audit/gateway/no-answer/` serves the counts to an admin, with what
+asking the engine adds to a request, and with how many of these requests would have waited
+had the gateway been told to hold what it cannot judge: the ones that change something,
+signing in excepted. It holds none of them. Each worker process counts for itself, and a
+restart begins the counts again; the answer says both.
+
+Somebody who is signed in sees it on the answer itself: `X-Athena-Gateway: not-judged;
+reason=late`. A caller who is not signed in is not told. A stop is never put to the engine,
+so it is never counted, held or marked here. Nor is a way to a stop, which waits for no
+answer: the sign-in and the reads that show what to stop
+(`tests/test_a_request_without_a_decision_is_counted_and_said.py`).
+
 ### What a scan's PDF report draws
 
 A report draws a part of a fixed size of what the engine answered
@@ -3342,8 +3361,12 @@ reconcile is asked for by an admin or analyst who can see the scan, and is judge
 a launch is: the engagement must still authorise the target, the target must still
 be in bounds, and the preflight gate is asked again. Otherwise nothing is sent and
 the scan stays `unknown`. A reconcile mails no report. Only `unknown` scans are
-reconciled. Not covered: the LLM scan's launch (`/api/llm-scan`, a route athena-engine
-does not serve) carries no engine key and is not reconciled.
+reconciled. Not covered: the LLM scan's launch (`/api/llm-scan`) carries no engine key and
+is not reconciled. Athena-Engine does not serve that route: Achilles tests assistants. The
+engine is asked first, by a GET that launches nothing, and where it has no such route the
+launch is refused (501, `engine_tests_no_assistants`) before a scan is recorded. Start the
+test in Achilles and send its signed result to
+`POST /api/assurance/deployments/<uuid>/achilles-scan-results/`.
 
 **While a Stop is owed on the scan, a reconcile never sends the launch.** When the
 engine never saw the first send, the resend is that launch: it would start the scan the

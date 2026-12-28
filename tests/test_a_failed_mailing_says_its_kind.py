@@ -76,6 +76,7 @@ def launch(monkeypatch):
     monkeypatch.setattr("pentest.views.save_pdf_to_scan", lambda scan, pdf: None)
     monkeypatch.setattr("pentest.views.deliver_owed_stop", lambda *args, **kwargs: None)
     monkeypatch.setattr(f"{engine}.run_scan", lambda self, *args, **kwargs: {"results": []})
+    monkeypatch.setattr(f"{engine}.serves_llm_scans", lambda self: True)
     monkeypatch.setattr(f"{engine}.run_llm_scan", lambda self, *args, **kwargs: {"results": []})
 
     def launched(which, failure):

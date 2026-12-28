@@ -111,6 +111,7 @@ ROUTES = {
     "audit_log_list": {"GET": _R},
     "gateway-mode": {"GET": _R},
     "export_pdf": {"GET": _R},
+    "gateway_no_answer": {"GET": _R},
     "asset-detail": {"GET": _R},
     "asset-list": {"GET": _R},
     "claim-list": {"GET": _R},

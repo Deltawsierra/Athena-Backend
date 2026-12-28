@@ -538,6 +538,7 @@ NOT_STOPS = {
     "audit_log_list": _get(),
     "gateway-mode": _get("says whether the gateway blocks, since when and by whom: a read that changes nothing"),
     "export_pdf": _get("renders a page of the stop trail as a PDF: a read that changes nothing"),
+    "gateway_no_answer": _get(),
     "asset-detail": _get(),
     "asset-list": _get(),
     "claim-list": _get(),

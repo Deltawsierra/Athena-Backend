@@ -16,6 +16,7 @@ except Exception:  # noqa: BLE001 - a missing wheel and a broken native library 
 from accounts.permissions import IsAdmin, IsAdminOrAnalyst
 from assurance.inert_export import disposition
 
+from . import unanswered
 from .models import AuditLog
 from .serializers import AuditLogSerializer
 
@@ -78,3 +79,15 @@ class AuditLogListAPIView(generics.ListAPIView):
     queryset = AuditLog.objects.all().order_by("-timestamp")
     serializer_class = AuditLogSerializer
     permission_classes = [IsAuthenticated, IsAdmin]
+
+
+class GatewayWithoutADecisionView(APIView):
+    """How many requests the gateway let go on without a decision of the engine, by the hour,
+    the reason and the kind of request, how many of them would have waited, and what asking
+    the engine adds to a request (``audit.unanswered``). A read of this process's own counts:
+    it holds nothing, and it says that each worker counts for itself."""
+
+    permission_classes = [IsAuthenticated, IsAdmin]
+
+    def get(self, request):
+        return Response(unanswered.LEDGER.read())

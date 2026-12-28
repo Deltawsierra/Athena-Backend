@@ -51,6 +51,9 @@ LAUNCH_CALLS = frozenset({"run_scan", "run_llm_scan"})
 LAUNCH_ROUTES = ("/api/scan", "/api/llm-scan")
 #: Where the launch calls are defined: their own bodies are the launch, not a path to it.
 CLIENT = "ai_engine/services/cyberengine_client.py"
+#: The client's read of whether the engine has a launch route: a GET, which launches nothing
+#: (``test_asking_whether_the_engine_serves_llm_scans_only_reads``).
+ASKS_FOR_THE_ROUTE = "serves_llm_scans"
 
 _FUNCTIONS = (ast.FunctionDef, ast.AsyncFunctionDef)
 _SCOPES = (*_FUNCTIONS, ast.Lambda)
@@ -120,7 +123,7 @@ class _Module:
             return False
         scope = self.scope.get(node)
         while scope is not None:
-            if isinstance(scope, _FUNCTIONS) and scope.name in LAUNCH_CALLS:
+            if isinstance(scope, _FUNCTIONS) and (scope.name in LAUNCH_CALLS or scope.name == ASKS_FOR_THE_ROUTE):
                 return True
             scope = self.scope.get(scope)
         return False
@@ -448,6 +451,14 @@ def test_the_rule_reads_the_launches_there_are():
     sources = first_party_sources()
     assert "pentest/views.py" in sources and CLIENT in sources
     assert launch_sites(sources) >= {"pentest/views.py::_send_launch", "pentest/views.py::run_llm_pentest_scan"}
+
+
+def test_asking_whether_the_engine_serves_llm_scans_only_reads():
+    """The one other place that may name a launch route sends a GET, and nothing else."""
+    tree = ast.parse((ROOT / CLIENT).read_text(encoding="utf-8"))
+    (asks,) = [n for n in ast.walk(tree) if isinstance(n, _FUNCTIONS) and n.name == ASKS_FOR_THE_ROUTE]
+    calls = [n.func.attr for n in ast.walk(asks) if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)]
+    assert calls == ["_send_get"]
 
 
 def test_the_unguarded_llm_view_is_gone():
