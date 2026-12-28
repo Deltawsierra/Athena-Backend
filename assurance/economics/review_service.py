@@ -192,6 +192,15 @@ def _compare(version: CustomerParameterSet, against: CustomerParameterSet, *, sh
                 f"{version.insurance_exclusions} ({named})",
             }
         )
+    if not shared_only and (against.insurance_policies or []) != (version.insurance_policies or []):
+        changes.append(
+            {
+                "subject": subject(version, "insurance_policies"),
+                "change": f"the terms of the insurance policies changed ({named}): from "
+                f"{[p.get('key') for p in against.insurance_policies or []]} to "
+                f"{[p.get('key') for p in version.insurance_policies or []]}, each term beside it in the two versions",
+            }
+        )
     return changes
 
 

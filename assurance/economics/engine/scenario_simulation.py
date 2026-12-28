@@ -49,6 +49,10 @@ of events or of a year), and the events are summed to the scenario. The rules:
   one leading event comes and those stated to come with it, and an event's loss is
   counted at its own moments only. A level of oversight moves how often, by a factor
   drawn from its range. A scenario that states neither runs exactly as before.
+- **Insurance as stated policies** (:mod:`.insurance_terms`, only where the parameter set
+  lists them in place of one deductible and limit). Every loss of a year goes through them
+  in the order of its time, so a yearly term holds over the year; the inputs and the record
+  then carry the policies, and every other run stays exactly as it was.
 - **Exact where nothing is uncertain.** A component whose every input is a point
   mass is computed once, by its Decimal formula (the source of truth); an event
   whose every component is so (and its policy's terms point masses) has its lines
@@ -84,6 +88,8 @@ import numpy as np
 from . import distributions as dist
 from . import figure_normalization
 from . import frequency_evidence as fe
+from . import insurance_draws as idr
+from . import insurance_terms as it
 from . import occurrence as oc
 from . import occurrence_draws as od
 from . import simulation as sim
@@ -911,6 +917,18 @@ class ScenarioInput:
     #: How often each event comes and how much the AI may do alone, where the
     #: scenario's owner stated it; ``None`` keeps the run it had, to the last digit.
     occurrence: oc.Occurrence | None = None
+    #: The insurance policies the parameter set lists, in place of ``policy``, never beside it.
+    insurance: it.Terms | None = None
+
+    @property
+    def insured(self) -> bool:
+        """Whether the run has a line after insurance."""
+        return self.policy is not None or self.insurance is not None
+
+
+def _insurance_terms(si: ScenarioInput) -> list[tuple[str, Parameter]]:
+    """Every term the insurance is applied on, by role: the one policy's, or the stated ones'."""
+    return _policy_terms(si.policy) if si.insurance is None else si.insurance.figures()
 
 
 def _policy_terms(policy: InsurancePolicy | None) -> list[tuple[str, Parameter]]:
@@ -942,7 +960,7 @@ def _named(si: ScenarioInput) -> dict[str, Parameter]:
         for component in event.components:
             for cited in component.inputs:
                 add(cited.parameter)
-    for _, term in _policy_terms(si.policy):
+    for _, term in _insurance_terms(si):
         add(term)
     if si.frequency is not None:
         if si.frequency.name in named:
@@ -1043,6 +1061,8 @@ def versions(si: ScenarioInput) -> dict:
         # Likewise only a run whose events, or level of oversight, are stated.
         found["schema"] = SCHEMA_OCCURRENCE
         found["occurrence"] = {"version": oc.VERSION, **od.limits()}
+    if si.insurance is not None:
+        found["insurance"] = it.VERSION  # only a run under stated policies
     return found
 
 
@@ -1166,6 +1186,13 @@ def canonical_inputs(si: ScenarioInput, *, severe_percentile=sim.DEFAULT_SEVERE_
         in_parts = {t.event_key: [part.name for part in t.parts] for t in si.occurrence.timings if t.parts is not None}
         if in_parts:  # only a run that reads a frequency stated in parts
             document["occurrence"]["parts"] = {"version": fe.VERSION, "rule": fe.RULE, "events": in_parts}
+    if si.insurance is not None:
+        document["insurance"] = {
+            "schema": it.SCHEMA,
+            "digest": si.insurance.digest,
+            "policies": json.loads(json.dumps([dict(policy) for policy in si.insurance.document])),
+            "terms": {role: term.name for role, term in si.insurance.figures()},
+        }
     return document
 
 
@@ -1485,13 +1512,20 @@ def plan(si: ScenarioInput) -> _Plan:
             )
     if si.policy is not None and si.policy.currency != si.currency:
         raise MoneyRefused("currency_mismatch", f"the policy is in {si.policy.currency}; the run is in {si.currency}")
+    if si.insurance is not None:
+        if si.policy is not None:
+            raise it.InsuranceRefused("insurance_stated_twice")
+        if si.insurance.currency != si.currency:
+            raise MoneyRefused(
+                "currency_mismatch", f"the policies are in {si.insurance.currency}; the run is in {si.currency}"
+            )
     named = _named(si)
     needed: set[str] = set()
     for event in si.events:
         for component in event.components:
             if component.status == ESTIMATED:
                 needed.update(cited.parameter.name for cited in component.inputs)
-    terms = {role: term.name for role, term in _policy_terms(si.policy)}
+    terms = {role: term.name for role, term in _insurance_terms(si)}
     needed.update(terms.values())
     derived = dict(si.derived)
     resolved = {}
@@ -1527,7 +1561,8 @@ def plan(si: ScenarioInput) -> _Plan:
         components = [replace(c, reduced=True) if i in remedy.reduced else c for i, c in enumerate(components)]
     exact_events = tuple(
         None
-        if any(c.reduced for c in components if c.event == index)
+        # Under stated policies an event's retained cash rests on what came before it in its year.
+        if si.insurance is not None or any(c.reduced for c in components if c.event == index)
         else _exact_lines(event, si.policy, [c for c in components if c.event == index], resolved, terms)
         for index, event in enumerate(si.events)
     )
@@ -1567,9 +1602,23 @@ def _last_reads(p: _Plan) -> dict[str, int]:
         if c.estimated and c.constant is None:
             for name in c.reads.values():
                 last[name] = index
-    for name in p.terms.values():
+    for name in (*p.terms.values(), *_downtime_hours(p).values()):
         last[name] = len(p.components)
     return last
+
+
+def _downtime_hours(p: _Plan) -> dict[int, str]:
+    """The parameter that holds the hours of each downtime component, by component index:
+    only where a stated policy covers downtime, and only where the formula is proportional
+    to them (:data:`.insurance_terms.DOWNTIME_HOURS`)."""
+    if p.si.insurance is None or not any(it.DOWNTIME in policy.covers for policy in p.si.insurance.policies):
+        return {}
+    found = {}
+    for index, c in enumerate(p.components):
+        read = it.DOWNTIME_HOURS.get((c.component.formula.formula_id, c.component.formula.version))
+        if c.estimated and c.component.family == it.DOWNTIME and read is not None:
+            found[index] = c.reads[read]
+    return found
 
 
 def _line_vectors(p: _Plan) -> int:
@@ -1577,7 +1626,7 @@ def _line_vectors(p: _Plan) -> int:
     its market value where it has a known market-value component, and its recovery
     and retained cash under a policy; the scenario's the same, unless it has one
     event, whose lines it is."""
-    policy = 2 if p.si.policy is not None else 0
+    policy = 2 if p.si.insured else 0
     markets = [
         any(c.event == index and c.estimated and not c.cash for c in p.components) for index in range(len(p.si.events))
     ]
@@ -1628,6 +1677,8 @@ def values_held(p: _Plan, length: int, years: int | None = None) -> int:
             held += sum(1 for r in p.remediation.resolved() if r.drawn) * years
     if p.occurrence is not None and years is not None:
         held += od.extra_values(p.occurrence, length, years)
+    if p.si.insurance is not None:
+        held += idr.extra_values(p.si.insurance, length if years is None else years)
     return held
 
 
@@ -1746,6 +1797,8 @@ class _Sample:
     #: Where each event states how often it comes: the years' counts and the moments.
     yearly: od.Yearly | None = None
     moments: od.Moments | None = None
+    #: What the stated policies did, where the scenario's insurance is stated so.
+    insurance: idr.Outcome | None = None
 
 
 def _zeros(n: int) -> np.ndarray:
@@ -1848,6 +1901,8 @@ def _sample(
             yearly = _draw(r, random, draws)
             if name in term_names:
                 yearly_terms[name] = yearly
+                if p.si.insurance is not None:
+                    continue  # a stated policy's term is read by the year
             values[name] = _checked_draws(r, np.repeat(yearly, counts))
             del yearly
         else:
@@ -1882,7 +1937,9 @@ def _sample(
         check_time(f"component {c.component.component_id}")
 
     policy = p.si.policy
-    terms = {role: values[name] for role, name in p.terms.items()}
+    terms = {role: (values if p.si.insurance is None or counts is None else yearly_terms)[name]
+             for role, name in p.terms.items()}
+    hours = {index: values[name] for index, name in _downtime_hours(p).items()}
     del values
     events: list[dict[str, np.ndarray | None]] = []
     for event_index in range(len(p.si.events)):
@@ -1913,6 +1970,16 @@ def _sample(
         if policy is not None:
             line["recovery"], line[RETAINED_CASH] = _insure(terms, policy, [(c, v) for c, v in known if c.cash], gross)
         events.append(line)
+    outcome = None
+    if p.si.insurance is not None:
+        outcome = idr.apply(
+            p.si.insurance, terms, np.ones(draws, dtype=np.int64) if counts is None else counts,
+            [idr.Loss(line[GROSS_CASH], tuple((c.component.family, components[i], hours.get(i))
+                                              for i, c in enumerate(p.components) if c.event == at and c.estimated and c.cash))
+             for at, line in enumerate(events)], check_time)
+        for line, recovery in zip(events, outcome.recoveries, strict=True):
+            line["recovery"], line[RETAINED_CASH] = recovery, line[GROSS_CASH] - recovery
+    del hours
     if len(events) == 1:
         scenario = dict(events[0])  # one event: its lines are the scenario's
     elif p.exact_scenario is not None and not p.timed:
@@ -1938,7 +2005,7 @@ def _sample(
         for key, vector in scenario.items():
             annual[key] = None if vector is None else _finite(sim.compound_annual(counts, vector), f"a year's {key}")
         check_time("years")
-    return _Sample(counts, occurrences, limit, components, events, scenario, annual, yearly_counts, moments)
+    return _Sample(counts, occurrences, limit, components, events, scenario, annual, yearly_counts, moments, outcome)
 
 
 def _ordered_vectors(p: _Plan, s: _Sample) -> list[tuple[str, np.ndarray]]:
@@ -1964,6 +2031,9 @@ def _ordered_vectors(p: _Plan, s: _Sample) -> list[tuple[str, np.ndarray]]:
             ordered.append((f"scenario/{key}", s.scenario[key]))
         if s.annual.get(key) is not None:
             ordered.append((f"annual/{key}", s.annual[key]))
+    if s.insurance is not None:
+        ordered += [(f"insurance/paid/{key}", paid) for key, paid in s.insurance.paid.items()]
+        ordered += [(f"insurance/otherwise/{name}", paid) for name, paid in s.insurance.otherwise.items()]
     return ordered
 
 
@@ -2137,7 +2207,8 @@ def run(
                 },
                 "complete": not [c for c in cash if not c.estimated],
                 "unknown_components": unknown,
-                "insurance": None if si.policy is None else "applied to this event, once per occurrence",
+                "insurance": None if not si.insured else "applied to this event, once per occurrence"
+                if si.insurance is None else "the stated policies, each loss in its turn within its year",
                 "components": component_records,
             }
         )
@@ -2148,11 +2219,11 @@ def run(
     all_market = [c for c in p.components if not c.cash and c.estimated]
     exact = p.exact_scenario or dict.fromkeys(LINES)
     scenario_record = {
-        "headline": RETAINED_CASH if si.policy is not None else GROSS_CASH,
+        "headline": RETAINED_CASH if si.insured else GROSS_CASH,
         "evaluated_by": BY_DECIMAL if p.exact_scenario is not None else BY_TWIN,
         GROSS_CASH: summarise(lines[GROSS_CASH], all_cash, exact=exact[GROSS_CASH]),
         RETAINED_CASH: None
-        if si.policy is None
+        if not si.insured
         else summarise(lines[RETAINED_CASH], all_cash + term_inputs, exact=exact[RETAINED_CASH]),
         MARKET_VALUE_LINE: None
         if not all_market
@@ -2174,7 +2245,7 @@ def run(
                 exact=exact[GROSS_CASH],
             ),
             RETAINED_CASH: None
-            if si.policy is None
+            if not si.insured
             else summarise(
                 s.scenario[RETAINED_CASH], reads([c for c in p.components if c.cash]) + term_inputs, per_year=False,
                 exact=exact[RETAINED_CASH],
@@ -2220,6 +2291,8 @@ def run(
         record["occurrence"] = _occurrence_record(p, s, scenario_record["headline"], severe)
         if p.occurrence.factor is not None:
             record["oversight"] = _oversight_record(p, s, scenario_record, others)
+    if s.insurance is not None:
+        record["insurance"] = _insurance_record(p, s, scenario_record, severe)
     vectors = {label: _readonly(vector) for label, vector in ordered}
     return ScenarioSimulation(
         record=MappingProxyType(record),
@@ -2235,6 +2308,25 @@ def _share_text(part: float, whole: float) -> str | None:
     if whole <= 0.0 or not math.isfinite(whole):
         return None
     return decimal_text((Decimal(part) / Decimal(whole)).quantize(Decimal("0.000001")))
+
+
+def _insurance_record(p: _Plan, s: _Sample, scenario: Mapping, severe: Decimal) -> dict:
+    """What the stated policies did, and what stayed with the customer and why
+    (:func:`.insurance_draws.record`)."""
+    lines = s.annual if p.annual else s.scenario
+    inputs = [p.resolved[name] for c in p.components if c.cash and c.estimated for name in c.reads.values()]
+    inputs += [p.resolved[name] for name in p.terms.values()] + p.frequencies()
+    infinite, _ = _defined(inputs)
+    by_kind: dict[str, list[str]] = {}
+    for c in p.components:
+        if c.cash and c.estimated:
+            by_kind.setdefault(c.component.family, []).append(
+                f"{p.si.events[c.event].loss_event_id}/{c.component.component_id}")
+    return idr.record(
+        p.si.insurance, s.insurance, gross=lines[GROSS_CASH], severe=severe, counted=scenario[RETAINED_CASH],
+        summarise=lambda vector: _block(vector, currency=p.si.currency, severe=severe, annual=p.annual, inputs=inputs),
+        uncovered=by_kind, infinite=infinite, yearly=p.annual,
+    )
 
 
 def _occurrence_record(p: _Plan, s: _Sample, headline: str, severe: Decimal) -> dict:
@@ -2320,7 +2412,7 @@ def _other_levels(p: _Plan, seed: int, draws: int, severe, check_time: Callable[
     of the scenario as it is."""
     if p.occurrence is None or p.occurrence.factor is None or p.remediation is not None:
         return {}
-    line = GROSS_CASH if p.si.policy is None else RETAINED_CASH
+    line = RETAINED_CASH if p.si.insured else GROSS_CASH
     inputs = [p.resolved[name] for c in p.components if c.cash and c.estimated for name in c.reads.values()]
     inputs += [p.resolved[name] for name in p.terms.values()]
     found = {}

@@ -1596,6 +1596,97 @@ owner decision (section 22), and
 `test_the_sublimit_is_applied_before_the_deductible_as_disclosed` pins the current
 figures so a change is deliberate.
 
+### 17.1 Insurance stated as policies
+
+A parameter-set version may list the customer's policies with the terms their paper holds,
+in `insurance_policies`, in place of `insurance_deductible`, `insurance_limit`,
+`insurance_waiting_period_hours`, `insurance_sublimits` and `insurance_exclusions`, never
+beside them (`insurance_stated_twice`). `engine/insurance_terms.py` holds the form (schema
+`mythos.economics.insurance-policies/v1`) and the one rule, `settle`;
+`engine/insurance_draws.py` runs that rule over every simulated year. A version that lists
+none keeps its document, its digest, and every input and result, to the byte.
+
+| Field | What it states |
+|---|---|
+| `key`, and `covers` or `above` | the kinds of cost it covers, or the policy it sits above |
+| `retention` | what stays with the customer of each loss |
+| `yearly_retention` | the first part of the year's covered cost that stays with the customer |
+| `yearly_retention_cap` | once the retentions of the year reach it, no further `retention` is taken |
+| `shared_cost` | a `share`, and `whose` it is: `customer` or `insurer` |
+| `sublimits` | the most of one kind of cost, for each loss |
+| `limit`, `yearly_limit` | the most for one loss, and in all for the year; at least one is stated |
+| `waiting_period` | hours of downtime that are the customer's own; needed where downtime is covered |
+| `defence_cost` | the `kinds` that are the cost of defence, and `uses_up_the_limit`: true, false or `not_known` |
+| `excludes` | kinds excluded by name |
+| `unclear_ai_exclusion` | the `kinds` a clause on AI may exclude, and its `words` |
+| `order` | the steps as the policy writes them, or `not_known` |
+
+Each figure is an entry of section 19.2 without a distribution: one exact figure, or a range
+that is an `EXPERT_ESTIMATE` (one draw a simulated year). The figures are in the run's
+currency; nothing converts them.
+
+**One loss** is one event at one moment. It goes through the policies as follows.
+
+1. A kind of cost no policy covers, or that its policy excludes by name, stays with the
+   customer. The first hours of downtime do too: of a component whose formula is
+   proportional to hours `h` (`interruption`, `throughput_loss`, `share_of_spend`), the part
+   `min(waiting period, h) / h`; of one that states no hours, all of it, unless the waiting
+   period is nought.
+2. The policy's steps are taken in the order it writes them. A retention or a limit that is
+   divided among kinds of cost is borne by each in proportion to its cost.
+3. The yearly maximum is counted last, on what the policy would pay.
+4. What the limit of the loss or of the year cuts passes to the policy above, if there is
+   one, so that it begins where the one below is used up. The whole cost passes: the lower
+   policy's shared cost is not taken from it. Cost above a sub-limit does not pass.
+
+The losses of a year are taken in the order of their time (section 41 where events come at
+times of their own); losses of one moment in the scenario's order of events. Without a
+frequency each draw is one policy year with one loss of each event, and the record says so.
+Every unit of cost goes to one place: a policy paid it, or it stayed for one reason
+(`insurance_terms.WHY`). A year whose parts do not add up to its loss is refused.
+
+**What is not known is not guessed.** For an `order` or a defence cost that is `not_known`,
+and for an unclear exclusion, the run settles every year both ways. The figure counts the
+side that keeps more with the customer on average, and the record holds the other side's
+figures and the difference (`open_questions`). The two orders shown are the limit, the
+sub-limits, the shared cost, the retentions; and the reverse.
+
+The record's `insurance`, and the report's, hold for each policy what it paid on average and
+in a bad year (the worst years by the loss before insurance), how often its yearly maximum
+was used up and what it does not state; what stayed with the customer, by reason; and the
+open questions. The figures hold by the terms stated. Whether an insurer would pay is not
+claimed.
+
+The level of the retained cash (section 26.1) is taken in a base-case year in which each
+event comes as often as its frequency's base, rounded up, at least once and at most 50
+times. A portfolio leaves such a scenario out by name (`yearly_policy_terms`): it would count
+one policy's yearly maximum once for each scenario. The per-event figures of step 4 show no
+retained cash under listed policies, since a loss's share depends on the year before it.
+
+Not held: reinstatement of a limit, a yearly sub-limit, a waiting period stated in money,
+defence cost that is free of the retention, a policy year that is not the simulated one, and
+a policy's cover by event rather than by kind of cost.
+
+| Code | Meaning |
+|---|---|
+| `insurance_stated_twice` | a version states its insurance as one deductible and limit, or as policies, never both: the same cost would be read under two sets of terms |
+| `insurance_policy_twice` | each policy has a key of its own |
+| `insurance_cover_missing` | a policy names the kinds of cost it covers, or the policy it sits above, one or the other |
+| `insurance_cover_overlaps` | two policies side by side cover the same kind of cost, and it would be paid twice: name it under the one that pays it |
+| `insurance_covered_and_excluded` | a kind of cost is covered or excluded, not both; one you are unsure of is an unclear exclusion |
+| `insurance_premium_covered` | no policy covers its own premium |
+| `insurance_above_unknown` | a policy sits above another one of the list, and never above itself, however long the way |
+| `insurance_above_twice` | two policies sit right above the same one, and one cost would be paid twice |
+| `insurance_retention_missing` | a policy states its retention, 0 where it has none: what is not known is never nought |
+| `insurance_limit_missing` | a policy states a limit of each loss or of the year: what is not known is never without limit |
+| `insurance_waiting_period_missing` | a policy that covers downtime states its waiting period in hours, 0 where it has none |
+| `insurance_share_unowned` | a shared cost says whose share it is, the customer's or the insurer's |
+| `insurance_share_out_of_range` | a shared cost leaves the insurer a part above nought |
+| `insurance_order_missing` | the policy states two terms or more and not their order, and the order changes the figure: list the steps as the policy writes them, or say not_known and the report shows both |
+| `insurance_order_unrecognised` | an order lists each step the policy states, once, out of retention, yearly_retention, shared_cost, sublimits, limit, or is not_known |
+| `insurance_term_unread` | a term names something the policy does not cover or state, and nothing would read it |
+| `insurance_range_not_estimated` | a term is one exact figure, or a range that is an EXPERT_ESTIMATE |
+
 ## 18. The invariants
 
 The owner's specification, section 27, and the tests that prove each:
@@ -1663,7 +1754,8 @@ Beside them, `insurance_sublimits` (a money entry per cash family, stored as a
 parameter named `insurance_sublimit:` and the family) and `insurance_exclusions`
 (a list of cash families). A version with a deductible and a limit states an
 insurance policy (section 17); without either it states none, and nothing assumes
-one.
+one. A version may list its policies with their terms instead (`insurance_policies`,
+section 17.1).
 
 ### 19.2 The document
 
@@ -3469,7 +3561,8 @@ a default run allows 60 s, so it catches a per-draw Python loop and never CI loa
   no shared-cause event, no correlation between events.
 - **One frequency per scenario**, not one per event; every occurrence realises every
   event.
-- **The limit is read per event** (section 25.4), with no yearly aggregate cap.
+- **The limit is read per event** (section 25.4), with no yearly aggregate cap, unless the
+  set lists its policies (section 17.1).
 - **One currency per run**: the build's; nothing converts inside it, and currency
   uncertainty stays separate (section 3, rule 6). A figure stated in another currency
   or at another date is normalized when the version is built (section 36), and the run

@@ -28,14 +28,17 @@ path in the refusal's detail:
   Whether a distribution holds its entry's figures is checked when the version is
   recorded, by the simulation's own test (``scenario_simulation.check_stated``),
   the same test a run applies;
+- the document may list the customer's insurance policies with the terms their paper
+  holds (``insurance_policies``, :mod:`.insurance_terms`), in place of one deductible and
+  limit, sublimits and exclusions, never beside them (``insurance_stated_twice``);
 - the result is a set of :class:`.parameters.Parameter`, so every rule a
   parameter holds (a range, no negative, a ratio at most 1) holds here too.
 
 A version's identity is :meth:`ParameterSetContent.digest`: ``sha256:`` and the
 SHA-256 of its canonical JSON (sorted keys, the one decimal spelling), the same
 whether it is read from the request or back from its stored rows. A version that
-states no distribution and no frequency has the canonical document, and so the
-digest, it had before either could be stated.
+states no distribution, no frequency and no policies has the canonical document, and so
+the digest, it had before any could be stated.
 
 Only a document that states a distribution imports the probabilistic engine (and
 numpy), and only when it is read: nothing Django loads at start does (spec,
@@ -54,6 +57,7 @@ from datetime import date
 from enum import StrEnum
 from types import MappingProxyType
 
+from . import insurance_terms as it
 from . import pack_inputs as packs
 from .formulas import CASH_FAMILIES
 from .loss import InsurancePolicy
@@ -153,7 +157,13 @@ VARIABLES: Mapping[str, Variable] = MappingProxyType({v.name: v for v in _variab
 _ENTRY_REQUIRED = frozenset({"unit", "low", "base", "high", "source_type", "evidence_ref", "effective_date"})
 _ENTRY_OPTIONAL = frozenset({"currency", "fresh_until", "distribution"})
 _DOCUMENT_REQUIRED = frozenset({"variables"})
-_DOCUMENT_OPTIONAL = frozenset({"insurance_sublimits", "insurance_exclusions", FREQUENCY, "pack", "pack_inputs"})
+#: The document's field for insurance stated as policies (:mod:`.insurance_terms`), and the
+#: variables that state it as one deductible and limit instead.
+POLICIES = "insurance_policies"
+_ONE_POLICY = ("insurance_deductible", "insurance_limit", "insurance_waiting_period_hours")
+_DOCUMENT_OPTIONAL = frozenset(
+    {"insurance_sublimits", "insurance_exclusions", POLICIES, FREQUENCY, "pack", "pack_inputs"}
+)
 
 
 class StatedDistributionRefused(ParameterRefused):
@@ -319,6 +329,8 @@ class ParameterSetContent:
     #: :data:`.pack_inputs.PACK_INPUT_PREFIX` and its name.
     pack: str = ""
     pack_inputs: Mapping[str, Parameter] = field(default_factory=dict)
+    #: The insurance policies the version lists, in place of one deductible and limit.
+    policies: it.Terms | None = None
 
     def __post_init__(self):
         object.__setattr__(self, "variables", MappingProxyType(dict(sorted(self.variables.items()))))
@@ -361,6 +373,11 @@ class ParameterSetContent:
                 )
             if not isinstance(stated, dict):
                 raise ParameterRefused("field_malformed", f"{name}.distribution is not an object")
+        if self.policies is not None:
+            twice = [name for name in _ONE_POLICY if name in self.variables]
+            twice += ["insurance_sublimits"] * bool(self.sublimits) + ["insurance_exclusions"] * bool(self.exclusions)
+            if twice:
+                raise it.InsuranceRefused("insurance_stated_twice", f"{POLICIES} and {', '.join(twice)}")
         # The policy's terms are one currency, or the set is refused now rather than
         # when a scenario first reads it.
         self.insurance_policy()
@@ -422,6 +439,9 @@ class ParameterSetContent:
         if self.pack:
             document["pack"] = self.pack
             document["pack_inputs"] = {name: entry(p) for name, p in self.pack_inputs.items()}
+        # Only where policies are listed: every other version keeps its document and digest.
+        if self.policies is not None:
+            document[POLICIES] = [dict(policy) for policy in self.policies.document]
         return document
 
     def digest(self) -> str:
@@ -510,13 +530,22 @@ def parse_document(document) -> ParameterSetContent:
             )
     elif "pack_inputs" in document:
         raise ParameterRefused("field_unrecognised", "pack_inputs: a version that names no pack holds none")
-    return ParameterSetContent(variables, sublimits, tuple(exclusions), distributions, frequency, pack, inputs)
+    policies = insurance_policies(document[POLICIES]) if POLICIES in document else None
+    return ParameterSetContent(variables, sublimits, tuple(exclusions), distributions, frequency, pack, inputs, policies)
 
 
-def content_of(parameters, exclusions, distributions=None, pack: str = "") -> ParameterSetContent:
+def insurance_policies(body) -> it.Terms:
+    """The policies ``body`` lists, each figure read as every other figure of a set is, or
+    refused with the code of :mod:`.insurance_terms`."""
+    return it.parse(
+        body, lambda name, unit, entry, path: _money_is_not_observed(_parameter(name, unit, entry, path), path))
+
+
+def content_of(parameters, exclusions, distributions=None, pack: str = "", policies=None) -> ParameterSetContent:
     """A version's content read back from its stored ``parameters``, ``exclusions``
     and the ``distributions`` its rows state, by name (each in its stored
-    spelling), for the industry pack it names (``pack``; ``""`` for banking)."""
+    spelling), for the industry pack it names (``pack``; ``""`` for banking), with the
+    insurance ``policies`` it lists, as stored (none where empty)."""
     variables: dict[str, Parameter] = {}
     sublimits: dict[str, Parameter] = {}
     inputs: dict[str, Parameter] = {}
@@ -537,7 +566,8 @@ def content_of(parameters, exclusions, distributions=None, pack: str = "") -> Pa
             raise ParameterRefused("duplicate_id", parameter.name)
         target[key] = parameter
     return ParameterSetContent(
-        variables, sublimits, tuple(exclusions), dict(distributions or {}), frequency, pack, inputs
+        variables, sublimits, tuple(exclusions), dict(distributions or {}), frequency, pack, inputs,
+        insurance_policies(policies) if policies else None,
     )
 
 

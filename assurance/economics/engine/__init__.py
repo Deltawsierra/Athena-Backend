@@ -59,6 +59,9 @@ fixtures and the tests all read the same codes:
   draws of such a run (the second with numpy);
 - :mod:`.frequency_evidence` (spec section 41.4): an event's yearly frequency as attempts
   a year x share that succeeds x share that does harm, made from counted records;
+- :mod:`.insurance_terms` and :mod:`.insurance_draws` (spec section 17.1): the terms of real
+  insurance policies as the customer states them, one loss through every policy exactly, and
+  the same over every simulated year (the second with numpy);
 - :mod:`.portfolio` (E5): a deployment's scenarios totalled from their draws, year by
   year, with their correlation groups and shared events (numpy too);
 - :mod:`.figure_normalization` (spec section 36): the stored normalization policy a
