@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Made-up market news</title>
+    <link>https://news.example.org/</link>
+    <description>Made up for the tests: nothing here happened.</description>
+    <item>
+      <title>Example Index closes 1.2 percent lower</title>
+      <link>https://news.example.org/markets/1</link>
+      <guid>news-1</guid>
+      <pubDate>Mon, 28 Dec 2026 21:05:00 +0000</pubDate>
+      <description>&lt;b&gt;Traders&lt;/b&gt; named no single reason.</description>
+    </item>
+    <item>
+      <title>Example Bank expects premiums for cover of AI losses to rise</title>
+      <link>https://news.example.org/markets/2</link>
+      <guid>news-2</guid>
+      <pubDate>date not stated</pubDate>
+      <description>The forecast is the bank's own.</description>
+    </item>
+  </channel>
+</rss>

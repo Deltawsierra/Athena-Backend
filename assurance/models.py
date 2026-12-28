@@ -32,6 +32,7 @@ from .append_only import HistoryForeignKey, HistoryQuerySet, insert_only
 from .advisories import models as advisory_models  # noqa: F401 -- the advisory tables are this app's
 from .customer_data import models as customer_data_models  # noqa: F401 -- a removal order's tables are this app's
 from .economics import models as economics_models  # noqa: F401 -- Economic Exposure's models are this app's
+from .economics.reading import models as reading_models  # noqa: F401 -- the reading desk's tables are this app's
 from .records import models as record_models  # noqa: F401 -- the assurance records' tables are this app's
 
 # ---------------------------------------------------------------------------
