@@ -500,9 +500,14 @@ SHOWN_BY = {
 #: who is signed out at an address the engine holds.
 WAYS_TO_A_STOP = {
     "token_obtain_pair": frozenset({"POST"}),
+    # The one way in for a person whose account has no password.
+    "accounts:provider-sign-in": frozenset({"POST"}),
     "accounts:user-me": frozenset({"GET"}),
     **{read: frozenset({"GET"}) for reads in SHOWN_BY.values() for read in reads},
 }
+
+#: The two sign-ins among them.
+SIGN_IN_ROUTES = frozenset({"token_obtain_pair", "accounts:provider-sign-in"})
 
 _READ = "a read: it returns data and changes no running work and no authority"
 _CONFIG = "configures a deployment's settings: it starts and stops nothing"
@@ -542,8 +547,9 @@ NOT_STOPS = {
     "accounts:user-me": _get(),
     "accounts:provider-sign-in": {
         "POST": (
-            "signs in by an identity provider's statement: it issues a token and stops nothing; no stop needs "
-            "it, as none needs a password sign-in, and refused statements are limited per address "
+            "signs in by an identity provider's statement: it issues a token and stops nothing. A person "
+            "whose account has no password needs it to reach a stop, so the gateway counts it and never "
+            "refuses it (WAYS_TO_A_STOP); refused statements are limited per address "
             "(safety.provider_sign_in)"
         )
     },
@@ -1321,7 +1327,7 @@ def stands_before(request):
     None for any other request. (``stop`` is the engine's third word. No stop is put to it.)"""
     if not is_way_to_a_stop(request):
         return None
-    return "sign_in" if view_name(request) == "token_obtain_pair" else "what_to_stop"
+    return "sign_in" if view_name(request) in SIGN_IN_ROUTES else "what_to_stop"
 
 
 def answer_in_json(request):

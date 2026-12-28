@@ -45,7 +45,7 @@ KEY_IN_THE_BODY = frozenset({"token_revoke", "token_refresh"})
 #: What whoever watches the service asks, with no key.
 PROBES = frozenset({"health", "readiness"})
 #: What a person asks before they have a key to stop with.
-SIGN_INS = frozenset({"token_obtain_pair"}) | KEY_IN_THE_BODY
+SIGN_INS = stops.SIGN_IN_ROUTES | KEY_IN_THE_BODY
 
 
 def _token_matches(request) -> bool:
