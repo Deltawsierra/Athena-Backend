@@ -112,8 +112,8 @@ from rest_framework.views import APIView
 
 from assurance.models import Deployment
 from assurance.views import _is_admin, _is_privileged
+from safety.degraded import EFFECT, degraded_body
 
-from ..economics.reading import held
 from . import fixed_lists as fl
 from . import (
     collected, copy_tables, equipment, failure_cards, gate, lists, outcomes, outside_reports, people, receipts,
@@ -172,7 +172,9 @@ class RecordsView(APIView):
         if isinstance(exc, RecordRefused):
             return Response({"code": exc.code, "detail": exc.reason, "recorded": False}, status=exc.status)
         if isinstance(exc, _Busy):
-            return held.busy(exc.error)
+            body = {**degraded_body(EFFECT, exc.error), "code": "busy", "recorded": False}
+            body["detail"] += " Nothing was recorded: ask again in a moment."
+            return Response(body, status=status.HTTP_503_SERVICE_UNAVAILABLE, headers={"Retry-After": "2"})
         return super().handle_exception(exc)
 
     def written(self, write):

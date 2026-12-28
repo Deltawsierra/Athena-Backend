@@ -449,4 +449,4 @@ def test_the_records_are_paged_and_narrowed(people, deployment, keyring):
     # A sighting of other software is no sighting of this one's copies.
     fixed = _fix(people["ada"], deployment, "copy-1", "copy-2").json()["list"]["uuid"]
     assert _receipt(people["ada"], deployment, fixed).json()["release"] == "PASS"
-    assert collected.KINDS == (collected.RUNNING_COPY,)
+    assert collected.KINDS == (collected.RUNNING_COPY, collected.STAGE_LOOK)

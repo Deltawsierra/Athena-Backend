@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import pytest
 from django.contrib.auth import get_user_model
+from django.db import OperationalError
 from django.test import override_settings
 from rest_framework.test import APIClient
 
@@ -174,6 +175,15 @@ def test_a_test_that_was_not_run_reads_not_tried_and_takes_no_result(people, dep
             f"/api/assurance/findings/{finding.uuid}/closure-evidence/", body, format="json", HTTP_X_CLOSURE_EVIDENCE_TOKEN=TOKEN)
     assert (kept.status_code, kept.json()["tried"]) == (201, "not said")
     assert _read(people, deployment)["tests"]["attack"]["reads"] == "not tried"
+
+
+def test_a_plan_that_met_a_busy_database_is_held_and_not_recorded(people, deployment, finding, monkeypatch):
+    def busy(*_args, **_named):
+        raise OperationalError("database is locked")
+
+    monkeypatch.setattr("assurance.records.repair_plans.record", busy)
+    said = _planned(people, deployment, finding, status=503)
+    assert (said["status"], said["code"], said["recorded"]) == ("HOLD", "busy", False)
 
 
 def test_another_customers_plan_never_appears(people, deployment, finding):
