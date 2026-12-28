@@ -5079,6 +5079,25 @@ def _stated_refused(code: str, detail: str = "") -> EngineRefused:
     return EngineRefused(code, engine_stated.REFUSALS[code], detail)
 
 
+def _second_person(row, account) -> str:
+    """The username of the ``account`` that confirms ``row``: signed in, not the one who
+    entered it, and whose role was not given by them or after it (as an override's
+    approver, T9b). Refused otherwise, and where the row no longer verifies."""
+    author = governance.Person(id=row.author_id, username=row.author_username)
+    confirmer = _signed_in(account)
+    if not confirmer.named or governance.same_person(author, confirmer):
+        raise SecondPersonRefused(
+            "stated_second_person_required", engine_stated.REFUSALS["stated_second_person_required"]
+        )
+    _refuse(
+        _role_grant_refusal(confirmer.id, asked_by=[author], approver=confirmer, asked_at=row.recorded_at),
+        SeparationOfDutiesRefused,
+    )
+    if not row.holds():
+        raise _stated_refused("stated_not_verified")
+    return confirmer.username
+
+
 def _read_stated(read, *args) -> dict:
     try:
         return read(*args)
@@ -5189,23 +5208,12 @@ class StatedConfirmation(_Marked):
         row = None if (self.line_id and self.loss_id) else model._base_manager.filter(pk=key).first()
         if row is None or row.deployment_id != self.deployment_id:
             raise EconomicsRefused("cross_tenant_reference", "a confirmation is of one entry of its deployment")
-        author = governance.Person(id=row.author_id, username=row.author_username)
-        confirmer = _signed_in(self.confirmer)
-        if not confirmer.named or governance.same_person(author, confirmer):
-            raise SecondPersonRefused(
-                "stated_second_person_required", engine_stated.REFUSALS["stated_second_person_required"]
-            )
-        _refuse(
-            _role_grant_refusal(confirmer.id, asked_by=[author], approver=confirmer, asked_at=row.recorded_at),
-            SeparationOfDutiesRefused,
-        )
-        if not row.holds():
-            raise _stated_refused("stated_not_verified")
+        confirmer = _second_person(row, self.confirmer)
         if model._base_manager.filter(**{field: key}).exists():
             raise _stated_refused("stated_replaced")
         if type(self)._base_manager.filter(line_id=self.line_id, loss_id=self.loss_id).exists():
             raise _stated_refused("stated_confirmed_already")
-        self.confirmer_username = confirmer.username
+        self.confirmer_username = confirmer
         self._mark()
 
     def __str__(self) -> str:
@@ -5246,3 +5254,114 @@ class TailReading(_Marked):
 
     def __str__(self) -> str:
         return f"tail reading of simulation {self.simulation_id}"
+
+
+class LossForecast(_Marked):
+    """ONE result kept as the forecast of ONE period, a quarter or a year, before that period
+    began: the scenario version, the run and its digest, and the figures a check needs
+    (:func:`assurance.economics.forecasts.fix_forecast` makes them; no caller states one). It is
+    never changed. A later one for the same period stands beside it, and the first one counts.
+    A ``made_up`` one exercises the arithmetic and is never counted with the real ones."""
+
+    scenario = models.ForeignKey(FinancialScenario, on_delete=models.CASCADE, related_name="+")
+    simulation = models.ForeignKey(SimulationResult, on_delete=models.CASCADE, related_name="+")
+    said = models.JSONField()
+    figures = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        # When it was fixed is what makes it a forecast, so the digest covers it.
+        return {"said": self.said, "scenario": self.scenario_id, "simulation": self.simulation_id,
+                "figures": self.figures, "author": self.author_username, "fixed_at": self.recorded_at.isoformat()}
+
+    def check_new(self) -> None:
+        self.said = _read_stated(engine_stated.forecast_period, {
+            "origin": self.said["origin"], "period": {key: self.said["period"][key] for key in ("from", "length")}})
+        self._own_scenario()
+        run = SimulationResult._base_manager.filter(pk=self.simulation_id).first()
+        if run is None or run.deployment_id != self.deployment_id or run.scenario_id != self.scenario_id:
+            raise EconomicsRefused("cross_tenant_reference", "the forecast's result is another scenario's")
+        named = tuple(self.figures.get(k) for k in ("result", "result_digest", "input_digest", "simulated_periods"))
+        if (
+            run.status != SIMULATION_COMPLETED or run.remediation_id is not None or _has_float(self.figures)
+            or named != (str(run.uuid), run.result_digest, run.input_digest, run.draws)
+        ):
+            raise EconomicsRefused("result_malformed", "the figures are not this result's, or hold a float")
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+        if self.said["origin"] == engine_stated.REAL and self.said["period"]["from"] <= _day_of(self.recorded_at):
+            raise _stated_refused("forecast_period_has_begun", f"it begins on {self.said['period']['from']}")
+
+    def __str__(self) -> str:
+        return f"loss forecast {self.uuid}"
+
+
+def _day_of(moment: datetime) -> str:
+    return moment.astimezone(dt_timezone.utc).date().isoformat()
+
+
+class PeriodStatement(_Marked):
+    """Somebody's word that every loss of a forecast's period is in the ledger, so that no
+    entry can be read as no loss; for a made-up period, what is made up of it. It counts only
+    once a second person confirmed it, and once one is confirmed the period takes no other."""
+
+    forecast = models.ForeignKey(LossForecast, on_delete=models.CASCADE, related_name="+")
+    said = models.JSONField()
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    author_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"forecast": self.forecast_id, "said": self.said, "author": self.author_username}
+
+    def check_new(self) -> None:
+        forecast = LossForecast._base_manager.filter(pk=self.forecast_id).first()
+        if forecast is None or forecast.deployment_id != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", "a statement is of a forecast of its deployment")
+        if not forecast.holds():
+            raise _stated_refused("stated_not_verified")
+        origin = forecast.said["origin"]
+        self.said = _read_stated(engine_stated.period_complete, self.said, origin, forecast.figures["currency"])
+        if PeriodConfirmation._base_manager.filter(statement__forecast_id=self.forecast_id).exists():
+            raise _stated_refused("stated_confirmed_already")
+        self.author_username = _signed_in(self.author).username
+        _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
+        self._mark()
+        if origin == engine_stated.REAL and _day_of(self.recorded_at) <= forecast.said["period"]["to"]:
+            raise _stated_refused("forecast_period_not_over", f"it ends on {forecast.said['period']['to']}")
+
+    def __str__(self) -> str:
+        return f"period statement {self.uuid}"
+
+
+class PeriodConfirmation(_Marked):
+    """The second person of ONE period statement, by the ledger's own rule."""
+
+    statement = models.OneToOneField(PeriodStatement, on_delete=models.CASCADE, related_name="+")
+    confirmer = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, related_name="+")
+    confirmer_username = models.CharField(max_length=150, editable=False)
+
+    class Meta:
+        ordering = ["deployment", "id"]
+
+    def content(self) -> dict:
+        return {"statement": self.statement_id, "confirmer": self.confirmer_username}
+
+    def check_new(self) -> None:
+        row = PeriodStatement._base_manager.filter(pk=self.statement_id).first()
+        if row is None or row.deployment_id != self.deployment_id:
+            raise EconomicsRefused("cross_tenant_reference", "a confirmation is of one statement of its deployment")
+        self.confirmer_username = _second_person(row, self.confirmer)
+        if type(self)._base_manager.filter(statement__forecast_id=row.forecast_id).exists():
+            raise _stated_refused("stated_confirmed_already")
+        self._mark()
+
+    def __str__(self) -> str:
+        return f"period confirmation {self.uuid}"

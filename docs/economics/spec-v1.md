@@ -484,6 +484,9 @@ operator runs; any other writer is a defect.
 | `LossEntry` | ONE real incident or near miss: its kind, its dates, what it cost and what came back, the entry it corrects, and the id and digest of the result in force on its date (section 40) | an admin or analyst, through the losses route |
 | `StatedConfirmation` | the second person of one line or one entry (section 40) | an admin or analyst who did not enter it, through the two confirm routes |
 | `TailReading` | one completed result's spread of simulated years and its bad-year figure under two other tails, and its digest (section 40) | the simulate and refresh routes (`tail_service.issue_reading`) |
+| `LossForecast` | ONE result kept as the forecast of one quarter or year before it began: the version, the run and its digest, the figures a check needs, `real` or `made_up` (section 42) | an admin or analyst, through the forecasts route |
+| `PeriodStatement` | somebody's word that every loss of a forecast's period is in the ledger, or what is made up of a made-up one (section 42) | an admin or analyst, through the complete route |
+| `PeriodConfirmation` | the second person of one such statement (section 42) | an admin or analyst who did not make it |
 | `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
 | `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
@@ -9603,3 +9606,42 @@ another one 409. It is not a stop, and no stop reads what it writes.
 | `succeeds_no_tries` | no finished try is counted: the share that succeeds is not known, and an unknown share is never zero |
 | `succeeds_other_version` | a test of another version, or of one its record does not name, counts only where somebody says why it holds here (other_version_because), and it lowers the grade |
 | `version_not_in_use` | the stated version is the one the system ran as in the newest record of the window |
+
+## 42. Forecasts kept before their period, and held against what happened
+
+**In force.** Code: `forecast_api.py` (three routes), `forecasts.py`, `engine/forecast_check.py` (pure) and
+`engine/quarter.py` (pure; imports numpy). Migration `0115_loss_forecasts.py`: three new append-only tables,
+after 0114. Its reverse is refused while a row is recorded. No stop, claim or release reads any of it.
+
+| Route | What it does |
+|---|---|
+| `GET`, `POST deployments/<uuid>/economics/forecasts/` | every forecast with what came of it; a new one |
+| `POST deployments/<uuid>/economics/forecasts/<uuid>/complete/` | that every loss of the period is in the ledger |
+| `POST deployments/<uuid>/economics/forecasts/complete/<uuid>/confirm/` | the second person of that statement |
+
+**Fixing.** The result in force on that day (section 40) is kept for a quarter or a year that begins on the first
+day of a month and has not begun, by the day in UTC. A year keeps the stored spread of the simulated years. A
+quarter is drawn on the run's own draws: every event is placed in its year (at its own time where it has one,
+elsewhere at any time alike) and the first quarter of each year is kept. The route takes a run slot (section 32).
+Of the forecasts of one scenario that share days, the first one fixed counts and the others stand beside it. One
+whose loss held an unknown part is checked and not counted over all periods.
+
+**The check** is made on each read and never stored. It is `not yet` until the period is over, no entry of the
+scenario and period is open, unconfirmed or unverified, and two people have said that the ledger is complete for
+it; this holds for a period with losses too, else bad periods would count sooner than quiet ones. It is `cannot be
+said` where a cost is unknown or in another currency. A near miss is named and is no event. The cost is the
+ledger's before anything came back, held against the line before insurance.
+
+**Over all finished periods,** from 20 on: how many passed the 50, 80, 90 and 95 percent marks against how many
+should have (the sum of each forecast's own share of simulated periods above its mark), with the exact binomial
+interval at 0.95; and the quantile score at the four marks, averaged, lower being better, beside that of one plain
+average of the earlier periods where there are at least three. Below 20: "too few to say anything about accuracy".
+
+**Made-up periods** (`"origin": "made_up"`) may lie anywhere. Their statement says what is made up, the events and
+their cost. They never read the ledger, are counted apart, and say "made up: this checks the arithmetic, not the
+world" wherever they appear.
+
+**The report** (section 38) has the part "How earlier forecasts fared"; its JSON holds it as `earlier_forecasts`.
+
+**Refusals:** `forecast_period_has_begun` (400); `forecast_none_in_force`, `forecast_without_spread`,
+`forecast_period_not_over` (409); and those of section 40.

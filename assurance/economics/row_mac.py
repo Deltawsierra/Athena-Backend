@@ -117,15 +117,16 @@ def stated_mac(row, key: bytes) -> str:
 
 
 def bind_stated_rows(*, dry_run: bool = False) -> dict:
-    """:func:`bind_stored_rows` for the tolerance lines, the losses, their confirmations and
-    the tail readings: a row whose digest fails is never bound."""
+    """:func:`bind_stored_rows` for the tolerance lines, the losses, their confirmations, the
+    tail readings and the forecasts with their periods: a row whose digest fails is never bound."""
     from . import models
 
     key = row_key()
     if key is None:
         raise RuntimeError(f"{ROW_KEY_ENV} is not set (or shorter than {ROW_KEY_MIN_CHARS} characters): nothing bound")
     counts = {"bound": 0, "left_unbound": 0}
-    for model in (models.ToleranceLine, models.LossEntry, models.StatedConfirmation, models.TailReading):
+    for model in (models.ToleranceLine, models.LossEntry, models.StatedConfirmation, models.TailReading,
+                  models.LossForecast, models.PeriodStatement, models.PeriodConfirmation):
         for row in model._base_manager.filter(row_mac="").order_by("pk").iterator():
             if not row.digest_holds():
                 counts["left_unbound"] += 1

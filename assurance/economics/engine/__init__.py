@@ -47,8 +47,11 @@ fixtures and the tests all read the same codes:
   exceedance curve and histogram, on the run's own draws (numpy too);
 - :mod:`.tail_shapes`: a stored run's bad-year figure under a lighter and a heavier tail,
   and how its years are spread, on the run's own draws (numpy too);
-- :mod:`.stated`: what a person states by hand, a tolerance line and a real loss, read
-  strictly;
+- :mod:`.stated`: what a person states by hand, a tolerance line, a real loss and the
+  period of a forecast, read strictly;
+- :mod:`.forecast_check`: a forecast held against what happened, its marks, its score and
+  the exact binomial interval; :mod:`.quarter`: how a quarter of a stored run's years is
+  spread, on the run's own draws (the second with numpy);
 - :mod:`.remediation` (MVP step 13): a remediation option's form and digest, and its
   economics from two stored runs;
 - :mod:`.occurrence` and :mod:`.occurrence_draws` (spec section 41): how often each event
