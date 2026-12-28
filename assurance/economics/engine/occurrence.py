@@ -1,5 +1,6 @@
 """How often each event of a scenario comes, and how much the AI may do alone, as
-the scenario's owner states it (``mythos.economics.scenario-occurrence/v1``).
+the scenario's owner states it (``mythos.economics.scenario-occurrence/v1``). An event may
+also state its frequency as three measured parts (:mod:`.frequency_evidence`).
 
 A scenario has one frequency for all of its events: each time it occurs, every event
 occurs. This statement says otherwise, for one scenario version, in two parts, either
@@ -53,6 +54,7 @@ MAX_EVENTS = 200
 OWN = "own_frequency"
 TOGETHER = "together"
 WITH_SCENARIO = "scenario_frequency"
+IN_PARTS = "measured_parts"
 
 APPROVES_EACH = "approves_each_step"
 APPROVES_COSTLY = "approves_what_is_costly"
@@ -144,12 +146,15 @@ def share_name(event_key: str) -> str:
 @dataclass(frozen=True)
 class Timing:
     """How one event comes: at its ``frequency``, or with ``comes_with`` (in ``share``
-    of its cases; always where ``share`` is ``None``)."""
+    of its cases; always where ``share`` is ``None``), or at the product of its three
+    ``parts`` (:mod:`.frequency_evidence`): attempts a year, the share that succeeds and
+    the share of those that does harm."""
 
     event_key: str
     frequency: Parameter | None = None
     comes_with: str | None = None
     share: Parameter | None = None
+    parts: tuple[Parameter, Parameter, Parameter] | None = None
 
 
 @dataclass(frozen=True)
@@ -179,7 +184,7 @@ class Occurrence:
         return digest_of(self.document)
 
     def parameters(self) -> list[Parameter]:
-        found = [p for t in self.timings for p in (t.frequency, t.share) if p is not None]
+        found = [p for t in self.timings for p in (t.frequency, t.share, *(t.parts or ())) if p is not None]
         return found + ([self.oversight.factor] if self.oversight is not None else [])
 
     def reads_scenario_frequency(self, event_keys) -> bool:

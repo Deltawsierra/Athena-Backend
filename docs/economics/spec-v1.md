@@ -481,6 +481,7 @@ operator runs; any other writer is a defect.
 | `SimulationCharts` (step 6) | one completed simulation result's chart-ready series: the exceedance curve and histogram of each line, made on the run's own draws, and their digest; one per result (section 27.4) | the chart service only (`charts_service.issue_charts`, section 27), which the simulate route calls |
 | `RemediationOption` (step 13) | the ONE remediation option of a scenario version: its document and digest, its costs, its control effect and what it cites, and its author (section 28) | an admin or analyst, through the option route (`remediation_service.record_option`) |
 | `ScenarioOccurrence` (section 41) | the ONE statement of a scenario version of how often each of its events comes and how much the AI may do alone: its document and digest, its author, its MAC | the occurrence route (section 41), before the version's first completed run |
+| `FrequencyEvidence` (section 41.4) | the ONE statement of a scenario version of an event's yearly frequency counted from the deployment's own records: the counts, each record's uuid and digest, its author, its MAC | the frequency-evidence route (section 41.4), before the version's first completed run |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
 | `PortfolioResult` (E5) | one portfolio of a deployment's scenarios: its seed, draws, canonical inputs and record with their digests, or the refusal's code (section 33) | the portfolio service only (`portfolio.simulate_portfolio`), which the portfolio simulate route calls |
 | `ExposureDependencies` (E6) | what one completed exposure run depends on, read before the run, and its digest; one per run (section 34.1) | the simulation service only, with the run (`continuous_service.record_dependencies`) |
@@ -9481,3 +9482,75 @@ another one 409. It is not a stop, and no stop reads what it writes.
 | `oversight_factor_below_one` | the factor is at least one: more left to the AI never makes harm rarer |
 | `oversight_level_unrecognised` | a level is one of approves_each_step, approves_what_is_costly, can_stop_it, nobody_looks |
 | `oversight_source_missing` | the level is chosen with a source: what shows that the AI runs at it |
+
+### 41.4 A frequency counted from the customer's own records
+
+A further way to state an event's frequency: `attempts a year x share of attempts that
+succeed x share of successes that do harm`, one `FrequencyEvidence` per scenario version
+(`assurance/economics/engine/frequency_evidence.py`, schema
+`mythos.economics.frequency-evidence/v1`; the records are read in
+`assurance/economics/frequency_evidence.py`). A version without one keeps its inputs, its
+digest and its result, to the byte.
+
+| Part | Counted from | Drawn, once per simulated year, from |
+| --- | --- | --- |
+| attempts a year | measured runs made in the deployment, of one case family, each with its window: attacks blocked, allowed and of unknown outcome | Gamma(count + 1, 365 / recorded days) |
+| share that succeeds | finished attack tests of the same family (runs that name a set of cases) | Beta(1 + successes, 1 + tries - successes) |
+| share that does harm | findings recorded as incidents, first seen in the window, of the successes the same runs hold; or an estimate with its author and source | Beta(1 + incidents, 1 + the rest); the estimate as any `EXPERT_ESTIMATE` |
+
+The year's events are then a Poisson of the product. A part's low and high are the 5th and
+95th percentile of what it is drawn from and its base the mean, so no attempts in the window
+reads at most about 3 divided by the window, never zero. Only counts are stored, each with
+its records' uuid and digest: every figure is made from them on every read.
+
+- At least 30 recorded days. A gap in the records is refused without a reason; with one it
+  is marked, and its days are not counted.
+- Tests of another version, or of one the run does not name, count only with a reason, and
+  the part then rests on `EXPERT_ESTIMATE`: that it holds here is a person's judgment.
+- Every finished run of the window, and every finished test of the version, is named, or the
+  statement is refused with the one left out. A corrected, unreadable or stopped run is not
+  counted. A record of another customer or system is refused by name, in the words of one
+  that does not exist.
+- The gateway's own counts are of the whole service, and an uploaded detection is of a file:
+  neither names a deployment, so neither is counted.
+- A signed run rests on `MYTHOS_OBSERVED`, any other on `CUSTOMER_PROVIDED`. In the grade the
+  three parts are one figure, as good as the weakest of them.
+- A level of oversight (section 41.2) moves the third part, which is what the study measured,
+  and never past one.
+
+Attempts that nobody noticed are not in the count, and a test's success rate is that of our
+attacks, not of every attacker. The report says both, and shows the three parts side by side:
+which are measured, which are a guess, and the frequency with each at its low and its high.
+
+`POST` and `GET deployments/<uuid>/economics/scenarios/<scenario uuid>/frequency-evidence/`
+(`deployment-economics-scenario-frequency-evidence`): recorded 201, the same body again 200,
+another one 409. It is not a stop, and no stop reads what it writes.
+
+| Code | Meaning |
+| --- | --- |
+| `attempts_gap` | the records do not cover the whole window: say why (gaps_because), and the days missing are marked and not counted, or state the window they cover |
+| `attempts_window_short` | a rate a year is read from at least 30 recorded days, never stretched from fewer |
+| `evidence_after_run` | the scenario version has a run made without this statement, and that run stands: state it on a new version that supersedes this one |
+| `evidence_empty` | a statement gives at least one event its three parts |
+| `evidence_event_stated` | an event states its frequency one way: its three parts, or the scenario's other statement |
+| `evidence_held` | a scenario version holds ONE statement of a frequency from records: another is a new scenario version that supersedes it, append-only |
+| `evidence_record_malformed` | the statement of a frequency from records does not hold to its form, its digest or its MAC |
+| `harms_impossible` | an estimated share is above zero at its base: an event that never does harm is no event |
+| `harms_more_than_successes` | more incidents that did harm than successes the records of the window hold |
+| `harms_not_recorded` | no recorded incident to count, or no recorded success to count it among: state an estimate, with its author and source, and it is marked as a guess |
+| `record_corrected` | another run has corrected this one: name the one that did |
+| `record_counted_twice` | two records of the same time, or one named twice, would count the same attempts twice |
+| `record_counts_nothing` | the run holds no count of attacks in the unit the statement names |
+| `record_is_a_test` | the run is of a set of cases, so it is our own attack test and no attempt somebody made |
+| `record_left_out` | the window, or the version, holds a finished run the statement does not name: every one is counted |
+| `record_no_incident` | neither a scope nor a recovery is on record for this finding, so it is a weakness and no incident |
+| `record_no_test` | the run names no set of cases, so it is no attack test |
+| `record_no_window` | the run records no window, so no rate can be read from it |
+| `record_not_counted` | attempts and tests are counted from measured runs, and harm from findings recorded as incidents: the gateway's own counts are of the whole service, and an uploaded detection is of a file, and neither names a system |
+| `record_not_found` | a statement counts only records of its own system, of the kind and case family it names: this is none |
+| `record_outside_window` | the record lies outside the stated window |
+| `record_unfinished` | the run was stopped before it ended, so its counts are not whole |
+| `record_unreadable` | the run is not as it was recorded |
+| `succeeds_no_tries` | no finished try is counted: the share that succeeds is not known, and an unknown share is never zero |
+| `succeeds_other_version` | a test of another version, or of one its record does not name, counts only where somebody says why it holds here (other_version_because), and it lowers the grade |
+| `version_not_in_use` | the stated version is the one the system ran as in the newest record of the window |

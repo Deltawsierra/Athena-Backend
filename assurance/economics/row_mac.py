@@ -82,6 +82,16 @@ def card_fields(card) -> tuple:
     )
 
 
+def evidence_fields(row) -> tuple:
+    """What the MAC of a frequency stated from records is taken over: its identity, its
+    author's name, its digest and the digest of the body it was asked with."""
+    return (row.uuid, row.deployment_id, row.scenario_id, row.author_username, row.evidence_digest, row.request_digest)
+
+
+def evidence_mac(row, key: bytes) -> str:
+    return _mac(key, "frequency-evidence", evidence_fields(row))
+
+
 def occurrence_fields(row) -> tuple:
     """What a statement's MAC is taken over (how often a scenario version's events come):
     its identity (uuid, tenant, scenario version), its author's name and its digest."""
@@ -118,6 +128,7 @@ def bind_stored_rows(*, dry_run: bool = False) -> dict:
     from . import report
     from .models import (
         FinancialValidityCard,
+        FrequencyEvidence,
         ScenarioOccurrence,
         SimulationResult,
         canonical_digest,
@@ -134,6 +145,13 @@ def bind_stored_rows(*, dry_run: bool = False) -> dict:
         counts["statements_bound"] += 1
         if not dry_run:
             ScenarioOccurrence._base_manager.filter(pk=row.pk, row_mac="").update(row_mac=occurrence_mac(row, key))
+    for row in FrequencyEvidence._base_manager.filter(row_mac="").order_by("pk").iterator():
+        if canonical_digest(row.document) != row.evidence_digest:
+            counts["left_unbound"] += 1
+            continue
+        counts["statements_bound"] += 1
+        if not dry_run:
+            FrequencyEvidence._base_manager.filter(pk=row.pk, row_mac="").update(row_mac=evidence_mac(row, key))
     for result in SimulationResult._base_manager.filter(row_mac="").order_by("pk").iterator():
         if report.result_digest_failures(result):
             counts["left_unbound"] += 1
@@ -160,6 +178,8 @@ __all__ = [
     "bind_stored_rows",
     "card_fields",
     "card_mac",
+    "evidence_fields",
+    "evidence_mac",
     "macs_equal",
     "occurrence_fields",
     "occurrence_mac",

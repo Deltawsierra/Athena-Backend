@@ -28,10 +28,16 @@ from rest_framework.views import APIView
 
 from .api import StrictJSONParser, _deployment, _may_write, _table_unavailable
 from .engine import currency as _currency
+from .engine import frequency_evidence as fe
 from .engine import occurrence as oc
 from .engine import parameter_set as pset
 from .engine.money import MoneyRefused
-from .models import EconomicsRefused, FinancialScenario, ScenarioOccurrence
+from .models import (
+    EconomicsRefused,
+    FinancialScenario,
+    FrequencyEvidence,
+    ScenarioOccurrence,
+)
 from .remediation_api import _body, _engine_unavailable, _refused, _scenario
 from .report_api import NO_STORE
 
@@ -58,10 +64,12 @@ def record_statement(scenario: FinancialScenario, body, *, author) -> tuple[Scen
     from .simulation_service import load_input
 
     si = load_input(scenario)
-    if not parsed.reads_scenario_frequency(event.loss_event_id for event in si.events):
+    counted = FrequencyEvidence.objects.filter(scenario=scenario).first()  # the events it holds are stated there
+    whole = parsed if counted is None else fe.joined(parsed, counted.statement())
+    if not whole.reads_scenario_frequency(event.loss_event_id for event in si.events):
         si = replace(si, frequency=None)
     try:
-        engine.plan(replace(si, occurrence=parsed))
+        engine.plan(replace(si, occurrence=whole))
     except (engine.ScenarioSimulationRefused, engine.dist.DistributionRefused) as refused:
         raise _refused(refused.code, refused.detail) from None
     row = ScenarioOccurrence(

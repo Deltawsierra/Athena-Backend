@@ -120,6 +120,17 @@ REMEDIATION_RECORD_REFUSALS = {
         "the scenario version has a run made without this statement, and that run stands: state it on a new version "
         "that supersedes this one"
     ),
+    "evidence_held": (
+        "a scenario version holds ONE statement of a frequency from records: another is a new scenario version that "
+        "supersedes it, append-only"
+    ),
+    "evidence_after_run": (
+        "the scenario version has a run made without this statement, and that run stands: state it on a new version "
+        "that supersedes this one"
+    ),
+    "evidence_record_malformed": (
+        "the statement of a frequency from records does not hold to its form, its digest or its MAC"
+    ),
     "occurrence_record_malformed": (
         "the stored statement of how often the events come no longer holds to its form, its digest or its MAC"
     ),
@@ -4135,6 +4146,85 @@ class RemediationOption(_AppendOnly):
 
     def __str__(self) -> str:
         return f"remediation option {self.title}"
+
+
+# ---------------------------------------------------------------------------
+# FrequencyEvidence -- how often an event comes, counted from the deployment's records
+# ---------------------------------------------------------------------------
+
+
+class FrequencyEvidence(_AppendOnly):
+    """ONE statement of ONE scenario version: for some of its events, the yearly frequency
+    as attempts a year x share that succeeds x share that does harm, with the counts, the
+    records they were read from (uuid and digest) and who stated it
+    (:mod:`assurance.economics.engine.frequency_evidence`). No figure is stored but the
+    counts: the ranges are made from them on every read.
+
+    As its neighbour :class:`ScenarioOccurrence`: append-only, one per version
+    (``evidence_held``), only before the version's first completed run
+    (``evidence_after_run``), and it goes with its deployment. A version without one runs
+    as it always did."""
+
+    id = models.BigAutoField(primary_key=True)
+    uuid = models.UUIDField(default=uuid.uuid4, editable=False, db_index=True)
+    # No reverse accessors: see CustomerParameterSet.deployment.
+    deployment = models.ForeignKey("assurance.Deployment", on_delete=models.CASCADE, related_name="+")
+    scenario = models.OneToOneField(FinancialScenario, on_delete=models.CASCADE, related_name="+")
+    document = models.JSONField()
+    evidence_digest = models.CharField(max_length=71)
+    # The digest of the body it was asked with: the same body again is the same statement.
+    request_digest = models.CharField(max_length=71)
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+",
+    )
+    author_username = models.CharField(max_length=150, blank=True, default="", editable=False)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    # The row's MAC under the row key (:mod:`.row_mac`); empty where there was none.
+    row_mac = models.CharField(max_length=80, blank=True, default="")
+
+    class Meta:
+        ordering = ["scenario", "id"]
+
+    def failures(self) -> list[str]:
+        """What of this stored row no longer holds: ``evidence_digest`` or ``evidence_mac``."""
+        failed = [] if canonical_digest(self.document) == self.evidence_digest else ["evidence_digest"]
+        key = _row_mac.row_key()
+        if key is not None and not _row_mac.macs_equal(self.row_mac, _row_mac.evidence_mac(self, key)):
+            failed.append("evidence_mac")
+        return failed
+
+    def _read(self):
+        from .engine import frequency_evidence as engine_evidence
+
+        try:
+            return engine_evidence.parse(self.document)
+        except money.MoneyRefused as refused:
+            raise EconomicsRefused("evidence_record_malformed", f"{refused.code}: {refused.detail}") from None
+
+    def statement(self):
+        """The statement as the engine reads it; refused where the row no longer holds."""
+        failed = self.failures()
+        if failed:
+            raise EconomicsRefused("evidence_record_malformed", ", ".join(failed))
+        return self._read()
+
+    def check_new(self) -> None:
+        scenario = FinancialScenario._base_manager.filter(pk=self.scenario_id).values_list("deployment_id", flat=True)
+        if list(scenario) != [self.deployment_id]:
+            raise EconomicsRefused("cross_tenant_reference", "the statement's scenario is another deployment's")
+        parsed = self._read()
+        if dict(parsed.document) != self.document or parsed.digest != self.evidence_digest:
+            raise EconomicsRefused("evidence_record_malformed", "the document is not in its one spelling")
+        if FrequencyEvidence._base_manager.filter(scenario_id=self.scenario_id).exists():
+            raise EconomicsRefused("evidence_held", f"scenario {self.scenario_id}")
+        if SimulationResult._base_manager.filter(scenario_id=self.scenario_id, status=SIMULATION_COMPLETED).exists():
+            raise EconomicsRefused("evidence_after_run", f"scenario {self.scenario_id}")
+        self.author_username = _signed_in(self.author).username
+        key = _row_mac.row_key()
+        self.row_mac = "" if key is None else _row_mac.evidence_mac(self, key)
+
+    def __str__(self) -> str:
+        return f"frequency evidence of scenario {self.scenario_id}"
 
 
 # ---------------------------------------------------------------------------

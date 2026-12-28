@@ -18,6 +18,11 @@ of oversight (:mod:`.occurrence`): how many times a year, when, and which event.
   level at a time. So within one year a level above never holds fewer occurrences, and
   each level's counts are distributed as the stated frequency at the raised rate.
 
+- **A frequency in three parts** (:mod:`.frequency_evidence`) draws each part once a year,
+  multiplies them, and draws the year's count from a Poisson of the product. A level of
+  oversight moves its last part, the share of successes that do harm: what the study
+  measured. No share passes one, so there the factor holds only as far as it can.
+
 Nothing here applies to a run without a statement. Pure: no Django, no I/O, no clock;
 every draw is from the run's one seed, each from a stream of its own.
 """
@@ -53,8 +58,13 @@ class Lead:
     """A leading frequency: the scenario's (``key`` is :data:`SCENARIO`) or an event's."""
 
     key: str
-    frequency: Resolved
+    frequency: Resolved | None
     stream: str
+    #: The three figures whose product is the rate, where ``frequency`` is ``None``.
+    parts: tuple[Resolved, Resolved, Resolved] | None = None
+
+    def figures(self) -> list:
+        return [self.frequency] if self.parts is None else list(self.parts)
 
 
 @dataclass(frozen=True)
@@ -93,7 +103,7 @@ class Plan:
             if event.share is not None:
                 found.append(event.share)
             at = event.with_event
-        found.append(self.leads[self.events[index].lead].frequency)
+        found += self.leads[self.events[index].lead].figures()
         return found + ([self.factor] if self.moves else [])
 
     def figures(self) -> list:
@@ -144,15 +154,37 @@ def ratio(factor: np.ndarray | float, stated_at: str, level: str) -> np.ndarray 
     return factor ** float(WEIGHTS[level] - WEIGHTS[stated_at])
 
 
+def most(ratios: np.ndarray | float, harms: np.ndarray | float) -> np.ndarray | float:
+    """``ratios``, how many times as large a share becomes, held to what leaves the share
+    ``harms`` at most one."""
+    with np.errstate(divide="ignore"):
+        return np.minimum(ratios, 1.0 / np.asarray(harms, dtype=np.float64))
+
+
+def _by_parts(lead: Lead, random: sim.RunRandom, draws: int, draw: Callable) -> tuple[np.ndarray, tuple]:
+    """Every year's count of a lead stated in parts, with the rate and the share that does
+    harm it was drawn from."""
+    attempts, succeeds, harms = (draw(r, random, draws) for r in lead.parts)
+    rates = np.array(np.broadcast_to(attempts * succeeds * harms, (draws,)), dtype=np.float64)
+    if not np.isfinite(rates).all() or rates.max(initial=0.0) > dist.MAX_COUNT_MEAN:
+        raise sim.SimulationRefused("events_over_limit", f"{lead.key}: a year's rate above {dist.MAX_COUNT_MEAN:g}")
+    counts = random.stream(stream(f"count/{lead.key}")).poisson(rates).astype(np.int64, copy=False)
+    return counts, (rates, harms)
+
+
 def at_level(lead: Lead, base: np.ndarray, factor: np.ndarray | float, stated_at: str, level: str,
-             random: sim.RunRandom) -> np.ndarray:
-    """``base``, the counts at ``stated_at``, moved to ``level``. See the module's rules."""
+             random: sim.RunRandom, drawn: tuple | None = None) -> np.ndarray:
+    """``base``, the counts at ``stated_at``, moved to ``level``. ``drawn``: the rate and the
+    share that does harm of a lead stated in parts. See the module's rules."""
     here, there = ORDER.index(stated_at), ORDER.index(level)
     counts, held = base, np.ones(base.size, dtype=np.float64)
     if there > here:
-        rates = _rates_given(lead.frequency.distribution, base, random.stream(stream(f"rate/{lead.key}")))
+        rates = drawn[0] if drawn is not None else (
+            _rates_given(lead.frequency.distribution, base, random.stream(stream(f"rate/{lead.key}"))))
         for step in ORDER[here + 1: there + 1]:
             now = np.broadcast_to(ratio(factor, stated_at, step), base.shape)
+            if drawn is not None:
+                now = np.broadcast_to(most(now, drawn[1]), base.shape)
             more = rates * np.maximum(now - held, 0.0)
             if not np.isfinite(more).all() or more.max(initial=0.0) > dist.MAX_COUNT_MEAN:
                 raise sim.SimulationRefused("events_over_limit", f"{lead.key}: a year's rate above {dist.MAX_COUNT_MEAN:g}")
@@ -172,9 +204,13 @@ def yearly(p: Plan, random: sim.RunRandom, draws: int, draw: Callable, level: st
     level = p.level if level is None else level
     by_lead = []
     for lead in p.leads:
-        counts = np.asarray(lead.frequency.distribution.sample(random.stream(lead.stream), draws), dtype=np.int64)
+        drawn = None
+        if lead.parts is not None:
+            counts, drawn = _by_parts(lead, random, draws, draw)
+        else:
+            counts = np.asarray(lead.frequency.distribution.sample(random.stream(lead.stream), draws), dtype=np.int64)
         if factor is not None and level != p.stated_at:
-            counts = at_level(lead, counts, factor, p.stated_at, level, random)
+            counts = at_level(lead, counts, factor, p.stated_at, level, random, drawn)
         by_lead.append(counts)
     counts = by_lead[0] if len(by_lead) == 1 else np.sum(by_lead, axis=0, dtype=np.int64)
     return Yearly(counts, tuple(by_lead), factor)
@@ -217,7 +253,7 @@ def extra_values(p: Plan, length: int, years: int) -> int:
     run, the times, one byte for each event and one more vector where a summary is made.
     :func:`moments`' own peak (:data:`TEMPORARIES`) comes before anything else is drawn,
     and is the caller's to compare with the rest."""
-    held = (len(p.leads) + 5) * years
+    held = (len(p.leads) + 5 + (4 if any(lead.parts is not None for lead in p.leads) else 0)) * years
     if p.timed:
         held += 2 * length + (len(p.events) * length) // 8 + 1
     return held
@@ -248,4 +284,4 @@ def mean_counts(p: Plan, y_means: Mapping[int, float], shares: Mapping[str, floa
 
 
 __all__ = ["SCENARIO", "EventPlan", "Lead", "Moments", "Plan", "Yearly", "at_level", "extra_values", "limits",
-           "mean_counts", "moments", "ratio", "stream", "yearly", "yearly_of"]
+           "mean_counts", "moments", "most", "ratio", "stream", "yearly", "yearly_of"]

@@ -55,6 +55,8 @@ from django.utils import timezone
 from . import simulation_service
 from .engine import feeds as feed_rules
 from .engine.formulas import ESTIMATED, MARKET_VALUE
+from .engine.frequency_evidence import weakest
+from .engine.occurrence import frequency_name
 from .models import (
     SIMULATION_COMPLETED,
     CausalEffect,
@@ -338,6 +340,11 @@ def _level(sensitivity, line: str) -> dict | None:
     return ((sensitivity or {}).get("level") or {}).get(line)
 
 
+def _in_parts(inputs) -> dict[str, list[str]]:
+    """The three figures of each event whose frequency is stated in parts."""
+    return ((inputs.get("occurrence") or {}).get("parts") or {}).get("events", {})
+
+
 def _weighted(inputs, sensitivity, line: str = "gross_cash"):
     """Every figure ``line`` reads (and the frequency), with its share of the line's
     base-case level from the analysis (fixed figures and ranges alike), the source
@@ -346,16 +353,24 @@ def _weighted(inputs, sensitivity, line: str = "gross_cash"):
     _, grade, _, _, _, _ = _engine()
     parameters = inputs.get("parameters", {})
     items = []
+    in_parts, whole = {part: event for event, names in _in_parts(inputs).items() for part in names}, {}
     for entry in (_level(sensitivity, line) or {}).get("parameters", []):
         if entry["derived_from"]:
             supplied = entry["supplied_by"] or entry["derived_from"]
             sources = tuple(parameters[c]["source_type"] for c in supplied)
         else:
             sources = (entry["source_type"],)
+        if entry["name"] in in_parts:
+            whole.setdefault(in_parts[entry["name"]], []).append((sources[0], Decimal(entry["share"])))
+            continue
         items.append(
             grade.Weighted(name=entry["name"], sources=sources, level=Decimal(entry["share"]),
                            derived=bool(entry["derived_from"]))
         )
+    for event, held in sorted(whole.items()):
+        # A frequency stated in three parts is one figure, as good as its weakest part.
+        items.append(grade.Weighted(name=frequency_name(event), sources=(weakest(source for source, _ in held),),
+                                    level=sum((share for _, share in held), Decimal(0))))
     return items
 
 
@@ -492,6 +507,9 @@ def build_card(result: SimulationResult, *, sensitivity: dict | None, issued: di
     for items in weighted.values():
         level_total = sum((item.level for item in items), Decimal(0))
         material |= {item.name for item in items if level_total and item.level / level_total >= grade.MATERIAL_SHARE}
+    for event, names in _in_parts(inputs).items():
+        if frequency_name(event) in material:
+            material |= set(names)
     freshness = _freshness(inputs, roles, rows_unread, as_of, material | {d["name"] for d in drivers})
     feed_sources, stale_sources, claim = _feed_freshness(inputs, roles, issued)
     freshness.update(sources=feed_sources, stale_sources=stale_sources, claim=claim)

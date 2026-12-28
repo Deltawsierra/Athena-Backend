@@ -56,6 +56,7 @@ from .models import (
     EconomicsRefused,
     FinancialParameter,
     FinancialScenario,
+    FrequencyEvidence,
     LossEvent,
     RemediationOption,
     ScenarioBuild,
@@ -147,7 +148,8 @@ def load_input(scenario: FinancialScenario, *, remediation: RemediationOption | 
     ``remediation`` is the option whose control effect it applies (spec, section
     28); every other input is exactly the current run's. How often each event comes, and
     the level of oversight, are read where the scenario's owner stated them
-    (``ScenarioOccurrence``; ``occurrence`` False for a stored run made without); the
+    (``ScenarioOccurrence``, and ``FrequencyEvidence`` for one counted from records;
+    ``occurrence`` False for a stored run made without); the
     scenario's own frequency is then read only where some event still comes at it."""
     _, _, ss, _ = _engine()
     build_row = ScenarioBuild.objects.filter(scenario=scenario).first()
@@ -170,6 +172,11 @@ def load_input(scenario: FinancialScenario, *, remediation: RemediationOption | 
             frequency_row = stated_by_set
     stated_row = ScenarioOccurrence.objects.filter(scenario=scenario).first() if occurrence else None
     statement = None if stated_row is None else stated_row.statement()
+    evidence_row = FrequencyEvidence.objects.filter(scenario=scenario).first() if occurrence else None
+    if evidence_row is not None:
+        from .engine import frequency_evidence as engine_evidence
+
+        statement = engine_evidence.joined(statement, evidence_row.statement())
     if statement is not None and not statement.reads_scenario_frequency(event.loss_event_id for event in events):
         frequency_row = None
     frequency = frequency_row.as_engine() if frequency_row is not None else None
