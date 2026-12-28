@@ -85,6 +85,8 @@ REVIEWED = {
     "waits; an engagement's withdrawal is one UPDATE that changes no key, which waits for no insert "
     "(tests/postgres_lock_cases.py)",
     ("pentest/views.py", "run_llm_pentest_scan"): "as _complete",
+    ("pentest/views.py", "engagement_detail"): "an engagement, in its DELETE alone, which is no stop and waits for a "
+    "launch under it to end, so that none falls between the look and the delete; a withdrawal, as at _complete",
 }
 
 

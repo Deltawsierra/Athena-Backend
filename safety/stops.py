@@ -250,8 +250,8 @@ def _demotion(request, read):
 def _authority_withdrawn(request, read):
     """An edit that only withdraws a scan's authority: the status moved off
     running, the scope emptied or made smaller, the window closed now or earlier.
-    A widening, or an edit of any other field of the engagement, is not a stop. Each
-    stops the scans it no longer authorises (:mod:`pentest.withdrawn`)."""
+    A widening, or any other field, is not a stop. Each stops the scans it no
+    longer authorises (:mod:`pentest.withdrawn`)."""
     data = _fields(read(), "pentest:engagement_detail")
     if data is None:
         return False
