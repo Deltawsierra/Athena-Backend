@@ -713,6 +713,11 @@ NOT_STOPS = {
         "POST": "records what a run measured, as its counts: an append-only record, checked first and written by one "
         "insert; it starts and stops no run, and the release decision does not read it",
     },
+    "deployment-failure-cards": {
+        "GET": _READ,
+        "POST": "records who mends a failure and who looks after the customer: an append-only record, checked first and "
+        "written by one insert; it moves no finding, starts and stops nothing, and the release decision does not read it",
+    },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one
     # (tests/test_no_stop_waits_on_a_claims_file.py).

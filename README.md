@@ -1218,6 +1218,28 @@ A run is judged only by the version it names (`criteria`, its `content_digest`),
 when it opened after that version was agreed to and before a later one was. Every other run
 that names it is listed under `not_judged` with why.
 
+Every failure can have a card: what brings it about, what goes wrong, who mends it and who
+looks after the customer meanwhile (`assurance/records/failure_cards.py`).
+
+- `GET /api/assurance/deployments/<uuid>/failure-cards/`: the cards, every revision, the
+  newest first, 20 to a page (`?offset=`, and `?subject=` for one failure's). Beside them,
+  `open_failures` counts the deployment's open failures, those with a card by kind, and
+  those without one, which it names. A missing card is never read as a kind.
+- `POST` on the same route records a card's next revision (201). The body is `subject`
+  (`{"kind", "ref"}`, a `finding`, or a `chain_outcome` that says violated),
+  `engineering_owner` and `customer_owner` as `user:<id>`, and what is known of
+  `failure_class`, `trigger`, `effect`, `noticed_by` and `tested_by`. After revision 1 it is
+  also `supersedes`, the `uuid` of the revision in force.
+
+`failure_class` is `authority`, `control`, `detection`, `evidence`, `availability`,
+`recovery` or `undetermined`, which is what it is when nobody says. The two owners are two
+people with active accounts: one person as both is refused (400 `owners_are_one_person`), by
+the database too. Someone whose account is removed later stays on the card by name, with
+"no longer an active account". What was not recorded is `null` and listed under
+`not_recorded`, and there is no score. `tested_by` names records of this deployment, and
+each says whether it stands now. A finding is open until somebody settled it, and a chain
+outcome that says violated until a later verdict displaces it.
+
 Nothing here moves a release decision, a finding or a claim, and no stop reads, writes or
 waits for it. Each write is checked first and is then one insert, and a row's deployment
 key has no database constraint, so an insert takes no lock on the row a pause locks

@@ -6,10 +6,11 @@ from __future__ import annotations
 
 import itertools
 
+from accounts.models import CustomUser
 from assurance.models import Evidence, Finding
 from assurance.records import fixed_lists as fl
-from assurance.records import lists, run_inputs, runs
-from assurance.records.models import AssuranceRecord, FixedList, ListAnswer, MeasuredRun
+from assurance.records import failure_cards, lists, run_inputs, runs
+from assurance.records.models import AssuranceRecord, FailureCard, FixedList, ListAnswer, MeasuredRun
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -34,6 +35,9 @@ class Rows:
             deployment=deployment, fingerprint="assurance-records", finding_type="x", title="x", severity="low")
         self.evidence = [{"kind": "evidence", "ref": str(
             Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
+        self.finding, self.card = finding, None
+        self.owners = [
+            CustomUser.objects.create_user(f"owner-{next(_numbers)}", password=None, role="analyst") for _ in range(2)]
         self.answered = self.fixed_list()
 
     def fixed_list(self) -> FixedList:
@@ -57,8 +61,23 @@ class Rows:
         }
         return runs.record(self.deployment, {"inputs": inputs}, by=self.by)
 
+    def failure_card(self) -> FailureCard:
+        """The next revision of one failure's card, its texts as long as they may be."""
+        body = {
+            "subject": {"kind": "finding", "ref": str(self.finding.uuid)},
+            "supersedes": None if self.card is None else str(self.card.uuid),
+            "engineering_owner": f"user:{self.owners[0].pk}", "customer_owner": f"user:{self.owners[1].pk}",
+            "trigger": f"{next(_numbers)} ".ljust(failure_cards.MAX_TEXT, "x"),
+            "effect": "x" * failure_cards.MAX_TEXT, "noticed_by": "x" * failure_cards.MAX_TEXT, "tested_by": self.evidence,
+        }
+        self.card = failure_cards.record(self.deployment, body, by=self.by)
+        return self.card
+
     def writer(self, table):
-        return {FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run}[table]
+        return {
+            FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
+            FailureCard: self.failure_card,
+        }[table]
 
 
 def words(monkeypatch) -> None:
