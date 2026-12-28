@@ -115,6 +115,10 @@ CATALOGUE: tuple[Kind, ...] = (
             ("pentest.PollingEngine", "engines that ask for their stop orders"),
         )
     ),
+    Kind(
+        "pentest.EngagementStop", "stops of everything of an engagement", KEEP, searched=True,
+        why="A record of a stop is never removed. It names an engagement by its number and no customer.",
+    ),
     # --- who did what, and what lapses by itself
     Kind(
         "audit.AuditLog", "the log of who did what", KEEP, searched=True,
