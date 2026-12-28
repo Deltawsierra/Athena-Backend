@@ -198,6 +198,11 @@ ROUTES = {
     # What abuse costs, in four columns (economics spec section 39): it writes nothing, and
     # over figures nobody gave it reads AUDIT_INCOMPLETE itself.
     "deployment-economics-abuse-costs": {"POST": _A},
+    # Accepted lines and the ledger of real losses: reads of stored rows, and records.
+    "deployment-economics-tolerance": {"GET": _R, "POST": _E},
+    "deployment-economics-tolerance-confirm": {"POST": _E},
+    "deployment-economics-losses": {"GET": _R, "POST": _E},
+    "deployment-economics-loss-confirm": {"POST": _E},
     "deployment-legal-obligations": {"GET": _R, "POST": _E},
     "deployment-legal-obligation": {"GET": _R},
     "deployment-legal-obligation-supersede": {"POST": _E},

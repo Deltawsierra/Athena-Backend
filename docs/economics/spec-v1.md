@@ -480,6 +480,10 @@ operator runs; any other writer is a defect.
 | `FinancialExposureReceipt` (step 8) | one simulation result's signed receipt: the `mythos.financial-exposure-receipt/v1` document, its DSSE envelope, the key id, its card; one per result and per card (section 26.5) | the receipt service only (`receipt_service.issue_receipt`, section 26) |
 | `SimulationCharts` (step 6) | one completed simulation result's chart-ready series: the exceedance curve and histogram of each line, made on the run's own draws, and their digest; one per result (section 27.4) | the chart service only (`charts_service.issue_charts`, section 27), which the simulate route calls |
 | `RemediationOption` (step 13) | the ONE remediation option of a scenario version: its document and digest, its costs, its control effect and what it cites, and its author (section 28) | an admin or analyst, through the option route (`remediation_service.record_option`) |
+| `ToleranceLine` | ONE accepted line, "a chance of P that a year costs more than X", for the deployment or one scenario, with who set it, why and from when, and the line it replaces (section 40) | an admin or analyst, through the tolerance route |
+| `LossEntry` | ONE real incident or near miss: its kind, its dates, what it cost and what came back, the entry it corrects, and the id and digest of the result in force on its date (section 40) | an admin or analyst, through the losses route |
+| `StatedConfirmation` | the second person of one line or one entry (section 40) | an admin or analyst who did not enter it, through the two confirm routes |
+| `TailReading` | one completed result's spread of simulated years and its bad-year figure under two other tails, and its digest (section 40) | the simulate and refresh routes (`tail_service.issue_reading`) |
 | `CorrelationGroup` (E5) | one version of one correlation group of a deployment: its key, strength, source and evidence, the scenario versions in it, and its author (section 33.3) | an admin or analyst, through the groups route (`portfolio.record_group`) |
 | `PortfolioResult` (E5) | one portfolio of a deployment's scenarios: its seed, draws, canonical inputs and record with their digests, or the refusal's code (section 33) | the portfolio service only (`portfolio.simulate_portfolio`), which the portfolio simulate route calls |
 | `ExposureDependencies` (E6) | what one completed exposure run depends on, read before the run, and its digest; one per run (section 34.1) | the simulation service only, with the run (`continuous_service.record_dependencies`) |
@@ -9398,3 +9402,48 @@ requests itself, converts no currency, and does not say what abuse would have co
 defence. The core has no kind of its own for the running cost of a defence: a booked one is held
 as `remediation_expense`, the core's kind for an expense, as the ROI document holds a cost
 (section 28.11).
+
+## 40. Accepted lines, the shape of the tail, and the ledger of real losses
+
+**In force.** Code: `stated_api.py` (four routes), `tolerance.py`, `losses.py`, `tail_service.py`,
+`engine/stated.py` (pure) and `engine/tail_shapes.py` (pure; imports numpy). Migration
+`0111_tolerance_losses_and_tail_readings.py`: four new tables, after 0109, and nothing else changed.
+Its reverse is refused while a row is recorded. No stop, claim or release reads any of it.
+
+| Route | What it does |
+|---|---|
+| `GET`, `POST deployments/<uuid>/economics/tolerance/` | the lines and each scenario's latest run held against them; a new line |
+| `POST deployments/<uuid>/economics/tolerance/<uuid>/confirm/` | the second person of a line |
+| `GET`, `POST deployments/<uuid>/economics/losses/` | the entries and their sums; a new entry |
+| `POST deployments/<uuid>/economics/losses/<uuid>/confirm/` | the second person of an entry |
+
+**Every row** carries its digest and, where there is a row key, its MAC (section 35.9), checked
+before it is used. `bind_economics_rows` binds the rows recorded without one.
+
+**A line** counts from its day, once somebody other than its author confirmed it. The line it
+replaces holds until then. The chance found is the share of simulated years above the amount,
+with its Wilson interval at 0.95. The verdict is over where the interval lies above the accepted
+chance, under where it lies at or below it, and cannot be said otherwise. It also cannot be said for a
+result of one incident, for a result that reads under with an unknown part, and for a line in a
+currency the result did not itself convert.
+
+**The shape of the tail.** `severe_plausible` is made twice more with the run's seed, years and
+counts. An expert's range keeps its least, most likely and greatest value, and the weight on the
+most likely is doubled (lighter) or halved (heavier). A cost with a stated distribution keeps every
+draw up to the stated high; beyond it stands a generalized Pareto tail with today's median excess
+and a tail index a quarter lower or higher than today's (Pickands). Known single values, counts,
+stated shares, the frequency and a remediation's effect are kept, and named. The run's own figure is
+never replaced. It is made last in a simulate request, in that request's run slot and deadline;
+where it was not made the report says so. A fault that has no code of its own is `reading_failed`.
+
+**A loss** is a sum's only when confirmed and final; of an entry and its corrections the newest
+confirmed one counts. Sums are by the year it happened, kind and currency. What is left out is
+counted beside them. An amount that is not known is never a nought.
+
+**The report** (section 38) shows the lines and the shapes beside the figures, and its JSON holds
+them as `tolerance` and `tail_shapes`.
+
+**Refusals:** `stated_malformed`, `stated_text_is_an_address`, `stated_amount_malformed`,
+`stated_estimate_is_exact`, `stated_nought_is_a_near_miss`, `stated_chance_out_of_range` (400);
+`stated_second_person_required` (403); `stated_replaced`, `stated_confirmed_already`,
+`stated_not_verified`, `stated_raced` (409); `economics_busy` (503).

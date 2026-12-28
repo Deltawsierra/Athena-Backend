@@ -848,6 +848,42 @@ def _none(value) -> None:
     return None
 
 
+def _beside_the_curve(result: SimulationResult, shown: _Shown, code: str, withheld: str | None) -> dict:
+    """The accepted lines the result is held against, and its bad-year figure under two other
+    shapes of the tail. Each is read apart, and a fault in one is said in its place: neither
+    ever keeps the report from being served, and neither changes a figure of it."""
+    if result.status != SIMULATION_COMPLETED:
+        withheld = "a refused run has no figures"
+    parts = {}
+    for name, read in (("tolerance", _held_against_lines), ("tail_shapes", _tail_shapes)):
+        try:
+            parts[name] = read(result, shown, code, withheld)
+        except _currency.CurrencyTableInvalid:
+            raise
+        except Exception as error:  # noqa: BLE001 - said in its place, and the report stands
+            parts[name] = {"not_reported": f"it could not be read ({type(error).__name__})"}
+    return parts
+
+
+def _held_against_lines(result, shown, code, withheld) -> dict:
+    from . import tolerance
+
+    return tolerance.held(result, shown, code, unverified=withheld)
+
+
+def _tail_shapes(result, shown, code, withheld) -> dict:
+    from . import tail_service
+
+    return {"not_reported": withheld} if withheld is not None else tail_service.served(result, shown, code)
+
+
+def held_against_lines(result: SimulationResult) -> dict:
+    """``result`` held against the lines in force, its stored rows checked first."""
+    failed = stored_row_failures(result, None, None, FinancialScenario.objects.get(pk=result.scenario_id), None)
+    code = result.inputs.get("reporting_currency")
+    return _beside_the_curve(result, _Shown(code), code, _unverified(failed) if failed else None)["tolerance"]
+
+
 def _sensitivity(card: FinancialValidityCard | None, shown: _Shown, units: Mapping[str, str] | None = None,
                  withheld: str | None = None, restricted: Mapping[str, str] | None = None) -> dict:
     if withheld is not None:
@@ -1163,6 +1199,7 @@ def build_report(result: SimulationResult) -> dict:
         },
         "summary": summary,
         "charts": _charts(charts, result, shown, withheld),
+        **_beside_the_curve(result, shown, code, withheld),
         "sensitivity": _sensitivity(card, shown, units, withheld, restricted),
         "validity_card": _card(card, unverified=card_unverified),
         "receipt": _receipt(receipt),

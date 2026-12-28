@@ -79,9 +79,9 @@ CATALOGUE: tuple[Kind, ...] = (
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
-        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList IdentityEvidence LatentCondition LegalReviewOwed MeasuredRun "
+        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList IdentityEvidence LatentCondition LegalReviewOwed LossEntry MeasuredRun "
         "OwnedList PairedRun PeopleCount PortfolioResult PostureBinding RemediationOption RetestRequirement ScenarioBuild "
-        "SecretsFound ServedRouteNote SimulationCharts SimulationResult SupplierSheet ToolContract ToolContractBinding Unknown WorkflowChainOutcome",
+        "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown WorkflowChainOutcome",
         "deployment",
     ),
     *_of_a_system(

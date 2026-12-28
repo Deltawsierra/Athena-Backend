@@ -62,6 +62,9 @@ from .models import (
 )
 
 TITLE = "Economic exposure report"
+TOLERANCE_HEADING = "The lines you accept"
+SHAPES_HEADING = "How much rests on the shape of the tail"
+DECIDES = "Nothing. A line is what somebody accepts, set beside the result: no release, no claim and no stop reads it."
 SELECTION_RULE = (
     "the most recent approved scenario version with a completed run whose integrity checks verify; a draft or "
     "unverified figure is never shown"
@@ -96,7 +99,7 @@ MEASURES_HEADING = "What kind of figure each amount is"
 JSON_SCHEMA = "mythos.economics.exposure-report/v1"
 #: Every key of the JSON document, in order.
 JSON_FIELDS = ("schema", "deployment", "title", "status", "scenario", "input_digest", "rule", "period", "basis",
-               "kinds", "measures", "assumptions", "not_measured", "digest")
+               "kinds", "measures", "assumptions", "not_measured", "tolerance", "tail_shapes", "digest")
 #: The keys of an assumption, as stated (the JSON document's ``assumptions.inputs``).
 INPUT_FIELDS = ("name", "unit", "currency", "low", "base", "high", "source_type", "evidence_ref", "effective_date",
                 "withheld")
@@ -230,6 +233,38 @@ def select(deployment) -> tuple[tuple[FinancialScenario, dict] | None, list[str]
             return (version, built), passed_over
         passed_over.append(why)
     return None, passed_over
+
+
+def _beside(built: dict, gaps: list[str], held: list[em.Figure]) -> list[tuple[str, list[tuple[str, str]]]]:
+    """The accepted lines beside the figures, and the figure under two other shapes."""
+    lines, shapes = built["tolerance"], built["tail_shapes"]
+    code, run = built["currency"]["code"], em.scenario_run(built)
+    rows = [("What a line decides", DECIDES)]
+    if "not_reported" in lines:
+        gaps.append(f"{TOLERANCE_HEADING}: not measured: {_quoted(lines['not_reported'])}")
+    for line in lines.get("lines", []):
+        rows.append((f"Line of {line['set_by']}, confirmed by {line['confirmed_by']}, from {line['from']}",
+                     f"{line['verdict']}. {line['sentence']} Why this line: {_quoted(line['why'])}"))
+        if line["verdict"] == "cannot be said":
+            gaps.append(f"{TOLERANCE_HEADING}: not measured: {_quoted(line['reason'])}")
+    if not lines.get("lines"):
+        rows.append(("Lines", "no accepted line is in force for this scenario"))
+    rows += [("Not counted", f"line {left['line']}: {left['why']}") for left in lines.get("not_counted", [])]
+    tail = []
+    if "not_reported" in shapes:
+        gaps.append(f"{SHAPES_HEADING}: not measured: {_quoted(shapes['not_reported'])}")
+        tail.append(("", shapes["not_reported"]))
+    for line, name in LINE_LABELS.items():
+        block = (shapes.get("lines") or {}).get(line)
+        if block is None:
+            continue
+        for key, label in (("lighter", "with a lighter tail"), ("figure", "as reported"),
+                           ("heavier", "with a heavier tail")):
+            label = f"{name}, P{shapes['severe_percentile']}: {label}"
+            _typed(run, SHAPES_HEADING, label, block[key], label, gaps, held)
+            tail.append((label, f"{code} {block[key]}"))
+        tail.append((f"{name}: what this says", block["sentence"]))
+    return [(TOLERANCE_HEADING, rows), (SHAPES_HEADING, tail)]
 
 
 def _typed(run: em.ModelRun, section: str, label: str, value: str, named: str, gaps: list[str],
@@ -487,6 +522,7 @@ def document(deployment) -> dict:
     gaps: list[str] = list(passed_over)
     held: list[em.Figure] = []
     scenario, inputs = None, []
+    beside = {"tolerance": None, "tail_shapes": None}
     sections = []
     versions = []
     for version in FinancialScenario.objects.filter(deployment=deployment).order_by("id"):
@@ -519,6 +555,8 @@ def document(deployment) -> dict:
         exposure = [("Basis", summary["basis"]), ("Currency", f"{built['currency']['code']} ({built['currency']['rounding']})")]
         sections.append((EXPOSURE_HEADING, exposure + _lines(summary, "", gaps, em.scenario_run(built),
                                                              EXPOSURE_HEADING, held)))
+        beside = {"tolerance": built["tolerance"], "tail_shapes": built["tail_shapes"]}
+        sections += _beside(built, gaps, held)
         sections.append((RESIDUAL_HEADING, _residual(version, gaps, held, said)
                          or [("", "not measured: named under \u201cWhat is not measured\u201d")]))
         integrity, receipt = built["integrity"], built["receipt"]
@@ -559,7 +597,7 @@ def document(deployment) -> dict:
     sections.append(("What is not measured", [("", gap) for gap in gaps] or [("", "nothing this report covers")]))
     return {"title": f"{TITLE}: {deployment.name}", "status": status, "sections": sections,
             "measures": em.served(held), "deployment": str(deployment.uuid), "scenario": scenario,
-            "assumptions": inputs, "not_measured": list(gaps)}
+            "assumptions": inputs, "not_measured": list(gaps), **beside}
 
 
 def json_document(served: dict) -> dict:
@@ -583,6 +621,8 @@ def json_document(served: dict) -> dict:
         "measures": served["measures"],
         "assumptions": {"statement": em.ASSUMPTIONS_ARE, "inputs": served["assumptions"]},
         "not_measured": served["not_measured"],
+        "tolerance": served.get("tolerance"),
+        "tail_shapes": served.get("tail_shapes"),
     }
     document["digest"] = report.digest_of(document)
     return document
