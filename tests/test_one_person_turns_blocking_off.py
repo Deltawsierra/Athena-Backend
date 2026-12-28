@@ -190,7 +190,7 @@ def test_several_processes_that_start_together_write_one_row(blocking):
 # --- Turning it on again is no route's ----------------------------------------------------
 
 
-def _run(monkeypatch, user, password="pw"):
+def _run(monkeypatch, user, password="pw"):  # pragma: allowlist secret
     from claimsfile.management.commands import record_claims_file
 
     monkeypatch.setattr(record_claims_file, "_typed_password", lambda username: password)
