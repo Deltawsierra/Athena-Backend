@@ -9,11 +9,13 @@ STATUS = {
         (
             "template_not_set", "template_version_not_current", "supersedes_not_head",
             "nothing_changed", "raced", "answers_are_computed", "list_superseded", "list_unreadable", "already_recorded",
-            "already_agreed", "agreed_by_the_writer",
+            "already_agreed", "agreed_by_the_writer", "agreed_by_the_repairer", "nothing_claimed",
+            "not_what_was_read", "gates_not_open", "record_does_not_show_it", "closure_incomplete", "nothing_to_accept",
+            "nothing_owed", "evidence_not_admitted", "evidence_of_another_step", "yes_missing", "nothing_on_record",
         ),
         409,
     ),
-    "body_too_large": 413,
+    **dict.fromkeys(("body_too_large", "report_too_large", "report_too_many", "report_too_deep"), 413),
     "keyring_unavailable": 503,
 }
 

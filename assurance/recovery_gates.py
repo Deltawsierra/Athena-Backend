@@ -4,16 +4,17 @@ Recovery practice takes an incident through eight gates in order: authority, pre
 scope, explanation, repair plan, validation, execution, restoration. A person who reads a
 recovery asks which of them it has passed. This module answers from what the recovery
 record (:mod:`assurance.recovery_record`) and the incident's scope
-(:mod:`assurance.incident_scope`) already hold. Nobody types an answer, nothing is stored,
-and no state moves for one: a gate lifts nothing and holds nothing back.
+(:mod:`assurance.incident_scope`) already hold, and for the three gates no record can judge
+from the word a named person recorded. Nothing is stored here, and no state moves for a gate:
+it lifts nothing and holds nothing back.
 
 ======  ==============  =====================================================================
 Gate    Name            Read from
 ======  ==============  =====================================================================
-1       authority       nothing: no record here holds it
-2       preservation    nothing: no record here holds it
+1       authority       the word a named person recorded on it (:mod:`assurance.records.recoveries`)
+2       preservation    the same
 3       scope           the incident's current scope, and the last step's coverage manifest
-4       explanation     nothing: no record here holds it
+4       explanation     the same
 5       repair_plan     the last step's repair contract (``repair_agreed``)
 6       validation      the last step's closure evidence (``repair_tested``)
 7       execution       the last step's permits and the receipts that read them back
@@ -68,7 +69,7 @@ GATES = (
     ("restoration", "the owner has accepted the recovery with no gap left, or the service is restored with its "
                     "restrictions named and no gap left"),
 )
-#: What each gate that no record here holds is missing.
+#: What is missing where nobody recorded a word on a gate that only a person's word can meet.
 _HELD_NOWHERE = {
     "authority": "no record here holds who has response authority or the stop conditions they set",
     "preservation": "no record here holds what was preserved of the originals, or what could not be",
@@ -181,15 +182,24 @@ def _restoration(row, last: dict) -> dict:
     )
 
 
-def gates_of(finding, steps: list, read: list[dict], revisions: list) -> list[dict]:
+def _worded(word: dict) -> dict:
+    """A gate that rests on a person's word, as that word reads now."""
+    reading = {"open": MET, "not_open": NOT_MET}.get(word["reads"], NOT_RECORDED)
+    return _reading(reading, word["why"], [("recovery_entry", word["witness"])])
+
+
+def gates_of(finding, steps: list, read: list[dict], revisions: list, words: dict | None = None) -> list[dict]:
     """The eight gates of ``finding``'s recovery, in order: read off the last of its
-    ``steps`` (oldest first), as its read serves it (the last of ``read``), and the
-    incident's scope ``revisions`` (oldest first). Pure."""
+    ``steps`` (oldest first), as its read serves it (the last of ``read``), the
+    incident's scope ``revisions`` (oldest first), and the ``words`` people recorded on the
+    three gates that rest on one (:func:`assurance.records.recovery_reads.words_of`). Pure."""
     row = steps[-1] if steps else None
     previous = steps[-2] if len(steps) > 1 else None
 
     def judged(name: str) -> dict:
         if name in _HELD_NOWHERE:
+            if words and name in words:
+                return _worded(words[name])
             return _reading(NOT_RECORDED, _HELD_NOWHERE[name])
         if name == "scope":
             return _scope(finding, row, revisions)

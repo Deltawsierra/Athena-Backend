@@ -263,9 +263,10 @@ def test_a_launch_the_gate_held_reports_the_kind_and_not_the_engines_words(world
     with caplog.at_level("DEBUG"):
         answer = launch(client, engagement)
     assert answer.status_code == 409, answer.content
-    text = answer.content.decode()
-    assert [leaked for leaked in LEAKED if leaked in text or leaked in caplog.text] == [], text
     report = answer.json()["assurance"]
+    # When it was asked is a number of seconds, and one in some thousand of them holds the port.
+    text = answer.content.decode().replace(json.dumps(report["checked_at"]), "")
+    assert [leaked for leaked in LEAKED if leaked in text or leaked in caplog.text] == [], text
     assert (report["verdict"], report["kind"], report["engine_status"]) == ("unknown", kind, engine_status), report
     assert "could not be asked" in answer.json()["error"] and not PentestScan.objects.exists()
 

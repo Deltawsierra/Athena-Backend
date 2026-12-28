@@ -1,8 +1,9 @@
 """What a collector saw, taken in as it was signed, and read.
 
-:func:`record` is the only writer of :class:`CollectedRecord`. One kind is open: a running
-copy, seen to run some bytes or to be gone (:mod:`assurance.records.copies`). Nobody types
-one: a person's word that a copy was updated is not a sighting of it.
+:func:`record` is the only writer of :class:`CollectedRecord`. Two kinds are open: a running
+copy, seen to run some bytes or to be gone (:mod:`assurance.records.copies`), and a look at
+one stage of such a copy (:mod:`assurance.records.stages`). Nobody types one: a person's word
+that a copy was updated is not a sighting of it.
 
 THE SIGNATURE. A record is ``{"kind", "document", "envelope"}``: the envelope is a
 ``mythos_core.outcome``, the platform's one signature format, whose evidence digest is the
@@ -29,18 +30,20 @@ from mythos_core.status import OBSERVED
 from assurance import observed_outcomes
 from assurance.incident_scope import person_ref
 
-from . import copies
+from . import copies, stages
 from .models import CollectedRecord
 from .refusals import RecordRefused, only
 
 RUNNING_COPY = "running_copy"
 #: The kinds that can be recorded now.
-KINDS = (RUNNING_COPY,)
+STAGE_LOOK = "stage_look"
+KINDS = (RUNNING_COPY, STAGE_LOOK)
 
 #: The names a collector's key is filed under.
 SIGNERS = observed_outcomes.COLLECTING_SIGNERS
-#: The ``workflow`` a sighting's envelope carries: it is no workflow's chain.
+#: The ``workflow`` the envelope of each kind carries: it is no workflow's chain.
 WORKFLOW = "running-copy"
+WORKFLOWS = {RUNNING_COPY: WORKFLOW, STAGE_LOOK: "stage-look"}
 
 #: How far ahead of this service's clock a sighting may be: clocks drift.
 MAX_SKEW = timedelta(minutes=5)
@@ -51,9 +54,9 @@ def digest(document: object) -> str:
     return oc.evidence_digest_of(document)
 
 
-def _seen_at(document: object):
+def _seen_at(kind: str, document: object):
     try:
-        return copies.check(document)
+        return stages.check(document) if kind == STAGE_LOOK else copies.check(document)
     except copies.DocumentRefused as refused:
         raise RecordRefused("document_refused", str(refused)) from None
 
@@ -63,12 +66,13 @@ def check_row(row: CollectedRecord) -> None:
     ``CollectedRecord.save`` calls it before its insert opens a transaction."""
     if row.kind not in KINDS:
         raise RecordRefused("kind_unknown", f"a collected record is one of {', '.join(KINDS)}")
-    seen_at, document = _seen_at(row.document), row.document
-    said = (document["deployment"], document["copy"], document["software"], document["event"], digest(document), seen_at)
+    seen_at, document = _seen_at(row.kind, row.document), row.document
+    said = (
+        document["deployment"], document["copy"], document["software"], _event(row.kind, document), digest(document), seen_at)
     if (str(row.deployment.uuid), row.subject, row.belongs_to, row.event, row.document_digest, row.observed_at) != said:
         raise RecordRefused("row_not_its_document", "a column says something else than the document")
     if row.basis != OBSERVED or row.signer not in SIGNERS or not row.key_id or not row.envelope:
-        raise RecordRefused("row_not_its_document", "a running copy is recorded only as a collector's key signed it")
+        raise RecordRefused("row_not_its_document", "a sighting or a look is recorded only as a collector's key signed it")
 
 
 CollectedRecord.check_row = check_row
@@ -77,7 +81,12 @@ CollectedRecord.check_row = check_row
 # -------------------------------------------------------------------- recording
 
 
-def signed(envelope: object, document: dict, deployment, keyring) -> tuple[str, str]:
+def _event(kind: str, document: dict) -> str:
+    """What the row's column says beside the document: the event of a sighting, the stage of a look."""
+    return document["stage"] if kind == STAGE_LOOK else document["event"]
+
+
+def signed(envelope: object, document: dict, deployment, keyring, *, kind: str = RUNNING_COPY) -> tuple[str, str]:
     """Whose collector's key signed ``document`` for ``deployment``, and the key's id."""
     verdict = oc.verify_outcome(envelope, keyring)
     if not verdict.authentic:
@@ -90,9 +99,10 @@ def signed(envelope: object, document: dict, deployment, keyring) -> tuple[str, 
         raise RecordRefused("wrong_deployment", "the record is signed for another deployment")
     if outcome["evidence_digest"] != digest(document):
         raise RecordRefused("not_what_was_signed", "the document is not the one the signature names")
-    if (outcome["workflow"], outcome["status"], outcome["observed_at"]) != (WORKFLOW, oc.HELD, document["seen_at"]):
+    if (outcome["workflow"], outcome["status"], outcome["observed_at"]) != (
+            WORKFLOWS[kind], oc.HELD, document["seen_at"]):
         raise RecordRefused(
-            "signature_refused", f"a sighting is signed as {WORKFLOW}, held, at the moment its document gives")
+            "signature_refused", f"a {kind} is signed as {WORKFLOWS[kind]}, held, at the moment its document gives")
     return signer, verdict.key_id
 
 
@@ -100,10 +110,10 @@ def record(deployment, body: object, *, by) -> CollectedRecord:
     """Record one signed document about ``deployment``, posted by ``by``."""
     fields = frozenset({"kind", "document", "envelope"})
     body = only(body, fields, fields, "a collected record")
-    if body["kind"] not in KINDS:
+    if not isinstance(body["kind"], str) or body["kind"] not in KINDS:
         raise RecordRefused("kind_unknown", f"a collected record is one of {', '.join(KINDS)}")
     document = body["document"]
-    seen_at = _seen_at(document)
+    seen_at = _seen_at(body["kind"], document)
     if document["deployment"] != str(deployment.uuid):
         raise RecordRefused("wrong_deployment", "the document names another deployment")
     if seen_at > timezone.now() + MAX_SKEW:
@@ -114,10 +124,10 @@ def record(deployment, body: object, *, by) -> CollectedRecord:
         raise RecordRefused(
             "keyring_unavailable", "no signature can be checked now: the keys this service trusts cannot be read"
         ) from None
-    signer, key_id = signed(body["envelope"], document, deployment, keyring)
+    signer, key_id = signed(body["envelope"], document, deployment, keyring, kind=body["kind"])
     row = CollectedRecord(
         deployment=deployment, kind=body["kind"], subject=document["copy"], belongs_to=document["software"],
-        event=document["event"], document=document, document_digest=digest(document), basis=OBSERVED,
+        event=_event(body["kind"], document), document=document, document_digest=digest(document), basis=OBSERVED,
         envelope=body["envelope"], signer=signer, key_id=key_id, observed_at=seen_at, recorded_by_ref=person_ref(by.pk),
     )
     known = CollectedRecord.objects.filter(
@@ -138,7 +148,7 @@ def stands(row: CollectedRecord, deployment, keyring) -> bool:
     """Whether ``row`` is as it was recorded and its signature verifies now."""
     try:
         check_row(row)
-        signer, key_id = signed(row.envelope, row.document, deployment, keyring or {})
+        signer, key_id = signed(row.envelope, row.document, deployment, keyring or {}, kind=row.kind)
     except (RecordRefused, TypeError, ValueError):
         return False
     return (signer, key_id) == (row.signer, row.key_id)

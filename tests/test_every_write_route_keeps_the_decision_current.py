@@ -53,6 +53,7 @@ from assurance.models import (
     DataBoundary,
     DeclaredComponent,
     Deployment,
+    Evidence,
     EvidenceClass,
     Finding,
     PostureBinding,
@@ -754,6 +755,122 @@ def _look_for_a_promised_fix():
         return client.post(
             _base(dep) + f"fix-promises/{promise}/looks/",
             {"looked_on": "2026-10-01", "found": "out", "saw": "The release is there.", "where": "their tracker"},
+            format="json")
+
+    return dep, write
+
+
+def _record_a_tool_s_report(client, dep):
+    from django.core.files.uploadedfile import SimpleUploadedFile
+
+    report = (
+        b'{"version": "2.1.0", "runs": [{"tool": {"driver": {"name": "a scanner"}}, '
+        b'"results": [{"ruleId": "r", "level": "error", "message": {"text": "a critical weakness"}}]}]}')
+    return client.post(
+        _base(dep) + "outside-reports/", {"format": "sarif", "file": SimpleUploadedFile("r.sarif", report)}, format="multipart")
+
+
+def _post_a_tool_s_report():
+    dep = _scanned()
+    return dep, lambda c: _record_a_tool_s_report(c, dep)
+
+
+def _examine_a_line():
+    dep = _scanned()
+    finding = _finding(dep)
+    Evidence.objects.create(finding=finding, classification="partially_verified", source="engine_scan")
+    recompute_decision(dep)
+
+    def write(client):
+        report = _record_a_tool_s_report(client, dep).json()["outside_report"]["uuid"]
+        return client.post(
+            _base(dep) + f"outside-reports/{report}/",
+            {"line": 1, "result": "confirmed", "evidence": [{"kind": "finding", "ref": str(finding.uuid)}]}, format="json")
+
+    return dep, write
+
+
+def _bring_back(*, act=False):
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    url = _base(dep) + "recoveries/"
+    body = {"finding": str(finding.uuid), "part": "runbook", "says": "in_order",
+            "document": {"steps": [{"what": "Start the agent", "gate": None}]}}
+    if not act:
+        return dep, lambda c: c.post(url, body, format="json")
+
+    def write(client):
+        client.post(url, body, format="json")
+        return client.post(f"{url}{finding.uuid}/acts/", {"act": "step_done", "subject": "Start the agent"}, format="json")
+
+    return dep, write
+
+
+def _part_of_a_result(what="part"):
+    dep = _scanned()
+    finding = _finding(dep)
+    does_it = User.objects.create_user(username="does-it", password=None, role="analyst")
+    recompute_decision(dep)
+    url, part = _base(dep) + "result-parts/", {"kind": "parser", "name": "reports", "version": "2.0"}
+
+    def write(client):
+        answer = client.post(url, part, format="json")
+        if what == "part":
+            return answer
+        answer = client.post(f"{url}footings/", {
+            "test": "replay", "result": {"kind": "finding", "ref": str(finding.uuid)},
+            "parts": [{**part, "version": "1.0"}]}, format="json")
+        if what == "footing":
+            return answer
+        return client.post(f"{url}owners/", {
+            "owed": "result", "ref": answer.json()["footing"], "owner": f"user:{does_it.pk}", "due_on": "2999-01-01"},
+            format="json")
+
+    return dep, write
+
+
+def _of_our_own_or_who_did_it(what):
+    """A write on an incident of ours, on who was behind one, on a package or on a connection."""
+    dep = _scanned()
+    finding = _finding(dep)
+    recompute_decision(dep)
+    subject, until = {"kind": "finding", "ref": str(finding.uuid)}, (timezone.now() + timedelta(days=1)).isoformat()
+    modem = {"kind": "route", "whole": "yes", "connections": [{"name": "a modem", "leads_to": "the pump"}]}
+    path, body = {
+        "own": ("own-incidents/", {"part": "incident", "says": "opened", "document": {
+            "title": "The gateway was tried", "ours": "gateway", "name": "gateway 2"}}),
+        "step": ("attributions/", {"subject": subject, "step": "address", "says": "not_known", "why": "No log was kept."}),
+        "yes": ("attributions/yes/", {"subject": subject, "to": "name_a_person", "why": "It was asked for.", "until": until}),
+        "package": ("handoffs/", {"subject": subject, "to": "police", "to_name": "a desk", "holds": ["incident"], "left_out": {}}),
+        "list": ("connections/", modem),
+        "look": ("connections/looks/", {"kind": "route", "name": "a modem", "says": "could_not_look", "how": "It is locked."}),
+    }[what]
+
+    def write(client):
+        if what == "look":
+            client.post(_base(dep) + "connections/", modem, format="json")
+        return client.post(_base(dep) + path, body, format="json")
+
+    return dep, write
+
+
+def _plan_a_repair(*, act=False):
+    from tests.assurance_record_rows import plan
+
+    dep = _scanned()
+    finding = _finding(dep)
+    repairs, answers = (
+        User.objects.create_user(username=name, password=None, role="analyst") for name in ("repairs", "answers"))
+    recompute_decision(dep)
+    body = plan(str(finding.uuid), repairs.pk, answers.pk)
+    if not act:
+        return dep, lambda c: c.post(_base(dep) + "repair-plans/", body, format="json")
+
+    def write(client):
+        made = client.post(_base(dep) + "repair-plans/", body, format="json").json()["repair_plan"]
+        return client.post(
+            _base(dep) + f"repair-plans/{made['uuid']}/acts/", {"act": "taken_back", "item": 1, "plan": made["digest"]},
             format="json")
 
     return dep, write
@@ -1948,6 +2065,69 @@ CANNOT_MOVE = {
         "records who mends a failure and who looks after the customer in its own append-only table; the decision reads no "
         "card, and the card reads the failure it is of, never writes it",
         _card_a_failure,
+    ),
+    ("OutsideReportsView", "post", "post"): (
+        "records what a tool of the customer's own said in its own append-only table, a critical line included; "
+        "the decision reads no outside report, and the report makes no finding",
+        _post_a_tool_s_report,
+    ),
+    ("RepairPlansView", "post", "post"): (
+        "records the plan of a repair in its own append-only table; the decision reads no plan, and the plan reads the "
+        "finding it is of, never writes it",
+        _plan_a_repair,
+    ),
+    ("RepairPlanActsView", "post", "post"): (
+        "records what a person said of a repair plan in its own append-only table; the decision reads none",
+        lambda: _plan_a_repair(act=True),
+    ),
+    ("RecoveriesView", "post", "post"): (
+        "records a person's word on one part of an incident's way back in its own append-only table; the decision reads none",
+        _bring_back,
+    ),
+    ("RecoveryActsView", "post", "post"): (
+        "records a gate accepted or a step done in its own append-only table; the decision reads none",
+        lambda: _bring_back(act=True),
+    ),
+    ("ResultPartsView", "post", "post"): (
+        "records which version of a part is in use in its own append-only table; the decision reads none",
+        _part_of_a_result,
+    ),
+    ("ResultFootingsView", "post", "post"): (
+        "records which parts a test's result rests on in its own append-only table; the decision reads none",
+        lambda: _part_of_a_result("footing"),
+    ),
+    ("RetestOwnersView", "post", "post"): (
+        "records who does a retest in its own append-only table; the decision reads none",
+        lambda: _part_of_a_result("owner"),
+    ),
+    ("OwnIncidentsView", "post", "post"): (
+        "records a person's word on an incident in our own products in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("own"),
+    ),
+    ("AttributionsView", "post", "post"): (
+        "records a person's word on who was behind an incident in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("step"),
+    ),
+    ("AttributionYesView", "post", "post"): (
+        "records a named person's yes in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("yes"),
+    ),
+    ("HandoffsView", "post", "post"): (
+        "records a package for police or an insurer in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("package"),
+    ),
+    ("ConnectionsView", "post", "post"): (
+        "records a list of connections in its own append-only table; the coverage page reads it and the decision does not",
+        lambda: _of_our_own_or_who_did_it("list"),
+    ),
+    ("ConnectionLooksView", "post", "post"): (
+        "records a look at one connection in its own append-only table; the coverage page reads it and the decision does not",
+        lambda: _of_our_own_or_who_did_it("look"),
+    ),
+    ("OutsideReportView", "post", "post"): (
+        "records which test of ours has something to say of one line of an outside report, in its own append-only "
+        "table; the decision reads neither, and the finding it names is read, never written",
+        _examine_a_line,
     ),
     ("ParameterSetVersionsView", "post", "post"): (
         "records a version of a customer's financial parameter set (Economic Exposure); the decision reads "

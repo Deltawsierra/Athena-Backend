@@ -1,5 +1,8 @@
+import collections
+import gc
 import os
 import pathlib
+import time
 
 import pytest
 
@@ -192,3 +195,53 @@ def _the_gateway_stands_by_its_setting(monkeypatch):
     monkeypatch.setattr(gateway_approval, "_was_here_before", lambda: True)
     for name, value in {"_rules": None, "_to_write": [], "_seen": {"since": None, "judged": 0, "matched": {}}}.items():
         monkeypatch.setattr(gateway_approval, name, value)
+
+
+# ------------------------------------------------------------------ a stop that is timed
+#: The full collections of this process: (began, ended).
+_COLLECTIONS = collections.deque(maxlen=200)
+
+
+def _note_a_collection(phase, info):
+    if info["generation"] != 2:
+        return
+    if phase == "start":
+        _COLLECTIONS.append([time.monotonic(), None])
+    elif _COLLECTIONS:
+        _COLLECTIONS[-1][1] = time.monotonic()
+
+
+def _times_a_stop(module) -> bool:
+    return getattr(module, "STOP_LATENCY_BOUND", None) is not None
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _a_stop_is_timed_in_a_started_worker(request):
+    """Every module that holds a stop to its bound does it in a process as a worker is once it
+    has started: what a request needs is loaded (safety.ready), and the start-up heap is out of
+    the collector's passes, as the entry point leaves it
+    (tests/test_the_worker_freezes_its_startup_heap.py). A run of the whole suite carries what
+    fourteen thousand tests left, and one full collection of that stops every thread for longer
+    than the bound: a time that held one says nothing of a service."""
+    if not _times_a_stop(request.module):
+        yield
+        return
+    from safety.ready import load_what_a_request_needs
+
+    load_what_a_request_needs()
+    gc.collect()
+    gc.freeze()
+    gc.callbacks.append(_note_a_collection)
+    yield
+    gc.callbacks.remove(_note_a_collection)
+    gc.unfreeze()
+
+
+@pytest.hookimpl(hookwrapper=True)
+def pytest_runtest_makereport(item, call):
+    """A stop that was late says which full collections ran while its test did."""
+    report = (yield).get_result()
+    if report.when == "call" and report.failed and _times_a_stop(getattr(item, "module", None)):
+        ran = [f"{ended - began:.3f} s" for began, ended in _COLLECTIONS
+               if ended is not None and ended >= time.monotonic() - call.duration]
+        report.sections.append(("full collections while this test ran", ", ".join(ran) or "none"))

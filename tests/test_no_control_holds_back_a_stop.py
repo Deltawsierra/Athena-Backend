@@ -1314,23 +1314,8 @@ def engine():
     server.server_close()
 
 
-@pytest.fixture(scope="module")
-def started_worker():
-    """This process as a worker is once it has started: what a request needs is loaded
-    (safety.ready), and the start-up heap is out of the collector's passes, as the entry
-    point leaves it (tests/test_the_worker_freezes_its_startup_heap.py). Without it the time
-    of a stop here holds what no stop of a running service waits for."""
-    from safety.ready import load_what_a_request_needs
-
-    load_what_a_request_needs()
-    gc.collect()
-    gc.freeze()
-    yield
-    gc.unfreeze()
-
-
 @pytest.fixture()
-def gateway(configure, engine, started_worker):
+def gateway(configure, engine):
     def build(mode="now", monitor_only=False, timeout=0.5, max_in_flight=32):
         engine.mode = mode
         configure(

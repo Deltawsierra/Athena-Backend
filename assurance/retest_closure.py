@@ -467,7 +467,9 @@ def _record_reasons(finding, record, *, last_seen=None, contracts=None) -> list[
 
 def enforce(finding, update_fields=None) -> None:
     """Refuse a save that moves a retest-required ``finding`` to CLOSED or its
-    remediation to RESOLVED without complete closure evidence. Called from
+    remediation to RESOLVED without complete closure evidence, and one that moves a finding
+    with a repair plan there before the plan has its yes and its two tests stand under it
+    (:func:`assurance.records.repair_plans.refusals`). Called from
     :meth:`Finding.save`, so every writer -- the API, the admin, the remediation
     workflow, a shell -- goes through it. A save that is not that move passes."""
     from .models import Finding
@@ -492,11 +494,18 @@ def enforce(finding, update_fields=None) -> None:
         resolving = resolving and stored["remediation_state"] != Finding.RemediationState.RESOLVED
         if not (closing or resolving):
             return
+    seen = [t for t in (finding.last_seen, stored and stored["last_seen"]) if t is not None]
+    # A finding with a repair plan is not called repaired past it, retest-gated or not. Loaded
+    # here, on this move alone: nothing a stop loads reads the records.
+    from .records.repair_plans import refusals
+
+    planned = refusals(finding, last_seen=max(seen) if seen else None)
+    if planned:
+        raise ClosureRefused(planned)
     # Either copy asking for a retest makes it one: a write that lowers the flag in
     # the same save as it closes is the hand-marked close this gate exists to stop.
     if not (finding.retest_required or (stored and stored["retest_required"])):
         return
-    seen = [t for t in (finding.last_seen, stored and stored["last_seen"]) if t is not None]
     reasons = refusal_reasons(finding, last_seen=max(seen) if seen else None)
     if reasons:
         raise ClosureRefused(reasons)

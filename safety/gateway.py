@@ -99,6 +99,12 @@ def blocks(allowed_by_setting: bool) -> bool:
     return bool(standing(allowed_by_setting))
 
 
+def presses() -> tuple[int, bool]:
+    """How many presses this process took, and whether one of them is not recorded yet. Read in
+    memory, by what a request without a decision does (:mod:`audit.gateway_routes`)."""
+    return _PRESSES[0], bool(_OWED)
+
+
 def mode() -> str:
     return ENFORCING if blocks(not watches_by_setting()) else SHADOW
 

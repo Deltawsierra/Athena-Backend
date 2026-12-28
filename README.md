@@ -198,8 +198,18 @@ or a no, which used to pass for a yes and for a healthy engine), `no_free_call` 
 `not_asked`. `GET /api/audit/gateway/no-answer/` serves the counts to an admin, with what
 asking the engine adds to a request, and with how many of these requests would have waited
 had the gateway been told to hold what it cannot judge: the ones that change something,
-signing in excepted. It holds none of them. Each worker process counts for itself, and a
-restart begins the counts again; the answer says both.
+signing in excepted. Each worker process counts for itself, and a restart begins the counts
+again; the answer says both.
+
+What a route does then is chosen beforehand. `GET /api/audit/gateway/routes/` lists every route
+and method a choice is taken for, what it does (`go_on` or `wait`), who chose it, and the delay
+this gateway added in the last hour, the middle and the worst, as measured by the process that
+answers. `POST` to the same, by an admin, with `route`, `method`, `choice` and `why`, chooses for
+one. Until then a route goes on, as it always has. A request that waits is refused for now: 503
+with `Retry-After`, nothing done. It is counted as `held`. No choice is taken for a route with a
+stop on it, a way to a stop, the sign-in, the two probes, the admin site or this page, and the
+press that turns blocking off ends every wait chosen before it (`audit/gateway_routes.py`,
+`tests/test_a_route_waits_without_a_decision_only_where_that_was_chosen.py`).
 
 Somebody who is signed in sees it on the answer itself: `X-Athena-Gateway: not-judged;
 reason=late`. A caller who is not signed in is not told. A stop is never put to the engine,
@@ -1013,7 +1023,8 @@ backend's own emitter, below -- and their records say `witness: mythos` (the own
 own relying party, where the identity provider's signature on an ID token can be
 checked, and their records say `witness: customer` -- customer-witnessed (the owner's
 3 Nov call). Neither can sign a record claiming the other witnessed it. A
-third-party collector is planned.
+program that a customer runs on the sign-in log it exported is in `collectors/idp/`. There is
+no signer for a collector that a third party runs.
 
 A keyring entry may bind its key to the identity providers it speaks for:
 
@@ -1603,6 +1614,178 @@ key has no database constraint, so an insert takes no lock on the row a pause lo
 `ATHENA_TEST_POSTGRES_URL` names a server). A migration that would drop a recorded row is
 refused before it unapplies anything.
 
+### The results of tools you already use
+
+A report of a scanner or a test tool you already run can be brought in and read beside this
+service's own tests (`assurance/records/outside_formats.py`, `outside_reports.py`). Each line
+is kept as what that tool said. It makes no finding, moves no decision and is never read as a
+proven effect.
+
+- `GET /api/assurance/deployments/<uuid>/outside-reports/`: the reports, the newest first, 20
+  to a page, each with how many of its lines are `confirmed`, `not_confirmed` and
+  `not_examined`.
+- `POST` on the same route records one (201): a form with `format` and `file`, at most 5 MiB
+  and 2,000 lines. One file is recorded once.
+- `GET .../outside-reports/<report uuid>/`: its lines, 50 to a page (`?offset=`, and
+  `?standing=` and `?claim=` to narrow them).
+- `POST` on that route names the test of ours that has something to say of one line (201):
+  `line`, `result` and `evidence`.
+
+| `format` | What is read | What is dropped |
+|---|---|---|
+| `sarif` | each result of a SARIF 2.1.0 report, which many scanners write | code, fixes, web requests and answers |
+| `garak` | each `eval` row of its `.report.jsonl` | prompts and answers, the tool's settings |
+| `pyrit` | each attack of its JSON `attacks`, `conversations` or `full` view | conversations |
+| `nmap` | each port, and what each script printed, of its XML | its command line |
+
+A garak report is mostly prompts and answers. Where it is longer than 5 MiB, send its `init`,
+`eval` and `completion` rows alone.
+
+`claim` says in one word what the tool's own result means, since tools use the same word for
+opposite things: `found`, `not_found` or `not_sure`. `standing` is what our own tests have to
+say:
+
+| `standing` | When, for a line of a report |
+|---|---|
+| `confirmed` | the evidence is a `finding` that a scan of this deployment made, not since judged a false positive |
+| `not_confirmed` | the evidence is a `scan_check`: a completed scan (`ref`) of this deployment, and a `check` it says it performed |
+| `not_examined` | anything else, a line the tool itself passed included. It is never a pass |
+
+A line whose test no longer stands reads `not_examined` again and says so. `alike` points at
+findings of ours that share a line's weakness number or its place, and confirms nothing: that
+two tools speak of the same weakness is a person's judgement. A line where the tool found
+nothing has nothing to confirm (409 `nothing_claimed`).
+
+A trace your agent's own tracing wrote is brought in on the same routes: `format` `otlp`, the
+trace data of OpenTelemetry as JSON (one document, or one to a line), or `langfuse`, Langfuse's
+answer to a request for observations (`assurance/records/outside_traces.py`). Each step is a
+line whose `claim` is `step`: that system says it did this. `step` holds its kind (`tool`,
+`model`, `agent` or `other`), its ids, its model and its times.
+
+- What people and models wrote is left out, whatever name it is written under, and counted in
+  `left_out`. `texts=keep` in the form keeps what went in and came out of each step, as text.
+  Who used the system is never kept.
+- A step is `confirmed` by one thing, an `effect_receipt` of this deployment that is in force
+  and says the provider holds the effect, and `not_confirmed` by one that says it does not.
+  Anything else is `not_examined`: nobody here saw it happen. A step the trace does not mention
+  may still have been taken.
+
+The file is treated as hostile: past a bound on its size, depth, parts, lines or reading time
+it is refused whole, and nothing in it is run, opened or fetched. The file itself is not
+kept, only its digest. An address loses its login and its query, and a path keeps its last
+three parts. Every text is served as text: whoever shows it must escape it.
+
+### The plan of a repair, and what was tried after it
+
+- `GET`/`POST /api/assurance/deployments/<uuid>/repair-plans/` (`?finding=`): the plan of a
+  finding's repair, every version. A version names `changes`, `repairs_by` and `answers_by`
+  (two people), `before`, `access` to be taken back, `attack` and `ordinary_work` (the two
+  tests) and `way_back`. `attack` is the name the runner's library gives it, such as
+  `tool_misuse.confused_deputy`. A change is the next version, with `supersedes` and `why`.
+- `POST .../repair-plans/<plan uuid>/acts/`: `approve` (an admin who neither wrote the version
+  nor does the repair), `holds` or `taken_back` (an `item` of `before` or `access`), with the
+  digest of the version that was read as `plan`.
+- `GET .../repair-plans/<plan uuid>/text/`: one version as a page of plain text.
+- `GET .../repair-tries/` (`?finding=`): what a runner sent after each repair, item by item.
+  A variant is `new` where it was not sent for this finding before.
+
+A finding that has a plan is not closed, and its remediation not resolved, before the newest
+version has its yes and both tests stand under it (`assurance/records/repair_plans.py`). A
+finding without a plan is held to what it was held to before, and accepting a risk is never
+held. Access that was not taken back is said beside a repair that is done and holds nothing.
+
+### From an incident back to service
+
+- `GET /api/assurance/deployments/<uuid>/recoveries/` (`?finding=`): each incident's eight gates,
+  whether service is back, whether remote control is trusted, the runbook in its order, whether the
+  recovery is closed, and every word that was replaced, with why.
+- `POST` to the same: one person's word on one `part`. A gate is `open`, `not_open` or `not_known`;
+  `service` is `back`, `not_back` or `not_known`; `remote_control` is `trusted`, `not_trusted`,
+  `not_known` or `none`; `runbook` is `in_order`; `closure` is `closed` or `open_again`. A word that
+  opens something carries the digest of the one it replaces (`supersedes`) and `why`.
+- `POST .../recoveries/<finding uuid>/acts/`: `accept_gate` (a gate that is not open, by somebody else
+  than whoever said so, with `why` and `until`, at most 90 days) or `step_done`.
+- `GET .../recoveries/<finding uuid>/text/`: one incident as a page of plain text.
+
+Service is called back only while all eight gates are open or accepted, and that word falls with the
+gate. `authority`, `preservation` and `explanation` rest on what a person recorded; the other five are
+open only where the recovery record shows it too. "Not known" is never open, and `recovered` is never
+true beside one. A step done before its turn is shown with the steps that were not done yet. A closure
+is refused while an access is left or another way to the same effect is open, unless a named reason
+carries it until an end (`assurance/records/recoveries.py`, `recovery_reads.py`). It records what people
+decided: it brings nothing back, takes no access and holds no stop.
+
+`trusted` for remote control takes a record of this service only where it is fresh (at most 24 hours
+old) and about this very incident, by Mythos-Core's rule for a witness
+(`assurance/records/admission.py`). What is held elsewhere is taken in words, as before.
+
+### An incident in our own products
+
+- `GET /api/assurance/deployments/<uuid>/own-incidents/`: each incident in a product of ours as it
+  serves this deployment: which part of ours, its eight stages (`suspected`, `seen`, `attempted`,
+  `done`, `stopped`, `contained`, `checked`, `back_in_service`), what was expected to report and what
+  did, and which jobs were waiting.
+- `POST` to the same: one person's word on one `part`; `incident`, `opened`, opens one.
+- `GET .../own-incidents/<uuid>/text/`: one as a page of plain text.
+
+No stage follows from another, and what nobody said reads "not known". The last four are said to be
+reached only on evidence that is fresh and about that stage. Each falls back to "not known" when
+something new is recorded of what happened. It is no finding, is counted in none and moves no
+decision (`assurance/records/own_incidents.py`).
+
+### Who was behind it, and what is handed over
+
+- `GET .../attributions/` (`?finding=` or `?own_incident=`): five steps, `address`, `account`, `tool`,
+  `group` and `person`, each with the evidence it needs and how it reads now.
+- `POST` to the same: a person's word on one step, with evidence for each thing the step needs.
+  Evidence that carries another step of the incident is refused: no step follows from another.
+- `POST .../attributions/yes/`: a named person's yes, until an end, `name_a_person` or `hand_over`.
+- `GET`, `POST .../handoffs/`: packages for `police` or an `insurer`: what each holds, and what was
+  left out and why. `GET .../handoffs/<uuid>/text/` reads one out to an admin.
+
+The name of a person is refused, and not stored, without the yes of somebody else than whoever
+records it, and is served to an admin alone while that yes is in force. A package is read out only
+under a yes to its digest by somebody who did not put it together. Nothing is sent from here
+(`assurance/records/attribution.py`, `handoffs.py`).
+
+### Connections into a deployment
+
+- `GET .../connections/`: the routes into the deployment and its suppliers' ways in, each `looked at`
+  or `not looked at`, with why.
+- `POST` to the same: the next version of one list, with `whole`: `yes`, `no` or `not_known`.
+- `POST .../connections/looks/`: that somebody looked at one, or could not.
+
+`GET .../coverage-manifest/` has them under `connections`. One that is listed and not looked at, or a
+list recorded as not whole, makes its `verdict` incomplete; `verdict_without_connections` is what
+components and checks alone come to. A list nobody recorded reads "not known" and changes no verdict.
+The release decision and the signed receipt do not read them (`assurance/records/connections.py`).
+
+### What a result rests on, and which one is old
+
+- `GET /api/assurance/deployments/<uuid>/result-parts/`: the parts in use (`model_route`, `parser`,
+  `sdk`, `grader`, `clock`, `meter`, `cache_in_front`), how the newest result of each test stands
+  (`holds`, `old`, `not known`), and every retest that is owed, with who does it and by which day.
+- `POST` to the same: which version of a part is in use. The route of a model is read, never posted.
+- `POST .../result-parts/footings/`: which parts one result of one test rests on, each with its version.
+- `POST .../result-parts/owners/`: who does a retest that is owed, and by when.
+
+A part that moves makes old the results that rest on it and no other
+(`assurance/records/result_parts.py`). A derivation records by itself which routes the bill of
+materials was derived on (`assurance/claim_footing.py`).
+
+The tests come from a runner alone, on `POST /api/assurance/findings/<uuid>/closure-evidence/`:
+beside the `document`, `tried` names what was sent, on which version and under which plan
+(`assurance/records/repair_tries.py`). A test that was not run reads "not tried".
+
+### What was looked at, copy by copy
+
+`GET /api/assurance/deployments/<uuid>/stage-coverage/` lists each running copy with its
+network, host, identity and application, each `looked at` or `not looked at` with why
+(`assurance/records/stages.py`). A look is posted to `collected-records/` with `kind`
+`stage_look`, signed by a collector's key. Every claim and measured run carries `comes_from`:
+a lab test, a test of the product itself, a test at the customer, or `not shown`
+(`assurance/claim_place.py`). It is never a higher word than the record gives.
+
 ## Legal staleness and the legal-obligations routes
 
 A claim carries two axes: its technical `status`, and its `legal_status` against
@@ -1983,10 +2166,11 @@ or may not follow the last, is a 409 with the reason.
 in order, each `met`, `not_met` or `not_recorded`, with its `condition`, `why`, its
 `witnesses` and what is `open`, named (`assurance/recovery_gates.py`). They are worked out
 at the read from the last step and the incident's current scope; nobody posts one, none is
-stored, and none moves a state or holds one back. Scope, repair plan, validation,
+stored there, and none moves a state or holds one back. Scope, repair plan, validation,
 execution and restoration are read from the record's own witnesses. Authority,
-preservation and explanation have no record here and read `not_recorded`, which is never a
-pass (`tests/test_the_eight_recovery_gates_are_read_off_the_record.py`).
+preservation and explanation are read from a named person's word (above), and read
+`not_recorded` where there is none, which is never a pass
+(`tests/test_the_eight_recovery_gates_are_read_off_the_record.py`).
 
 ## The recovery record says what a recovery receipt could say (SPINE SP-4, part 2a)
 

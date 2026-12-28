@@ -1,6 +1,10 @@
 """A claim is narrowed or withdrawn when what it ran on changes, and a correction reaches
 every claim derived from it (item 48).
 
+A derivation records it by itself for the claim that says what serves
+(:func:`note_derived`); whoever makes another claim on a route records it
+(:func:`record_footing`).
+
 A claim version is made on something: the served route of each component it ran on
 (the model, its revision, the adapter and the rest of
 :data:`assurance.served_route.ROUTE_FIELDS`), and the claims it was derived from. Its
@@ -133,6 +137,38 @@ def record_footing(claim, *, rests_on=(), ran_on=None, by=None, now=None):
         claim=claim, deployment_id=claim.deployment_id, ran_on=ran_on, rests_on=names, recorded_by=by,
         recorded_at=now or timezone.now(),
     )
+
+
+#: The claims a derivation binds to the routes that serve: the bill of materials, which is
+#: the claim that says what serves. The other derived claims read no route
+#: (``assurance.fingerprint.CLAIM_INPUTS``): their inputs bind them, and a change of a route
+#: opens neither of them.
+DERIVED_ON_ROUTES = frozenset({"ai_bom"})
+
+
+def note_derived(claim, serving: dict, last, *, now) -> None:
+    """Record what ``claim``, just derived, was derived on: the components serving then and
+    each one's route (``serving``), where it is one of :data:`DERIVED_ON_ROUTES` and its
+    ``last`` footing says something else. The claims it rests on stay as they were. A
+    system of more components than one footing holds gets none, and its claim is bound by
+    its inputs alone, as it was before. Runs in the derivation's own transaction."""
+    from .models import ClaimFooting
+
+    if claim.claim_type not in DERIVED_ON_ROUTES or len(serving) > MAX_RAN_ON:
+        return
+    if last is not None and last.ran_on == serving:
+        return
+    ClaimFooting.objects.create(
+        claim=claim, deployment_id=claim.deployment_id, ran_on=dict(serving),
+        rests_on=[] if last is None else list(last.rests_on), recorded_at=now)
+
+
+def latest_of(claims) -> dict:
+    """The latest footing of each of ``claims``, by the claim's pk. One query."""
+    from .models import ClaimFooting
+
+    rows = ClaimFooting.objects.filter(claim_id__in=[claim.pk for claim in claims]).order_by("recorded_at", "id")
+    return {row.claim_id: row for row in rows}
 
 
 # ------------------------------------------------------------------ the reads

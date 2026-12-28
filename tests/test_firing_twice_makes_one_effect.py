@@ -364,6 +364,16 @@ MATRIX = {
         "written: fetched twice, one version and one records row",
         ("test_a_feed_fetched_twice_is_one_source_version", "test_a_catalog_fetched_twice_is_one_source_version"),
     ),
+    "sign-in-record-intake": Boundary(
+        "collectors/idp/collect_sign_ins.py send, a program of the customer's own side: each signed record of "
+        "an exported sign-in log, sent by POST to /api/assurance/deployments/<uuid>/authentications/",
+        "none: new",
+        "the entry's own digest: the intake records an entry of a sign-in log once and refuses the same one "
+        "again, by name (assurance.identity_evidence.ingest)",
+        "a file sent twice, or sent again after an answer was lost, is one row for each entry; the program "
+        "counts what was there already and sends nothing again by itself",
+        ("test_a_sign_in_record_sent_twice_is_one_row",),
+    ),
 }
 
 #: Every effect call site the code holds, as :func:`effect_sites` names it, and the
@@ -415,6 +425,7 @@ SITES = {
     "pentest/owed_stops.py::_HoldsNoConnection.abort_engagement::abort_engagement": "engine-scan-stop",
     "pentest/withdrawn.py::deliver_everything::abort_engagement": "engine-scan-stop",
     "assurance/economics/feeds.py::OutboundTransport.send::outbound.post": "economics-feed-fetch",
+    "collectors/idp/collect_sign_ins.py::_post::outbound.post": "sign-in-record-intake",
 }
 
 # ---------------------------------------------------------------------------
@@ -1436,6 +1447,52 @@ def test_a_retest_check_collected_twice_is_one_row(engine):
     assert RetestCheck.objects.filter(engine_run_id=raced_run).count() == 1, "a raced collect made a second row"
     assert engine.count("POST", "/api/scan") == 0, "a collect sent a launch"
     assert engine.count("POST", "/api/remediation/retest") == 0, "a collect sent a retest"
+
+
+def test_a_sign_in_record_sent_twice_is_one_row(tmp_path, monkeypatch, capsys):
+    """The customer's program sends its file, loses the answer of the first record on the way
+    back, and is started again by its operator: each entry is one row all the same."""
+    import requests
+
+    from assurance import identity_evidence, observed_outcomes
+    from assurance.models import Deployment, IdentityEvidence
+    from safety import outbound
+    from tests import test_a_sign_in_log_is_signed_entry_by_entry as log_test
+
+    program, deployment = log_test.program, Deployment.objects.create(name="support-agent")
+    log, key, out, ring = (tmp_path / name for name in ("log.jsonl", "key.pem", "records.jsonl", "ring.json"))
+    log.write_text("\n".join(json.dumps(log_test._event(n)) for n in (1, 2)))
+    assert program.main(["new-key", str(key)]) == program.DONE
+    filed = json.loads(capsys.readouterr().out)["for_the_keyring"]
+    assert program.main(["read", str(log), "--format", "okta", "--issuer", log_test.ISSUER, "--deployment",
+                         str(deployment.uuid), "--session-hours", "8", "--key", str(key), "--out", str(out)]) == program.DONE
+    ring.write_text(json.dumps([{"engine": filed["engine"], "public_key": filed["public_key"], "issuers": [log_test.ISSUER]}]))
+    monkeypatch.setenv("ASSURANCE_OUTCOME_KEYRING", str(ring))
+    keyring, sent = observed_outcomes.load_keyring(), []
+
+    class _Answer:
+        def __init__(self, refusal):
+            self.status_code, self._refusal = (201, None) if refusal is None else (400, refusal)
+
+        def json(self):
+            return {} if self._refusal is None else {"refused": [{"reason": self._refusal.reason}]}
+
+    def service(url, *, json, headers, **_bounds):  # noqa: A002 - the name outbound.post takes
+        sent.append(url)
+        _row, refusal = identity_evidence.ingest(
+            deployment, identity_evidence.AUTHENTICATION, json["envelope"], json["evidence"], keyring=keyring)
+        if len(sent) == 1:
+            raise requests.ConnectionError("the answer was lost on its way back")
+        return _Answer(refusal)
+
+    monkeypatch.setattr(outbound, "post", service)
+    records = out.read_text().splitlines()
+    first = program.send(records, "https://service.example.com", "a-token")
+    assert (first["sent"], first["there_already"], first["not_sent"]) == (1, 0, 1), first
+    assert len(sent) == 2, "the program sent a record again by itself"
+    again = program.send(records, "https://service.example.com", "a-token")
+    assert (again["sent"], again["there_already"], again["not_sent"]) == (0, 2, 0), again
+    assert IdentityEvidence.objects.count() == 2
 
 
 def test_a_feed_fetched_twice_is_one_source_version(settings):

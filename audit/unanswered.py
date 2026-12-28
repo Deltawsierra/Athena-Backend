@@ -11,7 +11,13 @@ goes on without one is counted, by the hour, by its reason and by the class
 :mod:`safety.degraded` gives its route, and :func:`mark` says it in the answer to somebody
 who is signed in. Beside it stands whether the request would have waited, had this gateway
 been told to hold what it cannot judge: a request that changes something would, a read and an
-assessment would not (:func:`would_wait`). NOTHING IS HELD HERE. This module only counts.
+assessment would not (:func:`would_wait`). Which requests are held is chosen by route, beforehand
+(:mod:`audit.gateway_routes`), and none is until somebody has chosen it. A held one is counted
+apart (:func:`hold`) and is in no count of what went on.
+
+The delay is measured on every request that was put to the engine, from where the gateway takes it
+up to where it has its answer or gives up. :meth:`Ledger.last_hour` says the middle and the worst of
+the last hour, and on how many requests each rests.
 
 A stop never reaches it: the gateway leads a stop past itself before it asks anything
 (:mod:`safety.stops`), and no module of a stop imports this one
@@ -27,11 +33,14 @@ worker has its own, and a restart begins them again; the read says both.
 from __future__ import annotations
 
 import math
+import random
 import threading
 import time
 from collections import Counter, deque
 from collections.abc import Callable
 from datetime import datetime, timezone
+
+from django.http import JsonResponse
 
 from safety import degraded
 from safety.stops import view_name
@@ -73,6 +82,9 @@ NO_ROUTE = "no_route"
 
 HOURS_KEPT = 48
 DELAYS_KEPT = 2048
+#: The delays kept of one minute for the middle of the last hour. Of a fuller minute a random
+#: choice of so many is kept, and the longest always.
+DELAYS_KEPT_A_MINUTE = 1000
 
 #: What the answer to a request that went on unjudged carries, for somebody signed in.
 HEADER = "X-Athena-Gateway"
@@ -115,6 +127,23 @@ def would_wait(name: str | None, klass: str) -> bool:
     return klass == degraded.EFFECT and name not in NEVER_WAITS
 
 
+class _Minute:
+    """The delays of one minute: how many were measured, the longest, and those kept."""
+
+    __slots__ = ("measured", "longest", "kept")
+
+    def __init__(self) -> None:
+        self.measured, self.longest, self.kept = 0, 0.0, []
+
+    def add(self, seconds: float) -> None:
+        self.measured += 1
+        self.longest = max(self.longest, seconds)
+        if len(self.kept) < DELAYS_KEPT_A_MINUTE:
+            self.kept.append(seconds)
+        elif (place := random.randrange(self.measured)) < DELAYS_KEPT_A_MINUTE:  # noqa: S311 - a fair choice, no secret
+            self.kept[place] = seconds
+
+
 class Ledger:
     """The counts of one process. Its lock is held for a few additions and taken by nothing
     that serves a stop."""
@@ -127,6 +156,8 @@ class Ledger:
         self._went_on: dict[int, Counter] = {}
         self._asked: Counter = Counter()
         self._delays: deque[float] = deque(maxlen=DELAYS_KEPT)
+        self._minutes: dict[int, _Minute] = {}
+        self._held: dict[int, Counter] = {}
         #: Asks whether this gateway acts on a refusal or only watches, at each read: a person
         #: may have turned blocking off since. None before the gateway is built.
         self.blocks: Callable[[], bool] | None = None
@@ -136,6 +167,39 @@ class Ledger:
         with self._lock:
             self._asked[self._this_hour()] += 1
             self._delays.append(seconds)
+            minute = int(self._clock() // 60)
+            if minute not in self._minutes:
+                for old in [m for m in self._minutes if m <= minute - 60]:
+                    del self._minutes[old]
+                self._minutes[minute] = _Minute()
+            self._minutes[minute].add(seconds)
+
+    def last_hour(self) -> dict:
+        """What this gateway added to the requests of the last hour, in milliseconds: the middle
+        one and the worst. None of either where nothing was measured."""
+        with self._lock:
+            now = int(self._clock() // 60)
+            minutes = [(m.measured, m.longest, list(m.kept)) for at, m in self._minutes.items() if at > now - 60]
+        measured = sum(count for count, _longest, _kept in minutes)
+        # A fuller minute kept a part of its requests, so each kept one stands for as many as it should.
+        weighed = sorted((seconds, count / len(kept)) for count, _longest, kept in minutes for seconds in kept)
+        middle, reached = None, 0.0
+        for seconds, weight in weighed:
+            reached += weight
+            if reached >= measured / 2:
+                middle = seconds
+                break
+        return {
+            "requests": measured, "middle_rests_on": len(weighed),
+            "middle_ms": None if middle is None else round(middle * 1000, 2),
+            "worst_ms": round(max(longest for _count, longest, _kept in minutes) * 1000, 2) if minutes else None,
+            "reads": "measured" if minutes else "not known: no request was put to the engine in the last hour",
+        }
+
+    def held(self, reason: str, route: str, method: str) -> None:
+        """One request without a decision is refused for now, as was chosen for its route."""
+        with self._lock:
+            self._held.setdefault(self._this_hour(), Counter())[(reason, route, method)] += 1
 
     def went_on(self, reason: str, klass: str, waits: bool) -> None:
         """One request goes on without a decision."""
@@ -147,7 +211,7 @@ class Ledger:
         hour = int(self._clock() // 3600)
         if hour != self._hour:
             self._hour = hour
-            for kept in (self._went_on, self._asked):
+            for kept in (self._went_on, self._asked, self._held):
                 for old in [h for h in kept if h <= hour - HOURS_KEPT]:
                     del kept[old]
         return hour
@@ -158,12 +222,18 @@ class Ledger:
             now, since = self._clock(), self._since
             hours = {hour: dict(counts) for hour, counts in self._went_on.items()}
             asked, delays = dict(self._asked), sorted(self._delays)
+            held = {hour: dict(counts) for hour, counts in self._held.items()}
         oldest = int(now // 3600) - HOURS_KEPT
         rows = [
             {"hour": _iso(hour * 3600), "reason": reason, "operation_class": klass,
              "would_have_waited": waits, "requests": count}
             for hour, counts in sorted(hours.items(), reverse=True) if hour > oldest
             for (reason, klass, waits), count in sorted(counts.items())
+        ]
+        held_rows = [
+            {"hour": _iso(hour * 3600), "reason": reason, "route": route, "method": method, "requests": count}
+            for hour, counts in sorted(held.items(), reverse=True) if hour > oldest
+            for (reason, route, method), count in sorted(counts.items())
         ]
         return {
             "counted_by": "this worker process alone; each worker has its own counts",
@@ -173,8 +243,9 @@ class Ledger:
             "asked": sum(count for hour, count in asked.items() if hour > oldest),
             "went_on_without_a_decision": sum(row["requests"] for row in rows),
             "would_have_waited": sum(row["requests"] for row in rows if row["would_have_waited"]),
-            "held": 0,
+            "held": sum(row["requests"] for row in held_rows),
             "by_hour": rows,
+            "held_by_hour": held_rows,
             "added_delay_ms": _delays_said(delays),
         }
 
@@ -203,6 +274,18 @@ def count(request, no_decision) -> str:
     klass = degraded.class_of(name, (request.method or "").upper()) or NO_ROUTE
     LEDGER.went_on(reason, klass, would_wait(name, klass))
     return reason
+
+
+def hold(request, no_decision) -> JsonResponse:
+    """Count ``request`` as held and refuse it for now. The answer says that nothing was done and
+    when to send it again. It does not say that this gateway is blind: anybody may read it."""
+    from .gateway_routes import RETRY_AFTER_SECONDS
+
+    method = (request.method or "").upper()
+    LEDGER.held(getattr(no_decision, "reason", NOT_ASKED), view_name(request) or NO_ROUTE, method)
+    return JsonResponse(
+        {"detail": "Not taken now. Nothing was done with this request. Send it again.", "code": "held_for_now"},
+        status=503, headers={"Retry-After": str(RETRY_AFTER_SECONDS), "Cache-Control": "no-store"})
 
 
 def mark(request, response, reason: str):

@@ -66,6 +66,7 @@ not to block on it.
 
 from __future__ import annotations
 
+from collections.abc import Iterable
 from typing import Any
 
 from django.utils import timezone
@@ -113,6 +114,24 @@ CHECK_PERFORMED = "performed"
 CHECK_DEGRADED = "degraded"
 CHECK_NOT_PERFORMED = "not_performed"
 CHECK_UNMEASURED = "unmeasured"
+
+
+def performed_checks(deployment: Deployment, scans: Iterable[str]) -> dict[str, frozenset[str]]:
+    """The checks that each of ``scans``, by its uuid, says it performed: of those that
+    completed and are scans of ``deployment``. A scan that was stopped early looked at less
+    than it was asked to, so it shows nothing that is not there."""
+    from pentest.models import PentestScan
+
+    from .ingest import _reported_checks, existing_deployment_for_scan
+
+    performed = {}
+    for scan in PentestScan.objects.filter(uuid__in=list(scans), status=PentestScan.STATUS_COMPLETED):
+        of_scan = existing_deployment_for_scan(scan)
+        if of_scan is None or of_scan.pk != deployment.pk or PentestScan.scan_was_incomplete(scan.engine_response):
+            continue
+        named = _reported_checks(scan.engine_response).get("performed", ())
+        performed[str(scan.uuid)] = frozenset(name for name in named if isinstance(name, str))
+    return performed
 
 
 def _checks_section(deployment: Deployment) -> dict[str, Any]:
@@ -221,6 +240,29 @@ def copies_section(deployment: Deployment) -> dict[str, Any]:
     from .records import copy_tables
 
     return copy_tables.coverage(deployment)
+
+
+def connections_section(deployment: Deployment) -> dict[str, Any]:
+    """The routes into the deployment and its suppliers' ways in, and which were looked at
+    (:func:`assurance.records.connections.section`). For the page alone, and not in
+    :func:`coverage_manifest`: the decision is computed from that when a claim is revoked, and a
+    revoke must not wait for the tables these are in."""
+    from .records import connections
+
+    return connections.section(deployment)
+
+
+def with_connections(manifest: dict[str, Any], section: dict[str, Any]) -> dict[str, Any]:
+    """``manifest`` as the page serves it beside the connections. One that is known and not looked
+    at keeps the deployment incomplete, whatever was declared, and so does a list that somebody
+    recorded as not whole. What components and checks alone come to stays beside it."""
+    served = {**manifest, "connections": section, "verdict_without_connections": manifest["verdict"]}
+    if section["keeps_it_incomplete"]:
+        looked_at = section["listed"] - section["not_looked_at"]
+        served.update(
+            verdict=INCOMPLETE, complete=False,
+            summary=f"{manifest['summary'].rsplit(' -> ', 1)[0]} / Connections {looked_at}/{section['listed']} -> {INCOMPLETE.upper()}")
+    return served
 
 
 def checks_gap(deployment: Deployment) -> bool:

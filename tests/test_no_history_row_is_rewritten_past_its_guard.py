@@ -70,6 +70,7 @@ from accounts.models import RoleGrant
 from audit.models import (
     GatewayRecord,
     GatewayRewriteRefused,
+    GatewayRouteChoice,
     GatewaySignature,
     GatewayWatched,
 )
@@ -154,12 +155,23 @@ from assurance.records.models import (
     FailureCard,
     FindingBeginning,
     FixedList,
+    LineExamination,
     ListAnswer,
     MeasuredRun,
+    OutsideReport,
     PairedRun,
+    PartVersion,
     PeopleCount,
+    RecoveryAct,
+    RecoveryEntry,
+    RepairPlan,
+    RepairPlanAct,
+    RepairTry,
+    ResultFooting,
+    RetestOwner,
     SupplierSheet,
 )
+from assurance.records.models import AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, HandoffPackage, OwnIncidentEntry
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -180,7 +192,7 @@ NOW = datetime(2026, 11, 2, 9, 0, tzinfo=UTC)
 #: key: a test below finds every model that is append-only by its guard or its
 #: docstring, and holds that set to this one plus the three below.
 #: The gateway's own record: of no deployment, so no deployment's delete takes it.
-GATEWAY_ROWS = (GatewayRecord, GatewaySignature, GatewayWatched)
+GATEWAY_ROWS = (GatewayRecord, GatewayRouteChoice, GatewaySignature, GatewayWatched)
 
 APPEND_ONLY = {
     RoleGrant: ValueError,
@@ -204,6 +216,22 @@ APPEND_ONLY = {
     FixedList: AssuranceRecordRewriteRefused,
     ListAnswer: AssuranceRecordRewriteRefused,
     MeasuredRun: AssuranceRecordRewriteRefused,
+    OutsideReport: AssuranceRecordRewriteRefused,
+    RepairPlan: AssuranceRecordRewriteRefused,
+    RepairPlanAct: AssuranceRecordRewriteRefused,
+    RepairTry: AssuranceRecordRewriteRefused,
+    RecoveryEntry: AssuranceRecordRewriteRefused,
+    RecoveryAct: AssuranceRecordRewriteRefused,
+    PartVersion: AssuranceRecordRewriteRefused,
+    ResultFooting: AssuranceRecordRewriteRefused,
+    RetestOwner: AssuranceRecordRewriteRefused,
+    OwnIncidentEntry: AssuranceRecordRewriteRefused,
+    AttributionEntry: AssuranceRecordRewriteRefused,
+    AttributionYes: AssuranceRecordRewriteRefused,
+    HandoffPackage: AssuranceRecordRewriteRefused,
+    ConnectionList: AssuranceRecordRewriteRefused,
+    ConnectionLook: AssuranceRecordRewriteRefused,
+    LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
     AdvisoryReading: AdvisoryRecordRewriteRefused,
@@ -350,6 +378,12 @@ class World:
         # And a promise for the looks built.
         self.promise = _fix_promise(self, 900)
         self.promise.save()
+        # A plan for the acts built.
+        self.repair_plan = _repair_plan(self, 900)
+        self.repair_plan.save()
+        # A report for the examinations built, for the same reason.
+        self.outside_report = _outside_report(self, 900)
+        self.outside_report.save()
         # A claim version for each footing built, so that its build reads nothing.
         self.claims = {n: _claim(self.dep, n) for n in range(1, 10)}
         # The reading desk's parents, for the same reason: rounds of their own numbers,
@@ -439,6 +473,14 @@ class World:
             return row
         if model is FixPromise:
             row = _fix_promise(self, 1000 + n)
+            row.save()
+            return row
+        if model is RepairPlan:
+            row = _repair_plan(self, 1000 + n)
+            row.save()
+            return row
+        if model is OutsideReport:
+            row = _outside_report(self, 1000 + n)
             row.save()
             return row
         if model is econ.FinancialSource:
@@ -794,6 +836,104 @@ def _incident_loss(w, n):
         report=w.incident_report, standing="claimed", said_by="attacker", said={"n": n}, recorded_by_ref="user:1")
 
 
+def _repair_plan(w, n):
+    return RepairPlan(
+        deployment=w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={"n": n},
+        repairs_by_ref="user:1", repairs_by_name="mends", answers_by_ref="user:2", answers_by_name="answers",
+        content_digest="sha256:" + f"{n:064x}", recorded_by_ref="user:1",
+    )
+
+
+def _repair_plan_act(w, n):
+    return RepairPlanAct(plan=w.repair_plan, act="taken_back", item=n, by_ref="user:1", by_name="ada")
+
+
+def _recovery_entry(w, n):
+    return RecoveryEntry(
+        deployment=w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", part="authority", version=1, says="not_known",
+        why="nobody has said", document={}, rests_on=[], content_digest="sha256:0", by_ref="user:1", by_name="ada")
+
+
+def _recovery_act(w, n):
+    return RecoveryAct(
+        deployment=w.dep, finding_ref=f"00000000-0000-4000-8000-{n:012d}", act="step_done", subject=f"step {n}",
+        document={"before_it": []}, by_ref="user:1", by_name="ada")
+
+
+def _part_version(w, n):
+    return PartVersion(deployment=w.dep, kind="parser", name="reports", version=f"1.{n}", recorded_by_ref="user:1")
+
+
+def _result_footing(w, n):
+    return ResultFooting(
+        deployment=w.dep, test=f"test {n}", result={"kind": "finding", "ref": "x"},
+        parts=[{"kind": "parser", "name": "reports", "version": "1.0"}], recorded_by_ref="user:1")
+
+
+def _retest_owner(w, n):
+    return RetestOwner(
+        deployment=w.dep, owed="result", owed_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, owner_ref="user:1",
+        owner_name="ada", due_on="2999-01-01", recorded_by_ref="user:1")
+
+
+def _said_by(w):
+    return {"deployment": w.dep, "by_ref": "user:1", "by_name": "ada"}
+
+
+def _of_an_incident(n):
+    return {"subject_kind": "finding", "subject_ref": f"00000000-0000-4000-8000-{n:012d}"}
+
+
+def _own_incident_entry(w, n):
+    return OwnIncidentEntry(
+        **_said_by(w), incident_ref=f"00000000-0000-4000-8000-{n:012d}", part="seen", version=1, says="not_known", why="x",
+        document={}, content_digest="sha256:0")
+
+
+def _attribution_entry(w, n):
+    return AttributionEntry(
+        **_said_by(w), **_of_an_incident(n), step="tool", version=1, says="not_known", why="x", evidence=[],
+        content_digest="sha256:0")
+
+
+def _attribution_yes(w, n):
+    return AttributionYes(**_said_by(w), **_of_an_incident(n), what="name_a_person", why="x", until=NOW)
+
+
+def _handoff_package(w, n):
+    return HandoffPackage(**_said_by(w), **_of_an_incident(n), recipient="police", document={}, content_digest=f"sha256:{n}")
+
+
+def _connection_list(w, n):
+    return ConnectionList(
+        **_said_by(w), kind="route", version=n + 1, supersedes="sha256:0", why="x", whole="yes", connections=[],
+        content_digest="sha256:0")
+
+
+def _connection_look(w, n):
+    return ConnectionLook(**_said_by(w), kind="route", name=f"modem {n}", says="looked_at", how="x", rests_on=[])
+
+
+def _repair_try(w, n):
+    ref = f"00000000-0000-4000-8000-{n:012d}"
+    return RepairTry(
+        deployment=w.dep, finding_ref=ref, evidence_ref=ref, said={"n": n}, content_digest="sha256:0", recorded_by_ref="user:1")
+
+
+def _outside_report(w, n):
+    return OutsideReport(
+        deployment=w.dep, form="sarif", tools=[], summary={}, line_count=1, lines=[{"says": "x"}], line_claims="f",
+        content_digest="sha256:" + f"{n:064x}", file_digest="sha256:" + f"{n:064x}", file_bytes=1, recorded_by_ref="user:1",
+    )
+
+
+def _line_examination(w, n):
+    return LineExamination(
+        report=w.outside_report, line=1, result="confirmed", examined_by_ref=f"user:{n}",
+        evidence=[{"kind": "finding", "ref": "00000000-0000-4000-8000-000000000000"}],
+    )
+
+
 #: Every append-only record outside economics: an unsaved row of it (the n-th, so
 #: several can be written), the column an upsert would rewrite, and what to.
 RECORDS = {
@@ -806,6 +946,9 @@ RECORDS = {
         lambda w, n: GatewayModeChange(
             change=uuid.UUID(int=n), mode="ENFORCING", why="in_force", signed_by=["dana", "eli"], started_after=n),
         "mode", "SHADOW"),
+    GatewayRouteChoice: (
+        lambda w, n: GatewayRouteChoice(route=f"route-{n}", method="POST", choice="go_on", why="x", by_ref="user:1", by_name="ada"),
+        "choice", "wait"),
     GatewayWatched: (
         lambda w, n: GatewayWatched(since=NOW, until=NOW, rules_digest="sha256:" + "b1" * 32, judged=n, matched={}), "judged", 99),
     RepairContract: (_repair_contract, "prohibited_effect", "nothing"),
@@ -864,6 +1007,22 @@ RECORDS = {
     IncidentLoss: (_incident_loss, "said", {"n": 99}),
     WatchDraft: (_watch_draft, "said", {"n": 99}),
     WatchEntry: (_watch_entry, "said", {"n": 99}),
+    OutsideReport: (_outside_report, "lines", []),
+    RepairPlan: (_repair_plan, "document", {"n": 99}),
+    RepairPlanAct: (_repair_plan_act, "by_name", "somebody else"),
+    RepairTry: (_repair_try, "said", {"n": 99}),
+    RecoveryEntry: (_recovery_entry, "says", "open"),
+    RecoveryAct: (_recovery_act, "said", "something else"),
+    PartVersion: (_part_version, "version", "9.9"),
+    ResultFooting: (_result_footing, "parts", []),
+    RetestOwner: (_retest_owner, "owner_name", "somebody else"),
+    OwnIncidentEntry: (_own_incident_entry, "says", "reached"),
+    AttributionEntry: (_attribution_entry, "why", "something else"),
+    AttributionYes: (_attribution_yes, "by_name", "somebody else"),
+    HandoffPackage: (_handoff_package, "document", {"n": 99}),
+    ConnectionList: (_connection_list, "whole", "no"),
+    ConnectionLook: (_connection_look, "says", "could_not_look"),
+    LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 
 ECONOMICS_ROWS = (
@@ -1186,6 +1345,14 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
             row.list = _fixed_list(world, 901)
             row.list.deployment = world.other
             row.list.save()
+        elif model is RepairPlanAct:
+            row.plan = _repair_plan(world, 902)
+            row.plan.deployment = world.other
+            row.plan.save()
+        elif model is LineExamination:
+            row.report = _outside_report(world, 902)
+            row.report.deployment = world.other
+            row.report.save()
         elif model is MeasuredRun:
             row = _measured_run(world, 6, world.other)
         elif model is AdvisoryReading:
@@ -1208,6 +1375,8 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[RecoveryRecord] = world.rows[RecoveryRecord].pk
     gone[IncidentScopeRevision] = world.rows[IncidentScopeRevision].pk
     gone[ListAnswer] = world.rows[ListAnswer].pk
+    gone[LineExamination] = world.rows[LineExamination].pk
+    gone[RepairPlanAct] = world.rows[RepairPlanAct].pk
     gone[AdvisoryReading] = world.rows[AdvisoryReading].pk
     gone[FindingStatusChange] = world.rows[FindingStatusChange].pk
     gone[PromiseLook] = world.rows[PromiseLook].pk

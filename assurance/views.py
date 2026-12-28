@@ -58,7 +58,7 @@ from .business_impact import build_business_impact
 from .capability import assess_capabilities
 from .compliance import build_compliance_map
 from .data_lifecycle import assess_data_lifecycle
-from .coverage import copies_section, coverage_manifest
+from .coverage import connections_section, copies_section, coverage_manifest, with_connections
 from .decision import (
     CLAIM_CAPS,
     TransactionLostInHook,
@@ -3338,12 +3338,18 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         deployment with no declared baseline -- there is nothing to be short of, and
         calling that complete would turn a missing declaration into a clean bill.
 
+        ``connections`` are the routes into the deployment and its suppliers' ways in. One
+        that is known and not looked at makes the verdict served here incomplete;
+        ``verdict_without_connections`` is what components and checks alone come to, which
+        is what the decision is computed from.
+
         ``copies`` stands beside them and enters no verdict: which copies of a planted
         value were read, and which hold more than a rule gives.
 
         A read, like the other assurance reads; it computes and persists nothing."""
         deployment = self.get_object()
-        return Response({**coverage_manifest(deployment), "copies": copies_section(deployment)})
+        manifest = with_connections(coverage_manifest(deployment), connections_section(deployment))
+        return Response({**manifest, "copies": copies_section(deployment)})
 
     @action(detail=True, methods=["get"], url_path="watched")
     def watched(self, request, uuid=None):
@@ -3841,6 +3847,7 @@ class FindingViewSet(
             return Response({"error": "no such finding"}, status=status.HTTP_404_NOT_FOUND)
         try:
             document, digest = evidence_route.read_body(request.data, finding=finding)
+            tried = evidence_route.read_tried(request.data, document)
         except evidence_route.DocumentRefused as exc:
             raise ValidationError(exc.errors) from None
         result, reasons = classify(document)
@@ -3853,6 +3860,10 @@ class FindingViewSet(
                 recorded_by=request.user,
                 document=document,
             )
+            if tried is not None:
+                from .records import repair_tries
+
+                repair_tries.record(record, tried, by=request.user)
             # Sent on to Minotaur's dataset only after this commits, off the request
             # (assurance.closure_forward): no answer from Minotaur delays or undoes it.
             queued = closure_forward.queue(record)
@@ -3864,6 +3875,7 @@ class FindingViewSet(
                 "recorded_at": record.created_at.isoformat(),
                 "result": result,
                 "reasons": reasons,
+                "tried": "recorded" if tried is not None else "not said",
                 "dataset_forward": "queued" if queued else "off",
                 "closure": closure_standing(Finding.objects.get(pk=finding.pk)),
             },

@@ -567,6 +567,12 @@ NOT_STOPS = {
         "POST": "takes one person's signature on a record: two turn the gateway's blocking on, which is start-direction "
         "and no stop"
     },
+    "gateway-routes": {
+        "GET": "reads what each route does with a request the gateway got no decision for, and the delay it adds: it "
+        "changes nothing",
+        "POST": "chooses what one route does without a decision, by one insert. No choice is taken for a route with a stop "
+        "on it or for a way to one, and the press that turns blocking off ends every wait and reads none of this",
+    },
     "export_pdf": _get("renders a page of the stop trail as a PDF: a read that changes nothing"),
     "gateway_no_answer": _get(),
     "asset-detail": _get(),
@@ -1160,6 +1166,77 @@ NOT_STOPS = {
         "GET": _READ,
         "POST": "records what somebody read at a device, or a test of its alarm: an append-only record, checked first and "
         "written by one insert; nothing is asked of a device, and it starts and stops nothing",
+    },
+    "deployment-outside-reports": {
+        "GET": _READ,
+        "POST": "records what a tool of the customer's own said, as its lines: an append-only record, read within "
+        "bounds and written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-outside-report": {
+        "GET": _READ,
+        "POST": "records which test of ours has something to say of one line of such a report: an append-only record "
+        "written by one insert; it starts and stops nothing, and the release decision does not read it",
+    },
+    "deployment-repair-plans": {
+        "GET": _READ,
+        "POST": "records a version of the plan of a repair: an append-only record written by one insert; it starts, "
+        "stops and changes nothing, and no stop waits for a plan",
+    },
+    "deployment-repair-plan-text": {"GET": _READ},
+    "deployment-repair-plan-acts": {
+        "POST": "records that a named person said yes to a plan, that a thing is so, or that an access was taken back "
+        "already: it takes no access back itself, and no revoke waits for it",
+    },
+    "deployment-repair-tries": {"GET": _READ},
+    "deployment-stage-coverage": {"GET": _READ},
+    "deployment-recoveries": {
+        "GET": _READ,
+        "POST": "records a person's word on one part of an incident's way back to service: an append-only record written "
+        "by one insert; it brings nothing back, takes nothing down, and no stop or revoke waits for it",
+    },
+    "deployment-recovery-acts": {
+        "POST": "records that a named person accepted a gate that is not open, or that a step of a runbook was done: an "
+        "append-only record written by one insert; it does no step itself",
+    },
+    "deployment-recovery-text": {"GET": _READ},
+    "deployment-own-incidents": {
+        "GET": _READ,
+        "POST": "records a person's word on one part of an incident in our own products: an append-only record written "
+        "by one insert; saying that something was stopped or contained stops and contains nothing",
+    },
+    "deployment-own-incident-text": {"GET": _READ},
+    "deployment-attributions": {
+        "GET": _READ,
+        "POST": "records a person's word on one step of who was behind an incident: an append-only record written by one "
+        "insert; it accuses, blocks and reports nobody",
+    },
+    "deployment-attribution-yes": {
+        "POST": "records a named person's yes to naming a person or to handing a package over, until an end: an "
+        "append-only record written by one insert; it sends nothing",
+    },
+    "deployment-handover-packages": {
+        "GET": _READ,
+        "POST": "puts together what would be handed to police or an insurer: an append-only record written by one insert; "
+        "it is sent to nobody",
+    },
+    "deployment-handover-text": {"GET": _READ},
+    "deployment-connections": {
+        "GET": _READ,
+        "POST": "records which connections lead into a deployment: an append-only record written by one insert; it opens "
+        "and closes no connection",
+    },
+    "deployment-connection-looks": {
+        "POST": "records that somebody looked at one connection, or could not: an append-only record written by one insert",
+    },
+    "deployment-result-parts": {
+        "GET": _READ,
+        "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",
+    },
+    "deployment-result-footings": {
+        "POST": "records which parts a test's result rests on: an append-only record written by one insert; it runs no test",
+    },
+    "deployment-retest-owners": {
+        "POST": "records who does a retest that is owed, and by when: an append-only record written by one insert",
     },
     # The claims files (claimsfile.api): signed records of what may be said outward, read
     # and recorded by an admin. Nothing a stop runs through reads one or waits for one

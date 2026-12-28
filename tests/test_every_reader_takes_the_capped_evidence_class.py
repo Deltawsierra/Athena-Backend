@@ -141,6 +141,7 @@ _ROOT = pathlib.Path(__file__).resolve().parent.parent
 #: ``effective_evidence_class`` (any judgment) or ``declared_evidence_class`` (an
 #: echo of the label, or a fingerprint of it) instead.
 _NOT_A_PROVIDER_ASSERTION = {
+    ("assurance/claim_place.py", "of_claim", "claim"): "AssuranceClaim",
     ("assurance/bundle.py", "_claim_rows", "claim"): "AssuranceClaim",
     ("assurance/claims.py", "_can_verify", "claim"): "AssuranceClaim",
     ("assurance/claims.py", "_mark_stale", "claim"): "AssuranceClaim",

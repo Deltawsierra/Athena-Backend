@@ -90,6 +90,7 @@ from .models import (
 from .legal import ruling_for_next_version
 from .receipt import build_assurance_receipt
 from .served_route import route_held, served_route_fingerprint
+from . import claim_footing
 from . import evidence_audit as ea
 
 Status = AssuranceClaim.ClaimStatus
@@ -998,14 +999,15 @@ def record_retroactive_claim(
 def _supersede(
     current: AssuranceClaim, deployment, *, identity_fp, system_fp, input_fp, pol_version, receipt_digest,
     derived, now, note, held=False, audited=None, carried_stop=None,
-) -> None:
+) -> AssuranceClaim:
     """Close the current version (``valid_to`` set, status SUPERSEDED, its own
     ClaimEvent), open a new current version bound to the new system state, and link
     ``old.superseded_by = new``. The old version is closed BEFORE the new one is
     created so the partial unique constraint (one current version per identity) is
     never momentarily violated. ``held``: a fired latent condition holds the claim,
     and the new version opens at STALE. ``carried_stop``: a person's stop on
-    ``current`` (:func:`_persons_stop`), which the new version opens at."""
+    ``current`` (:func:`_persons_stop`), which the new version opens at. Returns the new
+    version."""
     old_status = current.status
     current.valid_to = now
     current.status = Status.SUPERSEDED
@@ -1045,6 +1047,7 @@ def _supersede(
     LatentCondition.objects.filter(claim=current, state__in=LATENT_LIVE_STATES).update(
         claim=new_claim, updated_at=now
     )
+    return new_claim
 
 
 def _evidence_by_identity(deployment, fingerprint: str | None = None) -> dict[str, list]:
@@ -1172,6 +1175,8 @@ class _Plan:
         self.now = now or timezone.now()
         self.steps: list[dict] = []
         self.route = None
+        self.routes: dict[str, str] = {}
+        self.footings: dict = {}
 
     def weighed_now(self) -> None:
         """The evidence was just read: weigh it as of now. An invalidation the read
@@ -1215,6 +1220,9 @@ def _plan_derive(deployment, now) -> _Plan:
             deployment=dep, fingerprint__in=[identity_fp for _, _, identity_fp in readings]
         ).current()
     }
+    # What each version ran on when it was last derived, and what serves now
+    # (assurance.claim_footing): read here, outside the write lock, as the rest is.
+    plan.routes, plan.footings = claim_footing.serving_of(dep), claim_footing.latest_of(currents.values())
     tokens = {identity_fp: ea.evidence_token(dep.pk, identity_fp) for _, _, identity_fp in readings}
     evidence = _evidence_by_identity(dep)
     plan.weighed_now()
@@ -1239,6 +1247,8 @@ def _plan_again(plan: _Plan, moved: list[dict]) -> None:
         current = (
             AssuranceClaim.objects.filter(deployment=plan.dep, fingerprint=identity_fp).current().first()
         )
+        if current is not None:
+            plan.footings.update(claim_footing.latest_of([current]))
         evidence = ea.evidence_token(plan.dep.pk, identity_fp)
         items = _evidence_by_identity(plan.dep, identity_fp).get(identity_fp, [])
         plan.weighed_now()
@@ -1418,7 +1428,7 @@ def _write_plan(plan: _Plan) -> dict:
             audited=ea.weighed_under(step["audited"], step["evidence"]) if action != "keep" else None,
         )
         if action == "create":
-            _make_claim(dep, **common)
+            claim_footing.note_derived(_make_claim(dep, **common), plan.routes, None, now=now)
             counts["created"] += 1
         elif action == "refresh":
             if not row.input_fingerprint:
@@ -1432,8 +1442,10 @@ def _write_plan(plan: _Plan) -> dict:
                 weighing_unchanged=step["weighing_unchanged"],
             ):
                 counts["updated"] += 1
+            claim_footing.note_derived(row, plan.routes, plan.footings.get(row.pk), now=now)
         elif action == "supersede":
-            _supersede(row, dep, note=step["note"], carried_stop=step["carried_stop"], **common)
+            new = _supersede(row, dep, note=step["note"], carried_stop=step["carried_stop"], **common)
+            claim_footing.note_derived(new, plan.routes, None, now=now)
             counts["superseded"] += 1
 
     counts["stale"] = _mark_stale(dep, now)

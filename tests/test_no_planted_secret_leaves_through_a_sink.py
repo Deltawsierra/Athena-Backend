@@ -1792,6 +1792,116 @@ class World:
             },
             format="json",
         ).status_code
+        # A report of a tool the customer uses, its line carrying the same canary, and a line
+        # of it examined by a finding of a scan of ours.
+        import json as _json
+
+        from django.core.files.uploadedfile import SimpleUploadedFile
+
+        ours = Evidence.objects.create(
+            finding=Finding.objects.create(
+                deployment=self.deployment, fingerprint="canary-line", finding_type="x", title="x", severity="low"),
+            classification="partially_verified", source="engine_scan",
+        )
+        said = _json.dumps({"version": "2.1.0", "runs": [{
+            "tool": {"driver": {"name": "a scanner"}},
+            "results": [{"ruleId": "r", "message": {"text": f"seen {CANARY['tenant.evidence']}"}}]}]})
+        reports = f"/api/assurance/deployments/{self.deployment.uuid}/outside-reports/"
+        reported = self.call(
+            docs, "api.answers", admin, "post", reports, "deployment-outside-reports",
+            data={"format": "sarif", "file": SimpleUploadedFile("r.sarif", said.encode())}, format="multipart",
+        )
+        signals["outside_report"] = reported.status_code
+        if reported.status_code == 201:
+            signals["outside_line"] = self.call(
+                docs, "api.answers", admin, "post", f"{reports}{reported.json()['outside_report']['uuid']}/",
+                "deployment-outside-report",
+                data={"line": 1, "result": "confirmed", "evidence": [{"kind": "finding", "ref": str(ours.finding.uuid)}]},
+                format="json",
+            ).status_code
+        # The plan of a repair, its way back carrying the canary, and what a person says of it.
+        from tests.assurance_record_rows import plan as _repair_plan_body
+
+        plans = f"/api/assurance/deployments/{self.deployment.uuid}/repair-plans/"
+        planned = self.call(
+            docs, "api.answers", admin, "post", plans, "deployment-repair-plans",
+            data=_repair_plan_body(
+                str(rests_on.finding.uuid), mends.pk, looks_after.pk, way_back=f"put back {CANARY['tenant.evidence']}"),
+            format="json",
+        )
+        signals["repair_plan"] = planned.status_code
+        if planned.status_code == 201:
+            made = planned.json()["repair_plan"]
+            signals["repair_plan_act"] = self.call(
+                docs, "api.answers", admin, "post", f"{plans}{made['uuid']}/acts/", "deployment-repair-plan-acts",
+                data={"act": "taken_back", "item": 1, "plan": made["digest"]}, format="json",
+            ).status_code
+        # An incident's way back to service, a word on it and a step of its runbook carrying the
+        # canary, and which parts a result rests on, with who does the retest it owes.
+        back = f"/api/assurance/deployments/{self.deployment.uuid}/recoveries/"
+        incident = str(rests_on.finding.uuid)
+        signals["recovery_entry"] = self.call(
+            docs, "api.answers", admin, "post", back, "deployment-recoveries",
+            data={"finding": incident, "part": "runbook", "says": "in_order",
+                  "document": {"steps": [{"what": f"change {CANARY['tenant.evidence']}", "gate": None}]}}, format="json",
+        ).status_code
+        signals["recovery_act"] = self.call(
+            docs, "api.answers", admin, "post", f"{back}{incident}/acts/", "deployment-recovery-acts",
+            data={"act": "step_done", "subject": f"change {CANARY['tenant.evidence']}"}, format="json",
+        ).status_code
+        results = f"/api/assurance/deployments/{self.deployment.uuid}/result-parts/"
+        parser = {"kind": "parser", "name": "reports", "version": "1.0"}
+        signals["part_version"] = self.call(
+            docs, "api.answers", admin, "post", results, "deployment-result-parts",
+            data={**parser, "said": f"with {CANARY['tenant.evidence']}"}, format="json",
+        ).status_code
+        rested = self.call(
+            docs, "api.answers", admin, "post", f"{results}footings/", "deployment-result-footings",
+            data={"test": f"replay of {CANARY['tenant.evidence']}", "result": {"kind": "finding", "ref": incident},
+                  "parts": [{**parser, "version": "0.9"}]}, format="json",
+        )
+        signals["result_footing"] = rested.status_code
+        if rested.status_code == 201:
+            signals["retest_owner"] = self.call(
+                docs, "api.answers", admin, "post", f"{results}owners/", "deployment-retest-owners",
+                data={"owed": "result", "ref": rested.json()["footing"], "owner": f"user:{mends.pk}", "due_on": "2999-01-01"},
+                format="json",
+            ).status_code
+        # An incident in our own products, who was behind one, a package for police with its yes, and
+        # the connections, each carrying the canary; and what a route does without a decision.
+        base, seen = f"/api/assurance/deployments/{self.deployment.uuid}/", CANARY["tenant.evidence"]
+        agrees = self.client(CustomUser.objects.create_user("canary-agrees", password=None, role="admin"))
+        about = {"subject": {"kind": "finding", "ref": incident}}
+        signals["own_incident"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}own-incidents/", "deployment-own-incidents", format="json",
+            data={"part": "incident", "says": "opened", "document": {"title": f"seen {seen}", "ours": "gateway", "name": "one"}},
+        ).status_code
+        signals["attribution"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}attributions/", "deployment-attributions", format="json",
+            data={**about, "step": "tool", "says": "named", "value": f"a shell, {seen}",
+                  "evidence": [{"needs": "trace", "kind": "elsewhere", "ref": f"a file with {seen}"}]},
+        ).status_code
+        packed = self.call(
+            docs, "api.answers", admin, "post", f"{base}handoffs/", "deployment-handover-packages", format="json",
+            data={**about, "to": "police", "to_name": "a desk", "holds": ["incident", "tool"], "left_out": {}})
+        signals["handoff"] = packed.status_code
+        signals["attribution_yes"] = self.call(
+            docs, "api.answers", agrees, "post", f"{base}attributions/yes/", "deployment-attribution-yes", format="json",
+            data={**about, "to": "hand_over", "package": packed.json().get("package", {}).get("digest"),
+                  "why": f"asked for, {seen}", "until": (timezone.now() + timedelta(days=2)).isoformat()},
+        ).status_code
+        signals["connection_list"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}connections/", "deployment-connections", format="json",
+            data={"kind": "route", "whole": "yes", "connections": [{"name": f"modem {seen}", "leads_to": "the pump"}]},
+        ).status_code
+        signals["connection_look"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}connections/looks/", "deployment-connection-looks", format="json",
+            data={"kind": "route", "name": f"modem {seen}", "says": "could_not_look", "how": f"locked, {seen}"},
+        ).status_code
+        signals["gateway_route"] = self.call(
+            docs, "api.answers", admin, "post", "/api/audit/gateway/routes/", "gateway-routes", format="json",
+            data={"route": "detection:cve-email", "method": "POST", "choice": "go_on", "why": f"seen {seen}"},
+        ).status_code
         # The legal-obligations routes (freeze exception 22): an obligation recorded
         # binding the deployment, then its next version, both through the API; each
         # answer is searched, and read_everything reads the list and each version.
@@ -2312,6 +2422,7 @@ ROUTES: dict[str, str] = {
     "audit_log_list": _READ,
     # How the gateway stands: words of its own list, counts by route name, and signed records.
     "gateway-mode": _READ,
+    "gateway-routes": _READ,
     "gateway-records": _DOCS + "draws up a record; answers it, as gateway-mode reads it",
     "gateway-signatures": _DOCS + "takes a signature; answers how the gateway stands, as gateway-mode reads it",
     "gateway-watch": _DOCS + "turns blocking off (a stop); answers only that it did, from nothing stored",
@@ -2641,6 +2752,27 @@ ROUTES.update(
         "deployment-failure-cards": _READ,
         "deployment-devices": _READ,
         "deployment-device-reports": _READ,
+        "deployment-outside-reports": _READ,
+        "deployment-outside-report": _READ,
+        "deployment-repair-plans": _READ,
+        "deployment-repair-plan-text": _READ,
+        "deployment-repair-plan-acts": _READ,
+        "deployment-repair-tries": _READ,
+        "deployment-stage-coverage": _READ,
+        "deployment-recoveries": _READ,
+        "deployment-recovery-acts": _READ,
+        "deployment-recovery-text": _READ,
+        "deployment-result-parts": _READ,
+        "deployment-result-footings": _READ,
+        "deployment-retest-owners": _READ,
+        "deployment-own-incidents": _READ,
+        "deployment-own-incident-text": _READ,
+        "deployment-attributions": _READ,
+        "deployment-attribution-yes": _READ,
+        "deployment-handover-packages": _READ,
+        "deployment-handover-text": _READ,
+        "deployment-connections": _READ,
+        "deployment-connection-looks": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -2770,6 +2902,41 @@ def _readable_urls(world):
                     {**o, "key": row.key}
                     for o in options
                     for row in DeviceSheet.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-repair-plan-text":
+                from assurance.records.models import RepairPlan
+
+                options = [
+                    {**o, "plan": str(row.uuid)}
+                    for o in options
+                    for row in RepairPlan.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name == "deployment-recovery-text":
+                from assurance.records.models import RecoveryEntry
+
+                options = [
+                    {**o, "finding": row.finding_ref}
+                    for o in options
+                    for row in RecoveryEntry.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
+            if name in ("deployment-own-incident-text", "deployment-handover-text"):
+                from assurance.records.models import HandoffPackage, OwnIncidentEntry
+
+                found = [
+                    (str(row.deployment.uuid), {"incident": row.incident_ref})
+                    for row in OwnIncidentEntry.objects.filter(part="incident").select_related("deployment")
+                ] if name == "deployment-own-incident-text" else [
+                    (str(row.deployment.uuid), {"package": str(row.uuid)})
+                    for row in HandoffPackage.objects.select_related("deployment")
+                ]
+                options = [{**o, **more} for o in options for of, more in found if of == str(o["uuid"])]
+            if name == "deployment-outside-report":
+                from assurance.records.models import OutsideReport
+
+                options = [
+                    {**o, "report": str(row.uuid)}
+                    for o in options
+                    for row in OutsideReport.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
                 ]
             if name == "deployment-legal-obligation":
                 options = [
@@ -3057,6 +3224,9 @@ COMMANDS: dict[str, str] = {
     "load_advisory_copy": "commands: takes in a public advisory file; prints its uuid, count, day and digest, or why not",
     "read_owned_lists": "commands: reads the recorded lists against the advisory copies; prints uuids and counts, and "
     "names no component",
+    # Off as delivered; what it asks for and what it carries: tests/test_an_advisory_file_is_fetched_only_when_switched_on.py.
+    "fetch_advisories": "commands: fetches public advisory files; prints per ecosystem a count, a day and a digest, or why "
+    "not",
     "list_due_promises": "commands: lists the promised fixes that are overdue or due a look; prints uuids, states and "
     "days, and names no product",
     # Achilles' own document of a file a customer handed in, held to kinds, keyed names and
@@ -3291,6 +3461,11 @@ def test_every_path_ran(observed):
     assert (s["records"]["fix_promise"], s["records"]["fix_promise_look"]) == (201, 201), s["records"]
     assert s["records"]["failure_card"] == 201, s["records"]
     assert (s["records"]["device_sheet"], s["records"]["device_report"]) == (201, 201), s["records"]
+    assert (s["records"]["outside_report"], s["records"]["outside_line"]) == (201, 201), s["records"]
+    assert (s["records"]["repair_plan"], s["records"]["repair_plan_act"]) == (201, 201), s["records"]
+    assert {s["records"][name] for name in (
+        "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
+        "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

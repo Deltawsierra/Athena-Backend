@@ -1343,10 +1343,11 @@ def test_a_read_issues_one_statement_for_the_revisions_however_many_incidents_an
     fresh = Finding.objects.select_related("deployment").get(pk=first.pk)
     with django_assert_num_queries(1):
         assert len(scope.finding_scope(fresh)["revisions"]) == 3
-    # One more of each is for the incidents' follow-through lists, however many incidents.
-    with django_assert_num_queries(3):
+    # Two more of each are for the incidents' follow-through lists and for the words people recorded on
+    # their gates, however many incidents.
+    with django_assert_num_queries(4):
         assert rr.finding_record(fresh)["scope_revision"] == 3
-    with django_assert_num_queries(5):
+    with django_assert_num_queries(6):
         listed = rr.deployment_records(dep, offset=0, page_size=50)
     assert [incident["scope_revision"] for incident in listed["incidents"]] == [3, 1]
 

@@ -61,10 +61,73 @@ unserved and nothing else.
 - ``POST deployments/<uuid>/devices/<key>/reports/``: hand in a reading, or a test of its
   alarm (201).
 
+- ``GET  deployments/<uuid>/outside-reports/``: the reports of tools the customer already
+  uses, the newest first, each with how many of its lines our own tests confirmed, did not
+  confirm, and never examined.
+- ``POST deployments/<uuid>/outside-reports/``: record one, or a trace an agent's own tracing
+  wrote (201): a form with its ``format`` and its ``file``, of at most
+  :data:`~assurance.records.outside_formats.MAX_BYTES`, and ``texts=keep`` where what people
+  wrote in a trace is to be kept.
+- ``GET  deployments/<uuid>/outside-reports/<report uuid>/``: its lines. ``?standing=``,
+  ``?claim=`` and ``?offset=`` narrow them.
+- ``POST deployments/<uuid>/outside-reports/<report uuid>/``: name the test of ours that has
+  something to say of one line (201).
+
+- ``GET  deployments/<uuid>/repair-plans/``: the plans of the deployment's repairs, every
+  version, the newest first, each with whether the repair may be called done and what is
+  missing. ``?finding=`` narrows it to one finding's.
+- ``POST deployments/<uuid>/repair-plans/``: record the next version of a plan (201).
+- ``GET  deployments/<uuid>/repair-plans/<plan uuid>/text/``: one version as a page of plain
+  text.
+- ``POST deployments/<uuid>/repair-plans/<plan uuid>/acts/``: say yes to a version, that a
+  thing it needs before is so, or that an access was taken back (201).
+- ``GET  deployments/<uuid>/repair-tries/``: what a runner sent after each repair, the newest
+  first, a test that was not run reading "not tried". ``?finding=`` narrows it.
+- ``GET  deployments/<uuid>/stage-coverage/``: for each running copy, whether its network,
+  host, identity and application were looked at, and how.
+
+- ``GET  deployments/<uuid>/recoveries/``: each incident's way back to service: its eight
+  gates, whether service is back, whether remote control is trusted, the runbook in its order
+  and whether the recovery is closed. ``?finding=`` reads one incident, also one of which
+  nothing is recorded yet.
+- ``POST deployments/<uuid>/recoveries/``: record a person's word on one part of one (201).
+- ``POST deployments/<uuid>/recoveries/<finding uuid>/acts/``: accept a gate that is not open,
+  or say that a step of the runbook was done (201).
+- ``GET  deployments/<uuid>/recoveries/<finding uuid>/text/``: one incident as a page of plain
+  text.
+
+- ``GET  deployments/<uuid>/result-parts/``: the parts results rest on and the version of each
+  in use, how the newest result of each test stands, and every retest that is owed.
+- ``POST deployments/<uuid>/result-parts/``: record which version of a part is in use (201).
+- ``POST deployments/<uuid>/result-parts/footings/``: record which parts a result rests on (201).
+- ``POST deployments/<uuid>/result-parts/owners/``: name who does a retest, and by when (201).
+
+- ``GET  deployments/<uuid>/own-incidents/``: the incidents in our own products as they serve
+  this deployment, each with its eight stages, what was expected to report and which jobs waited.
+- ``POST deployments/<uuid>/own-incidents/``: record a person's word on one part of one (201).
+- ``GET  deployments/<uuid>/own-incidents/<incident uuid>/text/``: one as a page of plain text.
+
+- ``GET  deployments/<uuid>/attributions/``: who was behind an incident, in five steps, each as it
+  reads now. ``?finding=`` or ``?own_incident=`` reads one incident.
+- ``POST deployments/<uuid>/attributions/``: record a person's word on one step (201).
+- ``POST deployments/<uuid>/attributions/yes/``: record a named person's yes to naming a person, or
+  to handing one package over (201).
+- ``GET  deployments/<uuid>/handoffs/``: the packages for police or an insurer: what is in each,
+  what was left out and why, and whether it may be handed over.
+- ``POST deployments/<uuid>/handoffs/``: put one together (201).
+- ``GET  deployments/<uuid>/handoffs/<package uuid>/text/``: read one out, to an admin, while its
+  yes is in force.
+
+- ``GET  deployments/<uuid>/connections/``: the routes into the deployment and its suppliers' ways
+  in, which were looked at, and what nobody can list.
+- ``POST deployments/<uuid>/connections/``: record the next version of one of the two lists (201).
+- ``POST deployments/<uuid>/connections/looks/``: record a look at one connection (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
-most :data:`MAX_BODY_BYTES`. Every refusal has a code and says that nothing was recorded,
-and every answer carries ``Cache-Control: no-store``. No route here is a stop, and none is
+most :data:`MAX_BODY_BYTES`. A write that met a busy database is held (``safety.degraded``,
+through the URL configuration's own handler): no route here answers for it. Every refusal has
+a code and says that nothing was recorded, and every answer carries ``Cache-Control: no-store``. No route here is a stop, and none is
 on a stop's path (``safety.stops.NOT_STOPS``).
 """
 
@@ -80,21 +143,29 @@ from django.utils import timezone
 from mythos_core import strict
 from rest_framework import permissions, status
 from rest_framework.exceptions import PermissionDenied, UnsupportedMediaType, ValidationError
-from rest_framework.parsers import BaseParser
+from rest_framework.parsers import BaseParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from assurance.models import Deployment
+from assurance.models import Deployment, Finding
 from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
-from . import collected, copy_tables, equipment, failure_cards, gate, lists, outcomes, people, receipts, runs, sheets
-from .models import CopyTable, FixedList, SupplierSheet
+from . import (
+    attribution, collected, connections, copy_tables, equipment, failure_cards, gate, handoffs, lists, outcomes,
+    outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_plans, repair_tries, result_parts,
+    runs, sheets, stages,
+)
+from . import outside_formats as of
+from .models import CopyTable, FixedList, HandoffPackage, OutsideReport, OwnIncidentEntry, RepairPlan, SupplierSheet
 from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
 MAX_BODY_BYTES = 64 * 1024
 PAGE_SIZE = 20
+LINES_PAGE_SIZE = 50
+#: What a form around a report may add to it: its boundaries, its part headers, its format.
+FORM_BYTES = 16 * 1024
 MAX_OFFSET = 100_000
 
 _DIGITS = re.compile(r"[0-9]{1,6}")
@@ -139,17 +210,26 @@ class RecordsView(APIView):
             deployments = deployments.filter(owner=self.request.user)
         return get_object_or_404(deployments, uuid=uuid)
 
+    def of_finding(self) -> str | None:
+        """The finding ``?finding=`` names, or None where none is asked for."""
+        asked = self.request.query_params.get("finding")
+        if asked is not None and _UUID.fullmatch(asked) is None:
+            raise ValidationError({"finding": "must be a finding's uuid."})
+        return asked
+
     def writer(self):
         if not _is_admin(self.request.user):
             raise PermissionDenied("Changing the assurance record requires an admin role.")
         return self.request.user
 
-    def body(self) -> object:
+    def declared(self) -> int:
         try:
-            declared = int(self.request.META.get("CONTENT_LENGTH") or 0)
+            return int(self.request.META.get("CONTENT_LENGTH") or 0)
         except ValueError:
-            declared = 0
-        if declared > MAX_BODY_BYTES:
+            return 0
+
+    def body(self) -> object:
+        if self.declared() > MAX_BODY_BYTES:
             raise _too_large()
         raw = self.request.data or b""  # no body at all is handed over as nothing, and refused as not JSON
         if isinstance(raw, QueryDict):
@@ -411,6 +491,282 @@ class DeviceReportsView(RecordsView):
             status=status.HTTP_201_CREATED)
 
 
+class OutsideReportsView(RecordsView):
+    #: A file part is never copied to the gateway (``audit.middleware``), and is on disk, not
+    #: in memory, above Django's own limit.
+    parser_classes = [MultiPartParser]
+
+    def get(self, request, uuid):
+        return Response(outside_reports.page(self.deployment(uuid), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        # Before the form is parsed, and again as it is read: the first is what was said.
+        if self.declared() > of.MAX_BYTES + FORM_BYTES:
+            raise RecordRefused("report_too_large", of.REFUSALS["report_too_large"])
+        posted, form = request.FILES.getlist("file"), request.data.getlist("format")
+        texts = request.data.getlist("texts")
+        if len(posted) != 1 or len(form) != 1 or set(request.data) - {"texts"} != {"file", "format"}:
+            raise RecordRefused("malformed", "a report is posted as a form with one file and its format, and nothing else")
+        if texts not in ([], ["keep"]):
+            raise RecordRefused("malformed", "texts is keep, or is not sent: what people wrote in a trace is then left out")
+        raw = posted[0].read(of.MAX_BYTES + 1)
+        row = outside_reports.record(deployment, raw, form[0], by=by, texts=bool(texts))
+        return Response(
+            {"recorded": True, "outside_report": outside_reports.head(deployment, row)}, status=status.HTTP_201_CREATED)
+
+
+class OutsideReportView(RecordsView):
+    def _report(self, deployment, report, rows=OutsideReport.objects) -> OutsideReport:
+        return get_object_or_404(rows.filter(deployment_id=deployment.pk).select_related("deployment"), uuid=report)
+
+    def _one_of(self, name: str, allowed: tuple[str, ...]) -> str | None:
+        asked = self.request.query_params.get(name)
+        if asked is not None and asked not in allowed:
+            raise ValidationError({name: f"must be one of {', '.join(allowed)}."})
+        return asked
+
+    def get(self, request, uuid, report):
+        deployment = self.deployment(uuid)
+        return Response(outside_reports.lines_page(
+            deployment, self._report(deployment, report), offset=self.offset(), page_size=LINES_PAGE_SIZE,
+            standing=self._one_of("standing", outside_reports.STANDINGS), claim=self._one_of("claim", of.CLAIMS)))
+
+    def post(self, request, uuid, report):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = self._report(deployment, report, OutsideReport.objects.defer("lines"))
+        body = self.body()
+        examination = outside_reports.examine(deployment, row, body, by=by)
+        return Response(
+            {"recorded": True, "examination": str(examination.uuid), "outside_report": outside_reports.head(deployment, row)},
+            status=status.HTTP_201_CREATED)
+
+
+class RepairPlansView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(repair_plans.page(deployment, finding=self.of_finding(), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        body = self.body()
+        row = repair_plans.record(deployment, body, by=by)
+        return Response(
+            {"recorded": True, "repair_plan": repair_plans.serve(deployment, [row])[0]}, status=status.HTTP_201_CREATED)
+
+
+def _plan(deployment, plan) -> RepairPlan:
+    return get_object_or_404(
+        RepairPlan.objects.filter(deployment_id=deployment.pk).select_related("deployment"), uuid=plan)
+
+
+class RepairPlanTextView(RecordsView):
+    def get(self, request, uuid, plan):
+        deployment = self.deployment(uuid)
+        answer = HttpResponse(
+            repair_plans.text(_plan(deployment, plan), deployment), content_type="text/plain; charset=utf-8")
+        answer["X-Content-Type-Options"] = "nosniff"
+        return answer
+
+
+class RepairPlanActsView(RecordsView):
+    def post(self, request, uuid, plan):
+        deployment, by = self.deployment(uuid), self.writer()
+        row, body = _plan(deployment, plan), self.body()
+        act = repair_plans.say(row, body, by=by)
+        return Response(
+            {"recorded": True, "act": str(act.uuid), "repair_plan": repair_plans.serve(deployment, [row])[0]},
+            status=status.HTTP_201_CREATED)
+
+
+class RepairTriesView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(repair_tries.page(deployment, finding=self.of_finding(), offset=self.offset(), page_size=PAGE_SIZE))
+
+
+class StageCoverageView(RecordsView):
+    def get(self, request, uuid):
+        return Response(stages.coverage(self.deployment(uuid)))
+
+
+class RecoveriesView(RecordsView):
+    #: One incident holds every word ever said of it, so a page of them is short.
+    INCIDENTS = 5
+
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(recovery_reads.page(
+            deployment, finding=self.of_finding(), offset=self.offset(), page_size=self.INCIDENTS))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = recoveries.record(deployment, self.body(), by=by)
+        return _recovery(deployment, row.finding_ref, {"entry": str(row.uuid)})
+
+
+def _recovery(deployment, finding_ref: str, said: dict) -> Response:
+    finding = recoveries.finding_of(deployment, finding_ref)
+    return Response(
+        {"recorded": True, **said, "recovery": recovery_reads.serve(deployment, [finding])[0]}, status=status.HTTP_201_CREATED)
+
+
+def _incident(deployment, finding):
+    return get_object_or_404(Finding.objects.filter(deployment_id=deployment.pk).select_related("deployment"), uuid=finding)
+
+
+class RecoveryActsView(RecordsView):
+    def post(self, request, uuid, finding):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = recoveries.act(deployment, _incident(deployment, finding), self.body(), by=by)
+        return _recovery(deployment, row.finding_ref, {"act": str(row.uuid)})
+
+
+class RecoveryTextView(RecordsView):
+    def get(self, request, uuid, finding):
+        deployment = self.deployment(uuid)
+        [read] = recovery_reads.serve(deployment, [_incident(deployment, finding)])
+        answer = HttpResponse(recovery_reads.text(read, deployment), content_type="text/plain; charset=utf-8")
+        answer["X-Content-Type-Options"] = "nosniff"
+        return answer
+
+
+def _plain(page: str) -> HttpResponse:
+    answer = HttpResponse(page, content_type="text/plain; charset=utf-8")
+    answer["X-Content-Type-Options"] = "nosniff"
+    return answer
+
+
+class OwnIncidentsView(RecordsView):
+    #: One incident holds every stage with its evidence, so a page of them is short.
+    INCIDENTS = 5
+
+    def get(self, request, uuid):
+        return Response(own_incidents.page(self.deployment(uuid), offset=self.offset(), page_size=self.INCIDENTS))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = own_incidents.record(deployment, self.body(), by=by)
+        [read] = own_incidents.serve(deployment, [row.incident_ref])
+        return Response({"recorded": True, "entry": str(row.uuid), "incident": read}, status=status.HTTP_201_CREATED)
+
+
+class OwnIncidentTextView(RecordsView):
+    def get(self, request, uuid, incident):
+        deployment = self.deployment(uuid)
+        get_object_or_404(OwnIncidentEntry.objects.filter(
+            deployment_id=deployment.pk, incident_ref=str(incident), part=own_incidents.INCIDENT, version=1))
+        [read] = own_incidents.serve(deployment, [str(incident)])
+        return _plain(own_incidents.text(read))
+
+
+class _OfAnIncident(RecordsView):
+    #: One incident holds five steps with their evidence, so a page of them is short.
+    INCIDENTS = 10
+
+    def subject(self, deployment) -> dict | None:
+        """The incident the query names, or None where it names none."""
+        asked = [(kind, self.request.query_params.get(kind)) for kind in (attribution.FINDING, attribution.OWN_INCIDENT)]
+        asked = [{"kind": kind, "ref": ref} for kind, ref in asked if ref is not None]
+        if len(asked) > 1:
+            raise ValidationError({"detail": "one incident is asked for at a time."})
+        return attribution.subject_of(deployment, asked[0]) if asked else None
+
+    def attributed(self, deployment, row, said: dict) -> Response:
+        subject = {"subject_kind": row.subject_kind, "subject_ref": row.subject_ref}
+        return Response(
+            {"recorded": True, **said, "attribution": attribution.read(deployment, subject, names=True)},
+            status=status.HTTP_201_CREATED)
+
+
+class AttributionsView(_OfAnIncident):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(attribution.page(
+            deployment, self.subject(deployment), names=_is_admin(request.user), most=self.INCIDENTS))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = attribution.record(deployment, self.body(), by=by)
+        return self.attributed(deployment, row, {"entry": str(row.uuid)})
+
+
+class AttributionYesView(_OfAnIncident):
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = attribution.say_yes(deployment, self.body(), by=by)
+        return self.attributed(deployment, row, {"yes": {"to": row.what, **attribution.yes_served(row)}})
+
+
+class HandoffsView(_OfAnIncident):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(handoffs.page(deployment, self.subject(deployment)))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = handoffs.record(deployment, self.body(), by=by)
+        return Response({"recorded": True, "package": handoffs.served(deployment, row)}, status=status.HTTP_201_CREATED)
+
+
+class HandoffTextView(RecordsView):
+    def get(self, request, uuid, package):
+        deployment = self.deployment(uuid)
+        if not _is_admin(request.user):
+            raise PermissionDenied("A package is read out by an admin.")
+        row = get_object_or_404(HandoffPackage.objects.filter(deployment_id=deployment.pk), uuid=package)
+        return _plain(handoffs.text(deployment, row))
+
+
+class ConnectionsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(connections.section(self.deployment(uuid)))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = connections.record_list(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "list": str(row.uuid), "connections": connections.section(deployment)},
+            status=status.HTTP_201_CREATED)
+
+
+class ConnectionLooksView(RecordsView):
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = connections.record_look(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "look": str(row.uuid), "connections": connections.section(deployment)},
+            status=status.HTTP_201_CREATED)
+
+
+class ResultPartsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(result_parts.read(self.deployment(uuid)))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = result_parts.record_part(deployment, self.body(), by=by)
+        return _parts(deployment, {"part": str(row.uuid)})
+
+
+def _parts(deployment, said: dict) -> Response:
+    return Response({"recorded": True, **said, "result_parts": result_parts.read(deployment)}, status=status.HTTP_201_CREATED)
+
+
+class ResultFootingsView(RecordsView):
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = result_parts.record_footing(deployment, self.body(), by=by)
+        return _parts(deployment, {"footing": str(row.uuid)})
+
+
+class RetestOwnersView(RecordsView):
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = result_parts.record_owner(deployment, self.body(), by=by)
+        return _parts(deployment, {"retest_owner": str(row.uuid)})
+
+
 urlpatterns = [
     path("deployments/<uuid:uuid>/fixed-lists/", FixedListsView.as_view(), name="deployment-fixed-lists"),
     path(
@@ -444,4 +800,44 @@ urlpatterns = [
     path("deployments/<uuid:uuid>/failure-cards/", FailureCardsView.as_view(), name="deployment-failure-cards"),
     path("deployments/<uuid:uuid>/devices/", DevicesView.as_view(), name="deployment-devices"),
     path("deployments/<uuid:uuid>/devices/<str:key>/reports/", DeviceReportsView.as_view(), name="deployment-device-reports"),
+    path("deployments/<uuid:uuid>/outside-reports/", OutsideReportsView.as_view(), name="deployment-outside-reports"),
+    path(
+        "deployments/<uuid:uuid>/outside-reports/<uuid:report>/",
+        OutsideReportView.as_view(),
+        name="deployment-outside-report",
+    ),
+    path("deployments/<uuid:uuid>/repair-plans/", RepairPlansView.as_view(), name="deployment-repair-plans"),
+    path(
+        "deployments/<uuid:uuid>/repair-plans/<uuid:plan>/text/",
+        RepairPlanTextView.as_view(),
+        name="deployment-repair-plan-text",
+    ),
+    path(
+        "deployments/<uuid:uuid>/repair-plans/<uuid:plan>/acts/",
+        RepairPlanActsView.as_view(),
+        name="deployment-repair-plan-acts",
+    ),
+    path("deployments/<uuid:uuid>/repair-tries/", RepairTriesView.as_view(), name="deployment-repair-tries"),
+    path("deployments/<uuid:uuid>/stage-coverage/", StageCoverageView.as_view(), name="deployment-stage-coverage"),
+    path("deployments/<uuid:uuid>/recoveries/", RecoveriesView.as_view(), name="deployment-recoveries"),
+    path(
+        "deployments/<uuid:uuid>/recoveries/<uuid:finding>/acts/", RecoveryActsView.as_view(),
+        name="deployment-recovery-acts"),
+    path(
+        "deployments/<uuid:uuid>/recoveries/<uuid:finding>/text/", RecoveryTextView.as_view(),
+        name="deployment-recovery-text"),
+    path("deployments/<uuid:uuid>/result-parts/", ResultPartsView.as_view(), name="deployment-result-parts"),
+    path(
+        "deployments/<uuid:uuid>/result-parts/footings/", ResultFootingsView.as_view(), name="deployment-result-footings"),
+    path("deployments/<uuid:uuid>/result-parts/owners/", RetestOwnersView.as_view(), name="deployment-retest-owners"),
+    path("deployments/<uuid:uuid>/own-incidents/", OwnIncidentsView.as_view(), name="deployment-own-incidents"),
+    path(
+        "deployments/<uuid:uuid>/own-incidents/<uuid:incident>/text/", OwnIncidentTextView.as_view(),
+        name="deployment-own-incident-text"),
+    path("deployments/<uuid:uuid>/attributions/", AttributionsView.as_view(), name="deployment-attributions"),
+    path("deployments/<uuid:uuid>/attributions/yes/", AttributionYesView.as_view(), name="deployment-attribution-yes"),
+    path("deployments/<uuid:uuid>/handoffs/", HandoffsView.as_view(), name="deployment-handover-packages"),
+    path("deployments/<uuid:uuid>/handoffs/<uuid:package>/text/", HandoffTextView.as_view(), name="deployment-handover-text"),
+    path("deployments/<uuid:uuid>/connections/", ConnectionsView.as_view(), name="deployment-connections"),
+    path("deployments/<uuid:uuid>/connections/looks/", ConnectionLooksView.as_view(), name="deployment-connection-looks"),
 ]

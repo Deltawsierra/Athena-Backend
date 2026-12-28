@@ -297,8 +297,9 @@ def test_a_gate_cannot_be_posted_and_reading_them_records_and_moves_nothing(djan
     rr.record(finding, by=owner, body={"coverage": COVERED})
     before = _history(finding)
     fresh = type(finding).objects.select_related("deployment").get(pk=finding.pk)
-    # What the read took before it served any gate, and one for the incident's follow-through lists.
-    with django_assert_num_queries(3):
+    # What the read took before it served any gate, one for the incident's follow-through lists, and
+    # one for the words people recorded on the three gates that rest on one.
+    with django_assert_num_queries(4):
         rr.finding_record(fresh)
     served = client.get(url).json()
     listed = client.get(f"/api/assurance/deployments/{finding.deployment.uuid}/recovery-records/").json()

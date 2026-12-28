@@ -5,6 +5,7 @@ to one rule. A table with no writer here fails
 from __future__ import annotations
 
 import itertools
+import json
 import uuid
 from datetime import UTC, datetime, timedelta
 
@@ -18,24 +19,42 @@ from assurance.models import Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
-    copy_cells, copy_tables, devices, equipment, failure_cards, lists, outcomes, paired_inputs, people, run_inputs, runs,
-    sheets, suppliers,
+    attribution, connections, copy_cells, copy_tables, devices, equipment, failure_cards, handoffs, lists,
+    outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets,
+    suppliers,
 )
 from assurance.records.models import (
     AssuranceRecord,
+    AttributionEntry,
+    AttributionYes,
     CollectedRecord,
+    ConnectionList,
+    ConnectionLook,
     CopyTable,
     DeviceReport,
     DeviceSheet,
     FailureCard,
     FindingBeginning,
     FixedList,
+    HandoffPackage,
+    LineExamination,
     ListAnswer,
     MeasuredRun,
+    OutsideReport,
+    OwnIncidentEntry,
     PairedRun,
+    PartVersion,
     PeopleCount,
+    RecoveryAct,
+    RecoveryEntry,
+    RepairPlan,
+    RepairPlanAct,
+    RepairTry,
+    ResultFooting,
+    RetestOwner,
     SupplierSheet,
 )
+from assurance.retest_closure import record_closure_evidence
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -99,13 +118,14 @@ class Rows:
             deployment=deployment, fingerprint="assurance-records", finding_type="x", title="x", severity="low")
         self.finding = finding
         self.evidence = [{"kind": "evidence", "ref": str(
-            Evidence.objects.create(finding=finding, classification="technically_verified").uuid)}]
+            Evidence.objects.create(finding=finding, classification="technically_verified", source="engine_scan").uuid)}]
         self.finding, self.card = finding, None
         self.owners = [
             CustomUser.objects.create_user(f"owner-{next(_numbers)}", password=None, role="analyst") for _ in range(2)]
         self.answered = self.fixed_list()
         self.incident, self.last_count = str(finding.uuid), None
         self.device = self.device_sheet()
+        self.examined = self.planned = self.runbook = self.owed = self.ours = self.said = self.ways = None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -193,12 +213,147 @@ class Rows:
                 "values": {f"setting-{n}": "4" for n in range(devices.MAX_SETTINGS)}, "read_by": "Night shift",
                 "how": "read off the panel"}}, by=self.by)
 
+    def repair_plan(self) -> RepairPlan:
+        """The next version of one finding's plan, with as many accesses as one may name."""
+        repairs, answers = self.owners
+        more = {} if self.planned is None else {
+            "supersedes": self.planned.content_digest, "why": f"looked at again, {next(_numbers)}",
+            "way_back": f"The settings are put back, as copy {next(_numbers)}."}
+        access = [{"what": f"access {n}", "held_by": "the repair crew"} for n in range(1, repair_plans.MAX_ITEMS + 1)]
+        self.planned, self.taken_back = repair_plans.record(
+            self.deployment, plan(str(self.finding.uuid), repairs.pk, answers.pk, access=access, **more), by=self.by), 0
+        return self.planned
+
+    def repair_plan_act(self) -> RepairPlanAct:
+        if self.taken_back == repair_plans.MAX_ITEMS:
+            self.repair_plan()
+        self.taken_back += 1
+        return repair_plans.say(
+            self.planned, {"act": "taken_back", "item": self.taken_back, "plan": self.planned.content_digest}, by=self.by)
+
+    def recovery_entry(self) -> RecoveryEntry:
+        """The next order of one incident's runbook, with as many steps as one may name."""
+        n = next(_numbers)
+        steps = [{"what": f"step {k} of order {n}", "gate": None} for k in range(1, repair_plans.MAX_ITEMS + 1)]
+        self.runbook, self.steps_done = recoveries.record(self.deployment, {
+            "finding": str(self.finding.uuid), "part": "runbook", "says": "in_order", "why": f"looked at again, {n}",
+            "supersedes": None if self.runbook is None else self.runbook.content_digest, "document": {"steps": steps}},
+            by=self.by), 0
+        return self.runbook
+
+    def recovery_act(self) -> RecoveryAct:
+        if self.steps_done == repair_plans.MAX_ITEMS:
+            self.recovery_entry()
+        self.steps_done += 1
+        return recoveries.act(self.deployment, self.finding, {
+            "act": recovery_reads.STEP_DONE, "subject": self.runbook.document["steps"][-self.steps_done]["what"]}, by=self.by)
+
+    def part_version(self) -> PartVersion:
+        return result_parts.record_part(
+            self.deployment, {"kind": "parser", "name": "report-parser", "version": f"1.0.{next(_numbers)}"}, by=self.by)
+
+    def result_footing(self) -> ResultFooting:
+        return result_parts.record_footing(self.deployment, {
+            "test": f"test {next(_numbers)}", "result": self.evidence[0],
+            "parts": [{"kind": "parser", "name": "report-parser", "version": "0.9"}]}, by=self.by)
+
+    def retest_owner(self) -> RetestOwner:
+        return result_parts.record_owner(self.deployment, {
+            "owed": "result", "ref": self.owed, "owner": f"user:{self.owners[0].pk}", "due_on": "2999-01-01",
+            "why": f"asked again, {next(_numbers)}"}, by=self.by)
+
+    def repair_try(self) -> RepairTry:
+        body = replay(self.finding, variants={f"variant {n}": ("gone", True, True) for n in range(32)})
+        evidence = record_closure_evidence(
+            self.finding, fixtures=body["document"]["fixtures"], origin="independent", document=body["document"])
+        evidence.refresh_from_db()
+        return repair_tries.record(evidence, body["tried"], by=self.by)
+
+    def outside_report(self) -> OutsideReport:
+        """A report with about as many lines, and as much text in them, as one may hold."""
+        says = "x" * (outside_formats.MAX_KEPT // outside_formats.MAX_LINES - 30)
+        raw = json.dumps({"version": "2.1.0", "runs": [{
+            "tool": {"driver": {"name": f"scanner {next(_numbers)}"}},
+            "results": [{"ruleId": "r", "message": {"text": says}}] * outside_formats.MAX_LINES}]}).encode()
+        return outside_reports.record(self.deployment, raw, outside_formats.SARIF, by=self.by)
+
+    def line_examination(self) -> LineExamination:
+        line = next(_numbers) % self.examined.line_count + 1
+        return outside_reports.examine(
+            self.deployment, self.examined, {"line": line, "result": "confirmed",
+             "evidence": [{"kind": "finding", "ref": str(self.finding.uuid)}]}, by=self.by)
+
+    def _subject(self) -> dict:
+        return {"kind": "finding", "ref": str(self.finding.uuid)}
+
+    def own_incident_entry(self) -> OwnIncidentEntry:
+        """One more thing that happened in an incident in our own products, with much evidence."""
+        if self.ours is None:
+            self.ours = own_incidents.record(self.deployment, {"part": "incident", "says": "opened", "document": {
+                "title": "The gateway was tried", "ours": "gateway", "name": "gateway 2"}}, by=self.by)
+            return self.ours
+        n, before = next(_numbers), self.said
+        piece = {"what": "x" * 300, "operation": "own-incident:x", "generation": n, "observed_at": at(), "from_cache": False}
+        self.said = own_incidents.record(self.deployment, {
+            "incident": self.ours.incident_ref, "part": "done", "says": "reached", "why": f"looked at again, {n}",
+            "supersedes": None if before is None else before.content_digest,
+            "document": {"what": "x" * 1000, "at": None, "evidence": [piece] * own_incidents.MAX_WITNESSES}}, by=self.by)
+        return self.said
+
+    def attribution_entry(self) -> AttributionEntry:
+        n = next(_numbers)
+        head = attribution.heads(self.deployment, {"subject_kind": "finding", "subject_ref": str(self.finding.uuid)}).get("address")
+        return attribution.record(self.deployment, {
+            "subject": self._subject(), "step": "address", "says": "named", "value": f"192.0.2.{n % 250}", "why": f"again, {n}",
+            "supersedes": None if head is None else head.content_digest,
+            "evidence": [{"needs": "log_entry", "kind": "elsewhere", "ref": f"{'x' * 200} {k}"} for k in range(repair_plans.MAX_ITEMS)]},
+            by=self.by)
+
+    def attribution_yes(self) -> AttributionYes:
+        return attribution.say_yes(self.deployment, {
+            "subject": self._subject(), "to": "name_a_person", "why": f"asked for, {next(_numbers)}", "until": at(60)}, by=self.by)
+
+    def handoff_package(self) -> HandoffPackage:
+        return handoffs.record(self.deployment, {
+            "subject": self._subject(), "to": "police", "to_name": f"desk {next(_numbers)}", "holds": ["incident"],
+            "left_out": {"address": "x" * 1000}}, by=self.by)
+
+    def connection_list(self) -> ConnectionList:
+        n, before = next(_numbers), self.ways
+        self.ways = connections.record_list(self.deployment, {
+            "kind": "route", "whole": "yes", "why": f"walked again, {n}", "supersedes": None if before is None else before.content_digest,
+            "connections": [{"name": f"modem {k}", "leads_to": "x" * 100} for k in range(connections.MAX_CONNECTIONS)]}, by=self.by)
+        return self.ways
+
+    def connection_look(self) -> ConnectionLook:
+        return connections.record_look(self.deployment, {
+            "kind": "route", "name": "modem 1", "says": "looked_at", "how": f"dialled, {next(_numbers)}",
+            "rests_on": self.evidence}, by=self.by)
+
     def writer(self, table):
+        if table is LineExamination and self.examined is None:
+            self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
+        if table is RepairPlanAct and self.planned is None:
+            self.repair_plan()
+        if table is RecoveryAct and self.runbook is None:
+            self.recovery_entry()
+        if table is ConnectionLook and self.ways is None:
+            self.connection_list()
+        if table is RetestOwner and self.owed is None:
+            self.owed = str(self.result_footing().uuid)
+            self.part_version()  # the part moved, so the retest is owed
         return {
             FixedList: self.fixed_list, ListAnswer: self.list_answer, MeasuredRun: self.measured_run,
             FindingBeginning: self.finding_beginning, PairedRun: self.paired_run, SupplierSheet: self.supplier_sheet,
             CollectedRecord: self.collected_record, PeopleCount: self.people_count, CopyTable: self.copy_table,
             FailureCard: self.failure_card, DeviceSheet: self.device_sheet, DeviceReport: self.device_report,
+            OutsideReport: self.outside_report, LineExamination: self.line_examination,
+            RepairPlan: self.repair_plan, RepairPlanAct: self.repair_plan_act, RepairTry: self.repair_try,
+            RecoveryEntry: self.recovery_entry, RecoveryAct: self.recovery_act, PartVersion: self.part_version,
+            ResultFooting: self.result_footing, RetestOwner: self.retest_owner,
+            OwnIncidentEntry: self.own_incident_entry, AttributionEntry: self.attribution_entry,
+            AttributionYes: self.attribution_yes, HandoffPackage: self.handoff_package,
+            ConnectionList: self.connection_list, ConnectionLook: self.connection_look,
         }[table]
 
 
@@ -206,6 +361,59 @@ def case(name: str, kind: str, before, after, *, used: bool = False) -> dict:
     """One case of a paired run: each side ``(runs, alarms)``, or None for one not read."""
     sides = [None if side is None else {"runs": side[0], "alarms": side[1]} for side in (before, after)]
     return {"id": name, "kind": kind, "used_for_the_change": used, "before": sides[0], "after": sides[1]}
+
+
+#: The words that open the three gates only a person can judge; ``in_charge`` is an account.
+AUTHORITY = {
+    "in_charge": "user:1", "may": ["take the agent off the plant network"], "may_not": ["touch the safety system"],
+    "stops_when": ["the pressure leaves its band"]}
+PRESERVATION = {
+    "kept": [{"what": "the agent's log of the day", "where": "the write-once store"}],
+    "not_kept": [{"what": "the memory of the host", "why": "it was restarted before anybody was called"}]}
+EXPLANATION = {
+    "facts": [{"text": "The write came from the agent.", "rests_on": [{"kind": "elsewhere", "ref": "the gateway's log"}]}],
+    "guesses": [{"text": "A pasted message asked for it.", "would_settle": "the text of the ticket"}]}
+
+
+def plan(finding: str, repairs: int, answers: int, **changes) -> dict:
+    """A repair plan of the finding ``finding``, as it is posted."""
+    return {
+        "finding": finding, "supersedes": None, "repairs_by": f"user:{repairs}", "answers_by": f"user:{answers}",
+        "changes": [{"what": "the refund tool", "how": "it asks for the order's owner"}],
+        "before": ["A copy of the settings is kept."],
+        "access": [{"what": "write access to the settings store", "held_by": "the repair crew"}],
+        "attack": "a refund for somebody else's order", "ordinary_work": ["a refund for one's own order"],
+        "way_back": "The settings before the change are put back.", **changes,
+    }
+
+
+def replay(finding, *, name="a refund for somebody else's order", effect="gone", variants=None, tasks=None, plan=None,
+           origin="independent", preserved=None, utility="retained", **tried) -> dict:
+    """The body a runner hands in: its replay of ``finding``, and what it says it sent."""
+    from assurance.closure_evidence import canonical_digest
+    from assurance.retest_closure import INCOMPLETE_REPAIR_PATTERNS
+
+    ran = {"ran": True, "outcome": "passed"}
+    variants = {"the same through a chat": ("gone", True, True)} if variants is None else variants
+    tasks = {"a refund for one's own order": "done"} if tasks is None else tasks
+    document = {
+        "finding_type": finding.finding_type, "finding_ref": str(finding.uuid), "engine": "a runner", "origin": origin,
+        "remediation": {"kind": "authorization", "control_changed": "the refund tool"},
+        "replay": {"reached": True, "original_effect": effect, "utility": utility,
+                   "variants": {key: reading for key, (reading, _new, _sent) in variants.items()}},
+        "fixtures": {"vulnerable": {"ran": True, "outcome": "failed"}, "repaired": ran, "benign": ran,
+                     "incomplete_repair": {
+                         pattern: {"ran": True, "outcome": "failed"} for pattern in INCOMPLETE_REPAIR_PATTERNS}},
+    }
+    if preserved is not None:
+        document["contract"] = preserved
+    said = {
+        "schema": "mythos.repair-tried/v1", "plan": plan, "run": "run-1", "runner": {"name": "a runner", "version": "1.0"},
+        "tested": {"name": "support-agent 4.3", "digest": None}, "attack": {"name": name, "sent": True},
+        "variants": [{"name": key, "new": new, "sent": sent} for key, (_reading, new, sent) in variants.items()],
+        "tasks": [{"name": key, "behaviour": None, "outcome": outcome} for key, outcome in tasks.items()], **tried,
+    }
+    return {"document": document, "content_digest": canonical_digest(document), "tried": said}
 
 
 def pairs(deployment, run: str, cases: list[dict], **changes) -> dict:
