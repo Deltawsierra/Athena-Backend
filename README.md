@@ -1160,7 +1160,7 @@ with it.
 The envelope is a `mythos.chain-outcome/v1` signed by Achilles' scan-result key:
 observer `achilles-scan`, a key that signs nothing else, filed under that name in
 `ASSURANCE_OUTCOME_KEYRING`. Its `deployment` is this deployment's uuid (the
-deployment is the tenant), its `workflow` is `achilles-scan`, its observer
+deployment is the tenant), or the tenant a pair of this deployment names (see Handovers), its `workflow` is `achilles-scan`, its observer
 `version` and `run_id` are the Achilles release and scan id, and its
 `evidence_digest` names the result document. Neither version carries a transcript or
 any of the target's replies.
@@ -1235,6 +1235,34 @@ the screen measured. **The registry is empty**: no Achilles capability has a Val
 Card yet. Until one does, every result is recorded as informational and grades
 nothing. Until an `achilles-scan` key is in the keyring, every post is refused as
 `unsigned` and recorded.
+
+## Handovers: one weak spot, seen from both sides
+
+This service sees weak spots and repairs them; the other one, Achilles, tries to get through. What each
+saw is handed to the other as a small signed document (`mythos_core.handover`), and only after a person
+said yes to it in plain words (`assurance/handovers/`).
+
+- **To switch it on:** `HANDOVER_PAIRS_FILE` names the operator's file of pairs (its form stands in
+  `assurance/handovers/pairs.py`; the keys are files of their own), and a timer runs
+  `python manage.py fetch_handovers` every five minutes, 30 seconds at most. Without the file nothing
+  is handed over. Each side fetches; nobody pushes.
+- **What is in a document:** words of closed lists, dates, digests and the finding's uuid. No title,
+  address, location or text of a finding.
+- **Who:** an administrator, the system's owner, and the analysts the pair's line names. An
+  administrator or an analyst of those says yes, takes on, and declines.
+- **Closed** needs this service's own check, held after the repair (`retest_checks`, or the claim of
+  effective access derived again), and a second try of the other side that did not get through, with
+  a signed result, under the plan that is on record here. It is worked out at each reading and never
+  stored. **It closes no finding, and "nothing got through" lowers none.**
+- **Beside the release decision** `decision-support/` says in `got_through_elsewhere` what got through and is
+  not closed. It holds nothing back.
+- **Stops:** before anything goes out, is fetched or is taken on, the engine, the signed stops, the
+  engagement and the system's own pause are asked (`assurance/handovers/gate.py`). Stopped, or not
+  known: nothing moves. A stop ends every open yes, also one that came and went. No stop reads any
+  of this or waits for it.
+
+A pair's line also names the tenant the other side's engine signs that customer's scan results under.
+A signed result is then taken under that name too, for the system of that pair alone.
 
 ## Until when each kind of record arrived
 
@@ -3344,7 +3372,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned 3131592, imported 3131592 from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned 63e299b, imported 63e299b from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.

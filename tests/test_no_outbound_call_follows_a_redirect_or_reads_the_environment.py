@@ -239,6 +239,21 @@ def _advisory_file(base, credential):
         fetch.ask("PyPI", io.BytesIO(), most=1024)
 
 
+def _handover_fetch(base, credential):
+    """What the other side of a pair is asked, with the pair's key on it."""
+    import time
+    from types import SimpleNamespace
+    from unittest import mock
+
+    from mythos_core import handover
+
+    from assurance.handovers import fetch
+
+    pair = SimpleNamespace(address=base, number="a-pair", line=SimpleNamespace(pair_key=b""))
+    with mock.patch.object(handover, "wire_key", return_value=credential):
+        return fetch._asked(pair, "", time.monotonic() + 10, after=0)
+
+
 def _sign_in_collector(base, credential):
     """The program a customer runs on its own sign-in log, as it sends one record."""
     from collectors.idp import collect_sign_ins
@@ -314,6 +329,12 @@ SITES: dict[str, Site] = {
         "assurance/economics/feeds.py::OutboundTransport.send",
         "the same transport posting BLS's query, its key in the body: a 3xx is refused, never followed with it",
         _feed_post,
+    ),
+    "handovers": Site(
+        "assurance/handovers/fetch.py::_asked",
+        "the other side of a pair at the address the operator's line names, the pair's key on it: a 3xx is a run "
+        "that read nothing, never followed with the key",
+        _handover_fetch,
     ),
     "advisories.file": Site(
         "assurance/advisories/fetch.py::ask",

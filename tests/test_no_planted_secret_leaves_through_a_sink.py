@@ -2813,6 +2813,19 @@ ROUTES.update(
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
+        "handovers-out": _DOCS + "answers the signed documents of one pair to its other side: words of closed lists, "
+        "dates and digests, and no text of a record",
+        "handovers": _DOCS + "answers a system's title out of the operator's file, and sentences of closed words",
+        "handover": _DOCS + "as the list; a draft's words name the title of the finding it is about, which "
+        "finding-list answers and is searched there",
+        "handover-words": _DOCS + "as one thread: the title of the finding, and closed words",
+        "handover-offers": _DOCS + "answers the titles of findings, which finding-list answers and is searched there",
+        "handover-drafts": _DOCS + "answers the thread, as reading it does",
+        "handover-yes": _DOCS + "answers the thread, as reading it does",
+        "handover-take-back": _DOCS + "answers the thread, as reading it does",
+        "handover-take-on": _DOCS + "answers the thread, as reading it does",
+        "handover-not-for-us": _DOCS + "answers the thread, as reading it does",
+        "handover-answer": _DOCS + "answers the thread, as reading it does",
         "claims-file-versions": _DOCS + "records a signed claims file; answers its subject, version and digest, "
         "or a refusal's codes, and claims-file-version reads the row",
         # The review and override routes a signed receipt needs (spec, section 35): a

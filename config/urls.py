@@ -63,3 +63,8 @@ except Exception:  # noqa: BLE001 - never raised into the configuration every st
     _logging_claims.getLogger(__name__).exception(
         "The claims-file routes could not be included; they are not served"
     )
+
+# The handovers: a person's routes, and the wire to the other side of a pair (assurance/handovers/urls.py).
+from django.urls import include as _include, path as _path  # noqa: E402
+
+urlpatterns += [_path("api/handovers/", _include("assurance.handovers.urls"))]

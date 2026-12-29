@@ -635,4 +635,17 @@ zopfli==0.2.3.post1
 # templates/pin_bootstrap.py and the vector files carried here are byte for byte what they were
 # at b0b5b68, so tests/pin_bootstrap.py is unchanged. The core's eight new vector files are not
 # carried here. The pin guard stays ON (DEPENDENCY_PIN_GUARD is set nowhere).
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@3131592bb9224025d05c327d76b9eb695ee24938
+#
+# What the pin since 3131592 (Mythos-Core#103 and #104) adds:
+#
+# Mythos-Core#105 -- the 63e299b pin, the head of the core's main on 29 Dec 2026 (the merge
+# of #105, a signed handover between two services).
+# (1) mythos_core.handover is the form of what two services hand each other about one weak
+# spot, and the rules by which both work out from the same signed words where it stands.
+# assurance/handovers asks it, through one module (core.py), and keeps no rule of its own.
+# (2) The diff of src/ is that one new module and the version. Nothing under failsafe/, http/
+# or stopline/ changed. pinguard.py, templates/pin_bootstrap.py and the vector files carried
+# here are byte for byte what they were at 3131592, so tests/pin_bootstrap.py is unchanged.
+# The core's new vector file (handover-v1.json) is not carried here. The pin guard stays ON
+# (DEPENDENCY_PIN_GUARD is set nowhere).
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@63e299b76b2d3ec4dac2440353ffe7ae5d979bfb

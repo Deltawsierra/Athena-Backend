@@ -496,3 +496,8 @@ DEFENDER_TRUSTED_PROXY_COUNT = int(os.environ.get("DEFENDER_TRUSTED_PROXY_COUNT"
 
 # The record of signed claims files: its tables and its command.
 INSTALLED_APPS = [*INSTALLED_APPS, "claimsfile"]
+
+# What this service and the one that tries to get through hand each other (assurance/handovers/).
+from assurance.handovers.wiring import wire as _wire_handovers  # noqa: E402
+
+_wire_handovers(globals())

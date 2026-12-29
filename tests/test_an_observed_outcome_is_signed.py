@@ -1136,7 +1136,15 @@ def test_a_body_nested_past_the_stack_is_a_400_not_a_500(route):
     body = "[" * depth + "]" * depth
     response = getattr(_client(), method)(url, body, content_type="application/json")
     assert response.status_code == 400, response.status_code
-    assert "nested too deeply" in json.dumps(response.json())
+    # Python 3.12 reads JSON with a limit of its own, past the interpreter's: there this body is
+    # read, and refused for what it is, a list. Up to 3.11 the parser itself gives up on it.
+    try:
+        json.loads(body)
+    except RecursionError:
+        refused_for = "nested too deeply"
+    else:
+        refused_for = "not list" if route == "observed" else "but got list"
+    assert refused_for in json.dumps(response.json())
 
 
 def test_the_rotation_command_brings_every_stored_decision_current(tmp_path, monkeypatch):
