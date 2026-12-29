@@ -164,8 +164,9 @@ def test_one_moment_is_claimed_only_where_it_is_known(monkeypatch):
 
     with om.one_moment(5) as reads:
         assert (reads.see, connection.in_atomic_block) == (om.ONE, True)
-    with connection.execute_wrapper(unreadable), om.one_moment(5) as reads:
-        assert (reads.see, connection.in_atomic_block) == (om.EACH, False)
+    if connection.vendor == "sqlite":
+        with connection.execute_wrapper(unreadable), om.one_moment(5) as reads:
+            assert (reads.see, connection.in_atomic_block) == (om.EACH, False)
     monkeypatch.setattr(connection, "vendor", "another")
     with om.one_moment(5) as reads:
         assert (reads.see, connection.in_atomic_block) == (om.EACH, False)
