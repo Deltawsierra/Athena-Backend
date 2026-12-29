@@ -97,7 +97,9 @@ from assurance.economics.reading.models import (
     OutsideSourceSwitch,
     ReadingRewriteRefused,
 )
-from assurance.handovers.models import HandoverRewriteRefused, KeptResult
+from assurance.handovers.models import Allowed as HandoverAllowed
+from assurance.handovers.models import HandoverRewriteRefused, KeptResult, LessonNote
+from assurance.handovers.models import Piece as HandoverPiece
 from assurance.handovers.models import Refusal as HandoverRefusal
 from assurance.handovers.models import Row as HandoverRow
 from assurance.models import (
@@ -136,6 +138,7 @@ from assurance.models import (
     ToolContractRewriteRefused,
 )
 from assurance.advisories import packing
+from assurance.watching.models import HeardSpan, OwnSpan, SpanRewriteRefused, WatchersExpected
 from assurance.advisories.models import (
     AdvisoryCopy,
     AdvisoryReading,
@@ -229,6 +232,9 @@ APPEND_ONLY = {
     HandoverRow: HandoverRewriteRefused,
     HandoverRefusal: HandoverRewriteRefused,
     KeptResult: HandoverRewriteRefused,
+    HandoverPiece: HandoverRewriteRefused,
+    HandoverAllowed: HandoverRewriteRefused,
+    LessonNote: HandoverRewriteRefused,
     RecoveryEntry: AssuranceRecordRewriteRefused,
     RecoveryAct: AssuranceRecordRewriteRefused,
     PartVersion: AssuranceRecordRewriteRefused,
@@ -245,6 +251,9 @@ APPEND_ONLY = {
     RepairObjects: AssuranceRecordRewriteRefused,
     OutageCounts: AssuranceRecordRewriteRefused,
     DestinationsEntry: AssuranceRecordRewriteRefused,
+    WatchersExpected: AssuranceRecordRewriteRefused,
+    HeardSpan: SpanRewriteRefused,
+    OwnSpan: SpanRewriteRefused,
     LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
@@ -948,6 +957,18 @@ def _destinations_entry(w, n):
         **_said_by(w), version=n, supersedes=None if n == 1 else "sha256:0", why="x", destinations=[], content_digest="sha256:0")
 
 
+def _watchers_expected(w, n):
+    return WatchersExpected(deployment=w.dep, watchers=[], said_by_ref="user:1", said_by_name="ada")
+
+
+def _heard_span(w, n):
+    return HeardSpan(deployment=w.dep, watcher="camera", heard_from=NOW, heard_until=NOW, slot=n)
+
+
+def _own_span(w, n):
+    return OwnSpan(what="ran", heard_from=NOW, heard_until=NOW, slot=n)
+
+
 def _outage_counts(w, n):
     return OutageCounts(
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
@@ -963,6 +984,20 @@ def _handover_refusal(w, n):
 
 def _kept_result(w, n):
     return KeptResult(deployment=w.dep, pair="a-pair", digest="sha256:" + f"{n:064x}", answer=b"{}")
+
+
+def _handover_piece(w, n):
+    return HandoverPiece(
+        deployment=w.dep, pair="a-pair", document="sha256:0", result="sha256:" + f"{n:064x}", kind="route_open",
+        place="route", name="route", worked=True)
+
+
+def _handover_allowed(w, n):
+    return HandoverAllowed(deployment=w.dep, customer="a-customer", allowed=True, contract=f"MSA-{n}", by=1)
+
+
+def _lesson_note(w, n):
+    return LessonNote(what="held", reason=f"reason {n}", by=1)
 
 
 def _repair_try(w, n):
@@ -1065,6 +1100,9 @@ RECORDS = {
     HandoverRow: (_handover_row, "what", "fetched"),
     HandoverRefusal: (_handover_refusal, "code", "another_pair"),
     KeptResult: (_kept_result, "digest", "sha256:0"),
+    HandoverPiece: (_handover_piece, "worked", False),
+    HandoverAllowed: (_handover_allowed, "contract", "another"),
+    LessonNote: (_lesson_note, "reason", "another"),
     RecoveryEntry: (_recovery_entry, "says", "open"),
     RecoveryAct: (_recovery_act, "said", "something else"),
     PartVersion: (_part_version, "version", "9.9"),
@@ -1081,6 +1119,9 @@ RECORDS = {
     RepairObjects: (_repair_objects, "objects_named", [{"n": 99}]),
     OutageCounts: (_outage_counts, "document", {"n": 99}),
     DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
+    WatchersExpected: (_watchers_expected, "watchers", [{"n": 99}]),
+    HeardSpan: (_heard_span, "watcher", "another"),
+    OwnSpan: (_own_span, "what", "answered"),
     LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 
@@ -1443,10 +1484,11 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     # removed a customer is of no deployment, and outlives them all. The gateway's rows are
     # of the installation too.
     of_no_deployment = {
+        OwnSpan,
         RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
         OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
         OutsideRecord, OutsideSighting, OutsideContents, Incident, IncidentAct, IncidentLoss, IncidentMark, IncidentReport,
-        WatchDraft, WatchEntry}
+        WatchDraft, WatchEntry, LessonNote}
     assert set(gone) >= set(RECORDS) - of_no_deployment
 
     world.dep.delete()

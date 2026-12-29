@@ -34,6 +34,8 @@ call site                                 what it reaches, with which credential
                                           file of advisories: no credential, no
                                           component named, off unless switched on;
                                           :func:`download`, a lane of its own
+``assurance.watching.heard._answers``      this service's own health page, at the address
+                                          the operator gave the command; no credential
 ``collectors.idp.collect_sign_ins._post``  this service, from a program a customer runs:
                                           the sign-in evidence route's token
 ========================================  =======================================

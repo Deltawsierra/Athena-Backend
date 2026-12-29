@@ -1,5 +1,5 @@
 """The routes of the handovers, under ``/api/handovers/``: a person's, for one system, and the wire
-to the other side of a pair.
+to the other side of a pair. ``learned/`` is of no one system: counts over several customers.
 
 A fault in what they load leaves these routes unserved and nothing else: every stop is behind the
 same list of routes. None runs in a transaction of its request, so none holds a lock while the
@@ -12,17 +12,25 @@ from django.urls import path
 
 
 def _routes() -> list:
-    from . import views, wire
+    from . import learned, views, wire
 
     def route(where: str, view, name: str):
         return path(where, transaction.non_atomic_requests(view.as_view()), name=name)
 
-    one = "deployments/<uuid:uuid>/<uuid:handover>/"
+    system = "deployments/<uuid:uuid>/"
+    one = f"{system}<uuid:handover>/"
     return [
         route("out/", wire.OutView, "handovers-out"),
         route("deployments/<uuid:uuid>/", views.HandoverListView, "handovers"),
         route("deployments/<uuid:uuid>/offers/", views.OffersView, "handover-offers"),
         route("deployments/<uuid:uuid>/drafts/", views.DraftsView, "handover-drafts"),
+        route("learned/", learned.LearnedView, "lessons"),
+        route("learned/hold/", learned.HoldLessonView, "lessons-hold"),
+        route("learned/count-again/", learned.CountLessonAgainView, "lessons-count-again"),
+        route(f"{system}proposed/", learned.ProposedView, "handover-proposed"),
+        route(f"{system}learned/", learned.SystemLearnedView, "handover-learned"),
+        route(f"{system}learned/allow/", learned.AllowLearningView, "handover-learned-allow"),
+        route(f"{system}learned/take-back/", learned.TakeLearningBackView, "handover-learned-back"),
         route(one, views.HandoverView, "handover"),
         route(f"{one}words/", views.WordsView, "handover-words"),
         route(f"{one}hand-over/", views.HandOverView, "handover-yes"),

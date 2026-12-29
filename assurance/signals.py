@@ -192,6 +192,7 @@ RECORD_TABLES = {
     "0134_incident_records_dependents_repair_objects_and_outages": (
         "IncidentRecordEntry", "DependentsEntry", "RepairObjects", "OutageCounts"),
     "0135_how_much_was_read_and_where_data_goes": ("DestinationsEntry",),
+    "0136_who_should_be_heard": ("WatchersExpected",),
 }
 #: The same for the loss figures': an accepted line, a stated loss and its confirmation, and
 #: what a frequency rests on were written by people, and no run brings them back.
@@ -219,12 +220,15 @@ READING_TABLES = {
     ),
     "0117_outside_contents": ("OutsideContents",),
 }
+#: The same for what was heard: without it nobody can say when nobody was watching.
+HEARD_TABLES = {"0137_who_was_watching": ("HeardSpan", "OwnSpan")}
 
 
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_assurance_record")
 def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEFAULT_DB_ALIAS, **kwargs):
     """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES`,
-    :data:`LOSS_TABLES`, :data:`ORDER_TABLES` or :data:`READING_TABLES` while a row of its tables is recorded
+    :data:`LOSS_TABLES`, :data:`ORDER_TABLES`, :data:`READING_TABLES` or :data:`HEARD_TABLES` while a row of its
+    tables is recorded
     -- BEFORE it unapplies anything, for the reason above. The records are append-only: a row dropped cannot be
     written again from here. With none recorded the reverse is allowed."""
     if getattr(sender, "name", None) != "assurance" or not plan:
@@ -235,7 +239,8 @@ def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEF
     for migration, backwards in plan:
         if not backwards or migration.app_label != "assurance":
             continue
-        for name in {**RECORD_TABLES, **LOSS_TABLES, **ORDER_TABLES, **READING_TABLES}.get(migration.name, ()):
+        guarded = {**RECORD_TABLES, **LOSS_TABLES, **ORDER_TABLES, **READING_TABLES, **HEARD_TABLES}
+        for name in guarded.get(migration.name, ()):
             recorded = apps.get_model("assurance", name).objects.using(using).count()
             if recorded:
                 raise IrreversibleError(

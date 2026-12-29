@@ -79,9 +79,9 @@ CATALOGUE: tuple[Kind, ...] = (
         "CustomerParameterSet DataBoundary DecisionDispatchDue DeclaredComponent DependentsEntry DestinationsEntry DeviceReport DeviceSheet DispatchAttempt DispatchPolicy "
         "EffectReconciliationReceipt ExposureDependencies ExposureRefresh ExposureStaleness FailureCard FigureNormalization "
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
-        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence GuidedAnswer GuidedConfirmation GuidedRound HandoffPackage IdentityEvidence IncidentRecordEntry LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime MoneyPlaceDecision "
+        "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence GuidedAnswer GuidedConfirmation GuidedRound HandoffPackage HeardSpan IdentityEvidence IncidentRecordEntry LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime MoneyPlaceDecision "
         "OtherNames OutageCounts OutsideReport OwnIncidentEntry OwnedList PairedRun PartVersion PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding PriceStated RecoveryAct RecoveryEntry RemediationOption RepairList RepairObjects RepairPlan RepairTry ResultFooting RetestOwner RetestRequirement ScenarioBuild ScenarioOccurrence "
-        "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown ValueFromTest WorkflowChainOutcome",
+        "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding Unknown ValueFromTest WatchersExpected WorkflowChainOutcome",
         "deployment",
     ),
     *_of_a_system(
@@ -113,11 +113,21 @@ CATALOGUE: tuple[Kind, ...] = (
             ("Refusal", "handovers that were not taken"),
             ("KeptResult", "signed scan results a handover names"),
             ("Reading", "how far the other side of a pair was read"),
+            ("Piece", "what each try showed, in a few closed words"),
+            ("Allowed", "whether what was tried may count for others"),
         )
+    ),
+    Kind(
+        "assurance.OwnSpan", "when this service itself answered", SHARED,
+        why="It is about this service and names nobody. Each row lapses after forty days.",
     ),
     Kind(
         "handovers.Turn", "the lock of the handovers", SHARED,
         why="It says whose turn it is to write, and names nobody.",
+    ),
+    Kind(
+        "handovers.LessonNote", "lessons an administrator held", KEEP, searched=True,
+        why="A lesson counts several customers together and names none. The reason is what the administrator typed.",
     ),
     # --- the records of stops
     *(

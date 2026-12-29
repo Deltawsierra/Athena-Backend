@@ -585,6 +585,17 @@ def _check():
     return dep, lambda c: c.post("/api/assurance/deployments/check/", {}, format="json")
 
 
+def _say_what_should_be_heard():
+    dep = _scanned()
+    asked = {"watchers": [{"watcher": "camera", "every_minutes": 60}]}
+    return dep, lambda c: c.post(_base(dep) + "expected-watchers/", asked, format="json")
+
+
+def _a_beat():
+    dep = _scanned()
+    return dep, lambda c: c.post(_base(dep) + "beats/", {"watcher": "camera"}, format="json")
+
+
 def _chain_birth():
     dep = _scanned()
     return dep, lambda c: c.post(
@@ -1948,6 +1959,14 @@ CANNOT_MOVE = {
         "records an engine chain's birth and raises an Unknown; the decision reads neither",
         _chain_birth,
     ),
+    ("DeploymentViewSet", "expected_watchers", "post"): (
+        "records which watchers a person says should be heard; the decision reads none of it",
+        _say_what_should_be_heard,
+    ),
+    ("DeploymentViewSet", "beats", "post"): (
+        "records that a watcher was running; the decision reads neither a beat nor a silence",
+        _a_beat,
+    ),
     ("DeploymentViewSet", "connector_push", "post"): (
         "pushes a finding OUT to an external system; it changes nothing here",
         _connector_push,
@@ -2113,6 +2132,22 @@ CANNOT_MOVE = {
     ("AnswerView", "post", "post"): (
         "drafts an answer in the same table; the decision reads no handover",
         lambda: _a_handovers_step("answer"),
+    ),
+    ("HoldLessonView", "post", "post"): (
+        "holds a lesson: that changes the order of a proposal, and the decision reads no lesson",
+        lambda: _a_handovers_step("learned/hold"),
+    ),
+    ("CountLessonAgainView", "post", "post"): (
+        "lets a held lesson count again: that changes the order of a proposal, and the decision reads no lesson",
+        lambda: _a_handovers_step("learned/count-again"),
+    ),
+    ("AllowLearningView", "post", "post"): (
+        "records whether a customer's contract lets its tries count for others; the decision reads none of it",
+        lambda: _a_handovers_step("learned/allow"),
+    ),
+    ("TakeLearningBackView", "post", "post"): (
+        "records that such a yes was taken back; the decision reads none of it",
+        lambda: _a_handovers_step("learned/take-back"),
     ),
     ("RepairPlansView", "post", "post"): (
         "records the plan of a repair in its own append-only table; the decision reads no plan, and the plan reads the "

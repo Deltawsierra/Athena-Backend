@@ -55,6 +55,8 @@ from pathlib import Path
 import pytest
 import requests
 
+from deploy import health
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -239,6 +241,14 @@ def _advisory_file(base, credential):
         fetch.ask("PyPI", io.BytesIO(), most=1024)
 
 
+def _own_health_page(base, credential):
+    """This service's own health page, asked by a command. It carries no credential: one in its
+    address is what an error could quote."""
+    from assurance.watching import heard
+
+    return heard._answers(f"{base}/{credential}/health/")
+
+
 def _handover_fetch(base, credential):
     """What the other side of a pair is asked, with the pair's key on it."""
     import time
@@ -335,6 +345,16 @@ SITES: dict[str, Site] = {
         "the other side of a pair at the address the operator's line names, the pair's key on it: a 3xx is a run "
         "that read nothing, never followed with the key",
         _handover_fetch,
+    ),
+    "own_health": Site(
+        "assurance/watching/heard.py::_answers",
+        "this service's own health page, at the address the operator gave the command: a 3xx is no answer",
+        _own_health_page,
+    ),
+    "container_health": Site(
+        "deploy/health.py::why_not",
+        "this service's own readiness on loopback: a 3xx is no answer about a stop, and reads as not healthy",
+        lambda base, _credential: health.why_not(f"{base}/api/health/ready/"),
     ),
     "advisories.file": Site(
         "assurance/advisories/fetch.py::ask",

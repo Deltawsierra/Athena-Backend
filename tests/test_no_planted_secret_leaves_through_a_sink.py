@@ -2546,7 +2546,7 @@ _DEPLOYMENT_READS = (
     "latent-conditions", "list", "metadata-logging", "operational-assurance", "operational-risk",
     "personal-context", "posture", "repo-posture", "retest-requirements", "revalidation-plan",
     "ripple-effect", "route-map", "secrets-posture", "training-reuse", "vendor-assurance",
-    "vendor-packet-candidates", "watched", "connector-config", "posture-config", "approval-in-force",
+    "vendor-packet-candidates", "watched", "last-hours", "expected-watchers", "connector-config", "posture-config", "approval-in-force",
     # The histories behind approved-workflows, authority-chains and decision-support
     # (field guide G10): searched like them, over every deployment the paths made.
     "approval-history", "tool-contracts", "tool-contract-bindings", "decision-history",
@@ -2575,6 +2575,8 @@ ROUTES.update(
         "deployment-check-invalidations": _DOCS + "re-derives the claims a change invalidates; read as "
         "assurance-claims",
         "deployment-connector-push": _READ,
+        "deployment-all-last-hours": _DOCS + "the reading of deployment-last-hours, for every deployment",
+        "deployment-beats": _DOCS + "records that a watcher called; answers its name and this service's time",
         "deployment-observed-chain-outcomes": _DOCS + "records a signed outcome; read as chain-outcomes",
         # Owner freeze exception 22: a signed Achilles scan result in, its findings read
         # as finding-list; its own read lists only what was posted to it and why it was
@@ -2826,6 +2828,15 @@ ROUTES.update(
         "handover-take-on": _DOCS + "answers the thread, as reading it does",
         "handover-not-for-us": _DOCS + "answers the thread, as reading it does",
         "handover-answer": _DOCS + "answers the thread, as reading it does",
+        "lessons": _DOCS + "answers counts and sentences of closed words, and the reason an administrator typed for "
+        "holding a lesson, which rests on no record",
+        "lessons-hold": _DOCS + "answers the lessons, as reading them does",
+        "lessons-count-again": _DOCS + "answers the lessons, as reading them does",
+        "handover-proposed": _DOCS + "answers words of closed lists and counts",
+        "handover-learned": _DOCS + "answers words of closed lists, counts and the number of a contract, which holds "
+        "no blank",
+        "handover-learned-allow": _DOCS + "answers the system's own tries, as reading them does",
+        "handover-learned-back": _DOCS + "answers the system's own tries, as reading them does",
         "claims-file-versions": _DOCS + "records a signed claims file; answers its subject, version and digest, "
         "or a refusal's codes, and claims-file-version reads the row",
         # The review and override routes a signed receipt needs (spec, section 35): a
@@ -3291,6 +3302,7 @@ COMMANDS: dict[str, str] = {
     # places before it is recorded (tests/test_an_ai_stack_is_told_from_what_is_on_record.py).
     "import_secrets_found": "commands: records "  # pragma: allowlist secret
     "which kinds of secret a file holds and where; prints a uuid and counts, or why not",
+    "note_who_was_watching": "commands: writes who was heard; prints counts and whether this service answered",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
     # Reads a rule map a person made, before it is switched on: prints each rule's name and
     # state, counts of rows and two digests, or the field at fault. It reads no record.

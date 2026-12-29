@@ -10,7 +10,7 @@ from django.forms.models import model_to_dict
 from django.utils import timezone
 from mythos_core import outcome as oc
 
-from assurance.handovers.models import KeptResult, Refusal, Row
+from assurance.handovers.models import KeptResult, Piece, Refusal, Row
 from assurance.models import Finding
 from tests.the_other_side import CASE, HOST, TASK, client, joined, own_engine
 
@@ -91,6 +91,7 @@ def test_from_a_weak_spot_to_closed_with_a_stop_in_the_middle(joined, own_engine
     thread = northwind.thread(number)
     assert [one["code"] for one in thread["missing"]] == ["same_plan"]
     assert "other ordinary tasks" in thread["documents"][-1]["plan_here"]["why"]
+    assert Piece.objects.count() == 1
     good = northwind.handed_in(finding, plan["digest"], tasks={TASK: "done"})
     northwind.step(number, "take-on", document=thread["documents"][-1]["document"])
     northwind.step(number, "answer", 201, **done)
@@ -100,6 +101,8 @@ def test_from_a_weak_spot_to_closed_with_a_stop_in_the_middle(joined, own_engine
     call_command("fetch_handovers")
     thread = northwind.thread(number)
     assert (thread["state"], thread["missing"], thread["documents"][-1]["plan_here"]["same"]) == ("closed", [], True)
+    # What it taught, each once: the check was borne out, and the repair held once it was of the plan here.
+    assert list(Piece.objects.values_list("name", "worked")) == [("permission", True), ("permission_check_added", True)]
 
     # Closed closes no finding, moves no decision, and leaves the closing gate as it was.
     assert model_to_dict(Finding.objects.get(pk=finding.pk)) == before

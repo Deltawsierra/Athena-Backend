@@ -7,9 +7,10 @@ Wednesday, and everything that was seen before still reads well.
 
 :func:`watched` says, for each kind of record this service takes in, whether one ever
 arrived, when the last one did, and what instant that one is about. It JUDGES NOTHING. How
-often a kind should arrive is the customer's to say, and nobody has been asked yet, so a
-kind that is old is shown to be old and is not called a gap. A quiet week and a collector
-that died look the same from here, and :data:`QUIET` says so beside every row.
+often a kind should arrive is a person's to say (:mod:`assurance.watching.expected`), and a
+silence is held against that in :mod:`assurance.watching.last_hours` and not here: a kind that
+is old is shown to be old and is not called a gap. A quiet week and a collector that died
+look the same from here, and :data:`QUIET` says so beside every row.
 
 What counts as arrived
 ----------------------
@@ -156,6 +157,19 @@ def _iso(at: datetime | None) -> str | None:
     return at.isoformat() if at is not None else None
 
 
+def _expected(deployment) -> tuple[list | None, str]:
+    """What a person last said should be heard of ``deployment``, as it was said."""
+    try:
+        rows = apps.get_model("assurance", "WatchersExpected").objects.filter(deployment_id=deployment.pk)
+        said = rows.order_by("-id").values_list("watchers", flat=True).first()
+    except DatabaseError as exc:
+        return None, f"what should arrive could not be read ({type(exc).__name__}), so nothing here is called missing"
+    if said is None:
+        return None, ("nobody has written down which kinds have to arrive, or how often, so nothing "
+                      "here is called complete or missing")
+    return said, "what a person said should be heard; the last hours of the deployment hold the silences against it, this does not"
+
+
 def watched(deployment, *, engines: bool) -> dict:
     """Until when each kind of record about ``deployment`` arrived, read now. ``engines``:
     whether the reader may see the row about every engine this service serves; where they may
@@ -164,6 +178,7 @@ def watched(deployment, *, engines: bool) -> dict:
         typed = deployment.chain_outcomes.filter(outcome_id__isnull=True).count()
     except DatabaseError:
         typed = None
+    expected, expected_note = _expected(deployment)
     return {
         "deployment": str(deployment.uuid),
         "read_at": timezone.now().isoformat(),
@@ -173,8 +188,7 @@ def watched(deployment, *, engines: bool) -> dict:
         "typed_outcomes": typed,
         "typed_outcomes_note": "outcomes a person entered by hand: they say that something was done, "
                                "and no record that came here shows it, so they move no row above",
-        "expected": None,
-        "expected_note": "nobody has written down which kinds have to arrive, or how often, so nothing "
-                         "here is called complete or missing",
+        "expected": expected,
+        "expected_note": expected_note,
         "note": QUIET,
     }
