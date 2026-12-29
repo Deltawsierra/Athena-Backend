@@ -4,24 +4,29 @@ a test of the handovers needs beside them. Everything in it is made up."""
 from __future__ import annotations
 
 import json
+import tempfile
 import threading
 import uuid
 from base64 import b64decode, b64encode
+from contextlib import ExitStack
 from copy import deepcopy
 from datetime import timedelta
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.contrib.auth import get_user_model
+from django.test import override_settings
 from django.utils import timezone
 from mythos_core import handover as ho
 from mythos_core import outcome as oc
 from rest_framework.test import APIClient
 
 from assurance import achilles_signed_result, observed_outcomes
+from assurance.handovers.models import Row
 from assurance.models import Deployment, Finding, RetestCheck
 from pentest.models import Engagement, PentestScan
 from tests.assurance_record_rows import plan, replay
@@ -233,8 +238,6 @@ class System:
 
     def handed_in(self, finding, digest: str | None, **said) -> str:
         """The other side's runner handed in its replay of the repair. Answers its digest."""
-        from django.test import override_settings
-
         said = {"name": CASE, "tasks": {TASK: "done"}, **said}
         body = replay(finding, plan=digest, **said)
         get_user_model().objects.get_or_create(username="runner", defaults={"role": "viewer"})
@@ -263,6 +266,69 @@ class System:
         """A person reads the words of the draft that stands, and says yes to it."""
         draft = self.get(f"{number}/words/")["draft"]
         return self.step(number, "hand-over", code, draft=draft)
+
+
+def a_step(deployment, finding, step: str):
+    """A caller of one step of a person on a system that is joined to nobody real. Answers what makes the
+    request, given a client: each time under a pairs file of its own and with nothing stopped."""
+    where, ours, theirs = Path(tempfile.mkdtemp()), Ed25519PrivateKey.generate(), Ed25519PrivateKey.generate()
+    pair, key = ho.new_pair()
+    (where / "our.key").write_text(ours.private_bytes_raw().hex())
+    (where / "pair.key").write_text(key.hex())
+    said = {
+        "title": "a system", "deployment": str(deployment.uuid), "tenant": TENANT, "key": str(where / "pair.key"),
+        "their_key": oc.raw_public_key(theirs).hex(), "address": "http://127.0.0.1:9", "hosts": [HOST]}
+    whole = {"schema": "athena-backend.pairs/1", "our_key": str(where / "our.key"), "pairs": {pair: said}}
+    (where / "pairs.json").write_text(json.dumps(whole))
+    now = timezone.now()
+    Deployment.objects.filter(pk=deployment.pk).update(engagement=Engagement.objects.create(
+        name="one", status="running", scope_hosts=[HOST], testing_window_start=now - timedelta(days=1),
+        testing_window_end=now + timedelta(days=1)))
+    root = f"/api/handovers/deployments/{deployment.uuid}/"
+
+    def world():
+        stack = ExitStack()
+        stack.enter_context(override_settings(HANDOVER_PAIRS_FILE=str(where / "pairs.json")))
+        stack.enter_context(mock.patch("assurance.handovers.gate._engine", return_value=((False, ""), "engine-1")))
+        return stack
+
+    def call(asker, name, **body):
+        answer = asker.post(f"{root}{name}", body, format="json")
+        assert answer.status_code < 300, answer.content
+        return answer
+
+    admin = client(get_user_model().objects.create_user(f"admin-{uuid.uuid4().hex[:8]}", password=None, role="admin"))
+    first = {"pair": pair, "finding": str(finding.uuid), "kind": "data_in_reach"}
+    if step == "drafts":
+        path, body = "drafts/", first
+    elif step in ("hand-over", "take-back"):
+        with world():
+            thread = call(admin, "drafts/", **first).json()["thread"]
+            path, body = f"{thread['handover']}/{step}/", {"draft": thread["draft"]["draft"]}
+            if step == "take-back":
+                given = call(admin, f"{thread['handover']}/hand-over/", **body).json()["thread"]
+                body = {"document": given["documents"][0]["document"]}
+    else:
+        line = ho.Line(pair, key, ho.TRYING, oc.raw_public_key(theirs), oc.raw_public_key(ours))
+        facts = {
+            "case": CASE, "capability": "example_family", "severity": "high", "seen_at": ho.spelled(now),
+            "cases": {"tried": 1, "got_through": 1, "could_not_tell": 0},
+            "result": {"scan": "s-1", "digest": "sha256:" + "1" * 64}}
+        drafted = ho.draft(ho.GOT_THROUGH, facts, line=line, host=HOST, kind="data_in_reach", place="chat")
+        document = ho.say_yes(drafted, role="analyst", by=7, at=timezone.now())
+        digest, number = ho.handover_digest(document), document["handover"]
+        Row(what=Row.DOCUMENT, deployment=deployment, pair=pair, handover=number, about=digest,
+            envelope=oc.canonical_bytes(ho.sign_handover(document, theirs))).save()
+        body = {
+            "take-on": {"document": digest}, "not-for-us": {"document": digest, "why": "decided_against"},
+            "answer": {"way_in": "not_found"}}[step]
+        path = f"{number}/{step}/"
+
+    def write(asker):
+        with world():
+            return call(asker, path, **body)
+
+    return write
 
 
 def client(user) -> APIClient:

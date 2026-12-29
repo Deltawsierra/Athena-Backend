@@ -19,11 +19,11 @@ from dataclasses import dataclass
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.utils import timezone
-from mythos_core import handover as ho
 from mythos_core.outcome import canonical_bytes
 
 from assurance.models import Finding
 
+from . import core as ho
 from . import drafts, ours, results, rows, threads
 from .gate import Asked
 from .models import Row

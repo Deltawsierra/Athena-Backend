@@ -96,7 +96,11 @@ def _together(said: tuple[bool | None, str], engine: str, deployment: int) -> As
 
 def _engine() -> tuple[tuple[bool | None, str], str]:
     """What the engine says of itself, and its name."""
-    from ai_engine.services.cyberengine_client import MAX_STOP_LANE_BODY, CyberEngineClient, EngineError
+    from ai_engine.services.cyberengine_client import (
+        MAX_STOP_LANE_BODY,
+        CyberEngineClient,
+        EngineError,
+    )
 
     silent = "it is not known whether the engine is stopped: it did not answer"
     try:
@@ -145,6 +149,7 @@ def _signed(engine: str) -> tuple[bool | None, str, list[str]]:
 def _system(deployment: int):
     """What is on record of the system itself: its engagement, and its own pause."""
     from assurance.models import DecisionTransition, Deployment
+    from assurance.revision import deployment_in_force
     from pentest.models import EngagementStop
 
     paused = Deployment.Decision.PAUSED
@@ -152,7 +157,8 @@ def _system(deployment: int):
         f"pause/{pk}" for pk in DecisionTransition.objects.filter(
             deployment_id=deployment, to_decision=paused).order_by("pk").values_list("pk", flat=True)
     ]
-    row = Deployment.objects.select_related("engagement").filter(pk=deployment).first()
+    # As the log has it: the row alone can stand behind a pause.
+    row = deployment_in_force(deployment)
     if row is None:
         yield None, "this system is no longer on record", marks
         return

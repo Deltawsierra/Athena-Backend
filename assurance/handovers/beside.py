@@ -13,8 +13,8 @@ from __future__ import annotations
 import logging
 
 from django.utils import timezone
-from mythos_core import handover as ho
 
+from . import core as ho
 from . import gate, pairs, results, rows, threads
 from .models import Row
 

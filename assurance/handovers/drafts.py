@@ -17,10 +17,10 @@ from collections.abc import Mapping
 from datetime import datetime
 
 from django.utils import timezone
-from mythos_core import handover as ho
 
 from assurance.ingest import _host
 
+from . import core as ho
 from . import ours, pairs, threads
 from .models import Row
 from .pairs import Pair
@@ -83,7 +83,7 @@ def by_itself(pair: Pair, deployment, finding) -> bool:
         and ours.kind_of(finding)[0] != ho.NOT_KNOWN and problem(finding) is None)
 
 
-def plain_no(to: ho.HandoverVerdict, way_in: str = ho.COULD_NOT_TELL) -> dict:
+def plain_no(to: ho.HandoverVerdict, way_in: str = "could_not_tell") -> dict:
     """The answer that says of no work that it was done."""
     nothing = dict.fromkeys(("ref", "repair_class", "repair_at", "plan", "contract", "case"))
     return ho.draft_answer(

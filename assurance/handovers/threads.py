@@ -18,9 +18,9 @@ from dataclasses import dataclass, field, replace
 from datetime import datetime
 from functools import lru_cache
 
-from mythos_core import handover as ho
 from mythos_core.outcome import TrustedKey
 
+from . import core as ho
 from . import ours, pairs
 from .gate import Asked
 from .models import Row
@@ -28,7 +28,7 @@ from .pairs import Pair
 from .results import Kept
 
 #: The names a page of this service shows for the two sides.
-NAMES = {ho.CHECKING: "Athena", ho.TRYING: "Achilles"}
+NAMES = {"checking": "Athena", "trying": "Achilles"}
 
 
 @dataclass(frozen=True)

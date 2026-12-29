@@ -10,13 +10,13 @@ and not why. That a document was fetched is written before it leaves."""
 
 from __future__ import annotations
 
-from mythos_core import handover as ho
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from assurance.models import Deployment
 from safety.throttling import StopExemptAnonRateThrottle
 
+from . import core as ho
 from . import gate, pairs, steps
 from .fetch import KEY_HEADER
 from .rooms import in_a_room

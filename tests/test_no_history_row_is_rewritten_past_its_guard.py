@@ -97,6 +97,9 @@ from assurance.economics.reading.models import (
     OutsideSourceSwitch,
     ReadingRewriteRefused,
 )
+from assurance.handovers.models import HandoverRewriteRefused, KeptResult
+from assurance.handovers.models import Refusal as HandoverRefusal
+from assurance.handovers.models import Row as HandoverRow
 from assurance.models import (
     AchillesScanRefusal,
     AchillesScanResult,
@@ -223,6 +226,9 @@ APPEND_ONLY = {
     RepairPlan: AssuranceRecordRewriteRefused,
     RepairPlanAct: AssuranceRecordRewriteRefused,
     RepairTry: AssuranceRecordRewriteRefused,
+    HandoverRow: HandoverRewriteRefused,
+    HandoverRefusal: HandoverRewriteRefused,
+    KeptResult: HandoverRewriteRefused,
     RecoveryEntry: AssuranceRecordRewriteRefused,
     RecoveryAct: AssuranceRecordRewriteRefused,
     PartVersion: AssuranceRecordRewriteRefused,
@@ -947,6 +953,18 @@ def _outage_counts(w, n):
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
 
 
+def _handover_row(w, n):
+    return HandoverRow(deployment=w.dep, what="drafted", pair="a-pair", handover=f"thread-{n}", draft={"n": n})
+
+
+def _handover_refusal(w, n):
+    return HandoverRefusal(deployment=w.dep, pair="a-pair", code="too_old", received="sha256:" + f"{n:064x}")
+
+
+def _kept_result(w, n):
+    return KeptResult(deployment=w.dep, pair="a-pair", digest="sha256:" + f"{n:064x}", answer=b"{}")
+
+
 def _repair_try(w, n):
     ref = f"00000000-0000-4000-8000-{n:012d}"
     return RepairTry(
@@ -1044,6 +1062,9 @@ RECORDS = {
     RepairPlan: (_repair_plan, "document", {"n": 99}),
     RepairPlanAct: (_repair_plan_act, "by_name", "somebody else"),
     RepairTry: (_repair_try, "said", {"n": 99}),
+    HandoverRow: (_handover_row, "what", "fetched"),
+    HandoverRefusal: (_handover_refusal, "code", "another_pair"),
+    KeptResult: (_kept_result, "digest", "sha256:0"),
     RecoveryEntry: (_recovery_entry, "says", "open"),
     RecoveryAct: (_recovery_act, "said", "something else"),
     PartVersion: (_part_version, "version", "9.9"),

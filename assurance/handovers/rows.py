@@ -16,10 +16,10 @@ from collections.abc import Iterable
 
 from django.db import DatabaseError, transaction
 from django.db.models import F, Q
-from mythos_core import handover as ho
 
 from safety.limit import waiting_at_most
 
+from . import core as ho
 from .models import Row, Turn
 
 LOCK_S = 2.0

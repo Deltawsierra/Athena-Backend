@@ -28,7 +28,6 @@ from datetime import timedelta
 import requests
 from django.db.models import Q
 from django.utils import timezone
-from mythos_core import handover as ho
 from mythos_core import strict
 from mythos_core.outcome import canonical_bytes
 
@@ -36,6 +35,7 @@ from assurance import observed_outcomes
 from assurance.models import Deployment
 from safety import outbound
 
+from . import core as ho
 from . import gate, pairs, results, rows, steps, threads
 from .models import KeptResult, Reading, Refusal, Row, Turn
 from .pairs import Pair
@@ -123,7 +123,7 @@ def _note(deployment, pair: Pair, why: str, whole: bool) -> None:
     read = {"read_at": now} if whole else {}
     with rows.alone():
         Reading.objects.update_or_create(
-            pair=pair.number, defaults={"deployment": deployment, "tried_at": now, "why": why[:300], **read})
+            deployment=deployment, pair=pair.number, defaults={"tried_at": now, "why": why[:300], **read})
 
 
 def _going(deployment, until: float) -> gate.Asked:
@@ -184,7 +184,8 @@ def _page(pair: Pair, after: int, until: float) -> tuple[list[tuple[int, object]
 
 
 def _refuse(deployment, pair: Pair, code: str, received: str | None, done: Fetched) -> None:
-    today = Refusal.objects.filter(pair=pair.number, at__gt=timezone.now() - timedelta(days=1))
+    today = Refusal.objects.filter(
+        deployment=deployment, pair=pair.number, at__gt=timezone.now() - timedelta(days=1))
     if today.count() < REFUSED_A_DAY:
         Refusal(deployment_id=deployment.pk, pair=pair.number, code=code, received=received or "").save()
     done.refused += 1
@@ -215,15 +216,16 @@ def _take_in(deployment, pair: Pair, number: int, envelope, done: Fetched) -> No
                 done.taken += 1
         if code not in (ho.TAKEN, ho.HELD_ALREADY):
             _refuse(deployment, pair, code, taken.received, done)
-        Reading.objects.update_or_create(pair=pair.number, defaults={"deployment": deployment, "after": number})
+        Reading.objects.update_or_create(deployment=deployment, pair=pair.number, defaults={"after": number})
 
 
 def _results(deployment, pair: Pair, until: float, done: Fetched) -> None:
     """The signed result of each document of theirs that names one this side has not kept."""
-    held = set(KeptResult.objects.filter(pair=pair.number).values_list("digest", flat=True))
+    held = set(KeptResult.objects.filter(
+        deployment=deployment, pair=pair.number).values_list("digest", flat=True))
     day = timezone.now() - timedelta(days=1)
     held |= set(Refusal.objects.filter(
-        pair=pair.number, code=RESULT_NOT_HELD, at__gt=day).values_list("received", flat=True))
+        deployment=deployment, pair=pair.number, code=RESULT_NOT_HELD, at__gt=day).values_list("received", flat=True))
     wanted: dict[str, str] = {}
     for number, found in rows.of(deployment.pk, pair.number).items():
         for one in threads.read(pair, deployment, number, found).documents:
@@ -248,7 +250,7 @@ def _results(deployment, pair: Pair, until: float, done: Fetched) -> None:
         with rows.alone():
             if read is None or read.result.digest != digest:
                 _refuse(deployment, pair, RESULT_NOT_HELD, digest, done)
-            elif not KeptResult.objects.filter(pair=pair.number, digest=digest).exists():
+            elif not KeptResult.objects.filter(deployment=deployment, pair=pair.number, digest=digest).exists():
                 KeptResult(
                     at=now, deployment_id=deployment.pk, pair=pair.number, digest=digest, answer=raw).save()
                 done.results += 1

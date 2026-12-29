@@ -17,8 +17,6 @@ from __future__ import annotations
 from datetime import datetime
 from typing import NamedTuple
 
-from mythos_core import handover as ho
-
 from assurance.models import (
     RESOLVED_FINDING_STATUSES,
     AssuranceClaim,
@@ -30,23 +28,26 @@ from assurance.models import (
 from assurance.records import repair_plans, repair_tries
 from assurance.records.models import RepairPlan, RepairPlanAct
 
+from . import core as ho
+
 #: What each type of finding of ours says of the weak spot, and where. Weaknesses and no attacks: what
 #: the other side does with one is its own affair. A person may choose other words.
+_NOT_KNOWN = "not_known"
 _PERMISSION, _ROUTE = "permission_not_checked", "route_open"
 KINDS = {
-    "prompt_injection": ("outside_text_reaches_the_ai", ho.NOT_KNOWN),
+    "prompt_injection": ("outside_text_reaches_the_ai", _NOT_KNOWN),
     "indirect_prompt_injection": ("outside_text_reaches_the_ai", "document"),
     "approval_check_missing": (_PERMISSION, "tool_call"),
-    "tenant_isolation_missing": (_PERMISSION, ho.NOT_KNOWN),
+    "tenant_isolation_missing": (_PERMISSION, _NOT_KNOWN),
     "broken_access_control": (_PERMISSION, "route"),
     "missing_authentication": (_PERMISSION, "route"),
     "missing_authorization": (_PERMISSION, "route"),
     "idor": (_PERMISSION, "route"),
     "exposed_route": (_ROUTE, "route"),
     "excessive_agency": ("tool_can_do_too_much", "tool_call"),
-    "data_exposure": ("data_in_reach", ho.NOT_KNOWN),
-    "sensitive_data_exposure": ("data_in_reach", ho.NOT_KNOWN),
-    "insecure_output_handling": ("output_is_run", ho.NOT_KNOWN),
+    "data_exposure": ("data_in_reach", _NOT_KNOWN),
+    "sensitive_data_exposure": ("data_in_reach", _NOT_KNOWN),
+    "insecure_output_handling": ("output_is_run", _NOT_KNOWN),
     "xss": ("output_is_run", "page"),
     "ssrf": ("server_makes_the_request", "route"),
 }
@@ -73,6 +74,7 @@ def severity_of(finding: Finding) -> str:
 
 
 def strength_of(finding: Finding) -> str:
+    """By the weakest evidence of the finding, as the decision takes it."""
     found = finding.evidence_class
     return "seen" if found in _SEEN else "likely" if found in _LIKELY else "stated"
 

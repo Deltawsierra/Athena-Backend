@@ -865,6 +865,15 @@ def _of_our_own_or_who_did_it(what):
     return dep, write
 
 
+def _a_handovers_step(step):
+    from tests.the_other_side import a_step
+
+    dep = _scanned()
+    write = a_step(dep, _finding(dep), step)
+    recompute_decision(dep)
+    return dep, write
+
+
 def _plan_a_repair(*, act=False):
     from tests.assurance_record_rows import plan
 
@@ -2080,6 +2089,30 @@ CANNOT_MOVE = {
         "records what a tool of the customer's own said in its own append-only table, a critical line included; "
         "the decision reads no outside report, and the report makes no finding",
         _post_a_tool_s_report,
+    ),
+    ("DraftsView", "post", "post"): (
+        "drafts a handover in an append-only table of its own; the finding it names is read, never written",
+        lambda: _a_handovers_step("drafts"),
+    ),
+    ("HandOverView", "post", "post"): (
+        "records a person's yes to one signed document; the decision reads no handover",
+        lambda: _a_handovers_step("hand-over"),
+    ),
+    ("TakeBackView", "post", "post"): (
+        "records that a yes was taken back; the decision reads no handover",
+        lambda: _a_handovers_step("take-back"),
+    ),
+    ("TakeOnView", "post", "post"): (
+        "records that a person took a thread on: no finding is made or changed by what got through elsewhere",
+        lambda: _a_handovers_step("take-on"),
+    ),
+    ("NotForUsView", "post", "post"): (
+        "records that a person declined a thread; the decision reads no handover",
+        lambda: _a_handovers_step("not-for-us"),
+    ),
+    ("AnswerView", "post", "post"): (
+        "drafts an answer in the same table; the decision reads no handover",
+        lambda: _a_handovers_step("answer"),
     ),
     ("RepairPlansView", "post", "post"): (
         "records the plan of a repair in its own append-only table; the decision reads no plan, and the plan reads the "

@@ -15,11 +15,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from functools import lru_cache
 
-from mythos_core import handover as ho
 from mythos_core import outcome, strict
 
 from assurance import achilles_results, achilles_signed_result, observed_outcomes
 
+from . import core as ho
 from .models import KeptResult
 from .pairs import Pair
 

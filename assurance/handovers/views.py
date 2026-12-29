@@ -21,13 +21,13 @@ from collections.abc import Callable, Iterable
 from django.contrib.auth import get_user_model
 from django.http import Http404
 from django.utils import timezone
-from mythos_core import handover as ho
 from rest_framework import exceptions, permissions
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from assurance.models import Deployment, Finding
 
+from . import core as ho
 from . import drafts, gate, ours, pairs, results, rows, steps, threads
 from .fetch import OWN_REASONS
 from .models import Reading, Refusal, Row

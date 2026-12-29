@@ -45,9 +45,10 @@ from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from django.conf import settings
-from mythos_core import handover as ho
 from mythos_core import strict
 from mythos_core.outcome import raw_public_key
+
+from . import core as ho
 
 SCHEMA = "athena-backend.pairs/1"
 LARGEST = 1024 * 1024

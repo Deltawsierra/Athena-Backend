@@ -15,23 +15,23 @@ names one."""
 from django.db import models
 from django.utils import timezone
 
-from assurance.append_only import HistoryForeignKey, HistoryQuerySet, insert_only
+from assurance.append_only import HistoryQuerySet, insert_only
 
 
 class HandoverRewriteRefused(ValueError):
-    """What happened to a handover stays as it was written."""
+    """What happened to a handover is never rewritten."""
 
 
 class HandoverQuerySet(HistoryQuerySet):
     refused = HandoverRewriteRefused
-    rewritten = "What happened to a handover stays as it was written."
+    rewritten = "What happened to a handover is never rewritten; record a new row."
     deleted = "What happened to a handover is never deleted on its own."
 
 
 class Appended(models.Model):
     id = models.BigAutoField(primary_key=True)
     at = models.DateTimeField(default=timezone.now)
-    deployment = HistoryForeignKey(
+    deployment = models.ForeignKey(
         "assurance.Deployment", on_delete=models.CASCADE, related_name="+", db_constraint=False)
 
     objects = HandoverQuerySet.as_manager()
@@ -101,7 +101,7 @@ class KeptResult(Appended):
 
     class Meta:
         ordering = ["id"]
-        constraints = [models.UniqueConstraint(fields=["pair", "digest"], name="handovers_one_for_each_result")]
+        constraints = [models.UniqueConstraint(fields=["deployment", "pair", "digest"], name="handovers_one_for_each_result")]
 
     def __str__(self) -> str:
         return f"result {self.digest} for {self.pair}"
@@ -111,7 +111,8 @@ class Reading(models.Model):
     """How far this service has read at the other side of a pair, and when. A bookmark, whose row
     changes, and no record of anything."""
 
-    pair = models.CharField(max_length=36, primary_key=True)
+    id = models.BigAutoField(primary_key=True)
+    pair = models.CharField(max_length=36)
     deployment = models.ForeignKey(
         "assurance.Deployment", on_delete=models.CASCADE, related_name="+", db_constraint=False)
     after = models.BigIntegerField(default=0)
@@ -119,6 +120,9 @@ class Reading(models.Model):
     tried_at = models.DateTimeField(null=True)
     #: Why the last try read nothing or stopped before the end. Empty when it read all.
     why = models.CharField(max_length=300, blank=True, default="")
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["deployment", "pair"], name="handovers_one_reading_of_a_pair")]
 
     def __str__(self) -> str:
         return f"{self.pair} read up to {self.after}"
