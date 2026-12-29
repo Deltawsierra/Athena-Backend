@@ -202,7 +202,8 @@ class RoleGrant(models.Model):
 
 class ProviderIdentity(models.Model):
     """Which account a person of an identity provider is (safety.provider_sign_in): the
-    provider's issuer and its subject, which together are the only identity there is.
+    provider's issuer and its subject, which together are the only identity there is. The
+    issuer of a SAML provider is kept with ``saml:`` before it (``Person.linked_issuer``).
     One person is one account here, and one account one person: two accounts of one
     person would be two people wherever two are asked for.
 

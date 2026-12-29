@@ -1,5 +1,8 @@
 """Signing in by an identity provider's own statement, in place of a password.
 
+This is the OpenID Connect provider, and what both kinds share: a SAML one is
+:mod:`safety.saml_sign_in`.
+
 The console signs people in through the operator's identity provider (OpenID Connect),
 and has no password of theirs to send to ``/api/token/``. It sends what the provider
 gave it instead: the ID token, once, server to server, and is answered the same pair a
@@ -99,10 +102,18 @@ class Refused(Exception):
 
 @dataclass(frozen=True)
 class Person:
-    """Who the provider says signed in."""
+    """Who the provider says signed in, and by which of the two protocols it said so."""
 
     issuer: str
     subject: str
+    protocol: str = "oidc"
+
+    @property
+    def linked_issuer(self) -> str:
+        """The issuer as a link names it. A SAML provider and an OpenID Connect one may have
+        one name and mean different people by one subject, so the first is told apart by a
+        beginning that no address has (``manage.py provider_identity link --saml``)."""
+        return self.issuer if self.protocol == "oidc" else f"{self.protocol}:{self.issuer}"
 
 
 def _own_machine(host: str | None) -> bool:
@@ -230,15 +241,16 @@ def read_statement(statement: str, issuer: str, audience: str) -> Person:
     return Person(claims["iss"], subject)
 
 
-def use_once(statement: str) -> None:
-    """Take ``statement`` as used, or refuse it as used before. The database decides."""
+def use_once(statement: str, kept: int = FRESH_SECONDS + 2 * LEEWAY_SECONDS) -> None:
+    """Take ``statement`` as used, or refuse it as used before. The database decides, so it
+    is once for every worker. ``kept``: the seconds after which it is refused for its age."""
     from .models import UsedStatement
 
     now = int(time.time())
     digest = hashlib.sha256(statement.encode("utf-8")).hexdigest()
     try:
         with transaction.atomic():
-            UsedStatement.objects.create(digest=digest, until=now + FRESH_SECONDS + 2 * LEEWAY_SECONDS)
+            UsedStatement.objects.create(digest=digest, until=now + kept)
     except IntegrityError:
         raise Refused(NOT_ACCEPTED, "it was used before") from None
     UsedStatement.objects.filter(until__lt=now).delete()
@@ -248,7 +260,7 @@ def account_of(person: Person):
     """The active account ``person`` is linked to; :class:`Refused` where there is none."""
     from accounts.models import ProviderIdentity
 
-    link = ProviderIdentity.objects.filter(issuer=person.issuer, subject=person.subject).first()
+    link = ProviderIdentity.objects.filter(issuer=person.linked_issuer, subject=person.subject).first()
     account = link and get_user_model()._default_manager.filter(pk=link.account_pk, is_active=True).first()
     if not account:
         raise Refused(NO_ACCOUNT, "the provider knows them, and no active account here is linked to them")
@@ -275,19 +287,30 @@ _SAID = {
 }
 
 
-class ProviderSignInView(APIView):
-    """``/api/accounts/provider-sign-in/``: a token pair for whoever the provider says signed in."""
+class StatementSignInView(APIView):
+    """A token pair for whoever a provider's statement says signed in. Which statement, and
+    what must hold of it, is the kind of provider's: this counts, answers and records."""
 
     permission_classes = (AllowAny,)
     authentication_classes = ()
     # As a password sign-in: its own budget, below, and not the shared anonymous one.
     throttle_classes = ()
+    serializer_class: type[serializers.Serializer]
+
+    def configured(self):
+        """What the statement is held against, or None while this way in is off."""
+        raise NotImplementedError
+
+    def signed_in(self, sent: dict, where) -> tuple[Person, dict]:
+        """Who ``sent`` says signed in, taken as used, and what the answer says beside the
+        pair; :class:`Refused` where anything about it does not hold."""
+        raise NotImplementedError
 
     def post(self, request):
-        where = configured()
+        where = self.configured()
         if where is None:
             return self._answer(OFF)
-        sent = StatementSerializer(data=request.data)
+        sent = self.serializer_class(data=request.data)
         sent.is_valid(raise_exception=True)
         address = AttemptWindow("sign_in_address", BaseThrottle().get_ident(request))
         try:
@@ -298,18 +321,17 @@ class ProviderSignInView(APIView):
                             code=status.HTTP_503_SERVICE_UNAVAILABLE)
         if wait is not None:
             return _refused("Too many failed sign-ins from this address.", wait)
-        statement = sent.validated_data["id_token"]
+        beside: dict = {}
         try:
-            person = read_statement(statement, *where)
+            person, beside = self.signed_in(sent.validated_data, where)
             account = account_of(person)
-            use_once(statement)
         except Refused as refused:
             logger.warning("a provider's statement signed nobody in (%s): %s", refused.code, refused)
             if refused.code == UNREACHABLE:
                 address.give_back()
-            return self._answer(refused.code)
+            return self._answer(refused.code, beside)
         pair = RefreshToken.for_user(account)
-        response = Response({"refresh": str(pair), "access": str(pair.access_token), "username": account.get_username()})
+        response = Response({"refresh": str(pair), "access": str(pair.access_token), "username": account.get_username(), **beside})
         try:
             address.give_back()
         except Exception:  # noqa: BLE001 - the sign-in succeeded; a count left over only expires
@@ -318,8 +340,23 @@ class ProviderSignInView(APIView):
         return response
 
     @staticmethod
-    def _answer(code: str) -> Response:
-        response = Response({"detail": _SAID[code], "code": code}, status=_STATUS[code])
+    def _answer(code: str, beside: dict | None = None) -> Response:
+        response = Response({"detail": _SAID[code], "code": code, **(beside or {})}, status=_STATUS[code])
         if code == UNREACHABLE:
             response["Retry-After"] = "5"
         return response
+
+
+class ProviderSignInView(StatementSignInView):
+    """``/api/accounts/provider-sign-in/``: by an ID token of an OpenID Connect provider."""
+
+    serializer_class = StatementSerializer
+
+    def configured(self):
+        return configured()
+
+    def signed_in(self, sent, where):
+        person = read_statement(sent["id_token"], *where)
+        account_of(person)  # somebody nobody has linked spends nothing: the same statement holds once they are
+        use_once(sent["id_token"])
+        return person, {}
