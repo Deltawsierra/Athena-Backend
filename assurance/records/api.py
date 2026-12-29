@@ -148,6 +148,16 @@ unserved and nothing else.
 - ``POST deployments/<uuid>/outages/<outage uuid>/orders/``: hand them in (201), as a list, or as a
   form with ``said`` and a CSV ``file`` of at most :data:`~assurance.records.outage_orders.MAX_FILE_BYTES`.
 
+- ``GET  deployments/<uuid>/trace-stores/``: who can read what the AI was asked and answered: each store
+  that keeps it, with every question answered, and the same questions over all of them.
+- ``POST deployments/<uuid>/trace-stores/``: hand in who can get into one store, its next version (201),
+  as JSON with ``rows``, or as a form with ``said`` and a CSV ``file`` of at most
+  :data:`~assurance.records.trace_access.MAX_FILE_BYTES`.
+- ``GET  deployments/<uuid>/trace-stores/<name>/``: the rows handed in for one. ``?question=``,
+  ``?version=`` and ``?offset=`` narrow them.
+- ``POST deployments/<uuid>/trace-store-findings/``: make findings of what the newest lists show. They
+  count in the release decision as any finding does.
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. A write that met a busy database is held (``safety.degraded``,
@@ -161,6 +171,7 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, time
 
+from django.db import transaction
 from django.http import Http404, HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
@@ -173,13 +184,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from assurance.models import Deployment, Finding
-from assurance.views import _is_admin, _is_privileged
+from assurance.views import _is_admin, _is_privileged, _refresh_stored_decision
 
 from . import fixed_lists as fl
 from . import (
     attribution, collected, connections, copy_tables, defense_numbers, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_records,
     lists, outage_orders, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
-    repair_plans, repair_tries, result_parts, runs, sheets, stages,
+    repair_plans, repair_tries, result_parts, runs, sheets, stages, trace_access, trace_stores,
 )
 from . import outside_formats as of
 from .models import (
@@ -267,6 +278,20 @@ class RecordsView(APIView):
             return strict.loads(raw)
         except strict.StrictRefused as exc:
             raise RecordRefused("malformed", f"the body is not strict JSON ({exc.code})") from None
+
+    def said_and_file(self, request, most: int, what: str) -> tuple[object, bytes | None]:
+        """What is said and the file it is said of, from a form with both, or a JSON body and no file."""
+        if not request.content_type.startswith("multipart/form-data"):
+            return self.body(), None
+        if self.declared() > most + FORM_BYTES:
+            raise RecordRefused("report_too_large", f"a file is at most {most} bytes")
+        posted, said = request.FILES.getlist("file"), request.data.getlist("said")
+        if len(posted) != 1 or len(said) != 1 or set(request.data) != {"file", "said"} or not isinstance(said[0], str):
+            raise RecordRefused("malformed", f"{what} posted as a form with one file and what is said of it, and nothing else")
+        try:
+            return strict.loads(said[0]), posted[0].read(most + 1)
+        except strict.StrictRefused as exc:
+            raise RecordRefused("malformed", f"what is said of the file is not strict JSON ({exc.code})") from None
 
     def offset(self) -> int:
         raw = self.request.query_params.get("offset", "0")
@@ -870,26 +895,57 @@ class OutageOrdersView(RecordsView):
     parser_classes = [RawBodyParser, MultiPartParser]
     ROWS = 200
 
-    def _form(self, request) -> tuple[object, bytes]:
-        if self.declared() > outage_orders.MAX_FILE_BYTES + FORM_BYTES:
-            raise RecordRefused("report_too_large", f"a file is at most {outage_orders.MAX_FILE_BYTES} bytes")
-        posted, said = request.FILES.getlist("file"), request.data.getlist("said")
-        if len(posted) != 1 or len(said) != 1 or set(request.data) != {"file", "said"} or not isinstance(said[0], str):
-            raise RecordRefused("malformed", "orders are posted as a form with one file and what is said of it, and nothing else")
-        try:
-            return strict.loads(said[0]), posted[0].read(outage_orders.MAX_FILE_BYTES + 1)
-        except strict.StrictRefused as exc:
-            raise RecordRefused("malformed", f"what is said of the file is not strict JSON ({exc.code})") from None
-
     def get(self, request, uuid, outage):
         return Response(outages.rows_page(self.deployment(uuid), str(outage), offset=self.offset(), page_size=self.ROWS))
 
     def post(self, request, uuid, outage):
         deployment, by = self.deployment(uuid), self.writer()
-        said, file = self._form(request) if request.content_type.startswith("multipart/form-data") else (self.body(), None)
+        said, file = self.said_and_file(request, outage_orders.MAX_FILE_BYTES, "orders are")
         row = outages.hand_in(deployment, str(outage), said, by=by, file=file)
         return Response(
             {"recorded": True, "entry": str(row.uuid), "outage": outages.of(deployment, row)}, status=status.HTTP_201_CREATED)
+
+
+class TraceStoresView(RecordsView):
+    parser_classes = [RawBodyParser, MultiPartParser]
+
+    def get(self, request, uuid):
+        return Response(trace_stores.page(self.deployment(uuid), now=timezone.now()))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        said, file = self.said_and_file(request, trace_access.MAX_FILE_BYTES, "who can get into a store is")
+        row = trace_stores.hand_in(deployment, said, by=by, file=file)
+        return Response({"recorded": True, "entry": str(row.uuid), "store": trace_stores.of(deployment, row)},
+                        status=status.HTTP_201_CREATED)
+
+
+class TraceStoreRowsView(RecordsView):
+    ROWS = 200
+
+    def get(self, request, uuid, store):
+        deployment, question = self.deployment(uuid), request.query_params.get("question")
+        version = request.query_params.get("version")
+        if fl.NAME.fullmatch(store) is None:
+            raise Http404
+        asked = [key for key, one in trace_access.QUESTIONS.items() if one.of]
+        if question is not None and question not in asked:
+            raise ValidationError({"question": f"must be one of {', '.join(asked)}."})
+        if version is not None and _DIGITS.fullmatch(version) is None:
+            raise ValidationError({"version": "must be the number of a version."})
+        return Response(trace_stores.rows_page(
+            deployment, store, version=None if version is None else int(version), question=question, offset=self.offset(),
+            page_size=self.ROWS))
+
+
+class TraceStoreFindingsView(RecordsView):
+    def post(self, request, uuid):
+        deployment, _ = self.deployment(uuid), self.writer()
+        # They are findings like any other, so the decision is refreshed with them or neither is kept.
+        with transaction.atomic():
+            counts = trace_stores.findings(deployment)
+            _refresh_stored_decision(deployment)
+        return Response({"recorded": True, **counts})
 
 
 class ResultPartsView(RecordsView):
@@ -1006,4 +1062,8 @@ urlpatterns = [
     path("deployments/<uuid:uuid>/data-destinations/", DestinationsView.as_view(), name="deployment-data-destinations"),
     path("deployments/<uuid:uuid>/outages/", OutagesView.as_view(), name="deployment-outages"),
     path("deployments/<uuid:uuid>/outages/<uuid:outage>/orders/", OutageOrdersView.as_view(), name="deployment-outage-orders"),
+    path("deployments/<uuid:uuid>/trace-stores/", TraceStoresView.as_view(), name="deployment-trace-stores"),
+    path("deployments/<uuid:uuid>/trace-stores/<str:store>/", TraceStoreRowsView.as_view(), name="deployment-trace-store-rows"),
+    path(
+        "deployments/<uuid:uuid>/trace-store-findings/", TraceStoreFindingsView.as_view(), name="deployment-trace-store-findings"),
 ]

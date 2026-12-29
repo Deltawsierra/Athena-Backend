@@ -4,7 +4,7 @@ holds, who looks after a failure, what a device is set to, and what a tool of th
 customer's own said, how a repair was planned and tried, what was looked at, how an incident
 is brought back to service, what a result rests on, an incident in our own products, who was behind
 one, which connections lead in, an incident in three judgments, what still uses a key, which
-objects a repair is of, and what got done by hand in an outage.
+objects a repair is of, what got done by hand in an outage, and who can read what an AI was asked.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -68,6 +68,9 @@ objects a repair is of, and what got done by hand in an outage.
 - :mod:`~assurance.records.outages`: the work done while a customer's own system was out, and
   :mod:`~assurance.records.outage_orders`: what was usual, done and missing, from counted orders.
 - :mod:`~assurance.records.defense_numbers`: how well the defenses worked, figure by figure.
+- :mod:`~assurance.records.trace_stores`: who can read what an AI was asked and answered, store by
+  store, and :mod:`~assurance.records.trace_access`: what is taken of such a list and what it
+  answers, with :mod:`~assurance.records.trace_words`: what each maker calls it. The last two are pure.
 - :mod:`~assurance.records.admission`: whether evidence is fresh and about this very act.
 - :mod:`~assurance.records.versions`: how the next version of a word is written.
 - :mod:`~assurance.records.refusals`: how a record is refused.
@@ -80,5 +83,6 @@ account, an engagement, a claim, a policy or a stop's command: people and record
 named as text. Its one key outside these tables, the deployment's, is kept without a
 database constraint, so an insert takes no lock on the row a pause locks. Every write is
 checked first, with no transaction open, and is then one insert. Nothing here runs by
-itself, and nothing here moves a release decision, a finding or a claim.
+itself, and nothing here moves a release decision, a finding or a claim, but for the findings an
+admin asks to have made of the lists of who can read a trace store.
 """
