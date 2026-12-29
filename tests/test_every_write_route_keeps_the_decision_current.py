@@ -2114,6 +2114,22 @@ CANNOT_MOVE = {
         "drafts an answer in the same table; the decision reads no handover",
         lambda: _a_handovers_step("answer"),
     ),
+    ("HoldLessonView", "post", "post"): (
+        "holds a lesson: that changes the order of a proposal, and the decision reads no lesson",
+        lambda: _a_handovers_step("learned/hold"),
+    ),
+    ("CountLessonAgainView", "post", "post"): (
+        "lets a held lesson count again: that changes the order of a proposal, and the decision reads no lesson",
+        lambda: _a_handovers_step("learned/count-again"),
+    ),
+    ("AllowLearningView", "post", "post"): (
+        "records whether a customer's contract lets its tries count for others; the decision reads none of it",
+        lambda: _a_handovers_step("learned/allow"),
+    ),
+    ("TakeLearningBackView", "post", "post"): (
+        "records that such a yes was taken back; the decision reads none of it",
+        lambda: _a_handovers_step("learned/take-back"),
+    ),
     ("RepairPlansView", "post", "post"): (
         "records the plan of a repair in its own append-only table; the decision reads no plan, and the plan reads the "
         "finding it is of, never writes it",

@@ -1261,6 +1261,26 @@ said yes to it in plain words (`assurance/handovers/`).
   known: nothing moves. A stop ends every open yes, also one that came and went. No stop reads any
   of this or waits for it.
 
+### What was learned
+
+What an answered try showed is kept as a piece in words of closed lists (`assurance/handovers/pieces.py`): of
+what kind a weak spot was and where, which check of this service saw it, or of which class its repair
+was, and whether that was borne out. `assurance/handovers/lessons.py` counts the pieces at each reading.
+
+- **It changes one thing: the order** in which the checks and the classes of repair are proposed
+  (`GET /api/handovers/deployments/<uuid>/proposed/?kind=&place=`), with the shipped order beside it. The
+  same ones are proposed either way, and none is started. No gate, limit, severity, release or stop
+  reads it, and nothing of it reaches what was learned inside one customer.
+- **Off until contracts allow it.** A customer's tries count for others only after an administrator
+  wrote down that its contract allows it, and which contract. No yes is assumed. A lesson takes three
+  such customers and five tries, and of one customer no more tries count than of all the others
+  together.
+- **Counts in steps, and by the month.** A yes and a try count from the first day of the next month. A yes
+  that is taken back, and a customer that is removed, are out at the next reading, and until the month
+  ends nothing is learned for anybody, so that nobody can subtract. What stays open is said at the
+  top of `lessons.py`.
+- **An administrator can hold** one lesson or all of them, with a reason (`/api/handovers/learned/`).
+
 A pair's line also names the tenant the other side's engine signs that customer's scan results under.
 A signed result is then taken under that name too, for the system of that pair alone.
 

@@ -97,7 +97,9 @@ from assurance.economics.reading.models import (
     OutsideSourceSwitch,
     ReadingRewriteRefused,
 )
-from assurance.handovers.models import HandoverRewriteRefused, KeptResult
+from assurance.handovers.models import Allowed as HandoverAllowed
+from assurance.handovers.models import HandoverRewriteRefused, KeptResult, LessonNote
+from assurance.handovers.models import Piece as HandoverPiece
 from assurance.handovers.models import Refusal as HandoverRefusal
 from assurance.handovers.models import Row as HandoverRow
 from assurance.models import (
@@ -229,6 +231,9 @@ APPEND_ONLY = {
     HandoverRow: HandoverRewriteRefused,
     HandoverRefusal: HandoverRewriteRefused,
     KeptResult: HandoverRewriteRefused,
+    HandoverPiece: HandoverRewriteRefused,
+    HandoverAllowed: HandoverRewriteRefused,
+    LessonNote: HandoverRewriteRefused,
     RecoveryEntry: AssuranceRecordRewriteRefused,
     RecoveryAct: AssuranceRecordRewriteRefused,
     PartVersion: AssuranceRecordRewriteRefused,
@@ -965,6 +970,20 @@ def _kept_result(w, n):
     return KeptResult(deployment=w.dep, pair="a-pair", digest="sha256:" + f"{n:064x}", answer=b"{}")
 
 
+def _handover_piece(w, n):
+    return HandoverPiece(
+        deployment=w.dep, pair="a-pair", document="sha256:0", result="sha256:" + f"{n:064x}", kind="route_open",
+        place="route", name="route", worked=True)
+
+
+def _handover_allowed(w, n):
+    return HandoverAllowed(deployment=w.dep, customer="a-customer", allowed=True, contract=f"MSA-{n}", by=1)
+
+
+def _lesson_note(w, n):
+    return LessonNote(what="held", reason=f"reason {n}", by=1)
+
+
 def _repair_try(w, n):
     ref = f"00000000-0000-4000-8000-{n:012d}"
     return RepairTry(
@@ -1065,6 +1084,9 @@ RECORDS = {
     HandoverRow: (_handover_row, "what", "fetched"),
     HandoverRefusal: (_handover_refusal, "code", "another_pair"),
     KeptResult: (_kept_result, "digest", "sha256:0"),
+    HandoverPiece: (_handover_piece, "worked", False),
+    HandoverAllowed: (_handover_allowed, "contract", "another"),
+    LessonNote: (_lesson_note, "reason", "another"),
     RecoveryEntry: (_recovery_entry, "says", "open"),
     RecoveryAct: (_recovery_act, "said", "something else"),
     PartVersion: (_part_version, "version", "9.9"),

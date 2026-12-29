@@ -113,11 +113,17 @@ CATALOGUE: tuple[Kind, ...] = (
             ("Refusal", "handovers that were not taken"),
             ("KeptResult", "signed scan results a handover names"),
             ("Reading", "how far the other side of a pair was read"),
+            ("Piece", "what each try showed, in a few closed words"),
+            ("Allowed", "whether what was tried may count for others"),
         )
     ),
     Kind(
         "handovers.Turn", "the lock of the handovers", SHARED,
         why="It says whose turn it is to write, and names nobody.",
+    ),
+    Kind(
+        "handovers.LessonNote", "lessons an administrator held", KEEP, searched=True,
+        why="A lesson counts several customers together and names none. The reason is what the administrator typed.",
     ),
     # --- the records of stops
     *(

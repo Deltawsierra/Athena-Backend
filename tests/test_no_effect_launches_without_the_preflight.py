@@ -214,6 +214,11 @@ EFFECTS = {
     ("handover-take-back", "POST"): _RECORD,
     ("handover-take-on", "POST"): _RECORD,
     ("handover-not-for-us", "POST"): _RECORD,
+    # What was learned changes the order of a proposal; each of these writes one row.
+    ("lessons-hold", "POST"): _RECORD,
+    ("lessons-count-again", "POST"): _RECORD,
+    ("handover-learned-allow", "POST"): _RECORD,
+    ("handover-learned-back", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,
     ("deployment-record-bom-drift", "POST"): _RECORD,
     ("finding-detail", "PUT"): _RECORD,

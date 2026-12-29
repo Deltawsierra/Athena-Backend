@@ -2826,6 +2826,15 @@ ROUTES.update(
         "handover-take-on": _DOCS + "answers the thread, as reading it does",
         "handover-not-for-us": _DOCS + "answers the thread, as reading it does",
         "handover-answer": _DOCS + "answers the thread, as reading it does",
+        "lessons": _DOCS + "answers counts and sentences of closed words, and the reason an administrator typed for "
+        "holding a lesson, which rests on no record",
+        "lessons-hold": _DOCS + "answers the lessons, as reading them does",
+        "lessons-count-again": _DOCS + "answers the lessons, as reading them does",
+        "handover-proposed": _DOCS + "answers words of closed lists and counts",
+        "handover-learned": _DOCS + "answers words of closed lists, counts and the number of a contract, which holds "
+        "no blank",
+        "handover-learned-allow": _DOCS + "answers the system's own tries, as reading them does",
+        "handover-learned-back": _DOCS + "answers the system's own tries, as reading them does",
         "claims-file-versions": _DOCS + "records a signed claims file; answers its subject, version and digest, "
         "or a refusal's codes, and claims-file-version reads the row",
         # The review and override routes a signed receipt needs (spec, section 35): a

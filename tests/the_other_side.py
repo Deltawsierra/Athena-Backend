@@ -301,6 +301,17 @@ def a_step(deployment, finding, step: str):
     first = {"pair": pair, "finding": str(finding.uuid), "kind": "data_in_reach"}
     if step == "drafts":
         path, body = "drafts/", first
+    elif step in ("learned/hold", "learned/count-again"):
+        root, path, body = "/api/handovers/", f"{step}/", {"reason": "a reason"}
+        if step == "learned/count-again":
+            with world():
+                call(admin, "learned/hold/", **body)
+    elif step in ("learned/allow", "learned/take-back"):
+        path, body = f"{step}/", {"contract": "MSA-1"}
+        if step == "learned/take-back":
+            with world():
+                call(admin, "learned/allow/", **body)
+            body = {}
     elif step in ("hand-over", "take-back"):
         with world():
             thread = call(admin, "drafts/", **first).json()["thread"]

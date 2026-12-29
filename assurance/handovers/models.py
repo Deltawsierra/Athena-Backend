@@ -28,11 +28,11 @@ class HandoverQuerySet(HistoryQuerySet):
     deleted = "What happened to a handover is never deleted on its own."
 
 
-class Appended(models.Model):
+class Written(models.Model):
+    """A row that is added and never changed."""
+
     id = models.BigAutoField(primary_key=True)
     at = models.DateTimeField(default=timezone.now)
-    deployment = models.ForeignKey(
-        "assurance.Deployment", on_delete=models.CASCADE, related_name="+", db_constraint=False)
 
     objects = HandoverQuerySet.as_manager()
 
@@ -44,6 +44,14 @@ class Appended(models.Model):
 
     def delete(self, *args, **kwargs):
         raise HandoverRewriteRefused(HandoverQuerySet.deleted)
+
+
+class Appended(Written):
+    deployment = models.ForeignKey(
+        "assurance.Deployment", on_delete=models.CASCADE, related_name="+", db_constraint=False)
+
+    class Meta:
+        abstract = True
 
 
 class Row(Appended):
@@ -105,6 +113,72 @@ class KeptResult(Appended):
 
     def __str__(self) -> str:
         return f"result {self.digest} for {self.pair}"
+
+
+class Piece(Appended):
+    """What one try showed, in words of closed lists alone (:mod:`assurance.handovers.pieces`): of what kind
+    a weak spot was and where, which check of ours saw it or of which class its repair was, and
+    whether that was borne out."""
+
+    pair = models.CharField(max_length=36)
+    #: The signed answer it was made from, and the signed result that answer rests on, by digest. It
+    #: counts only while both hold.
+    document = models.CharField(max_length=71)
+    result = models.CharField(max_length=71)
+    kind = models.CharField(max_length=40)
+    place = models.CharField(max_length=40)
+    name = models.CharField(max_length=40)
+    worked = models.BooleanField()
+
+    class Meta:
+        ordering = ["id"]
+        constraints = [
+            # Two threads can name one scan. It was one try all the same.
+            models.UniqueConstraint(
+                fields=["deployment", "result", "kind", "place", "name"], name="handovers_one_piece_for_a_try")
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.name} for {self.deployment_id}"
+
+
+class Allowed(Appended):
+    """Whether a customer's contract lets what was tried on its systems count for others, in patterns
+    alone: one row for each of its systems. The newest row of a system says it. Without one it is no."""
+
+    #: The name the pair's line gives the customer (``tenant``).
+    customer = models.CharField(max_length=200)
+    allowed = models.BooleanField()
+    #: The number or the name of the contract, and nothing out of it. Empty where it is taken back.
+    contract = models.CharField(max_length=64, blank=True, default="")
+    #: The person, by number.
+    by = models.BigIntegerField()
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        return f"{self.customer}: {'yes' if self.allowed else 'no'}"
+
+
+class LessonNote(Written):
+    """What an administrator did to the lessons themselves: one of them held or counted again, or all of
+    them where the three words are empty. The newest row for the same words says it."""
+
+    HELD, COUNTED_AGAIN = "held", "counted_again"
+
+    what = models.CharField(max_length=20)
+    kind = models.CharField(max_length=40, blank=True, default="")
+    place = models.CharField(max_length=40, blank=True, default="")
+    name = models.CharField(max_length=40, blank=True, default="")
+    reason = models.CharField(max_length=300)
+    by = models.BigIntegerField()
+
+    class Meta:
+        ordering = ["id"]
+
+    def __str__(self) -> str:
+        return f"{self.what} {self.kind} {self.place} {self.name}".strip()
 
 
 class Reading(models.Model):

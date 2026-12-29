@@ -15,7 +15,9 @@ in the same way.
   at most :data:`REFUSED_A_DAY` for each pair in a day. The next one is read all the same.
 * **One dated ahead of the clock here** is not passed over: the pair is left there until the next run.
 
-It also writes the service's own drafts (:func:`assurance.handovers.steps.draft_what_is_new`)."""
+It also writes the service's own drafts (:func:`assurance.handovers.steps.draft_what_is_new`), and what the
+answered tries showed (:func:`assurance.handovers.pieces.make`). What cannot be written now is written by
+the next run."""
 
 from __future__ import annotations
 
@@ -36,7 +38,7 @@ from assurance.models import Deployment
 from safety import outbound
 
 from . import core as ho
-from . import gate, pairs, results, rows, steps, threads
+from . import gate, pairs, pieces, results, rows, steps, threads
 from .models import KeptResult, Reading, Refusal, Row, Turn
 from .pairs import Pair
 
@@ -112,6 +114,9 @@ def fetch() -> Fetched:
                     except (_NotRead, rows.NotWritten) as exc:
                         why = str(exc)
                     _note(deployment, pair, why, whole)
+                    if whole:
+                        with contextlib.suppress(rows.NotWritten):
+                            pieces.make(deployment, pair)
             if why:
                 done.not_done.append(f"{pair.number}: {why}")
     return done
