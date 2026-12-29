@@ -375,6 +375,11 @@ ROUTES = {
     "deployment-recovery-records": {"GET": _R},
     "deployment-coverage-manifest-view": {"GET": _A},
     "deployment-watched": {"GET": _R},
+    # Who was watching (assurance.watching): read by no stop and by no decision.
+    "deployment-expected-watchers": {"GET": _R, "POST": _E},
+    "deployment-beats": {"POST": _E},
+    "deployment-last-hours": {"GET": _R},
+    "deployment-all-last-hours": {"GET": _R},
     "deployment-revalidation-plan": {"GET": _A},
     "deployment-check-invalidations": {"POST": _A},
     "deployment-latent-conditions": {"GET": _R},

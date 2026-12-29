@@ -192,7 +192,9 @@ def test_only_the_reads_of_a_customers_service_ask_for_the_limit():
         # What the operator's identity provider publishes, read when somebody signs in by its statement.
         "safety/provider_sign_in.py::_read",
         # What the other side of a pair hands over, fetched by a command of the operator's timer.
-        "assurance/handovers/fetch.py::_asked"}
+        "assurance/handovers/fetch.py::_asked",
+        # This service's own health page, asked by a command of the operator's timer.
+        "assurance/watching/heard.py::_answers"}
     unlimited = {where.split("::")[0] for where, limited in calls if not limited}
     assert {"ai_engine/services/cyberengine_client.py", "audit/middleware.py"} <= unlimited
 

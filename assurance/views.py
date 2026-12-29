@@ -2237,6 +2237,55 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         )
 
     @action(
+        detail=True, methods=["post"], url_path="beats", url_name="beats",
+        # The collectors' credentials, each for the deployments it already writes records of;
+        # an operator's session after them.
+        authentication_classes=[
+            observed_effects.ObservedEffectServiceAuthentication,
+            identity_evidence.AuthenticationServiceAuthentication,
+            identity_evidence.DelegationServiceAuthentication,
+            *api_settings.DEFAULT_AUTHENTICATION_CLASSES,
+        ],
+        parser_classes=[SafeJSONParser],
+    )
+    def beats(self, request, uuid=None):
+        """A watcher of this deployment says that it is running: ``{"watcher": "<its name>"}``.
+
+        This service's clock decides when. A time in the body is refused, like every other
+        field. Who may call is who may already write a record of the deployment, and for no
+        deployment more: an admin, for a watcher of any name that is no kind of record; and
+        each collector by its own credential, for its own kind of record alone. That is how a
+        collector says that it runs on a day on which nobody signed in.
+
+        It proves that the watcher ran, not that it saw everything. It moves no decision."""
+        from .watching import expected, heard
+
+        kind = heard.own_kind(request.auth)
+        if kind is None:
+            deployment = self.get_object()
+            _require_admin(request)
+        else:
+            # Not ``get_object``: the service account sees no deployment, and needs none.
+            valid = _valid_uuid(uuid)
+            deployment = Deployment.objects.filter(uuid=valid).first() if valid else None
+            if deployment is None:
+                return Response({"error": "no such deployment"}, status=status.HTTP_404_NOT_FOUND)
+        body = request.data
+        if not isinstance(body, dict) or set(body) != {"watcher"} or not isinstance(body["watcher"], str):
+            raise ValidationError({"watcher": "send this field alone; the time is this service's own"})
+        watcher = body["watcher"]
+        if kind is not None and watcher != kind:
+            raise PermissionDenied(f"this credential speaks for {kind} alone")
+        if kind is None and (watcher in heard.RECORD_KINDS or expected.CALLS.fullmatch(watcher) is None):
+            raise ValidationError({"watcher": "small letters, digits, dots, hyphens and underscores, 60 at most, and no kind "
+                                              "of record: those are heard from the records and from their own collectors"})
+        try:
+            at = heard.beat(deployment.pk, watcher)
+        except heard.TooManyWatchers as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_409_CONFLICT)
+        return Response({"deployment": str(deployment.uuid), "watcher": watcher, "heard_at": at.isoformat()})
+
+    @action(
         detail=True,
         methods=["post"],
         url_path="effect-reconciliations",
@@ -3400,6 +3449,53 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         return Response(until_when(
             self.get_object(), engines=IsAdminOrAnalyst().has_permission(request, self)
         ))
+
+    # ---- Who was watching (assurance.watching) --------------------------------------
+    #
+    # What a person said should be heard, what was heard, and the last hours of each
+    # deployment. Nothing of it is on a stop's path, and no decision reads it. Each module
+    # is imported in its action, so nothing of it loads for a stop.
+
+    @action(
+        detail=True, methods=["get", "post"], url_path="expected-watchers", url_name="expected-watchers",
+        parser_classes=[SafeJSONParser],
+    )
+    def expected_watchers(self, request, uuid=None):
+        """Which watchers of this deployment should be heard, and how often (:mod:`assurance.watching.expected`).
+
+        POST ``{"watchers": [{"watcher": "sign_in", "every_minutes": 60}]}``: the whole list,
+        from now on. Admin-only, as every change of a deployment is. Append-only: the newest
+        counts, and who said it and when is kept. GET: the newest and those before it."""
+        from .watching import expected
+
+        deployment = self.get_object()
+        if request.method == "GET":
+            return Response(expected.listing(deployment))
+        _require_admin(request)
+        expected.say(deployment, request.data, by=request.user)
+        return Response(expected.listing(deployment), status=status.HTTP_201_CREATED)
+
+    @action(detail=True, methods=["get"], url_path="last-hours", url_name="last-hours")
+    def last_hours(self, request, uuid=None):
+        """The last hours of this one deployment, in the form of the route for all of them."""
+        return self._last_hours(request, self.get_queryset().filter(pk=self.get_object().pk))
+
+    @action(detail=False, methods=["get"], url_path="last-hours", url_name="all-last-hours")
+    def all_last_hours(self, request):
+        """The last hours of every deployment the caller may read (:mod:`assurance.watching.last_hours`):
+        its state, since when, and its changes; each watcher as heard, not heard though
+        expected, or not expected; and what waits for a person. ``?hours=`` 1 to 168, 24
+        unless said. At most a hundred deployments, the paused ones first, and ``cut`` says
+        whether more were left out."""
+        return self._last_hours(request, self.get_queryset())
+
+    def _last_hours(self, request, deployments):
+        from .watching import last_hours
+
+        said = request.query_params.get("hours", str(last_hours.HOURS))
+        if len(said) > 3 or not _PLAIN_DIGITS.fullmatch(said) or not 1 <= int(said) <= last_hours.HOURS_AT_MOST:
+            raise ValidationError({"hours": f"a whole number from 1 to {last_hours.HOURS_AT_MOST}"})
+        return Response(last_hours.last_hours(deployments, int(said)))
 
     @action(detail=True, methods=["get"], url_path="revalidation-plan")
     def revalidation_plan(self, request, uuid=None):

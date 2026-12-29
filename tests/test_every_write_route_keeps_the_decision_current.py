@@ -585,6 +585,17 @@ def _check():
     return dep, lambda c: c.post("/api/assurance/deployments/check/", {}, format="json")
 
 
+def _say_what_should_be_heard():
+    dep = _scanned()
+    asked = {"watchers": [{"watcher": "camera", "every_minutes": 60}]}
+    return dep, lambda c: c.post(_base(dep) + "expected-watchers/", asked, format="json")
+
+
+def _a_beat():
+    dep = _scanned()
+    return dep, lambda c: c.post(_base(dep) + "beats/", {"watcher": "camera"}, format="json")
+
+
 def _chain_birth():
     dep = _scanned()
     return dep, lambda c: c.post(
@@ -1947,6 +1958,14 @@ CANNOT_MOVE = {
     ("DeploymentViewSet", "chain_birth", "post"): (
         "records an engine chain's birth and raises an Unknown; the decision reads neither",
         _chain_birth,
+    ),
+    ("DeploymentViewSet", "expected_watchers", "post"): (
+        "records which watchers a person says should be heard; the decision reads none of it",
+        _say_what_should_be_heard,
+    ),
+    ("DeploymentViewSet", "beats", "post"): (
+        "records that a watcher was running; the decision reads neither a beat nor a silence",
+        _a_beat,
     ),
     ("DeploymentViewSet", "connector_push", "post"): (
         "pushes a finding OUT to an external system; it changes nothing here",

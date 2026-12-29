@@ -1294,13 +1294,50 @@ assistant tests and retests. Only a record that was checked when it came moves a
 outcome a person typed in is counted apart.
 
 It judges nothing. A kind that has gone quiet and a collector that has died look the same,
-and the answer says so. Which kinds have to arrive, and how often, is the customer's to
-write down; until that exists nothing here is called complete or missing.
+and the answer says so. Which kinds have to arrive, and how often, is a person's to write
+down (next section); a silence is held against it there and not here.
 
 An admin and an analyst also see whether the engines still ask for their commands, since a
 pause reaches an engine only when it asks. Where no record of the polls is kept, that row
 reads `cannot_be_told`. The read is on no stop's path
 (`tests/test_each_kind_of_record_says_until_when_it_arrived.py`).
+
+## Who was watching in the last hours
+
+`GET /api/assurance/deployments/last-hours/` answers in one request, for every deployment the caller may
+read (`assurance/watching/`): its state, since when, and its changes; each watcher in pieces of time; and what
+waits for a person. `?hours=` takes 1 to 168, 24 unless said. It names at most a hundred deployments, the paused
+ones first, and `cut` says whether more were left out. `.../deployments/<uuid>/last-hours/` is the same for one.
+
+- **What should be heard is said by a person.** `POST .../expected-watchers/` with
+  `{"watchers": [{"watcher": "sign_in", "every_minutes": 60}]}`, for an administrator. The whole list each time;
+  the newest counts, and who said it and when is kept. Until then nothing is expected and nothing is a gap. A
+  watcher is a kind of record of the section above, `engine:<the name an engine polls under>`, or a name a watcher
+  calls with. The shortest interval is five minutes, the longest 31 days.
+- **What was heard** is kept as spans, not beats: a watcher heard every minute is one row for as long as it is
+  never silent, and none makes more than 288 rows a day. A deployment has at most 20 watchers that call. A row is
+  deleted 40 days after its end. This service's clock decides when.
+- **A watcher that writes no record** calls `POST .../beats/` with `{"watcher": "<its name>"}`, best every minute.
+  It opens nothing new: an administrator may call it for any deployment, and each collector with its own
+  credential for its own kind of record alone, which says that it runs on a day on which nothing happened.
+- **Records and polls** are read from what had arrived anyway, by `python manage.py note_who_was_watching --ask
+  http://127.0.0.1:8000/api/health/`, for a timer every minute. No request that brings a record waits for it, and
+  no poll does. No record ties a poll to a deployment: it counts for those whose people named the engine.
+
+The words of a piece are never mixed. `not_heard`: a person had asked for it, and nothing came for longer than
+asked. `not_expected`: nobody had asked. `not_due`: silent, and not yet too long. `service_not_running`: this
+service itself did not answer. That last one is known only from the command above, a program of its own that asks
+this service each minute; where nobody asked, `service_ran` beside a silence says `not_known`. What the command
+did not read is `not_known` too, and never a gap. All of it is right to about five minutes.
+
+**Hearing a watcher proves that it was running then, not that it saw everything.** The answer says so too.
+
+`waits` names what waits for a person and the page to go to: a pause, a repair or evidence that is asked for, a
+plan of a repair without its yes, an open legal review, a repeat test (nothing here starts one by itself). It is
+worked out at each reading. What could not be read is `not_known`, never "nothing". Handovers, approvals of figures
+of money and orders of the emergency stop are not looked at, and the answer names them.
+
+No stop reads, asks or waits for any of this, and no beat and no silence moves a release decision.
 
 ## Claim confidence
 
@@ -3708,6 +3745,80 @@ The worker (`mythos_core.served_connections`) is written for the gunicorn versio
 Run at least three processes, as `serve.sh` does: the economics run cap is derived from
 `WEB_CONCURRENCY`, or set `ATHENA_ECONOMICS_RUN_CAP` explicitly ("Economics runs at once:
 the cap", above).
+
+### In a container
+
+`deploy/Dockerfile` and `deploy/compose.yaml` start this service with no more than it needs. They are
+**written, not built**: no Docker ran where they were written. What was tried without it, in a Linux
+namespace with a read-only root, uid 10001 and no capability, is the migration, the start with
+`serve.sh`, the health check, writing a report's file and the end on SIGTERM. The reason for each line
+stands beside it in the files.
+
+**How a stop gets there.**
+
+- A pause and its signatures are rows in the database, so `ATHENA_BACKEND_DATABASE` is a mount of its
+  own, apart from the reports. Give it a disk of its own. A restart finds every command as it was left.
+- Two threads of each process are kept for stops, as `serve.sh` has it, and the container's bound of
+  processes is far above what the service starts.
+- Memory is bounded without swap. A worker the kernel ends is started again by gunicorn, and a
+  container that ends by itself is started again by Docker.
+- `docker stop` lets the requests that are being answered finish for up to 30 seconds, and Docker waits
+  for 45. **It does not end a scan.** A scan runs in the engine and goes on: stop it first.
+- `healthy` means that a stop could be taken: the database and Mythos-Core answer
+  (`deploy/health.py`). An engine that is away does not make this service unhealthy.
+
+**Trying it.** Docker 23 or later. `TOKENFILE` holds a token that may read the private core.
+
+```bash
+export ATHENA_BACKEND_FILES=/srv/athena-backend-files ATHENA_BACKEND_DATABASE=/srv/athena-backend-db
+export DJANGO_ALLOWED_HOSTS=athena.example.com      # the names it answers to
+sudo install -d -o 10001 -g 10001 -m 0700 $ATHENA_BACKEND_DATABASE $ATHENA_BACKEND_FILES/values
+openssl rand -hex 32 | sudo install -o 10001 -m 0400 /dev/stdin $ATHENA_BACKEND_FILES/values/DJANGO_SECRET_KEY
+docker network create --internal athena-inside
+docker build --secret id=mythos_core_token,src=TOKENFILE -f deploy/Dockerfile -t athena-backend:local .
+docker compose -f deploy/compose.yaml run --rm backend python manage.py migrate --no-input
+docker compose -f deploy/compose.yaml up --detach --wait
+docker compose -f deploy/compose.yaml stop
+```
+
+1. The build ends with `athena-backend:local`, and `docker history --no-trunc athena-backend:local`
+   shows no token.
+2. `run` names each migration with `OK`.
+3. `up --wait` comes back once the service is `healthy`, in about a minute at most.
+4. `curl -i -H "Host: athena.example.com" http://127.0.0.1:8000/api/health/` answers a redirect to
+   HTTPS, and with `-H "X-Forwarded-Proto: https"` as well, `{"status": "ok"}`.
+5. `stop` is over within 45 seconds, and `docker compose -f deploy/compose.yaml ps -a` shows exit 0.
+
+**Secrets** are files in `$ATHENA_BACKEND_FILES/values`, each named after the variable it is for:
+`DJANGO_SECRET_KEY`, `CYBERENGINE_OPERATOR_KEY`, `CYBERENGINE_ECONOMICS_SIGNER_KEY`,
+`CYBERENGINE_RECOVERY_SIGNER_KEY`, `FAILSAFE_SERVICE_TOKEN`, `FAILSAFE_POLL_TOKEN` and any other. This
+service reads them as variables, so `deploy/start.py` reads the files into its own environment before
+it starts `serve.sh`: they are in no image, no run file and no `docker inspect`. One that is empty or
+cannot be read is named in the log and the start goes on. Settings that are no secret may be given the
+same way. `ATHENA_SIGNIN_RECORD_KEY_FILE` and `ATHENA_GRANT_RECORD_KEY_FILE` are paths: their files in
+`values/` hold the path, below `/etc/athena-backend`.
+
+**Who reaches whom.** This machine reaches the service on `127.0.0.1:8000`, for a proxy that ends TLS.
+The engine, the console and a proxy in a container reach it as `athena-backend:8000` on
+`athena-inside`, which has no way out. The proxy is not in the run file. Plain HTTP is answered with a
+redirect unless the proxy says `X-Forwarded-Proto: https`, so the address an engine polls for its
+commands is the proxy's `https` one. The service reaches the engine as `athena-engine:8099`. What else
+it calls goes out through `athena-be-out`: connectors, mail and the sign-in provider, where they are set.
+
+**What a run file cannot do.** It cannot say which addresses a container may call. That is for the
+machine's firewall, here with one address left open:
+
+```bash
+sudo iptables -I DOCKER-USER -i athena-be-out -m conntrack --ctstate NEW ! -d 203.0.113.10 -j DROP
+```
+
+The way between this service and the engine does not go through `athena-be-out`. Nor can a run file
+give a volume a size, or make a folder a disk of its own.
+
+**To know.** `requirements.txt` pins versions without hashes; what a build took is in the image, in
+`/opt/athena-backend/what-was-installed.txt`. `sh` stays in the image because `serve.sh` needs it, and
+Python because it is what runs. The log goes to the container's output alone. The site (`dist/`) is not
+in this image. If your settings put the reports elsewhere than `media/`, move the volume with them.
 
 ## Connector dispatch that a stop owes
 

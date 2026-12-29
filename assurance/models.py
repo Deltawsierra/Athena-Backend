@@ -38,6 +38,7 @@ from .economics.reading import incident_models  # noqa: F401 -- the collection o
 from .economics.reading import starting_models  # noqa: F401 -- outside values and starting values are this app's
 from .economics.reading import watch_models  # noqa: F401 -- the tables of the two watches are this app's
 from .records import models as record_models  # noqa: F401 -- the assurance records' tables are this app's
+from .watching import models as watching_models  # noqa: F401 -- the tables of who was heard are this app's
 
 # ---------------------------------------------------------------------------
 # Shared vocabularies
