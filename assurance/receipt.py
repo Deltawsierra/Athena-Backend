@@ -543,8 +543,8 @@ RECEIPT_SCHEMA = {
             "description": (
                 "What was and was not assessed (assurance.coverage). The half of "
                 "'exactly what was and wasn't proven' that the evidence root cannot "
-                "answer: a clean test leaves no finding, so 'no finding on this asset' "
-                "means either 'tested and clean' or 'never tested', and those are the "
+                "answer: a test that reports nothing leaves no finding, so 'no finding on this "
+                "asset' means either 'tested, with no finding' or 'never tested', and those are the "
                 "two readings that must not be confused."
             ),
             "properties": {

@@ -413,6 +413,8 @@ def mapped_state(finding, closure=None) -> str:
 
 
 def _retest(check) -> dict | None:
+    from .retest_checks import scan_verdict_of
+
     if check is None:
         return None
     return {
@@ -421,6 +423,9 @@ def _retest(check) -> dict | None:
         # What it says of the attack, ``inconclusive`` as its own result; ``unknown`` for
         # a verdict this backend does not know. It never closes anything.
         "result": _RETEST_RESULTS.get(check.verdict, "unknown") if check.verdict_known else "unknown",
+        # What the engine said the whole retest came to, ordinary work included; None where
+        # it did not say.
+        "scan_verdict": scan_verdict_of(check),
         "closes": False,
         "collected_at": check.collected_at.isoformat(),
     }

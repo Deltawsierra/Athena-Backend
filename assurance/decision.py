@@ -1091,7 +1091,7 @@ def decision_support(deployment: Deployment, *, paused: bool | None = None) -> d
         note = (
             "Held at 'needs more evidence' because the latest scan stopped before "
             "it finished; the scanners that did not run are not accounted for, so "
-            "this is not a clean result."
+            "this is not an assurance result."
         )
     elif signal["cap"] and _worse(from_findings, signal["cap"]) == signal["cap"] and from_findings != signal["cap"]:
         held = ", ".join(sorted({c.claim_type for c in signal["contradicted"] + signal["stale"] + signal["unknown"]}))

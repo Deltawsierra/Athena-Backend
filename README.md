@@ -2256,6 +2256,12 @@ first, paginated, scoped as the finding is; finding detail carries its latest te
 and the scan run it was listed under, the verdict as the engine sent it and whether it
 is one this backend knows, the engine's detail, the run's end (`completed`, or `aborted`
 after its check was filed), when the engine checked, and who collected it and when.
+Beside the verdict stands `scan_verdict`: what the engine said the retest came to, in the
+six words every product shares (`mythos_core.scan_verdict`), with its label and its
+causes. `closed` says that the retest did not report the finding again;
+`finding_closed_on_retest` is said only where ordinary work still succeeded as well, and a
+retest that did not check that reads `audit_incomplete`. It is null for a check whose
+engine did not say it.
 The engine's detail and result are kept and served with every credential the target
 carries withheld (its login, its query, `;param` and fragment values), as every scan
 answer is.

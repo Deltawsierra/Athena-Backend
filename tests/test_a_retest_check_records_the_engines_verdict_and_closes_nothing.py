@@ -667,8 +667,8 @@ def test_the_finding_serves_its_latest_checks_and_nothing_it_serves_carries_the_
     assert page["count"] == 12 and len(page["results"]) == 12, page.keys()
     assert [c["engine_run_id"] for c in page["results"]] == list(reversed(runs))
     assert set(served[0]) == {
-        "engine_run_id", "scan_record_id", "twin_id", "twin_run_id", "verdict", "verdict_known", "detail",
-        "state", "stopped_after_recording", "engine_checked_at", "collected_at", "collected_by",
+        "engine_run_id", "scan_record_id", "twin_id", "twin_run_id", "verdict", "verdict_known", "scan_verdict",
+        "detail", "state", "stopped_after_recording", "engine_checked_at", "collected_at", "collected_by",
     }
     for answer in (detail, listed):
         assert LOGIN not in answer.content.decode(), "an answer carried the target's login"
