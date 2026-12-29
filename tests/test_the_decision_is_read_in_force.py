@@ -186,6 +186,9 @@ NAMED = {
     "instance first (current_decision)",
     ("assurance/views.py", "DeploymentViewSet.recompute"): "the instance recompute_decision just brought level",
     ("assurance/models.py", "<module>"): "DECISION_OWNED_FIELDS, the names a save never writes",
+    ("assurance/watching/last_hours.py", "last_hours"): "a sort that puts first what is paused in the row or in the head of "
+    "its log; the state it shows is current_decision's",
+    ("assurance/watching/waits.py", "<module>"): "the name of the page a person goes to, and no column",
 }
 
 #: Not a deployment's column, though it is called the same.
@@ -195,7 +198,7 @@ ANOTHERS = {
 
 #: Calls that take a column by its name, and calls that take one as a keyword.
 _BY_NAME = {"values", "values_list", "only", "defer", "order_by", "distinct", "F", "OuterRef", "getattr", "attrgetter"}
-_BY_KEYWORD = {"filter", "exclude", "get", "get_or_create", "Q"}
+_BY_KEYWORD = {"filter", "exclude", "get", "get_or_create", "Q", "When"}
 
 
 def _names_the_column(text) -> bool:
@@ -263,6 +266,7 @@ def test_the_bare_column_is_read_only_where_it_is_named():
         ("Deployment.objects.filter(decision='ready')", True),
         ("rows.exclude(deployment__decision__in=['ready'])", True),
         ("rows.order_by('-decision')", True),
+        ("Case(When(decision='paused', then=0))", True),
         ("F('decision')", True),
         ("list_filter = ('environment', 'decision')", True),
         ("composition.decision", False),
