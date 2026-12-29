@@ -75,7 +75,7 @@ def _answer(check, rows=..., **also):
     """The finding of ``check`` when its read answers with ``rows`` under its list; ``None``
     leaves the list out."""
     domain, resource, key = EVERY[check]
-    body = copy.deepcopy(WHOLE[domain][resource])
+    body = {**copy.deepcopy(WHOLE[domain][resource]), "complete": True}
     body.update(also)
     if rows is None:
         del body[key]
@@ -128,12 +128,13 @@ def test_a_later_page_without_the_list_is_unknown(check):
     """The list may be on the pages that were read whole and missing from one that was."""
     domain, resource, key = EVERY[check]
     whole = WHOLE[domain][resource]
+    another = {**whole, key: [{**row, "name": "of the second page"} for row in whole[key]]}
     for page in ({k: v for k, v in whole.items() if k != key}, {**whole, key: None}):
         findings, _ = _read(domain, resource, _Answer({**whole, "NextToken": "t-2"}), _Answer(page))
         _unknown(findings[check], "1 of the pages read held no such list", "no gap was seen on the rest")
         findings, _ = _read(domain, resource, _Answer({**page, "NextToken": "t-2"}), _Answer(whole))
         _unknown(findings[check], "1 of the pages read held no such list")
-    findings, _ = _read(domain, resource, _Answer({**whole, "NextToken": "t-2"}), _Answer(whole))
+    findings, _ = _read(domain, resource, _Answer({**whole, "NextToken": "t-2"}), _Answer(another))
     assert findings[check]["status"] == STATUS_PASS
 
 
@@ -150,7 +151,9 @@ def test_a_row_that_is_not_an_object_is_counted_and_never_passes(check):
 @pytest.mark.parametrize("check, change", [(check, change) for check, held in JUDGED.items() for change in held[4]])
 def test_a_row_without_the_field_that_is_judged_is_counted_and_never_passes(check, change):
     blind = _with(_good(check), change)
-    why = "carried no measured result" if "measured" in change else "could not be read"
+    why = "carried no measured result" if "measured" in change else (
+        "did not hold the field that is judged" if ... in change.values() or check == "repo_runner_exposure" and
+        "public_repo" not in change else "could not be read")
     _unknown(_answer(check, [blind]), f"1 of 1 rows {why}")
     _unknown(_answer(check, [_good(check), blind, blind]), f"2 of 3 rows {why}; no gap was seen on the rest")
 
@@ -162,7 +165,7 @@ def test_a_gap_that_was_seen_stays_a_gap_and_says_what_was_not_judged(check):
     assert seen["status"] == STATUS_GAP and "could not be read" not in seen["detail"]
     beside = _answer(check, [gap, blind, None])
     assert (beside["status"], beside["evidence_class"]) == (STATUS_GAP, seen["evidence_class"])
-    assert beside["detail"] == f"{seen['detail']}; 2 of 3 rows could not be read"
+    assert beside["detail"] == f"{seen['detail']}; 1 of 3 rows could not be read and 1 of 3 rows did not hold the field that is judged"
 
 
 def test_rows_not_judged_for_two_reasons_are_counted_apart():
@@ -174,7 +177,7 @@ def test_rows_not_judged_for_two_reasons_are_counted_apart():
 def test_the_security_group_that_does_not_say_what_it_lets_in_reads_unknown():
     groups = [{"name": "sg-1", "ingress_cidr": "10.0.0.0/8"}, {"name": "sg-2"}]
     _unknown(_answer("cloud_unrestricted_ingress", groups),
-             "1 of 2 rows could not be read; no gap was seen on the rest")
+             "1 of 2 rows did not hold the field that is judged; no gap was seen on the rest")
 
 
 @pytest.mark.parametrize("value", ["0.0.0.0/0", "::/0", "0:0:0:0:0:0:0:0/0", "1.2.3.4/0"])
@@ -255,5 +258,5 @@ def test_the_recorded_examples_keep_every_status(domain, recorded, counts, besid
     report = DOMAINS[domain]().assess(fetcher=FixtureFetcher(recorded))
     summary = report["summary"]
     assert (summary["pass"], summary["gap"], summary["unknown"]) == counts
-    said = {key for key, f in _by_check(report).items() if "rows could not be read" in f["detail"]}
+    said = {key for key, f in _by_check(report).items() if "did not hold the field that is judged" in f["detail"]}
     assert said == beside

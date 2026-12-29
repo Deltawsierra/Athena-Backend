@@ -33,8 +33,12 @@ already of, so an answer cannot send the binding's credential to another address
 An answer that says there are more in a way this module cannot follow (a cursor of a name
 it does not know, a flag with no mark beside it), or that states a total it does not
 reach, or gives a full page of a stated size and says nothing about the end, is not the
-whole either. An answer that says nothing of the kind is taken as the whole: that is how
-the providers above say it (a token that is null or absent, a ``Link`` header left out).
+whole either.
+
+An answer that says nothing of the kind has not said that it is the whole. A source says it
+with a mark that is null or empty, a flag, a ``Link`` header with no next page, or a total
+that was reached; after a page that carried a mark, a page without one is the end too, as
+the providers above document it. A source that keeps no marks says ``"complete": true``.
 
 Pure: it reads an answer and opens no connection. No value of a mark is ever put in a
 report: a token may be a credential of its own.
@@ -47,6 +51,8 @@ from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
+
+from .reading import ACCESS_KEY, join_access
 
 #: Each continuation token whose documentation names the request parameter it goes back
 #: in, by its name without case or punctuation. None: the parameter is the token's name.
@@ -215,6 +221,17 @@ def short_of(body: Mapping, last: Said, total: int | None, followed: bool) -> st
     return ""
 
 
+def reached(body: Mapping, total: int | None) -> bool:
+    """Whether the answer states a total and every list of it holds as many."""
+    held = rows(body)
+    return total is not None and bool(held) and all(count >= total for count in held.values())
+
+
+def lists(body: Mapping) -> dict[str, list]:
+    """The lists of one page that hold something: two pages with the same ones are one page."""
+    return {str(key): value for key, value in body.items() if isinstance(value, list) and value and not is_statement(key)}
+
+
 class Rows(list):
     """A list of an answer read a page at a time. ``without``: how many of the pages read
     had no such list, or a null one. What such a page would have listed is not known."""
@@ -240,7 +257,9 @@ def join(body: dict, page: Mapping, before: int) -> bool:
         held = body.get(key)
         if is_statement(key) or value is None:
             continue
-        if held is None:
+        if key == ACCESS_KEY:
+            body[key] = join_access(held, value)
+        elif held is None:
             body[key] = Rows(value, without=before) if isinstance(value, list) else value
         elif isinstance(held, list) and isinstance(value, list):
             held.extend(value)

@@ -75,6 +75,12 @@ class RecordingFetcher:
         raise AssertionError(f"an inert domain must not fetch (asked for {resource!r})")
 
 
+def whole(answer: Any) -> Any:
+    """``answer`` as a source gives it that says its list ended and that this account may
+    see the entries: what a pass, and an empty list's above all, has to rest on."""
+    return {"complete": True, "field_access": "readable", **answer} if answer else answer
+
+
 class FixtureFetcher:
     """Returns canned posture data per resource and records the reads. A resource
     absent from the map yields an empty body — the domain then reads its checks as
@@ -86,7 +92,7 @@ class FixtureFetcher:
 
     def fetch(self, resource: str, *, params: dict | None = None) -> _Resp:
         self.calls.append(resource)
-        return _Resp(self.fixture.get(resource, {}))
+        return _Resp(whole(self.fixture.get(resource, {})))
 
 
 # ---------------------------------------------------------------------------

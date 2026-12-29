@@ -28,7 +28,6 @@ from .base import (
     PostureCheck,
     PostureConfig,
     UNMEASURED,
-    UNREAD,
     config_gap,
     config_pass,
     gap_when_off,
@@ -37,6 +36,7 @@ from .base import (
     kinds_of,
     measured_gap,
     measured_pass,
+    unread,
 )
 
 # Days-to-expiry at or below which a certificate is a gap rather than merely aging.
@@ -77,7 +77,7 @@ def _near_expiry(cert: dict) -> "bool | str":
     days = cert.get("days_to_expiry")
     if not cert.get("measured"):
         return UNMEASURED
-    return days <= _TLS_EXPIRY_WARN_DAYS if isinstance(days, int) else UNREAD
+    return days <= _TLS_EXPIRY_WARN_DAYS if isinstance(days, int) else unread(cert, "days_to_expiry")
 
 
 def _eval_tls_expiry(data) -> "tuple[str, str, str]":
@@ -102,7 +102,7 @@ def _stale(secret: dict) -> "bool | str":
     age: some sources write one for a secret that was never rotated."""
     days = secret.get("last_rotated_days")
     if not isinstance(days, int) or isinstance(days, bool) or days < 0:
-        return UNREAD
+        return unread(secret, "last_rotated_days")
     return days >= _SECRET_STALE_DAYS
 
 
@@ -160,6 +160,7 @@ class SecretsPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="tls",
             category="tls",
+            field="certificates",
             description="Whether presented TLS certificates validate on handshake.",
             evaluate=_eval_tls_validity,
         ),
@@ -169,6 +170,7 @@ class SecretsPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="tls",
             category="tls",
+            field="certificates",
             description="TLS certificates within the expiry warning window.",
             evaluate=_eval_tls_expiry,
         ),
@@ -178,6 +180,7 @@ class SecretsPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="kms",
             category="keys",
+            field="keys",
             description="KMS/managed keys without automatic rotation enabled.",
             evaluate=_eval_kms_rotation,
         ),
@@ -187,6 +190,7 @@ class SecretsPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="secret_store",
             category="secrets",
+            field="secrets",
             description="Secrets not rotated within the staleness window.",
             evaluate=_eval_secret_store_hygiene,
         ),
@@ -196,6 +200,7 @@ class SecretsPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="secret_store",
             category="secrets",
+            field="secrets",
             description="Secrets held outside a managed secret store.",
             evaluate=_eval_unmanaged_secrets,
         ),
@@ -205,6 +210,7 @@ class SecretsPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="committed_secrets",
             category="secrets",
+            field="indicators",
             description="Indicators of secrets committed to source (presence only, never values).",
             evaluate=_eval_committed_secret_indicators,
         ),
@@ -214,6 +220,7 @@ class SecretsPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="encryption_at_rest",
             category="crypto",
+            field="stores",
             description="Data stores without encryption at rest enabled.",
             evaluate=_eval_encryption_at_rest,
         ),

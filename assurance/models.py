@@ -3205,6 +3205,10 @@ class PostureBinding(_CredentialBinding):
     )
     # The posture-domain registry name (``"cloud"``, ``"secrets"``, ``"repo"``).
     domain = models.CharField(max_length=64)
+    # How much of the source the last read took in, for each resource, and since when one
+    # must be read anew (:mod:`assurance.posture.reading`). Words and counts only, never
+    # what was read. Empty: how much was read is not known.
+    last_read = models.JSONField(default=dict, blank=True, editable=False)
 
     class Meta:
         ordering = ["deployment", "domain"]
@@ -3237,6 +3241,23 @@ class PostureBinding(_CredentialBinding):
         from .posture import build_assessment
 
         return build_assessment(self.domain, self.build_config())
+
+    def keep_reading(self, readings: dict, began) -> dict:
+        """Keep how a read that ``began`` then took in each resource, and answer with what
+        stands after it, by resource. A read that began before the one that is kept, or
+        of a source the binding no longer points at, changes nothing but says so of
+        itself: an older whole read never closes a newer gap."""
+        from .posture import reading
+
+        with transaction.atomic():
+            row = type(self).objects.select_for_update().filter(pk=self.pk).first()
+            at = began.isoformat()
+            if row is None or (row.endpoint, row.secret_ciphertext) != (self.endpoint, self.secret_ciphertext):
+                return reading.resources_of(reading.carry({}, readings, at))
+            kept = reading.carry(row.last_read, readings, at)
+            if str(row.last_read.get("at") or "") <= at:
+                type(self).objects.filter(pk=self.pk).update(last_read=kept)
+        return reading.resources_of(kept)
 
     def is_operational(self) -> bool:
         if not self.enabled:
