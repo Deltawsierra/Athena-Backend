@@ -104,19 +104,23 @@ def fetch() -> Fetched:
                 if deployment is None:
                     why = "this service has no such system"
                 else:
+                    whole = False
                     try:
-                        _one(deployment, pair, until, done)
+                        _documents(deployment, pair, until, done)
+                        whole = True
+                        _results(deployment, pair, until, done)
                     except (_NotRead, rows.NotWritten) as exc:
                         why = str(exc)
-                    _note(deployment, pair, why)
+                    _note(deployment, pair, why, whole)
             if why:
                 done.not_done.append(f"{pair.number}: {why}")
     return done
 
 
-def _note(deployment, pair: Pair, why: str) -> None:
+def _note(deployment, pair: Pair, why: str, whole: bool) -> None:
+    """``whole``: every document was read. A result that did not come is said beside that."""
     now = timezone.now()
-    read = {} if why else {"read_at": now}
+    read = {"read_at": now} if whole else {}
     with rows.alone():
         Reading.objects.update_or_create(
             pair=pair.number, defaults={"deployment": deployment, "tried_at": now, "why": why[:300], **read})
@@ -134,7 +138,7 @@ def _going(deployment, until: float) -> gate.Asked:
     return asked
 
 
-def _one(deployment, pair: Pair, until: float, done: Fetched) -> None:
+def _documents(deployment, pair: Pair, until: float, done: Fetched) -> None:
     first, more = True, True
     while more:
         asked = _going(deployment, until)
@@ -146,7 +150,6 @@ def _one(deployment, pair: Pair, until: float, done: Fetched) -> None:
         page, more = _page(pair, after, until)
         for number, envelope in page:
             _take_in(deployment, pair, number, envelope, done)
-    _results(deployment, pair, until, done)
 
 
 def _asked(pair: Pair, path: str, until: float, *, limit: int = LARGEST, **params):
@@ -230,9 +233,13 @@ def _results(deployment, pair: Pair, until: float, done: Fetched) -> None:
     keyring = observed_outcomes.trusted_keyring() if wanted else None
     if wanted and keyring is None:
         raise _NotRead("a document names a signed result, and this service has no keyring it can read now")
+    not_given = 0
     for digest, number in wanted.items():
         _going(deployment, until)
         answer = _asked(pair, f"{number}/result/", until, limit=LARGEST_RESULT, digest=digest)
+        if answer.status_code == 404:
+            not_given += 1  # it no longer holds there; the others are asked for all the same
+            continue
         if answer.status_code != 200:
             raise _NotRead(f"the other side answered {answer.status_code} for a result it named")
         now = timezone.now()
@@ -245,3 +252,5 @@ def _results(deployment, pair: Pair, until: float, done: Fetched) -> None:
                 KeptResult(
                     at=now, deployment_id=deployment.pk, pair=pair.number, digest=digest, answer=raw).save()
                 done.results += 1
+    if not_given:
+        raise _NotRead(f"the other side does not give {not_given} of the signed results its documents name")
