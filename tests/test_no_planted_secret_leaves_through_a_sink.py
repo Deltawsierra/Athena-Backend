@@ -1921,12 +1921,21 @@ class World:
             docs, "api.answers", admin, "post", f"{base}data-destinations/", "deployment-data-destinations", format="json",
             data={"why": f"agreed {seen}", "destinations": permitted},
         ).status_code
-        signals["outage"] = self.call(
+        outage = self.call(
             docs, "api.answers", admin, "post", f"{base}outages/", "deployment-outages", format="json",
             data={"document": {"system": f"orders {seen}", "began_at": None, "ended_at": None, "source": "the order book", "counts": [{
                 "id": "a", "process": "orders", "unit": "order", "method": "paper", "done": 3, "from": hour[0], "to": hour[1],
                 "basis": "observed"}]}},
-        ).status_code
+        )
+        signals["outage"] = outage.status_code
+        if outage.status_code == 201:
+            stated = outage.json()["outage"]
+            signals["outage_orders"] = self.call(
+                docs, "api.answers", admin, "post", f"{base}outages/{stated['outage']}/orders/", "deployment-outage-orders",
+                format="json", data={
+                    "time_zone": "Europe/Berlin", "why": f"counted {seen}", "supersedes": stated["word"]["digest"],
+                    "orders": [{"time": "2026-11-24T09:00", "route": "normal", "count": 3}]},
+            ).status_code
         signals["gateway_route"] = self.call(
             docs, "api.answers", admin, "post", "/api/audit/gateway/routes/", "gateway-routes", format="json",
             data={"route": "detection:cve-email", "method": "POST", "choice": "go_on", "why": f"seen {seen}"},
@@ -2770,6 +2779,7 @@ ROUTES.update(
         "rule-map": _READ,
         "rule-map-export": _READ,
         "deployment-outcome-measures": _READ,
+        "deployment-defense-numbers": _READ,
         "deployment-finding-beginnings": _READ,
         "deployment-paired-runs": _READ,
         "deployment-supplier-sheets": _READ,
@@ -2814,6 +2824,7 @@ ROUTES.update(
         "deployment-repair-objects": _READ,
         "deployment-data-destinations": _READ,
         "deployment-outages": _READ,
+        "deployment-outage-orders": _READ,
         "deployment-advisory-updates": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
@@ -3539,7 +3550,7 @@ def test_every_path_ran(observed):
     assert {s["records"][name] for name in (
         "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
         "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route",
-        "incident_record", "dependents", "repair_objects", "data_destinations", "outage")} == {201}, s["records"]
+        "incident_record", "dependents", "repair_objects", "data_destinations", "outage", "outage_orders")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

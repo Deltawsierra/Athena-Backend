@@ -44,8 +44,8 @@ ADDRESS = "ATHENA_TEST_POSTGRES_URL"
 TABLES = sorted(given.tables(), key=lambda table: table.__name__)
 #: The package's modules but the one that holds the tables, which the models load.
 FENCED = tuple(f"assurance.records.{name}" for name in (
-    "acceptance", "admission", "api", "attribution", "collected", "connections", "copies", "copy_cells", "copy_tables", "dependents", "destinations", "devices", "equipment", "evidence",
-    "failure_cards", "fixed_lists", "gate", "handoffs", "incident_records", "lists", "outages", "outcome_measures", "outcomes", "outside_formats",
+    "acceptance", "admission", "api", "attribution", "collected", "connections", "copies", "copy_cells", "copy_tables", "defense_numbers", "dependents", "destinations", "devices", "equipment", "evidence",
+    "failure_cards", "fixed_lists", "gate", "handoffs", "incident_records", "lists", "outage_orders", "outages", "outcome_measures", "outcomes", "outside_formats",
     "outside_reports", "outside_traces", "own_incidents", "paired_inputs", "people", "receipts", "refusals",
     "recoveries", "recovery_reads", "repair_objects", "repair_plans", "repair_tries", "result_parts", "run_inputs", "runs", "sheets", "stages", "suppliers",
     "versions"))
