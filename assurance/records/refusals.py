@@ -12,10 +12,12 @@ STATUS = {
             "already_agreed", "agreed_by_the_writer", "agreed_by_the_repairer", "nothing_claimed",
             "not_what_was_read", "gates_not_open", "record_does_not_show_it", "closure_incomplete", "nothing_to_accept",
             "nothing_owed", "evidence_not_admitted", "evidence_of_another_step", "yes_missing", "nothing_on_record",
+            "package_unreadable",
         ),
         409,
     ),
     **dict.fromkeys(("body_too_large", "report_too_large", "report_too_many", "report_too_deep"), 413),
+    "too_many_packages": 429,
     "keyring_unavailable": 503,
 }
 

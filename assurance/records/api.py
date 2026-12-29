@@ -148,6 +148,17 @@ unserved and nothing else.
 - ``POST deployments/<uuid>/outages/<outage uuid>/orders/``: hand them in (201), as a list, or as a
   form with ``said`` and a CSV ``file`` of at most :data:`~assurance.records.outage_orders.MAX_FILE_BYTES`.
 
+- ``GET  deployments/<uuid>/workflow-packages/``: the packages on one workflow each, made for somebody
+  outside, the newest first, and what one can name. ``?key=`` narrows it to one workflow.
+- ``POST deployments/<uuid>/workflow-packages/``: make one (201), at most
+  :data:`~assurance.records.workflow_packages.MOST_A_MINUTE` in a minute (429).
+- ``GET  deployments/<uuid>/workflow-packages/<package uuid>/``: one as it was made, every decision on
+  it, and what changed since.
+- ``GET  deployments/<uuid>/workflow-packages/<package uuid>/file/``: the file to check, as JSON.
+- ``GET  deployments/<uuid>/workflow-packages/<package uuid>/page/``: the page to read and print, as HTML.
+- ``POST deployments/<uuid>/workflow-packages/<package uuid>/decisions/``: record what the customer
+  decided on exactly that package (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. A write that met a busy database is held (``safety.degraded``,
@@ -158,9 +169,11 @@ on a stop's path (``safety.stops.NOT_STOPS``).
 
 from __future__ import annotations
 
+import json
 import re
 from datetime import UTC, date, datetime, time
 
+from django.db import transaction
 from django.http import Http404, HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
@@ -172,6 +185,7 @@ from rest_framework.parsers import BaseParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from assurance.inert_export import disposition
 from assurance.models import Deployment, Finding
 from assurance.views import _is_admin, _is_privileged
 
@@ -179,11 +193,12 @@ from . import fixed_lists as fl
 from . import (
     attribution, collected, connections, copy_tables, defense_numbers, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_records,
     lists, outage_orders, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
-    repair_plans, repair_tries, result_parts, runs, sheets, stages,
+    repair_plans, repair_tries, result_parts, runs, sheets, stages, workflow_packages,
 )
 from . import outside_formats as of
+from . import package_page as printed
 from .models import (
-    CopyTable, DependentsEntry, FixedList, HandoffPackage, OutsideReport, OwnIncidentEntry, RepairPlan, SupplierSheet,
+    CopyTable, DependentsEntry, FixedList, HandoffPackage, OutsideReport, OwnIncidentEntry, RepairPlan, SupplierSheet, WorkflowPackage,
 )
 from .refusals import RecordRefused
 
@@ -892,6 +907,73 @@ class OutageOrdersView(RecordsView):
             {"recorded": True, "entry": str(row.uuid), "outage": outages.of(deployment, row)}, status=status.HTTP_201_CREATED)
 
 
+class _InOneMoment(RecordsView):
+    """A route that reads from one snapshot: no request transaction wraps it, which on SQLite would hold
+    the write lock a stop needs for as long as it reads."""
+
+    @classmethod
+    def as_view(cls, **initkwargs):
+        return transaction.non_atomic_requests(super().as_view(**initkwargs))
+
+    def package(self, deployment, uuid) -> WorkflowPackage:
+        return get_object_or_404(WorkflowPackage.objects.filter(deployment_id=deployment.pk), uuid=uuid)
+
+
+class WorkflowPackagesView(_InOneMoment):
+    #: One package holds its whole document, so a page of them is short.
+    PACKAGES = 5
+
+    def get(self, request, uuid):
+        key = request.query_params.get("key")
+        if key is not None and fl.NAME.fullmatch(key) is None:
+            raise ValidationError({"key": "must be 1 to 64 of a-z, 0-9, dot, dash and underscore."})
+        return Response(workflow_packages.page(self.deployment(uuid), key=key, offset=self.offset(), page_size=self.PACKAGES))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = workflow_packages.record(deployment, self.body(), by=by)
+        return Response({"recorded": True, "package": workflow_packages.made(deployment, row)}, status=status.HTTP_201_CREATED)
+
+
+class WorkflowPackageView(_InOneMoment):
+    def get(self, request, uuid, package):
+        deployment = self.deployment(uuid)
+        return Response(workflow_packages.whole(deployment, self.package(deployment, package)))
+
+
+class WorkflowPackageFileView(_InOneMoment):
+    def get(self, request, uuid, package):
+        deployment = self.deployment(uuid)
+        row = self.package(deployment, package)
+        said = json.dumps(workflow_packages.file(deployment, row), ensure_ascii=False, indent=2, sort_keys=True)
+        answer = HttpResponse(said, content_type="application/json; charset=utf-8")
+        answer["Content-Disposition"] = disposition(f"package-{row.uuid}", "json")
+        answer["X-Content-Type-Options"] = "nosniff"
+        return answer
+
+
+class WorkflowPackagePageView(_InOneMoment):
+    def get(self, request, uuid, package):
+        deployment = self.deployment(uuid)
+        row = self.package(deployment, package)
+        served = workflow_packages.whole(deployment, row)
+        if not served["readable"]:
+            raise RecordRefused("package_unreadable", served["because"])
+        answer = HttpResponse(printed.render(served), content_type="text/html; charset=utf-8")
+        answer["Content-Disposition"] = disposition(f"package-{row.uuid}", "html")
+        answer["Content-Security-Policy"] = printed.POLICY
+        answer["X-Content-Type-Options"] = "nosniff"
+        return answer
+
+
+class WorkflowPackageDecisionsView(_InOneMoment):
+    def post(self, request, uuid, package):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = self.package(deployment, package)
+        workflow_packages.decide(deployment, row, self.body(), by=by)
+        return Response({"recorded": True, "package": workflow_packages.made(deployment, row)}, status=status.HTTP_201_CREATED)
+
+
 class ResultPartsView(RecordsView):
     def get(self, request, uuid):
         return Response(result_parts.read(self.deployment(uuid)))
@@ -1006,4 +1088,11 @@ urlpatterns = [
     path("deployments/<uuid:uuid>/data-destinations/", DestinationsView.as_view(), name="deployment-data-destinations"),
     path("deployments/<uuid:uuid>/outages/", OutagesView.as_view(), name="deployment-outages"),
     path("deployments/<uuid:uuid>/outages/<uuid:outage>/orders/", OutageOrdersView.as_view(), name="deployment-outage-orders"),
+    path("deployments/<uuid:uuid>/workflow-packages/", WorkflowPackagesView.as_view(), name="deployment-workflow-packages"),
+    path("deployments/<uuid:uuid>/workflow-packages/<uuid:package>/", WorkflowPackageView.as_view(), name="deployment-workflow-package"),
+    path("deployments/<uuid:uuid>/workflow-packages/<uuid:package>/file/", WorkflowPackageFileView.as_view(), name="deployment-workflow-package-file"),
+    path("deployments/<uuid:uuid>/workflow-packages/<uuid:package>/page/", WorkflowPackagePageView.as_view(), name="deployment-workflow-package-page"),
+    path(
+        "deployments/<uuid:uuid>/workflow-packages/<uuid:package>/decisions/", WorkflowPackageDecisionsView.as_view(),
+        name="deployment-workflow-package-decisions"),
 ]

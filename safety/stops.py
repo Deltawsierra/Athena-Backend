@@ -1279,6 +1279,18 @@ NOT_STOPS = {
         "POST": "records the orders a customer counted hour by hour around an outage: an append-only record, read within "
         "bounds and written by one insert; it starts and stops nothing, and the release decision does not read it",
     },
+    "deployment-workflow-packages": {
+        "GET": _READ,
+        "POST": "puts together what is on record of one workflow for somebody outside: read from one snapshot that takes "
+        "no lock, and written by one insert; it starts and stops nothing, and no stop reads it",
+    },
+    "deployment-workflow-package": {"GET": _READ},
+    "deployment-workflow-package-file": {"GET": _READ},
+    "deployment-workflow-package-page": {"GET": _READ},
+    "deployment-workflow-package-decisions": {
+        "POST": "records what a person of the customer decided on one package: an append-only record written by one insert; "
+        "it moves no release decision and lets nothing run",
+    },
     "deployment-advisory-updates": {"GET": _READ},
     "deployment-result-parts": {
         "GET": _READ,
