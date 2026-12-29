@@ -1969,7 +1969,9 @@ the check can miss one. It is a list and no gate: nothing here turns a key off, 
   fixed, which access remains, whether ordinary work still runs, who can read what the AI was asked ("not handed in"
   without the customer's list), and what is not known. Each figure says how many of how many, whose word it is and of
   when, and a lab's figures stand apart. A tool the approval names, and a weakness that names no part of the system,
-  are in it whether or not the customer named them. All of it is read from one snapshot and never changes.
+  are in it whether or not the customer named them. It says whether all of it was read from one
+  snapshot, or one after the other between two times: a snapshot is taken only where no stop waits for it, on SQLite
+  in WAL alone. Reading it has an end (20 seconds), and a package never changes.
 - `GET .../workflow-packages/<package>/`: one as it was made, with what changed since; `.../file/` is the JSON to
   check, with its digest and not signed; `.../page/` is the page to print, on US Letter, with no script.
 - The recommendation (go on, go on with limits, do not go on yet, cannot say) follows from written rules, all of them

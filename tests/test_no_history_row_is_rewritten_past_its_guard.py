@@ -179,7 +179,7 @@ from assurance.records.models import (
 )
 from assurance.records.models import (
     AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, DependentsEntry, DestinationsEntry, HandoffPackage, IncidentRecordEntry, OutageCounts,
-    OwnIncidentEntry, RepairObjects, TraceStoreAccess,
+    OwnIncidentEntry, RepairObjects, TraceStoreAccess, WorkflowPackage, WorkflowPackageDecision,
 )
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
@@ -251,6 +251,8 @@ APPEND_ONLY = {
     RepairObjects: AssuranceRecordRewriteRefused,
     OutageCounts: AssuranceRecordRewriteRefused,
     TraceStoreAccess: AssuranceRecordRewriteRefused,
+    WorkflowPackage: AssuranceRecordRewriteRefused,
+    WorkflowPackageDecision: AssuranceRecordRewriteRefused,
     DestinationsEntry: AssuranceRecordRewriteRefused,
     WatchersExpected: AssuranceRecordRewriteRefused,
     HeardSpan: SpanRewriteRefused,
@@ -958,6 +960,15 @@ def _destinations_entry(w, n):
         **_said_by(w), version=n, supersedes=None if n == 1 else "sha256:0", why="x", destinations=[], content_digest="sha256:0")
 
 
+def _workflow_package(w, n):
+    return WorkflowPackage(
+        deployment=w.dep, workflow_key="refunds", document={}, content_digest=f"sha256:{n}", read_at=NOW, by_ref="user:1", by_name="ada")
+
+
+def _workflow_package_decision(w, n):
+    return WorkflowPackageDecision(**_said_by(w), package_digest=f"sha256:{n}", version=1, document={}, content_digest="sha256:0")
+
+
 def _watchers_expected(w, n):
     return WatchersExpected(deployment=w.dep, watchers=[], said_by_ref="user:1", said_by_name="ada")
 
@@ -1124,6 +1135,8 @@ RECORDS = {
     RepairObjects: (_repair_objects, "objects_named", [{"n": 99}]),
     OutageCounts: (_outage_counts, "document", {"n": 99}),
     TraceStoreAccess: (_trace_store_access, "document", {"n": 99}),
+    WorkflowPackage: (_workflow_package, "document", {"n": 99}),
+    WorkflowPackageDecision: (_workflow_package_decision, "document", {"n": 99}),
     DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
     WatchersExpected: (_watchers_expected, "watchers", [{"n": 99}]),
     HeardSpan: (_heard_span, "watcher", "another"),

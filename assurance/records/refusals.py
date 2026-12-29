@@ -18,6 +18,7 @@ STATUS = {
     ),
     **dict.fromkeys(("body_too_large", "report_too_large", "report_too_many", "report_too_deep"), 413),
     "too_many_packages": 429,
+    "took_too_long": 503,
     "keyring_unavailable": 503,
 }
 

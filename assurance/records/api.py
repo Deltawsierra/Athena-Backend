@@ -951,8 +951,9 @@ class TraceStoreRowsView(RecordsView):
 
 
 class _InOneMoment(RecordsView):
-    """A route that reads from one snapshot: no request transaction wraps it, which on SQLite would hold
-    the write lock a stop needs for as long as it reads."""
+    """A route that reads much, from one snapshot where that holds nobody back (:mod:`assurance.one_moment`):
+    no request transaction wraps it, which on SQLite would hold the write lock a stop needs for as long
+    as it reads."""
 
     @classmethod
     def as_view(cls, **initkwargs):

@@ -243,6 +243,14 @@ EXPORTS = {
     "assurance/economics/ready_reports_api.py::_PageView._answer": (
         "tests.test_what_changed_between_two_runs_adds_up", "test_the_shares_add_up_and_name_what_moved_the_loss",
     ),
+    "assurance/records/api.py::WorkflowPackageFileView.get": (
+        "tests.test_a_package_on_one_workflow_is_read_from_one_moment_and_kept_as_made",
+        "test_what_somebody_recorded_is_text_on_the_page_and_nothing_is_loaded",
+    ),
+    "assurance/records/api.py::WorkflowPackagePageView.get": (
+        "tests.test_a_package_on_one_workflow_is_read_from_one_moment_and_kept_as_made",
+        "test_what_somebody_recorded_is_text_on_the_page_and_nothing_is_loaded",
+    ),
     "assurance/rule_map_api.py::RuleMapExportView.get": (
         "tests.test_the_rule_map_says_what_it_leaves_out", "test_every_text_is_text_in_both_documents",
     ),

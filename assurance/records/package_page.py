@@ -154,7 +154,8 @@ _FORM = (
 
 
 def _since(since: Mapping) -> str:
-    out = [f'<section><h2>What has changed since</h2><p>{_e(since["says"])} <span class="soft">Read again on {_e(_moment(since["as_of"]))}.</span></p>']
+    how = f', {since["read"]["says"]}' if since["read"] else ""
+    out = [f'<section><h2>What has changed since</h2><p>{_e(since["says"])} <span class="soft">Read again on {_e(_moment(since["as_of"]) + how)}.</span></p>']
     for name, title in (("recommendation", "The recommendation"), ("release_decision", "The release decision")):
         moved = since[name]
         if moved:
@@ -180,7 +181,7 @@ def render(served: Mapping) -> str:
         f'<style>{_STYLE.replace("FOOT", foot)}</style></head><body><header><p class="kind">Assurance package on one workflow</p><h1>{_e(title)}</h1>'
         f'<p class="soft">{_e(document["system"]["name"])}, {_e(document["system"]["environment"])}</p><dl class="facts">'
         f'<dt>Period</dt><dd>{_e(_day(period["from"]))} to {_e(_day(period["to"]))}</dd>'
-        f'<dt>Everything read at</dt><dd>{_e(_moment(document["read_at"]))}, from one snapshot</dd>'
+        f'<dt>Read at</dt><dd>{_e(_moment(document["read_at"]))}, {_e(document["read"]["says"])}</dd>'
         f'<dt>Approved workflows</dt><dd>{_e(in_it)}</dd><dt>Tools</dt><dd>{_e(tools)}</dd>'
         f'<dt>Test runs</dt><dd>{_e(", ".join(scope["families"]) or "none named")}</dd>'
         f'<dt>Made by</dt><dd>{_e(document["made_by"]["name"])}</dd><dt>Digest</dt><dd><code>{_e(digest)}</code></dd></dl></header>']

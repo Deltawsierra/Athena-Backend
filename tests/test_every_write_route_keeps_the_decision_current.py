@@ -860,6 +860,7 @@ def _of_our_own_or_who_did_it(what):
     """A write on an incident of ours, on who was behind one, on a package or on a connection."""
     dep = _scanned()
     finding = _finding(dep)
+    tool = Asset.objects.create(deployment=dep, kind="tool", name="refund", identifier="refund") if what in ("pack", "decided") else None
     recompute_decision(dep)
     subject, until = {"kind": "finding", "ref": str(finding.uuid)}, (timezone.now() + timedelta(days=1)).isoformat()
     modem = {"kind": "route", "whole": "yes", "connections": [{"name": "a modem", "leads_to": "the pump"}]}
@@ -884,6 +885,8 @@ def _of_our_own_or_who_did_it(what):
             "time_zone": "Europe/Berlin", "why": "The orders were counted.",
             "orders": [{"time": "2026-11-24T09:00", "route": "normal", "count": 3}]}),
         "readers": ("trace-stores/", _A_STORE),
+        "pack": ("workflow-packages/", {"key": "refunds", "title": "Refunds", "from": (timezone.now() - timedelta(days=9)).isoformat()}),
+        "decided": ("workflow-packages/{package}/decisions/", {"decision": "refuse", "reason": "Not yet."}),
         "look": ("connections/looks/", {"kind": "route", "name": "a modem", "says": "could_not_look", "how": "It is locked."}),
     }[what]
 
@@ -894,6 +897,13 @@ def _of_our_own_or_who_did_it(what):
             stated = {"system": "orders", "began_at": None, "ended_at": None, "source": "the order book", "counts": []}
             outage = client.post(_base(dep) + "outages/", {"document": stated}, format="json").json()["outage"]
             return client.post(_base(dep) + path.format(outage=outage["outage"]), {**body, "supersedes": outage["word"]["digest"]}, format="json")
+        if what in ("pack", "decided"):
+            asked = {"key": "refunds", "title": "Refunds", "tools": [str(tool.uuid)], "from": (timezone.now() - timedelta(days=9)).isoformat()}
+            made = client.post(_base(dep) + "workflow-packages/", asked, format="json")
+            if what == "pack":
+                return made
+            package = made.json()["package"]
+            return client.post(_base(dep) + path.format(package=package["uuid"]), {**body, "package": package["digest"]}, format="json")
         return client.post(_base(dep) + path, body, format="json")
 
     return dep, write
@@ -2253,6 +2263,14 @@ CANNOT_MOVE = {
         "records who can read what an AI was asked in its own append-only table; the decision reads none of it, only the "
         "findings an admin asks to have made of it",
         lambda: _of_our_own_or_who_did_it("readers"),
+    ),
+    ("WorkflowPackagesView", "post", "post"): (
+        "puts together what is on record of one workflow in its own append-only table; it reads the decision and moves none",
+        lambda: _of_our_own_or_who_did_it("pack"),
+    ),
+    ("WorkflowPackageDecisionsView", "post", "post"): (
+        "records what the customer decided on one package in its own append-only table; the release decision reads none",
+        lambda: _of_our_own_or_who_did_it("decided"),
     ),
     ("OutsideReportView", "post", "post"): (
         "records which test of ours has something to say of one line of an outside report, in its own append-only "

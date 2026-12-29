@@ -18,8 +18,10 @@ is, of when, and what it does not show. A part with nothing on record reads "not
 which is not "none". What a run in a lab measured and what is on record of this system stand in
 figures of their own, each with its ``place``, and are never added.
 
-**One moment** (:mod:`assurance.one_moment`): everything is read from one snapshot, with no lock a
-stop waits for. The package is then written by one insert and never changes. Its digest is over the
+**One moment, where it can be had** (:mod:`assurance.one_moment`): everything is read from one
+snapshot where that holds no stop back, and one after the other where it would. The document says
+which it was (``read``), and never claims one moment where there was none. The reading has an end:
+past :data:`MOST_SECONDS` it is refused, and nothing is kept. The package is then written by one insert and never changes. Its digest is over the
 whole document. When it is read later, the same is gathered again and what differs is said beside it
 (:func:`changed_since`); the document stays as it was made.
 
@@ -47,7 +49,7 @@ from django.utils.dateparse import parse_datetime
 from assurance import composition, consequential, observed_outcomes
 from assurance import repair_states as rs
 from assurance.incident_scope import person_ref
-from assurance.one_moment import one_moment
+from assurance.one_moment import EACH, NOT_KNOWN, ONE, TookTooLong, one_moment
 from assurance.release_reading import release_decision
 
 from . import defense_numbers, fixed_lists, outcomes, repair_plans, trace_stores, versions
@@ -68,6 +70,8 @@ MAX_WEAKNESSES, MAX_ROWS = 300, 25
 MAX_LINE = 300
 #: How many packages one deployment may have made in a minute.
 MOST_A_MINUTE = 3
+#: How long the reading of one may take.
+MOST_SECONDS = 20
 #: After this long a result reads as old.
 OLD_AFTER = timedelta(days=90)
 
@@ -101,7 +105,7 @@ PARTS: dict[str, dict[str, str]] = {
 }
 
 SAYS = (
-    "This is what this service had on record of the workflow at the moment named, and not all there is. What became of a "
+    "This is what this service had on record of the workflow at the time named, and not all there is. What became of a "
     "result since is read as of that moment, also where the period ended before it.")
 NOT_SIGNED = (
     "Not signed. This service holds no key of its own, and the engine that signs its receipts signs no package. The digest "
@@ -154,6 +158,20 @@ def _day(at: date | None) -> str:
         return "no date"
     at = at.astimezone(UTC) if isinstance(at, datetime) else at
     return f"{_MONTHS[at.month - 1]} {at.day}, {at.year}"
+
+
+def _second(at: datetime) -> str:
+    return f"{_day(at)}, {at.astimezone(UTC):%H:%M:%S} UTC"
+
+
+def _how_read(see: str, began: datetime, ended: datetime) -> dict:
+    """How the reads of a package hang together, in words. One moment is said only where there was one."""
+    between = f"between {_second(began)} and {_second(ended)}"
+    torn = "a change in between can be in one part and not in another"
+    return {"see": see, "from": began.isoformat(), "to": ended.isoformat(), "says": {
+        ONE: "read from one snapshot",
+        EACH: f"read one after the other {between}; {torn}",
+        NOT_KNOWN: f"read {between}, and whether from one snapshot is not known; {torn}"}[see]}
 
 
 def _iso(at: datetime | None) -> str | None:
@@ -767,15 +785,21 @@ def _called_fixed(finding, repair: dict) -> bool:
 
 
 def gather(deployment, said: dict, opened: datetime, closed: datetime | None) -> tuple[dict, datetime]:
-    """The package's document on what ``said`` names, all from one moment, and that moment. ``closed`` is the
-    moment itself where it is None. Writes nothing."""
+    """The package's document on what ``said`` names, and the moment its reading began. ``closed`` is that moment
+    where it is None. Writes nothing, and is refused where it takes longer than :data:`MOST_SECONDS`."""
     from assurance.models import Deployment
 
-    # Taken before the snapshot: whatever was committed by this moment is in it.
+    # Taken before the first read: whatever was committed by this moment is in it, from one snapshot or not.
     now = timezone.now()
-    with one_moment():
-        fresh = Deployment.objects.prefetch_related("assets__provider").get(pk=deployment.pk)
-        return _Gathering(fresh, said, opened, closed or now, now).document(), now
+    try:
+        with one_moment(MOST_SECONDS) as reads:
+            fresh = Deployment.objects.prefetch_related("assets__provider").get(pk=deployment.pk)
+            document = _Gathering(fresh, said, opened, closed or now, now).document()
+    except TookTooLong:
+        raise RecordRefused(
+            "took_too_long", f"what is on record could not be read in {MOST_SECONDS} seconds, so there is no package: name a "
+            "shorter period, or try again when less is going on") from None
+    return {**document, "read": _how_read(reads.see, now, timezone.now())}, now
 
 
 # --------------------------------------------------------------------------- recording
@@ -941,12 +965,14 @@ def changed_since(deployment, row: WorkflowPackage) -> dict:
             "tools": document["scope"]["tools_named"], "families": document["scope"]["families"], "trace_stores": document["scope"]["trace_stores"]}
     opened = datetime.fromisoformat(document["scope"]["period"]["from"])
     asked = timezone.now()
-    out = {"as_of": asked.isoformat(), "readable": False, "changed": None, "parts": [], "recommendation": None, "release_decision": None}
+    out = {"as_of": asked.isoformat(), "read": None, "readable": False, "changed": None, "parts": [], "recommendation": None, "release_decision": None}
     if asked - opened > outcomes.MAX_WINDOW:
         opened = asked - outcomes.MAX_WINDOW
     try:
         fresh, now = gather(deployment, said, opened, None)
-    except RecordRefused:
+    except RecordRefused as refused:
+        if refused.code == "took_too_long":
+            return {**out, "says": f"What changed since could not be read in {MOST_SECONDS} seconds, so it is not known."}
         return {**out, "changed": True, "says": "Something this package names is no longer on record, so it cannot be read again as it was."}
     parts = [
         {"part": was["part"], "title": was["title"], "says": _differs(was, reads)}
@@ -956,7 +982,7 @@ def changed_since(deployment, row: WorkflowPackage) -> dict:
         was, reads = document[name]["reads"], fresh[name]["reads"]
         moved[name] = None if was == reads else {"was": was, "reads": reads}
     changed = bool(parts) or any(moved.values())
-    return {**out, "as_of": now.isoformat(), "readable": True, "changed": changed, "parts": parts, **moved, "says":
+    return {**out, "as_of": now.isoformat(), "read": fresh["read"], "readable": True, "changed": changed, "parts": parts, **moved, "says":
             "The records behind this package changed since it was made. The package is as it was." if changed
             else "The records behind this package read the same now, up to this moment."}
 

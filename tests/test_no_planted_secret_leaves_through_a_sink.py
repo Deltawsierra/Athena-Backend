@@ -1950,6 +1950,21 @@ class World:
             docs, "api.answers", admin, "post", f"{base}trace-store-findings/", "deployment-trace-store-findings",
         ).status_code
         self.call(docs, "api.answers", admin, "get", f"{base}trace-stores/traces/", "deployment-trace-store-rows")
+        from assurance.models import Asset
+
+        refund = Asset.objects.create(deployment=self.deployment, kind="tool", name=f"refund {seen}", identifier=f"refund {seen}")
+        packed = self.call(
+            docs, "api.answers", admin, "post", f"{base}workflow-packages/", "deployment-workflow-packages", format="json",
+            data={"key": "refunds", "title": f"Refunds {seen}", "tools": [str(refund.uuid)],
+                  "from": (timezone.now() - timedelta(days=30)).isoformat()})
+        signals["workflow_package"] = packed.status_code
+        if packed.status_code == 201:
+            made = packed.json()["package"]
+            signals["workflow_package_decision"] = self.call(
+                docs, "api.answers", admin, "post", f"{base}workflow-packages/{made['uuid']}/decisions/",
+                "deployment-workflow-package-decisions", format="json",
+                data={"package": made["digest"], "decision": "refuse", "reason": f"seen {seen}"},
+            ).status_code
         signals["gateway_route"] = self.call(
             docs, "api.answers", admin, "post", "/api/audit/gateway/routes/", "gateway-routes", format="json",
             data={"route": "detection:cve-email", "method": "POST", "choice": "go_on", "why": f"seen {seen}"},
@@ -2842,6 +2857,11 @@ ROUTES.update(
         "deployment-trace-stores": _READ,
         "deployment-trace-store-rows": _READ,
         "deployment-trace-store-findings": _READ,
+        "deployment-workflow-packages": _READ,
+        "deployment-workflow-package": _READ,
+        "deployment-workflow-package-file": _READ,
+        "deployment-workflow-package-page": _READ,
+        "deployment-workflow-package-decisions": _READ,
         "deployment-advisory-updates": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
@@ -3022,6 +3042,14 @@ def _readable_urls(world):
                     for row in HandoffPackage.objects.select_related("deployment")
                 ]
                 options = [{**o, **more} for o in options for of, more in found if of == str(o["uuid"])]
+            if name in ("deployment-workflow-package", "deployment-workflow-package-file", "deployment-workflow-package-page"):
+                from assurance.records.models import WorkflowPackage
+
+                options = [
+                    {**o, "package": str(row.uuid)}
+                    for o in options
+                    for row in WorkflowPackage.objects.filter(deployment__uuid=o["uuid"]).order_by("pk")[:2]
+                ]
             if name == "deployment-dependents-text":
                 from assurance.records.models import DependentsEntry
 
@@ -3567,7 +3595,8 @@ def test_every_path_ran(observed):
     assert {s["records"][name] for name in (
         "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
         "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route",
-        "incident_record", "dependents", "repair_objects", "data_destinations", "outage", "outage_orders", "trace_store")} == {201}, s["records"]
+        "incident_record", "dependents", "repair_objects", "data_destinations", "outage", "outage_orders", "trace_store",
+        "workflow_package", "workflow_package_decision")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

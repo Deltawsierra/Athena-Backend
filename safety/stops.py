@@ -1291,8 +1291,8 @@ NOT_STOPS = {
     },
     "deployment-workflow-packages": {
         "GET": _READ,
-        "POST": "puts together what is on record of one workflow for somebody outside: read from one snapshot that takes "
-        "no lock, and written by one insert; it starts and stops nothing, and no stop reads it",
+        "POST": "puts together what is on record of one workflow for somebody outside: read within a bound "
+        "of time, from one snapshot only where no stop waits for one, and written by one insert; it starts and stops nothing, and no stop reads it",
     },
     "deployment-workflow-package": {"GET": _READ},
     "deployment-workflow-package-file": {"GET": _READ},
