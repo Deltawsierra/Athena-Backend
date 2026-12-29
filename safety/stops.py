@@ -1345,6 +1345,16 @@ NOT_STOPS = {
     "deployment-coverage-manifest-view": _get(),
     # Until when each kind of record arrived (assurance.watched). GET only; it writes nothing.
     "deployment-watched": _get(),
+    # Who was watching (assurance.watching). Silence stops nothing here, and a beat moves no decision.
+    "deployment-expected-watchers": {
+        "GET": _READ,
+        "POST": "records which watchers a person says should be heard, and how often: it starts and stops nothing",
+    },
+    "deployment-beats": {
+        "POST": "records that a watcher was running, by this service's clock: it starts and stops nothing"
+    },
+    "deployment-last-hours": _get(),
+    "deployment-all-last-hours": _get(),
     "deployment-revalidation-plan": _get(),
     "deployment-check-invalidations": {
         "POST": (

@@ -1274,13 +1274,50 @@ assistant tests and retests. Only a record that was checked when it came moves a
 outcome a person typed in is counted apart.
 
 It judges nothing. A kind that has gone quiet and a collector that has died look the same,
-and the answer says so. Which kinds have to arrive, and how often, is the customer's to
-write down; until that exists nothing here is called complete or missing.
+and the answer says so. Which kinds have to arrive, and how often, is a person's to write
+down (next section); a silence is held against it there and not here.
 
 An admin and an analyst also see whether the engines still ask for their commands, since a
 pause reaches an engine only when it asks. Where no record of the polls is kept, that row
 reads `cannot_be_told`. The read is on no stop's path
 (`tests/test_each_kind_of_record_says_until_when_it_arrived.py`).
+
+## Who was watching in the last hours
+
+`GET /api/assurance/deployments/last-hours/` answers in one request, for every deployment the caller may
+read (`assurance/watching/`): its state, since when, and its changes; each watcher in pieces of time; and what
+waits for a person. `?hours=` takes 1 to 168, 24 unless said. It names at most a hundred deployments, the paused
+ones first, and `cut` says whether more were left out. `.../deployments/<uuid>/last-hours/` is the same for one.
+
+- **What should be heard is said by a person.** `POST .../expected-watchers/` with
+  `{"watchers": [{"watcher": "sign_in", "every_minutes": 60}]}`, for an administrator. The whole list each time;
+  the newest counts, and who said it and when is kept. Until then nothing is expected and nothing is a gap. A
+  watcher is a kind of record of the section above, `engine:<the name an engine polls under>`, or a name a watcher
+  calls with. The shortest interval is five minutes, the longest 31 days.
+- **What was heard** is kept as spans, not beats: a watcher heard every minute is one row for as long as it is
+  never silent, and none makes more than 288 rows a day. A deployment has at most 20 watchers that call. A row is
+  deleted 40 days after its end. This service's clock decides when.
+- **A watcher that writes no record** calls `POST .../beats/` with `{"watcher": "<its name>"}`, best every minute.
+  It opens nothing new: an administrator may call it for any deployment, and each collector with its own
+  credential for its own kind of record alone, which says that it runs on a day on which nothing happened.
+- **Records and polls** are read from what had arrived anyway, by `python manage.py note_who_was_watching --ask
+  http://127.0.0.1:8000/api/health/`, for a timer every minute. No request that brings a record waits for it, and
+  no poll does. No record ties a poll to a deployment: it counts for those whose people named the engine.
+
+The words of a piece are never mixed. `not_heard`: a person had asked for it, and nothing came for longer than
+asked. `not_expected`: nobody had asked. `not_due`: silent, and not yet too long. `service_not_running`: this
+service itself did not answer. That last one is known only from the command above, a program of its own that asks
+this service each minute; where nobody asked, `service_ran` beside a silence says `not_known`. What the command
+did not read is `not_known` too, and never a gap. All of it is right to about five minutes.
+
+**Hearing a watcher proves that it was running then, not that it saw everything.** The answer says so too.
+
+`waits` names what waits for a person and the page to go to: a pause, a repair or evidence that is asked for, a
+plan of a repair without its yes, an open legal review, a repeat test (nothing here starts one by itself). It is
+worked out at each reading. What could not be read is `not_known`, never "nothing". Handovers, approvals of figures
+of money and orders of the emergency stop are not looked at, and the answer names them.
+
+No stop reads, asks or waits for any of this, and no beat and no silence moves a release decision.
 
 ## Claim confidence
 
