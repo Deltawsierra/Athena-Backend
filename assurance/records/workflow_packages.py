@@ -114,6 +114,9 @@ UNREADABLE = "this package cannot be read: it is not as it was made"
 ACCEPT, WITH_LIMITS, REFUSE = "accept", "accept_with_limits", "refuse"
 DECISIONS = {ACCEPT: "Accepted", WITH_LIMITS: "Accepted with limits", REFUSE: "Refused"}
 MAX_LIMITS = 20
+#: What a posted decision has to say, and all it may say. The word in it is the customer's, and no deployment's column.
+_HAS_TO_SAY = frozenset({"package", "decision", "reason"})
+_MAY_SAY = _HAS_TO_SAY | {"limits", "until", "why", "supersedes"}
 
 _SCANNED = "this service, from the scans' inventory"
 _SIGNED_WORD = "an engine, whose signature verifies now"
@@ -821,8 +824,7 @@ def decision_digest(row: WorkflowPackageDecision) -> str:
 
 def decide(deployment, package: WorkflowPackage, body: object, *, by) -> WorkflowPackageDecision:
     """Record ``by``'s decision on exactly the package whose digest they name."""
-    body = only(body, frozenset({"package", "decision", "reason", "limits", "until", "why", "supersedes"}),
-                frozenset({"package", "decision", "reason"}), "a decision")
+    body = only(body, _MAY_SAY, _HAS_TO_SAY, "a decision")
     package.deployment = deployment
     if not intact(package):
         raise RecordRefused("package_unreadable", UNREADABLE)
