@@ -292,6 +292,12 @@ try:
 except Exception:
     logger.exception("The advisories' routes could not be loaded; they are not served, and nothing else is")
     advisory_urlpatterns = []
+try:
+    from .trace_findings import urlpatterns as trace_finding_urlpatterns
+except Exception:
+    logger.exception(
+        "the route that makes findings of who can read a trace store could not be loaded; it is not served, and nothing else is")
+    trace_finding_urlpatterns = []
 # The rule map (assurance.rule_map): which records could be evidence for a part of a published
 # rule, for administrators, switched off as delivered. Not a stop, and GUARDED like the rest,
 # in a guard of its own.
@@ -368,5 +374,6 @@ urlpatterns = (
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns
+    + trace_finding_urlpatterns
     + rule_map_urlpatterns
 )

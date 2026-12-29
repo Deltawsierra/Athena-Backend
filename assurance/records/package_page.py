@@ -117,13 +117,13 @@ def _figures(figures: list[Mapping]) -> str:
 def _part(number: int, part: Mapping) -> str:
     out = [f'<section><h2>{number}. {_e(part["title"])}</h2><p>{_e(part["asks"])}</p>']
     if part["reads"] != "on record":
-        out.append('<p class="none">Nothing recorded. That does not mean that there is none.</p>')
+        out.append(f'<p class="none">{_e(part["reads"].capitalize())}. That does not mean that there is none.</p>')
     if part["figures"]:
         out.append(_figures(part["figures"]))
     for one in part["tables"]:
         out.append(f'<h3>{_e(one["title"])}</h3>')
         if not one["rows"]:
-            out.append('<p class="none">nothing recorded</p>')
+            out.append(f'<p class="none">{_e(one["reads"])}</p>')
             continue
         out.append(_table(one["columns"], (f'<tr>{"".join(map(_cell, row))}</tr>' for row in one["rows"])))
         if one["not_shown"]:

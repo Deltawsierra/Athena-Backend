@@ -1279,6 +1279,16 @@ NOT_STOPS = {
         "POST": "records the orders a customer counted hour by hour around an outage: an append-only record, read within "
         "bounds and written by one insert; it starts and stops nothing, and the release decision does not read it",
     },
+    "deployment-trace-stores": {
+        "GET": _READ,
+        "POST": "records who can read what one AI was asked, as a customer read it out of the store that keeps it: an "
+        "append-only record written by one insert; it takes nobody's access away, and the release decision does not read it",
+    },
+    "deployment-trace-store-rows": {"GET": _READ},
+    "deployment-trace-store-findings": {
+        "POST": "makes findings of what the recorded lists of who can read a store show, and refreshes the decision with "
+        "them; it takes nobody's access away and pauses nothing",
+    },
     "deployment-workflow-packages": {
         "GET": _READ,
         "POST": "puts together what is on record of one workflow for somebody outside: read from one snapshot that takes "

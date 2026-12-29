@@ -20,7 +20,7 @@ from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
     attribution, connections, copy_cells, copy_tables, dependents, destinations, devices, equipment, failure_cards, handoffs, incident_records, lists,
-    outages, outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_objects, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets,
+    outages, outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_objects, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets, trace_access, trace_stores,
     suppliers,
 )
 from assurance.records.models import (
@@ -35,6 +35,7 @@ from assurance.records.models import (
     IncidentRecordEntry,
     OutageCounts,
     RepairObjects,
+    TraceStoreAccess,
     CopyTable,
     DeviceReport,
     DeviceSheet,
@@ -382,6 +383,15 @@ class Rows:
                 {"id": f"c{k}", "process": f"desk-{k}", "unit": "order", "method": "paper", "done": k, "from": at(-3), "to": at(-2),
                  "basis": "observed"} for k in range(outages.MAX_COUNTS)]}}, by=self.by)
 
+    def trace_store_access(self) -> TraceStoreAccess:
+        n = next(_numbers)
+        head = TraceStoreAccess.objects.filter(deployment=self.deployment, store="traces").order_by("-version").first()
+        return trace_stores.hand_in(self.deployment, {
+            "store": "traces", "product": "another", "read_out": {"by": f"reader {n}"}, "why": f"read out again, {n}",
+            "supersedes": None if head is None else head.content_digest, "rows": [
+                {"kind": "service_key", "id": f"key {k} {'x ' * 90}", "read": True, "delete": False, "ends_on": "never"}
+                for k in range(trace_access.MAX_ROWS)]}, by=self.by)
+
     def watchers_expected(self) -> WatchersExpected:
         n = next(_numbers)
         return expected.say(self.deployment, {"watchers": [
@@ -413,6 +423,7 @@ class Rows:
             ConnectionList: self.connection_list, ConnectionLook: self.connection_look,
             IncidentRecordEntry: self.incident_record_entry, DependentsEntry: self.dependents_entry,
             RepairObjects: self.repair_objects, OutageCounts: self.outage_counts,
+            TraceStoreAccess: self.trace_store_access,
             WatchersExpected: self.watchers_expected, DestinationsEntry: self.destinations_entry,
         }[table]
 

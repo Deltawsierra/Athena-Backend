@@ -534,6 +534,8 @@ def test_the_readers_load_no_django_and_the_app_loads_only_the_tables():
         # advisories' own are; and the reading desk's rounds, and the values taken over from its records, which
         # take the bounded form alone.
         "outside_evidence", "rounds", "outside_values",
+        # Who can read a trace store, which stands beside the AI parts: loaded when that page is asked for.
+        "trace_stores",
     }
 
 

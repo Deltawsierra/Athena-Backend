@@ -1936,6 +1936,20 @@ class World:
                     "time_zone": "Europe/Berlin", "why": f"counted {seen}", "supersedes": stated["word"]["digest"],
                     "orders": [{"time": "2026-11-24T09:00", "route": "normal", "count": 3}]},
             ).status_code
+        # A list of who can read a store holds no secret: one that is handed in is refused, and not repeated.
+        signals["trace_store_refused"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}trace-stores/", "deployment-trace-stores", format="json",
+            data={"store": "traces", "product": "another", "logs": f"seen {seen}"},
+        ).status_code
+        signals["trace_store"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}trace-stores/", "deployment-trace-stores", format="json",
+            data={"store": "traces", "product": "another", "read_out": {"on": "2026-12-01"}, "rows": [
+                {"kind": "service_key", "id": "app", "read": False, "belongs_to_the_ai": True}]},
+        ).status_code
+        signals["trace_store_findings"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}trace-store-findings/", "deployment-trace-store-findings",
+        ).status_code
+        self.call(docs, "api.answers", admin, "get", f"{base}trace-stores/traces/", "deployment-trace-store-rows")
         signals["gateway_route"] = self.call(
             docs, "api.answers", admin, "post", "/api/audit/gateway/routes/", "gateway-routes", format="json",
             data={"route": "detection:cve-email", "method": "POST", "choice": "go_on", "why": f"seen {seen}"},
@@ -2825,6 +2839,9 @@ ROUTES.update(
         "deployment-data-destinations": _READ,
         "deployment-outages": _READ,
         "deployment-outage-orders": _READ,
+        "deployment-trace-stores": _READ,
+        "deployment-trace-store-rows": _READ,
+        "deployment-trace-store-findings": _READ,
         "deployment-advisory-updates": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
@@ -3550,7 +3567,7 @@ def test_every_path_ran(observed):
     assert {s["records"][name] for name in (
         "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
         "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route",
-        "incident_record", "dependents", "repair_objects", "data_destinations", "outage", "outage_orders")} == {201}, s["records"]
+        "incident_record", "dependents", "repair_objects", "data_destinations", "outage", "outage_orders", "trace_store")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

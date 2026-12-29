@@ -13,7 +13,7 @@ counted in ``left_aside``.
 **It gathers, and works nothing out anew** (:func:`gather`). Who can reach a tool is
 :mod:`assurance.access`'s, what an action needs :mod:`assurance.consequential`'s, how a workflow
 stands :mod:`assurance.composition`'s, how a fix stands :mod:`assurance.repair_states`', what a run
-measured :mod:`.defense_numbers`'. Each of the six parts says how many of how many, whose word that
+measured :mod:`.defense_numbers`', who can read what the AI was asked :mod:`.trace_stores`'. Each of the seven parts says how many of how many, whose word that
 is, of when, and what it does not show. A part with nothing on record reads "nothing recorded",
 which is not "none". What a run in a lab measured and what is on record of this system stand in
 figures of their own, each with its ``place``, and are never added.
@@ -50,19 +50,20 @@ from assurance.incident_scope import person_ref
 from assurance.one_moment import one_moment
 from assurance.release_reading import release_decision
 
-from . import defense_numbers, fixed_lists, outcomes, repair_plans, versions
+from . import defense_numbers, fixed_lists, outcomes, repair_plans, trace_stores, versions
 from . import package_rules as rules
+from . import trace_access as ta
 from .models import MeasuredRun, RepairPlan, WorkflowPackage, WorkflowPackageDecision
-from .package_rules import ACCESS, ATTACKS, FIXED, ORDINARY, UNKNOWN, WHO
+from .package_rules import ACCESS, ATTACKS, FIXED, ORDINARY, TRACES, UNKNOWN, WHO
 from .refusals import RecordRefused, only
 from .repair_plans import _text as text_of
 
 SCHEMA = "mythos.workflow-package/v1"
 DECISION_SCHEMA = "mythos.workflow-package-decision/v1"
 FILE_SCHEMA = "mythos.workflow-package-file/v1"
-NOTHING, ON_RECORD = "nothing recorded", "on record"
+NOTHING, ON_RECORD, NOT_HANDED_IN = "nothing recorded", "on record", "not handed in"
 #: The most a package names of each, reads of the weaknesses, and shows in one table.
-MAX_WORKFLOWS, MAX_TOOLS, MAX_FAMILIES = 20, 50, 20
+MAX_WORKFLOWS, MAX_TOOLS, MAX_FAMILIES, MAX_STORES = 20, 50, 20, 5
 MAX_WEAKNESSES, MAX_ROWS = 300, 25
 MAX_LINE = 300
 #: How many packages one deployment may have made in a minute.
@@ -71,8 +72,8 @@ MOST_A_MINUTE = 3
 OLD_AFTER = timedelta(days=90)
 
 #: Where a result comes from. Two of them never stand in one figure.
-SYSTEM, LAB, WORD = "this_system", "lab", "a_persons_word"
-PLACES = {SYSTEM: "This system", LAB: "A lab", WORD: "A person's word, place not shown"}
+SYSTEM, LAB, WORD, LISTED = "this_system", "lab", "a_persons_word", "customers_list"
+PLACES = {SYSTEM: "This system", LAB: "A lab", WORD: "A person's word, place not shown", LISTED: "The customer's own list"}
 
 PARTS: dict[str, dict[str, str]] = {
     WHO: {
@@ -90,6 +91,10 @@ PARTS: dict[str, dict[str, str]] = {
     ORDINARY: {
         "title": "Whether ordinary work still runs", "asks": "Do ordinary tasks still finish, with the protections on and after each fix?",
         "does_not_show": "It is the ordinary work that was tried. Work outside those tasks was not."},
+    TRACES: {
+        "title": "Who can read what the AI was asked", "asks": "Who can read, share or delete what the AI of this workflow was asked and answered?",
+        "does_not_show": "It is the customer's own list, and nobody checked it here. It shows who can read, not who did. No rule of the "
+                         "recommendation reads it: what it shows counts there once an administrator makes a weakness of it."},
     UNKNOWN: {
         "title": "What is not known", "asks": "Which questions are open, and what is missing here?",
         "does_not_show": "A question nobody has asked is not in it."},
@@ -217,7 +222,7 @@ def _moment(value: object, what: str) -> datetime:
 
 def _scope(body: object, now: datetime) -> tuple[dict, datetime, datetime]:
     """What the customer named, checked for its form alone, and the period."""
-    body = only(body, frozenset({"key", "title", "workflows", "tools", "families", "from", "to"}),
+    body = only(body, frozenset({"key", "title", "workflows", "tools", "families", "trace_stores", "from", "to"}),
                 frozenset({"key", "title", "from"}), "a package")
     if not isinstance(body["key"], str) or fixed_lists.NAME.fullmatch(body["key"]) is None:
         raise RecordRefused("name_malformed", "key is the short name of the workflow: 1 to 64 of a-z, 0-9, dot, dash and underscore")
@@ -225,7 +230,8 @@ def _scope(body: object, now: datetime) -> tuple[dict, datetime, datetime]:
         "key": body["key"], "title": line(text_of(body["title"], "title", 120)),
         "workflows": _named(body.get("workflows"), "workflows", MAX_WORKFLOWS, _SLUG),
         "tools": _named(body.get("tools"), "tools", MAX_TOOLS, _UUID),
-        "families": _named(body.get("families"), "families", MAX_FAMILIES, fixed_lists.NAME)}
+        "families": _named(body.get("families"), "families", MAX_FAMILIES, fixed_lists.NAME),
+        "trace_stores": _named(body.get("trace_stores"), "trace_stores", MAX_STORES, fixed_lists.NAME)}
     if not said["workflows"] and not said["tools"]:
         raise RecordRefused("nothing_named", "a package names at least one approved workflow or one tool")
     opened, closed = _moment(body["from"], "from"), now if body.get("to") is None else _moment(body["to"], "to")
@@ -620,6 +626,33 @@ class _Gathering:
             self.against("ordinary_work_old", told[0]["old"])
         return _part(ORDINARY, figures, [])
 
+    # -- who can read what the AI was asked
+
+    def traces(self) -> dict:
+        """What the customer's newest list of each named store says. Counts alone: a list names people, and a package does not."""
+        self.lists = {row.store: row for row in trace_stores.newest(self.deployment)}
+        columns = ["Question", "Reads", "How many"]
+        tables, days = [], []
+        for store in self.said["trace_stores"]:
+            row = self.lists.get(store)
+            document = None if row is None else trace_stores.document_of(row)
+            if document is None:
+                self.gaps.append(f"{store}: who can read it was not handed in." if row is None else f"{store}: {trace_stores.UNREADABLE}.")
+                tables.append({**table(store, columns, []), "reads": NOT_HANDED_IN if row is None else trace_stores.UNREADABLE})
+                continue
+            on = None if document["read_out"] is None else document["read_out"]["on"]
+            days.append(None if on is None else datetime.fromisoformat(on).replace(tzinfo=UTC))
+            # The answer on the day it was read out counts the days since, which would read otherwise every day.
+            read_out = "On which day the list was read out is not known." if on is None else f"The list was read out on {_day(days[-1])}."
+            tables.append(table(store, columns, [
+                [one["asks"], one["reads"], read_out if one["question"] == "not_read_out" else one["says"]]
+                for one in ta.answers(document, self.now.astimezone(UTC).date())]))
+        part = _part(TRACES, [figure(
+            "Stores whose list was handed in", len(days), len(self.said["trace_stores"]), "stores named", place=LISTED,
+            rests_on=trace_stores.WORD, as_of=None if None in days else min(days, default=None), now=self.now, ages=bool(days))], tables,
+            [] if self.said["trace_stores"] else ["No store of what the AI was asked was named, so nothing of it is in this package."])
+        return part if days else {**part, "reads": NOT_HANDED_IN}
+
     # -- what is not known
 
     def not_known(self, parts: list[dict]) -> dict:
@@ -646,8 +679,8 @@ class _Gathering:
             tests.append([one.claim.claim_type.replace("_", " "), of, one.reason or "no reason is on record", _day(one.opened_at)])
             self.against("retest_owed", f"{one.claim.claim_type.replace('_', ' ')}, {of}: owed since {_day(one.opened_at)}.")
         for one in parts:
-            if one["reads"] == NOTHING:
-                self.gaps.append(f"{one['title']}: nothing recorded.")
+            if one["reads"] != ON_RECORD:
+                self.gaps.append(f"{one['title']}: {one['reads']}.")
         shown = {one.family for one in self.runs.values()}
         self.gaps += [f"{family}: no run of this family that ended in the period is on record, or more families ran than are read at once."
                       for family in self.said["families"] if family not in shown]
@@ -681,6 +714,7 @@ class _Gathering:
             f"Open weaknesses on other parts of this system: {rest.count()}, of which {rest.filter(severity__in=_GROUPS).count()} high or critical.",
             _aside("Families of test runs that were not named", sorted(
                 families.order_by().values_list("family", flat=True).distinct()[:MAX_FAMILIES + 1])),
+            _aside("Stores of what the AI was asked that were not named", sorted(set(self.lists) - set(self.said["trace_stores"]))),
             "What was tried before the period or after it. A weakness that is still open is counted however old it is.",
             "Other systems of the customer, the network routes into this one, what a loss would cost, and incidents. Each has a record of its own here.",
         )]
@@ -688,7 +722,7 @@ class _Gathering:
     # -- the whole
 
     def document(self) -> dict:
-        parts = [self.who(), self.attacks(), self.fixed(), self.access_that_remains(), self.ordinary()]
+        parts = [self.who(), self.attacks(), self.fixed(), self.access_that_remains(), self.ordinary(), self.traces()]
         parts.append(self.not_known(parts))
         advice = rules.recommend(self.applies)
         state, label = release_decision(self.deployment)
@@ -701,7 +735,7 @@ class _Gathering:
             "scope": {
                 "workflows": [{"slug": slug, "name": line(self._workflow(slug))} for slug in self.said["workflows"]],
                 "tools": [{"uuid": ref, "name": line(one.name)} for ref, one in sorted(self.tools.items(), key=lambda pair: (pair[1].name, pair[0]))],
-                "tools_named": self.said["tools"], "families": self.said["families"],
+                "tools_named": self.said["tools"], "families": self.said["families"], "trace_stores": self.said["trace_stores"],
                 "period": {"from": self.opened.isoformat(), "to": self.closed.isoformat()}},
             "left_aside": self.left_aside(), "parts": parts, "recommendation": advice,
             "release_decision": rules.beside(advice["word"], state, label), "says": SAYS,
@@ -893,7 +927,7 @@ def page(deployment, *, key: str | None, offset: int, page_size: int) -> dict:
         "can_name": {
             "workflows": [{"slug": one.slug, "name": one.name} for one in deployment.approved_workflows.order_by("slug")[:200]],
             "tools": [{"uuid": str(one.uuid), "name": one.name, "kind": one.get_kind_display()} for one in tools[:200]],
-            "families": list(families[:200])},
+            "families": list(families[:200]), "trace_stores": [row.store for row in trace_stores.newest(deployment)]},
         "decisions": [{"decision": word, "reads": reads} for word, reads in DECISIONS.items()],
         "most_a_minute": MOST_A_MINUTE}
 
@@ -902,7 +936,7 @@ def changed_since(deployment, row: WorkflowPackage) -> dict:
     """What the same scope reads now, beside what ``row`` holds: which parts differ. It changes nothing in ``row``."""
     document = row.document
     said = {**document["workflow"], "workflows": [one["slug"] for one in document["scope"]["workflows"]],
-            "tools": document["scope"]["tools_named"], "families": document["scope"]["families"]}
+            "tools": document["scope"]["tools_named"], "families": document["scope"]["families"], "trace_stores": document["scope"]["trace_stores"]}
     opened = datetime.fromisoformat(document["scope"]["period"]["from"])
     asked = timezone.now()
     out = {"as_of": asked.isoformat(), "readable": False, "changed": None, "parts": [], "recommendation": None, "release_decision": None}

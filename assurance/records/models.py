@@ -1192,6 +1192,34 @@ class DestinationsEntry(AssuranceRecord):
         return f"where data may go v{self.version}"
 
 
+class TraceStoreAccess(AssuranceRecord):
+    """One version of who can read, write, delete, administer and export what one store keeps of
+    what an AI was asked and answered (:mod:`assurance.records.trace_stores`). A person, a key and
+    a link are here by the name the customer gave them, and no key or address is."""
+
+    deployment = deployment_key()
+    store = models.CharField(max_length=64)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    why = models.TextField(blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        verbose_name_plural = "trace store access"
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "store", "version"], name="uq_trace_store_access_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="trace_store_access_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"who can read {self.store} v{self.version}"
+
+
 class WorkflowPackage(AssuranceRecord):
     """What was on record of one workflow of the customer's at one moment, put together for somebody
     outside, with a recommendation (:mod:`assurance.records.workflow_packages`). It is kept as it was

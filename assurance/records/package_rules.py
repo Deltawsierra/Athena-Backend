@@ -27,6 +27,8 @@ WORDS = {
     NOT_YET: "Do not go on yet", CANNOT_SAY: "Cannot say", WITH_LIMITS: "Go on, with these limits", GO_ON: "Go on",
 }
 WHO, ATTACKS, FIXED, ACCESS, ORDINARY, UNKNOWN = "who", "attacks", "fixed", "access", "ordinary_work", "not_known"
+#: A part no rule reads: what a customer's own list shows speaks here once it is made a weakness (``assurance.trace_findings``).
+TRACES = "trace_access"
 
 #: Each rule: the word it leads to, the part it reads, and what it looks for.
 RULES: dict[str, tuple[str, str, str]] = {

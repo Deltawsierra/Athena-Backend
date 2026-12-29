@@ -70,7 +70,7 @@ def part(package, key) -> dict:
 def test_each_part_says_how_many_of_how_many_whose_word_and_a_lab_stands_apart(world):
     deployment, client = world
     package = make(client, deployment)
-    assert [one["part"] for one in package["document"]["parts"]] == ["who", "attacks", "fixed", "access", "ordinary_work", "not_known"]
+    assert [one["part"] for one in package["document"]["parts"]] == ["who", "attacks", "fixed", "access", "ordinary_work", "trace_access", "not_known"]
     for one in package["document"]["parts"]:
         assert one["does_not_show"] and all(figure["rests_on"] and figure["place_reads"] for figure in one["figures"]), one["part"]
     campaigns = {one["place"]: one["reads"] for one in part(package, "attacks")["figures"] if one["what"].startswith("Attack campaigns")}
@@ -100,6 +100,25 @@ def test_nobody_leaves_a_tool_or_a_weakness_out_by_not_naming_it(world):
     elsewhere = _world()[0]
     foreign = str(Asset.objects.filter(deployment=elsewhere, kind="mcp_server").get().uuid)
     assert make(client, deployment, 400, tools=[foreign])["code"] == "subject_unknown"
+
+
+def test_who_can_read_what_the_ai_was_asked_is_a_part_and_reads_not_handed_in_without_a_list(world):
+    deployment, client = world
+    handed = client.post(f"/api/assurance/deployments/{deployment.uuid}/trace-stores/", {
+        "store": "traces", "product": "langfuse", "read_out": {
+            "on": timezone.now().date().isoformat(), "by": "the platform team",
+            "whole": {"person": True, "group": True, "service_key": True, "link": True}},
+        "rows": [{"kind": "person", "id": "p-hidden", "read": True, "sees": "everything"}]}, format="json")
+    assert handed.status_code == 201, handed.content
+    read = part(make(client, deployment), "trace_access")
+    assert (read["reads"], read["figures"][0]["reads"], read["tables"]) == ("not handed in", "nothing recorded", [])
+    package = make(client, deployment, trace_stores=["traces", "other-traces"])
+    read = part(package, "trace_access")
+    other, traces = read["tables"]
+    assert (read["reads"], read["figures"][0]["reads"], other["reads"]) == ("on record", "1 of 2 stores named", "not handed in")
+    assert traces["rows"][0][1:] == ["yes", "1 of 1 people, groups and service keys on the list."]
+    assert "p-hidden" not in json.dumps(package["document"]), "a list names people, and a package does not"
+    assert any("other-traces" in one for one in part(package, "not_known")["notes"]) and package["recommendation"]["word"] == "go_on"
 
 
 def test_a_package_never_changes_and_says_what_changed_behind_it(world):
