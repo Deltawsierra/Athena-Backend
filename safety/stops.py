@@ -1275,7 +1275,7 @@ NOT_STOPS = {
     # The handovers (assurance.handovers): what this service and the other side of a pair hand
     # each other, signed. They ask the stops before anything goes out or is taken on. No stop
     # reads, waits for or knows of them (tests/test_a_handover_obeys_the_stop.py).
-    "handovers-out": {"GET": "gives the other side of a pair what a person said yes to, and writes that it was fetched; "
+    "handovers-out": {"GET": "reads out to the other side of a pair what a person said yes to, and records that it was fetched; "
                       "stopped or not known, it gives nothing"},
     "handovers": _get(),
     "handover": _get(),

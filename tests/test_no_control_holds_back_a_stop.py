@@ -153,6 +153,8 @@ STOP_WORDS = re.compile(
     r"quarantin|lock|deactivat|shut|off|emergenc|panic|rollback|expire|evict"
 )
 NAMED_LIKE_A_STOP_BUT_NOT = {
+    # A read of what may be handed over: "off" is in the word, and in nothing it does.
+    "handover-offers",
     "claim-withdraw-latent-condition",
     # Withdraws a PENDING request to raise a financial source's trust tier (the
     # owner's decision of 12 Oct 2026): the request has not taken effect, and

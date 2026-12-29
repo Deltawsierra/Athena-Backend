@@ -149,7 +149,7 @@ def _signed(engine: str) -> tuple[bool | None, str, list[str]]:
 def _system(deployment: int):
     """What is on record of the system itself: its engagement, and its own pause."""
     from assurance.models import DecisionTransition, Deployment
-    from assurance.revision import deployment_in_force
+    from assurance.revision import published_decision
     from pentest.models import EngagementStop
 
     paused = Deployment.Decision.PAUSED
@@ -157,12 +157,13 @@ def _system(deployment: int):
         f"pause/{pk}" for pk in DecisionTransition.objects.filter(
             deployment_id=deployment, to_decision=paused).order_by("pk").values_list("pk", flat=True)
     ]
-    # As the log has it: the row alone can stand behind a pause.
-    row = deployment_in_force(deployment)
-    if row is None:
+    row = Deployment.objects.select_related("engagement").filter(pk=deployment).first()
+    # As its log has it: the row alone can stand behind a pause.
+    in_force = published_decision(deployment)
+    if row is None or in_force is None:
         yield None, "this system is no longer on record", marks
         return
-    yield row.decision == paused, "this system is paused", marks
+    yield in_force[0] == paused, "this system is paused", marks
     under = row.engagement
     if under is None:
         yield None, "no engagement is on record for this system, so it is not known whether its work goes on", []

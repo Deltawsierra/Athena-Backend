@@ -38,7 +38,7 @@ def alone(seconds: float = LOCK_S):
                 Turn(name=_WRITING).save(force_insert=True)
             yield
     except DatabaseError as exc:
-        raise NotWritten(f"the handovers could not be written ({type(exc).__name__})") from None
+        raise NotWritten(f"the handovers could not be written ({type(exc).__name__})") from exc
 
 
 def of(deployment: int, pair: str, handover: str | None = None) -> dict[str, list[Row]]:
