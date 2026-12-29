@@ -77,7 +77,7 @@ def test_an_admin_hands_it_in_who_may_read_the_system_reads_it_and_a_change_is_t
 
 def test_a_refusal_repeats_no_secret_and_a_row_that_was_changed_reads_not_known(world):
     dep, admin, base = world
-    secret = "sk-" + "lf-1234567890ab"  # made up
+    secret = "sk-" + "lf-1234567890ab"  # pragma: allowlist secret - made up
     for body in ({**_said(), "rows": [{"kind": "service_key", "id": secret}]}, {**_said(), secret: 1}, {**_said(), "store": secret},
                  {**_said(), "why": secret}):
         answered = admin.post(f"{base}trace-stores/", body, format="json")
