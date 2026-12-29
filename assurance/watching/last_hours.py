@@ -21,7 +21,7 @@ from django.utils import timezone
 
 from assurance.decision import current_decision
 from assurance.models import DecisionTransition, Deployment
-from assurance.revision import StaleDecisionRead
+from assurance.revision import StaleDecisionRead, logged_head
 
 from . import spans, waits
 from .heard import ENGINE, KEPT_DAYS, RECORD_KINDS
@@ -60,8 +60,7 @@ HOW_KNOWN = (
 
 
 def last_hours(deployments, hours: int = HOURS) -> dict:
-    """``deployments``: the queryset of what the caller may read, with the head of each one's log
-    (:func:`assurance.revision.logged_head`). ``hours`` back from now."""
+    """``deployments``: the queryset of what the caller may read. ``hours`` back from now."""
     now = timezone.now()
     begin = now - timedelta(hours=hours)
     total = deployments.count()
@@ -69,7 +68,8 @@ def last_hours(deployments, hours: int = HOURS) -> dict:
     # (assurance.revision), so a row is first when either says it. Its state is read in force, below.
     pause = Deployment.Decision.PAUSED
     paused = Case(When(Q(decision=pause) | Q(logged_decision=pause), then=Value(0)), default=Value(1))
-    rows = list(deployments.annotate(paused_first=paused).order_by("paused_first", "-updated_at", "-pk")[:DEPLOYMENTS_AT_MOST])
+    headed = deployments.annotate(**logged_head())
+    rows = list(headed.annotate(paused_first=paused).order_by("paused_first", "-updated_at", "-pk")[:DEPLOYMENTS_AT_MOST])
     left_out = max(0, total - len(rows))
     states = {row.pk: _state(row) for row in rows}
     changes, waiting = _changes(rows, states, begin), waits.of(states)
