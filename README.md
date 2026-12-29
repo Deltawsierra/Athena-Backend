@@ -1981,6 +1981,26 @@ records it, and is served to an admin alone while that yes is in force. A packag
 under a yes to its digest by somebody who did not put it together. Nothing is sent from here
 (`assurance/records/attribution.py`, `handoffs.py`).
 
+### Who can read what the AI was asked
+
+- `POST .../trace-stores/` (an admin): who can get into one store that keeps what the AI was asked and
+  answered, as the customer read it out: people, groups, service keys and shared links. As JSON with
+  `rows`, or as a form with a CSV `file` and the rest in `said`. A change is the next version. What looks
+  like a key, a password or the address of a link is refused, and the refusal does not repeat it.
+- `GET` of the same: eleven questions for each store and over all of them (who can read everything, which
+  keys are shared, old or without an end, which links open without signing in, whether the AI can read or
+  delete its own log, and others), each with its count, how many rows it is not known of and the day it is
+  true for. Beside each store stand the secrets found in it and the version and advisories on record.
+- `GET .../trace-stores/<name>/`: the rows (`?question=`, `?version=`, `?offset=`).
+- `POST .../trace-store-findings/` (an admin): makes findings of what reads "yes". They count in the
+  release decision as every finding does. It closes none.
+
+A missing field is "not known" and never "no", and "no" also needs the customer's word that every row is
+there. `does_not_show` says what a list cannot tell. No store is asked over the network. `form` has the
+columns, and what the words of Langfuse, LangSmith, Phoenix, Helicone, Grafana, Datadog and PostgreSQL
+stand for, with the pages that were read (`assurance/records/trace_access.py`,
+`trace_words.py`, `assurance/trace_findings.py`).
+
 ### Connections into a deployment
 
 - `GET .../connections/`: the routes into the deployment and its suppliers' ways in, each `looked at`
