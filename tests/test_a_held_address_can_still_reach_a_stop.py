@@ -131,7 +131,9 @@ READS = {
 }
 SIGN_IN = ("token_obtain_pair", "POST", "/api/token/", {"username": "op", "password": "x"}, {})
 BY_STATEMENT = ("accounts:provider-sign-in", "POST", "/api/accounts/provider-sign-in/", {"id_token": "x"}, {})
-WAYS = [SIGN_IN, BY_STATEMENT, *((name, "GET", path, None, {}) for name, path in READS.items())]
+SAML = [("accounts:saml-start", "POST", "/api/accounts/saml/start/", {}, {}),
+        ("accounts:saml-sign-in", "POST", "/api/accounts/saml/sign-in/", {"saml_response": "x", "attempt": "x"}, {})]
+WAYS = [SIGN_IN, BY_STATEMENT, *SAML, *((name, "GET", path, None, {}) for name, path in READS.items())]
 NAMED = {"ids": [f"{name}-{method}-{i}" for i, (name, method, *_) in enumerate([*STOP_REQUESTS, *WAYS])]}
 
 

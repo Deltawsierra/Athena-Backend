@@ -15,12 +15,12 @@ from packaging.version import Version
 ROOT = Path(__file__).resolve().parent.parent
 CURED = {
     "brotli": "1.2.1", "certifi": "2026.10.18", "cryptography": "50.0.0", "django": "5.2.20",
-    "djangorestframework": "3.18.2", "fonttools": "4.60.2", "idna": "3.15", "pillow": "13.0.0", "pyjwt": "2.15.0",
-    "requests": "2.33.0", "sqlparse": "0.6.1", "urllib3": "2.8.0", "weasyprint": "70.0",
+    "djangorestframework": "3.18.2", "fonttools": "4.60.2", "idna": "3.15", "lxml": "6.1.0", "pillow": "13.0.0", "pyjwt": "2.15.0",
+    "requests": "2.33.0", "signxml": "4.0.4", "sqlparse": "0.6.1", "urllib3": "2.8.0", "weasyprint": "70.0",
 }
 #: Nothing here imports these, and nothing that is pinned asks for them.
 LEFT = {
-    "aiohappyeyeballs", "aiohttp", "aiosignal", "attrs", "beautifulsoup4", "click", "frozenlist", "joblib", "lxml",
+    "aiohappyeyeballs", "aiohttp", "aiosignal", "attrs", "beautifulsoup4", "click", "frozenlist", "joblib",
     "multidict", "nltk", "optional-django", "pipeline", "propcache", "react", "regex", "scikit-learn", "scipy",
     "setuptools", "soupsieve", "tailwind", "threadpoolctl", "tqdm", "yarl",
 }

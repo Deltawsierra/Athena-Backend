@@ -436,3 +436,39 @@ tests = [
   "tests/test_every_library_is_at_or_above_the_version_that_cures.py::test_a_library_is_pinned_at_or_above_the_version_that_cures",
   "tests/test_a_token_is_known_by_its_id_and_checked_with_one_key.py::test_one_shared_key_and_one_algorithm_check_every_token",
 ]
+
+[[advisory]]
+id = "GHSA-vfmq-68hx-4jfw"
+dependency = ["lxml"]
+summary = "iterparse() and ETCompatXMLParser() read local files through external entities by default (CVE-2026-41066)"
+affected = ["<6.1.0"]
+fixed = ["6.1.0"]
+installed = true
+use = "A provider's SAML statement is read by one parser that resolves no entity and loads no document type, and one that carries a document type is refused before it."
+tests = [
+  "tests/test_a_saml_statement_signs_in_whoever_it_names_and_nobody_else.py::test_a_statement_that_does_not_hold_signs_nobody_in_and_only_the_log_says_why",
+]
+
+[[advisory]]
+id = "GHSA-6vx8-pcwv-xhf4"
+dependency = ["signxml"]
+summary = "Signature verification with HMAC is vulnerable to an algorithm confusion attack (CVE-2025-48994)"
+affected = ["<4.0.4"]
+fixed = ["4.0.4"]
+installed = true
+use = "The signature of a provider's SAML statement is checked with a pinned certificate and a list of algorithms that holds no shared secret."
+tests = [
+  "tests/test_a_saml_statement_signs_in_whoever_it_names_and_nobody_else.py::test_a_statement_that_does_not_hold_signs_nobody_in_and_only_the_log_says_why",
+]
+
+[[advisory]]
+id = "GHSA-gmhf-gg8w-jw42"
+dependency = ["signxml"]
+summary = "Signature verification with HMAC is vulnerable to a timing attack (CVE-2025-48995)"
+affected = ["<4.0.4"]
+fixed = ["4.0.4"]
+installed = true
+use = "As above: no signature by a shared secret is taken, so none is compared."
+tests = [
+  "tests/test_a_saml_statement_signs_in_whoever_it_names_and_nobody_else.py::test_a_statement_that_does_not_hold_signs_nobody_in_and_only_the_log_says_why",
+]
