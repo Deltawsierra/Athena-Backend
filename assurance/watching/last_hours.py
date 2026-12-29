@@ -16,7 +16,7 @@ from collections import defaultdict
 from datetime import datetime, timedelta
 
 from django.db import DatabaseError
-from django.db.models import Case, F, Max, Value, When
+from django.db.models import Case, F, Max, Q, Value, When
 from django.utils import timezone
 
 from assurance.decision import current_decision
@@ -65,8 +65,10 @@ def last_hours(deployments, hours: int = HOURS) -> dict:
     now = timezone.now()
     begin = now - timedelta(hours=hours)
     total = deployments.count()
-    # The paused first, so that none of them is what a cut leaves out.
-    paused = Case(When(decision=Deployment.Decision.PAUSED, then=Value(0)), default=Value(1))
+    # The paused first, so that none of them is what a cut leaves out. A pause can stand in the log alone
+    # (assurance.revision), so a row is first when either says it. Its state is read in force, below.
+    pause = Deployment.Decision.PAUSED
+    paused = Case(When(Q(decision=pause) | Q(logged_decision=pause), then=Value(0)), default=Value(1))
     rows = list(deployments.annotate(paused_first=paused).order_by("paused_first", "-updated_at", "-pk")[:DEPLOYMENTS_AT_MOST])
     left_out = max(0, total - len(rows))
     states = {row.pk: _state(row) for row in rows}

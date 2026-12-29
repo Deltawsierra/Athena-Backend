@@ -53,6 +53,19 @@ def test_a_cut_is_said_and_leaves_out_no_pause(monkeypatch):
     assert said["cut_says"].startswith("2 more") and said["deployments"][0]["name"] == "paused"
 
 
+def test_a_pause_that_stands_in_the_log_alone_is_left_out_by_no_cut(monkeypatch):
+    monkeypatch.setattr(last_hours, "DEPLOYMENTS_AT_MOST", 2)
+    held = Deployment.objects.create(name="held")
+    recompute_decision(held, paused=False)
+    held.refresh_from_db()
+    DecisionTransition.objects.create(
+        deployment=held, revision=held.decision_revision + 1, from_decision=held.decision or "", to_decision="paused")
+    for number in range(3):
+        Deployment.objects.create(name=f"later {number}")
+    first = _all()["deployments"][0]
+    assert (first["name"], first["state"]["decision"]) == ("held", "paused")
+
+
 def test_what_was_too_much_to_read_is_not_known(monkeypatch):
     from assurance.watching import heard
 
