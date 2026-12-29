@@ -55,7 +55,7 @@ jobs:
       - name: Install what reads a signature (every file hash-pinned)
         timeout-minutes: 10
         env:
-          CHECK_SHA256: 934a0370921100f78ed18c003a995a0b82c5b2046293d5767ac1f55b365be0ea
+          CHECK_SHA256: dac88c41ea1f4c9dedb8b49c6b3358768b18d718768a044954fab5677fb8878d
         run: |
           echo "$CHECK_SHA256  check/tools/check_release_decision.py" | sha256sum --check --strict
           cat > check.lock <<'LOCK'

@@ -402,7 +402,9 @@ def main(
         prog="check_release_decision.py",
         description="Check a signed release decision offline: no store, no network.",
     )
-    asked.add_argument("decision", help="the decision JSON, or the store's answer that holds it")
+    asked.add_argument(
+        "file", metavar="decision", help="the decision JSON, or the store's answer that holds it"
+    )
     asked.add_argument("--engine", required=True, help="the engine being released")
     asked.add_argument("--build", required=True, help="the full 40-hex commit being released")
     asked.add_argument(
@@ -431,10 +433,10 @@ def main(
         out("release gate: --keys names no key, so no seal can be verified")
         return 2
     try:
-        with open(args.decision, encoding="utf-8") as handle:
+        with open(args.file, encoding="utf-8") as handle:
             document = json.load(handle, object_pairs_hook=_once, parse_constant=_no_constant)
     except (OSError, ValueError, RecursionError) as exc:
-        out(f"release gate: cannot read {args.decision}: {exc}")
+        out(f"release gate: cannot read {args.file}: {exc}")
         return 1
     problems = check(
         document,

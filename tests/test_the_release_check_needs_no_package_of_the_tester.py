@@ -30,7 +30,7 @@ tool = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(tool)
 
 #: Change the file where its rules are kept, copy it here, and change this and the workflow.
-SAME_EVERYWHERE = "934a0370921100f78ed18c003a995a0b82c5b2046293d5767ac1f55b365be0ea"
+SAME_EVERYWHERE = "dac88c41ea1f4c9dedb8b49c6b3358768b18d718768a044954fab5677fb8878d"
 #: The workflows are named one by one: one that is not named is not read.
 WORKFLOWS = ("ci.yml", "release-gate.yml")
 TESTER = re.compile(
