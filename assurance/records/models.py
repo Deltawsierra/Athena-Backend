@@ -1037,3 +1037,130 @@ class ConnectionLook(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"{self.kind} {self.name}: {self.says}"
+
+
+class IncidentRecordEntry(AssuranceRecord):
+    """One checked document about one incident, kept whole: its record in three judgments, the
+    four verdicts on one action in it, or the instants of the response to it. Append-only: a
+    correction is the part's next version, with why
+    (:mod:`assurance.records.incident_records`)."""
+
+    PARTS = (("record", "The incident, in three judgments"), ("verdicts", "Four verdicts on one action"),
+             ("times", "When each step of the response was taken"))
+
+    deployment = deployment_key()
+    subject_kind = models.CharField(max_length=16, choices=AttributionEntry.SUBJECTS)
+    subject_ref = models.CharField(max_length=36)
+    part = models.CharField(max_length=8, choices=PARTS)
+    #: Which action the verdicts are on; "" for the other two.
+    action_ref = models.CharField(max_length=200, blank=True, default="")
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    why = models.TextField(blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["deployment", "subject_kind", "subject_ref", "part", "action_ref", "version"],
+                name="uq_incident_record_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="incident_record_replaced_with_a_reason"),
+            models.CheckConstraint(
+                condition=(Q(part="verdicts") & ~Q(action_ref="")) | (~Q(part="verdicts") & Q(action_ref="")),
+                name="incident_record_verdicts_name_their_action"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.part} of {self.subject_kind} {self.subject_ref} v{self.version}"
+
+
+class DependentsEntry(AssuranceRecord):
+    """What one person said of one part of a key or of a name in the DNS: what it is, what uses it,
+    one of a key's four states of a change, or one of a name's three layers. Append-only. It holds
+    the name a key goes by and never its value (:mod:`assurance.records.dependents`)."""
+
+    PARTS = (
+        ("what_it_is", "What it is"), ("uses", "What uses it"), ("new_one_made", "A new one was made"),
+        ("both_work", "Both work"), ("old_one_refused", "The old one is refused"), ("old_one_gone", "The old one is gone"),
+        ("record", "The record"), ("resolver", "What a resolver answers"), ("certificate", "The certificate"),
+    )
+
+    deployment = deployment_key()
+    subject_ref = models.CharField(max_length=36)
+    part = models.CharField(max_length=16, choices=PARTS)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    says = models.CharField(max_length=16)
+    why = models.TextField(blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "subject_ref", "part", "version"], name="uq_dependents_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="dependents_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.part} of {self.subject_ref} v{self.version}: {self.says}"
+
+
+class RepairObjects(AssuranceRecord):
+    """One version of the exact objects one finding's repair is of: each with its path, its digest
+    before and after, its owner and who made it (:mod:`assurance.records.repair_objects`)."""
+
+    deployment = deployment_key()
+    finding_ref = models.CharField(max_length=36)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    why = models.TextField(blank=True, default="")
+    objects_named = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "finding_ref", "version"], name="uq_repair_objects_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="repair_objects_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"objects of the repair of {self.finding_ref} v{self.version}"
+
+
+class OutageCounts(AssuranceRecord):
+    """One version of how much work a customer got done while one of their own systems was out, as
+    their order records count it (:mod:`assurance.records.outages`)."""
+
+    deployment = deployment_key()
+    outage_ref = models.CharField(max_length=36)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    why = models.TextField(blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "outage_ref", "version"], name="uq_outage_counts_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="outage_counts_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"outage {self.outage_ref} v{self.version}"

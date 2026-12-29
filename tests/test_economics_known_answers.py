@@ -6,8 +6,7 @@ behavior"), and section 31 gives no figures at all, so its are made up here and
 labelled so. None is a customer's figure or a benchmark, and none may be cited as
 one. Each expected low, base and high is computed by hand in the comments, in the
 direction each input moves the loss (``docs/economics/spec-v1.md``, section 21).
-These are the known-answer seeds Minotaur's economic-exposure tests start from
-(step 9).
+They are the first figures the calculator was held to (step 9).
 
 Where the specification gives a range and no base, the base is the range's
 midpoint, a stated mechanical rule and not an estimate.

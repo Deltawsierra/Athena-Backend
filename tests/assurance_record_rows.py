@@ -19,8 +19,8 @@ from assurance.models import Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
-    attribution, connections, copy_cells, copy_tables, devices, equipment, failure_cards, handoffs, lists,
-    outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets,
+    attribution, connections, copy_cells, copy_tables, dependents, devices, equipment, failure_cards, handoffs, incident_records, lists,
+    outages, outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_objects, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets,
     suppliers,
 )
 from assurance.records.models import (
@@ -30,6 +30,10 @@ from assurance.records.models import (
     CollectedRecord,
     ConnectionList,
     ConnectionLook,
+    DependentsEntry,
+    IncidentRecordEntry,
+    OutageCounts,
+    RepairObjects,
     CopyTable,
     DeviceReport,
     DeviceSheet,
@@ -125,7 +129,7 @@ class Rows:
         self.answered = self.fixed_list()
         self.incident, self.last_count = str(finding.uuid), None
         self.device = self.device_sheet()
-        self.examined = self.planned = self.runbook = self.owed = self.ours = self.said = self.ways = None
+        self.examined = self.planned = self.runbook = self.owed = self.ours = self.said = self.ways = self.key = self.uses = None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -330,6 +334,43 @@ class Rows:
             "kind": "route", "name": "modem 1", "says": "looked_at", "how": f"dialled, {next(_numbers)}",
             "rests_on": self.evidence}, by=self.by)
 
+    def incident_record_entry(self) -> IncidentRecordEntry:
+        """The four verdicts on one more action, each with much evidence."""
+        n = next(_numbers)
+        said = {"stated_by": "ada", "at": at(-1)}
+        return incident_records.record(self.deployment, {
+            "subject": self._subject(), "part": "verdicts", "action": f"order/{n}", "document": {
+                "model": {**said, "answer": "acted", "evidence": [f"trace/{n}/{k:03d}" for k in range(100)]},
+                "effect": {**said, "answer": "committed", "evidence": [f"order/{n}/{k:03d}" for k in range(100)]}}}, by=self.by)
+
+    def dependents_entry(self) -> DependentsEntry:
+        """What uses one key, as long a list as is taken."""
+        if self.key is None:
+            self.key = dependents.record(self.deployment, {"part": "what_it_is", "says": "opened", "document": {
+                "kind": "key", "name": "reports key", "used_at": "a supplier", "made_at": None, "made_from": None}}, by=self.by)
+            return self.key
+        n, before = next(_numbers), self.uses
+        one = {"what": "x" * 300, "since": None, "last_seen": None, "how_known": "x" * 100, "moved": "not_known", "recovery_needs_it": "no"}
+        self.uses = dependents.record(self.deployment, {
+            "subject": self.key.subject_ref, "part": "uses", "says": "whole", "why": f"asked again, {n}",
+            "supersedes": None if before is None else before.content_digest,
+            "document": {"uses": [one] * dependents.MAX_USES}}, by=self.by)
+        return self.uses
+
+    def repair_objects(self) -> RepairObjects:
+        n = next(_numbers)
+        head = RepairObjects.objects.filter(finding_ref=str(self.finding.uuid)).order_by("-version").first()
+        return repair_objects.record(self.deployment, {
+            "finding": str(self.finding.uuid), "why": f"built again, {n}", "supersedes": None if head is None else head.content_digest,
+            "objects": [{"path": f"agent/{k}/{'x' * 300}", "digest_before": None, "digest_after": None, "owner": "the orders team",
+                         "made_by": None, "made_at": None} for k in range(repair_objects.MAX_OBJECTS)]}, by=self.by)
+
+    def outage_counts(self) -> OutageCounts:
+        return outages.record(self.deployment, {"document": {
+            "system": f"orders {next(_numbers)}", "began_at": None, "ended_at": None, "source": "the order book", "counts": [
+                {"id": f"c{k}", "process": f"desk-{k}", "unit": "order", "method": "paper", "done": k, "from": at(-3), "to": at(-2),
+                 "basis": "observed"} for k in range(outages.MAX_COUNTS)]}}, by=self.by)
+
     def writer(self, table):
         if table is LineExamination and self.examined is None:
             self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
@@ -354,6 +395,8 @@ class Rows:
             OwnIncidentEntry: self.own_incident_entry, AttributionEntry: self.attribution_entry,
             AttributionYes: self.attribution_yes, HandoffPackage: self.handoff_package,
             ConnectionList: self.connection_list, ConnectionLook: self.connection_look,
+            IncidentRecordEntry: self.incident_record_entry, DependentsEntry: self.dependents_entry,
+            RepairObjects: self.repair_objects, OutageCounts: self.outage_counts,
         }[table]
 
 

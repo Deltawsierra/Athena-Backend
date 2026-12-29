@@ -123,6 +123,25 @@ unserved and nothing else.
 - ``POST deployments/<uuid>/connections/``: record the next version of one of the two lists (201).
 - ``POST deployments/<uuid>/connections/looks/``: record a look at one connection (201).
 
+- ``GET  deployments/<uuid>/incident-records/``: incidents already on record, each in three
+  judgments, with four verdicts on each action in it and how long each step of the response took.
+  ``?finding=`` or ``?own_incident=`` reads one incident, also one of which none of this is said.
+- ``POST deployments/<uuid>/incident-records/``: record the next version of one part of one (201).
+- ``GET  deployments/<uuid>/incident-records/text/``: the one asked for as a page of plain text.
+
+- ``GET  deployments/<uuid>/dependents/``: the keys and the names in the DNS, each with what still
+  uses it and how far a change has come. ``?kind=`` narrows it to ``key`` or ``dns_name``.
+- ``POST deployments/<uuid>/dependents/``: record a person's word on one part of one (201).
+- ``GET  deployments/<uuid>/dependents/<subject uuid>/text/``: one as a page of plain text.
+
+- ``GET  deployments/<uuid>/repair-objects/``: the exact objects a repair is of, in one record with
+  the decision, the yes, the state before and after, and the retest. ``?finding=`` reads one.
+- ``POST deployments/<uuid>/repair-objects/``: record the next version of the objects of one (201).
+
+- ``GET  deployments/<uuid>/outages/``: how much work a customer got done while a system of theirs
+  was out, from their own order records.
+- ``POST deployments/<uuid>/outages/``: record the next version of one (201).
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. A write that met a busy database is held (``safety.degraded``,
@@ -152,12 +171,14 @@ from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
 from . import (
-    attribution, collected, connections, copy_tables, equipment, failure_cards, gate, handoffs, lists, outcomes,
-    outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_plans, repair_tries, result_parts,
-    runs, sheets, stages,
+    attribution, collected, connections, copy_tables, dependents, equipment, failure_cards, gate, handoffs, incident_records,
+    lists, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
+    repair_plans, repair_tries, result_parts, runs, sheets, stages,
 )
 from . import outside_formats as of
-from .models import CopyTable, FixedList, HandoffPackage, OutsideReport, OwnIncidentEntry, RepairPlan, SupplierSheet
+from .models import (
+    CopyTable, DependentsEntry, FixedList, HandoffPackage, OutsideReport, OwnIncidentEntry, RepairPlan, SupplierSheet,
+)
 from .refusals import RecordRefused
 
 #: The largest body a list or an answer is posted in: what the gateway inspects whole.
@@ -739,6 +760,88 @@ class ConnectionLooksView(RecordsView):
             status=status.HTTP_201_CREATED)
 
 
+class IncidentRecordsView(_OfAnIncident):
+    #: One incident holds its judgments, its actions and its times, so a page of them is short.
+    INCIDENTS = 5
+
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(incident_records.page(
+            deployment, self.subject(deployment), names=_is_admin(request.user), offset=self.offset(), page_size=self.INCIDENTS))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = incident_records.record(deployment, self.body(), by=by)
+        subject = {"subject_kind": row.subject_kind, "subject_ref": row.subject_ref}
+        return Response(
+            {"recorded": True, "entry": str(row.uuid), "incident": incident_records.read(deployment, subject, names=True)},
+            status=status.HTTP_201_CREATED)
+
+
+class IncidentRecordTextView(_OfAnIncident):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        subject = self.subject(deployment)
+        if subject is None:
+            raise ValidationError({"detail": "a page is of one incident: name it with finding or own_incident."})
+        return _plain(incident_records.text(incident_records.read(deployment, subject, names=_is_admin(request.user))))
+
+
+class DependentsView(RecordsView):
+    #: One key holds what uses it and every word said of it, so a page of them is short.
+    SUBJECTS = 10
+
+    def get(self, request, uuid):
+        kind = request.query_params.get("kind")
+        if kind is not None and kind not in dependents.KINDS:
+            raise ValidationError({"detail": f"kind is one of {', '.join(dependents.KINDS)}."})
+        return Response(dependents.page(self.deployment(uuid), kind=kind, offset=self.offset(), page_size=self.SUBJECTS))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = dependents.record(deployment, self.body(), by=by)
+        [read] = dependents.serve(deployment, [row.subject_ref])
+        return Response({"recorded": True, "entry": str(row.uuid), "subject": read}, status=status.HTTP_201_CREATED)
+
+
+class DependentsTextView(RecordsView):
+    def get(self, request, uuid, subject):
+        deployment = self.deployment(uuid)
+        get_object_or_404(DependentsEntry.objects.filter(
+            deployment_id=deployment.pk, subject_ref=str(subject), part=dependents.IT, version=1))
+        [read] = dependents.serve(deployment, [str(subject)])
+        return _plain(dependents.text(read))
+
+
+class RepairObjectsView(RecordsView):
+    #: One repair holds its plan and its newest try, so a page of them is short.
+    REPAIRS = 5
+
+    def get(self, request, uuid):
+        return Response(repair_objects.page(
+            self.deployment(uuid), finding=request.query_params.get("finding"), offset=self.offset(), page_size=self.REPAIRS))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = repair_objects.record(deployment, self.body(), by=by)
+        [read] = repair_objects.page(deployment, finding=row.finding_ref, offset=0, page_size=1)["repairs"]
+        return Response({"recorded": True, "entry": str(row.uuid), "repair": read}, status=status.HTTP_201_CREATED)
+
+
+class OutagesView(RecordsView):
+    #: One outage holds every count it rests on, so a page of them is short.
+    OUTAGES = 5
+
+    def get(self, request, uuid):
+        return Response(outages.page(self.deployment(uuid), offset=self.offset(), page_size=self.OUTAGES))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = outages.record(deployment, self.body(), by=by)
+        [read] = outages.page(deployment, offset=0, page_size=1)["outages"]
+        return Response({"recorded": True, "entry": str(row.uuid), "outage": read}, status=status.HTTP_201_CREATED)
+
+
 class ResultPartsView(RecordsView):
     def get(self, request, uuid):
         return Response(result_parts.read(self.deployment(uuid)))
@@ -840,4 +943,14 @@ urlpatterns = [
     path("deployments/<uuid:uuid>/handoffs/<uuid:package>/text/", HandoffTextView.as_view(), name="deployment-handover-text"),
     path("deployments/<uuid:uuid>/connections/", ConnectionsView.as_view(), name="deployment-connections"),
     path("deployments/<uuid:uuid>/connections/looks/", ConnectionLooksView.as_view(), name="deployment-connection-looks"),
+    path("deployments/<uuid:uuid>/incident-records/", IncidentRecordsView.as_view(), name="deployment-incident-records"),
+    path(
+        "deployments/<uuid:uuid>/incident-records/text/", IncidentRecordTextView.as_view(),
+        name="deployment-incident-record-text"),
+    path("deployments/<uuid:uuid>/dependents/", DependentsView.as_view(), name="deployment-dependents"),
+    path(
+        "deployments/<uuid:uuid>/dependents/<uuid:subject>/text/", DependentsTextView.as_view(),
+        name="deployment-dependents-text"),
+    path("deployments/<uuid:uuid>/repair-objects/", RepairObjectsView.as_view(), name="deployment-repair-objects"),
+    path("deployments/<uuid:uuid>/outages/", OutagesView.as_view(), name="deployment-outages"),
 ]

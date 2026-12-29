@@ -10,8 +10,7 @@ used -- FX 0.5%, cost index 1.0%, relative to the primary -- is a conflict the
 normalization record lists, with the downgrade ``source_disagreement``, one grade step
 for the line. At or under the tolerance nothing is flagged.
 
-The figures are those of the Minotaur answer key that measures this
-(Minotaur-Engine #79, ``athena-economics-data``, cases 18 to 20): EUR 400,000 on 30
+The figures are the worked example of the specification (section 12.8): EUR 400,000 on 30
 September 2026 in USD that day, the ECB quoting EUR/USD 1.1230 and H.10 1.1310. Every
 rate here is made up for the test. SYNTHETIC / ILLUSTRATIVE.
 """
@@ -39,8 +38,8 @@ from assurance.models import Deployment
 SPEC = Path(__file__).resolve().parent.parent / "docs" / "economics" / "spec-v1.md"
 HASH = "sha256:" + "e" * 64
 DAY = date(2026, 9, 30)
-ECB, H10, TEST = "ecb-eur-reference-rates", "fed-h10-daily-rates", "minotaur-test-fx-and-index"
-CPI = IndexSelector("MINOTAUR-TEST-CPI-US", "US", "Minotaur test consumer prices, all items", "2020-03=100", "USD")
+ECB, H10, TEST = "ecb-eur-reference-rates", "fed-h10-daily-rates", "made-up-fx-and-index"
+CPI = IndexSelector("MADE-UP-CPI-US", "US", "Made-up consumer prices, all items", "2020-03=100", "USD")
 #: The key's relative differences: 0.008 / 1.1230 and 0.008 / 1.1310, at 60 digits.
 ECB_PRIMARY = "0.00712377560106856634016028495102404274265360641139804096170971"
 H10_PRIMARY = "0.00707338638373121131741821396993810786914235190097259062776304"
@@ -51,7 +50,7 @@ def rate(provider: str, key: str, value: str, *, base="EUR", quote="USD", day=DA
                   HASH, source_key=key)
 
 
-def cpi(period: str, value: str, *, provider="MINOTAUR-TEST-REF", key=TEST, vintage=None, series=CPI) -> IndexPoint:
+def cpi(period: str, value: str, *, provider="MADE-UP-REF", key=TEST, vintage=None, series=CPI) -> IndexPoint:
     end = cost_index.period_end(period)
     return IndexPoint(series.series_id, series.geography, series.category, series.base, period, Decimal(value),
                       vintage or end, HASH, source_key=key, provider=provider)
@@ -67,7 +66,7 @@ def eur_to_usd(rates, providers, *, index=INDEX, amount="400000", event=DAY, val
 
 
 def key_fields(conflict: dict) -> dict:
-    """What the Minotaur key reads of a conflict (its ``CONFLICT_FIELDS``)."""
+    """The fields of a conflict that a reader compares."""
     names = ("pair", "date", "primary", "primary_value", "secondary", "secondary_value", "relative_difference")
     return {name: conflict[name] for name in names}
 
@@ -250,7 +249,7 @@ def index_twice(mirror_value: str, *, mirror_vintage=None):
     ])
 
 
-def indexed(book, providers=("MINOTAUR-TEST-REF",)):
+def indexed(book, providers=("MADE-UP-REF",)):
     return cost_index.index(Money(Decimal("1000"), "USD"), date(2026, 8, 15), DAY, book, CPI, providers=providers)
 
 
@@ -262,7 +261,7 @@ def test_an_index_over_one_percent_is_flagged_and_at_it_is_not(mirror_value, fla
     """325.500 x 1.01 = 328.755: exactly 1.0% is not flagged, a thousandth more is."""
     step = indexed(index_twice(mirror_value))
     record = step.as_dict()
-    assert record["provider"] == "MINOTAUR-TEST-REF" and record["ratio"] == money.decimal_text(
+    assert record["provider"] == "MADE-UP-REF" and record["ratio"] == money.decimal_text(
         money.compute(lambda: Decimal("325.500") / Decimal("320.000")))
     assert bool(record["conflicts"]) is flagged
     assert record["downgrades"] == (["source_disagreement"] if flagged else [])
@@ -279,8 +278,8 @@ def test_an_index_reads_the_policys_source_never_the_favourable_one():
     """The mirror's lower September would index the cost by less; the policy's source is
     read all the same, and the mirror is listed against it."""
     step = indexed(index_twice("300.000"))
-    assert step.provider == "MINOTAUR-TEST-REF" and step.to_point.value == Decimal("325.500")
-    favoured = indexed(index_twice("300.000"), providers=(MIRROR, "MINOTAUR-TEST-REF"))
+    assert step.provider == "MADE-UP-REF" and step.to_point.value == Decimal("325.500")
+    favoured = indexed(index_twice("300.000"), providers=(MIRROR, "MADE-UP-REF"))
     assert favoured.provider == MIRROR and favoured.conflicts[0]["secondary_value"] == "325.5"
 
 
@@ -290,7 +289,7 @@ def test_an_index_no_policy_names_is_never_chosen_between_when_its_sources_disag
     assert isinstance(refused, Unavailable) and refused.reason == "index_primary_unset"
     # Agreeing, the choice is immaterial: the first by name is read, and nothing is flagged.
     agreeing = indexed(index_twice("325.600"), providers=("ECB",))
-    assert agreeing.provider == "MINOTAUR-TEST-REF" and agreeing.conflicts == () and agreeing.downgrades == ()
+    assert agreeing.provider == "MADE-UP-REF" and agreeing.conflicts == () and agreeing.downgrades == ()
     assert agreeing.configured_primary is None
 
 
@@ -302,14 +301,14 @@ def test_an_index_past_its_primary_carries_primary_unavailable():
     step = indexed(book)
     record = step.as_dict()
     assert (record["provider"], record["configured_primary"], record["downgrades"]) == (
-        MIRROR, "MINOTAUR-TEST-REF", ["primary_unavailable"])
+        MIRROR, "MADE-UP-REF", ["primary_unavailable"])
 
 
 def test_two_providers_may_publish_one_series_on_one_day():
     """Each provider's values are held apart: the same month and vintage from two
     publishers is no duplicate. From one, it still is."""
     book = index_twice("325.500")
-    assert book.providers(CPI) == ["MINOTAUR-TEST-REF", MIRROR]
+    assert book.providers(CPI) == ["MADE-UP-REF", MIRROR]
     with pytest.raises(MoneyRefused) as refused:
         IndexBook([cpi("2026-09", "325.500"), cpi("2026-09", "325.600")])
     assert refused.value.code == "observation_duplicate"
@@ -361,7 +360,7 @@ def _posted(h10_value="1.1310", *, ecb_tier="benchmark", h10_licence="open"):
     _register(ECB, "ECB", fx_rates=[("EUR", "USD", "2026-09-30", "1.1230")], tier=ecb_tier)
     _register(H10, "FRB-H10", fx_rates=[("EUR", "USD", "2026-09-30", h10_value)], licence=h10_licence,
               retrieved="2026-10-05T16:00:00+00:00")
-    _register(TEST, "MINOTAUR-TEST-REF", points=[("2026-09", "325.500", "2026-09-30")])
+    _register(TEST, "MADE-UP-REF", points=[("2026-09", "325.500", "2026-09-30")])
 
 
 def _normalized(deployment, providers):
@@ -384,8 +383,8 @@ def staging():
         ("1.1310", ("FRB-H10", "ECB"), "452400.00 USD", (H10, "1.131", ECB, "1.123", H10_PRIMARY)),
     ],
 )
-def test_the_keys_cases_for_a_deployment(staging, h10_value, providers, display, conflict):
-    """Minotaur-Engine #79's cases 18 to 20, played on stored source versions: each
+def test_the_worked_example_for_a_deployment(staging, h10_value, providers, display, conflict):
+    """The specification's worked example, played on stored source versions: each
     conflict names the sources by their registry keys."""
     _posted(h10_value)
     record = _normalized(staging, providers).as_dict()

@@ -171,7 +171,10 @@ from assurance.records.models import (
     RetestOwner,
     SupplierSheet,
 )
-from assurance.records.models import AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, HandoffPackage, OwnIncidentEntry
+from assurance.records.models import (
+    AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, DependentsEntry, HandoffPackage, IncidentRecordEntry, OutageCounts,
+    OwnIncidentEntry, RepairObjects,
+)
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -231,6 +234,10 @@ APPEND_ONLY = {
     HandoffPackage: AssuranceRecordRewriteRefused,
     ConnectionList: AssuranceRecordRewriteRefused,
     ConnectionLook: AssuranceRecordRewriteRefused,
+    IncidentRecordEntry: AssuranceRecordRewriteRefused,
+    DependentsEntry: AssuranceRecordRewriteRefused,
+    RepairObjects: AssuranceRecordRewriteRefused,
+    OutageCounts: AssuranceRecordRewriteRefused,
     LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
@@ -914,6 +921,26 @@ def _connection_look(w, n):
     return ConnectionLook(**_said_by(w), kind="route", name=f"modem {n}", says="looked_at", how="x", rests_on=[])
 
 
+def _incident_record_entry(w, n):
+    return IncidentRecordEntry(**_said_by(w), **_of_an_incident(n), part="record", version=1, document={}, content_digest="sha256:0")
+
+
+def _dependents_entry(w, n):
+    return DependentsEntry(
+        **_said_by(w), subject_ref=f"00000000-0000-4000-8000-{n:012d}", part="old_one_refused", version=1, says="not_known", why="x",
+        document={}, content_digest="sha256:0")
+
+
+def _repair_objects(w, n):
+    return RepairObjects(
+        **_said_by(w), finding_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, objects_named=[], content_digest="sha256:0")
+
+
+def _outage_counts(w, n):
+    return OutageCounts(
+        **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
+
+
 def _repair_try(w, n):
     ref = f"00000000-0000-4000-8000-{n:012d}"
     return RepairTry(
@@ -1022,6 +1049,10 @@ RECORDS = {
     HandoffPackage: (_handoff_package, "document", {"n": 99}),
     ConnectionList: (_connection_list, "whole", "no"),
     ConnectionLook: (_connection_look, "says", "could_not_look"),
+    IncidentRecordEntry: (_incident_record_entry, "document", {"n": 99}),
+    DependentsEntry: (_dependents_entry, "says", "yes"),
+    RepairObjects: (_repair_objects, "objects_named", [{"n": 99}]),
+    OutageCounts: (_outage_counts, "document", {"n": 99}),
     LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 
