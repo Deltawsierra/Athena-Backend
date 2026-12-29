@@ -1998,7 +1998,8 @@ under a yes to its digest by somebody who did not put it together. Nothing is se
 A missing field is "not known" and never "no", and "no" also needs the customer's word that every row is
 there. `does_not_show` says what a list cannot tell. No store is asked over the network. `form` has the
 columns, and what the words of Langfuse, LangSmith, Phoenix, Helicone, Grafana, Datadog and PostgreSQL
-stand for, with the pages that were read (`assurance/records/trace_access.py`, `trace_words.py`).
+stand for, with the pages that were read (`assurance/records/trace_access.py`,
+`trace_words.py`, `assurance/trace_findings.py`).
 
 ### Connections into a deployment
 

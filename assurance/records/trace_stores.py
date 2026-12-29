@@ -10,19 +10,13 @@ next version. Nobody is asked over the network, and no key to a store is asked f
 the store already: the secrets found in what was handed in from it, and the version and the
 advisories of the part the AI is built with (:mod:`assurance.advisories.ai_stack`).
 
-:func:`findings` makes findings of what the newest lists say, when an admin asks for it and never by
-itself. They are findings like any other: the release decision reads them, as it does all others.
-Asked again it opens none twice, and one that a person settled stays as they left it. It closes none:
-a list that no longer shows something is the customer's word, so it is named for a person to close.
-
-Handing a list in moves no finding, no claim and no decision. No stop, pause, revoke or withdrawal
+:mod:`assurance.trace_findings` makes findings of what the newest lists say, when an admin asks for it.
+Nothing here moves a finding, a claim or a decision. No stop, pause, revoke or withdrawal
 reads any of this, writes it or waits for it.
 """
 
 from __future__ import annotations
 
-import hashlib
-from collections.abc import Mapping
 from datetime import UTC, date, datetime
 
 from django.db.models import Max
@@ -40,7 +34,6 @@ SCHEMA = "mythos.trace-store-access/v1"
 UNREADABLE = "It cannot be read: it is not as it was recorded"
 #: The most stores of one deployment.
 MAX_STORES = 20
-FINDING = "trace_store."
 WORD = "The customer's own list. It was not checked here."
 
 
@@ -82,7 +75,8 @@ def hand_in(deployment, said: object, *, by, file: bytes | None = None) -> Trace
 # ----------------------------------------------------------------------------- reading
 
 
-def _newest(deployment) -> list[TraceStoreAccess]:
+def newest(deployment) -> list[TraceStoreAccess]:
+    """The newest version of each store's list, by the store's name."""
     ids = [one["last"] for one in TraceStoreAccess.objects.filter(deployment_id=deployment.pk).order_by()
            .values("store").annotate(last=Max("id")).order_by("store")[:MAX_STORES]]
     rows = list(TraceStoreAccess.objects.filter(id__in=ids).order_by("store"))
@@ -91,7 +85,8 @@ def _newest(deployment) -> list[TraceStoreAccess]:
     return rows
 
 
-def _document(row: TraceStoreAccess) -> dict | None:
+def document_of(row: TraceStoreAccess) -> dict | None:
+    """What ``row`` holds, or None where it is not as it was recorded."""
     return row.document if versions.intact(row, digest) else None
 
 
@@ -132,7 +127,7 @@ def _parts(product: str, place: str | None, stack: dict) -> dict:
 
 
 def _serve(row: TraceStoreAccess, stack: dict, today: date) -> tuple[dict, list[dict]]:
-    document = _document(row)
+    document = document_of(row)
     given = ta.answers(document, today, UNREADABLE)
     if document is None:
         return {"store": row.store, "because": UNREADABLE, "said": None, "listed": None, "answers": given, "beside": None,
@@ -150,7 +145,7 @@ def page(deployment, *, now: datetime) -> dict:
     from assurance.advisories.ai_stack import stack as stack_of
 
     today, stack = now.astimezone(UTC).date(), stack_of(deployment, now=now)
-    rows = _newest(deployment)
+    rows = newest(deployment)
     read = [_serve(row, stack, today) for row in rows]
     have = {MAKERS[one["said"]["product"]]["part"] for one, _ in read if one["said"]}
     # A store the AI is built to write to, and of which nobody handed anything in.
@@ -179,7 +174,7 @@ def rows_page(deployment, store: str, *, version: int | None, question: str | No
         raise RecordRefused("subject_unknown", "no list of that store is on record here")
     row.deployment = deployment
     head = {"store": store, "word": _word(row), "question": question, "offset": offset, "page_size": page_size}
-    document = _document(row)
+    document = document_of(row)
     if document is None:
         return {**head, "because": UNREADABLE, "total": None, "rows": []}
     if question is None:
@@ -188,50 +183,3 @@ def rows_page(deployment, store: str, *, version: int | None, question: str | No
         words = {True: ta.YES, False: ta.NO, None: ta.NOT_KNOWN}
         rows = [{**one, "reads": words[holds]} for one, holds in ta.holding(document, question)]
     return {**head, "because": None, "total": len(rows), "rows": rows[offset : offset + page_size]}
-
-
-# ---------------------------------------------------------------------------- findings
-
-
-def _fingerprint(question: str, store: str) -> str:
-    return hashlib.sha256(f"{FINDING}{question}|{store}".encode()).hexdigest()
-
-
-def findings(deployment) -> dict:
-    """Make a finding of each question that reads yes for a store, or refresh the one there is. Run
-    in the caller's transaction, which refreshes the decision as well. It names nobody: who is meant
-    is read in the store's list, by those who may read it."""
-    from assurance.models import RESOLVED_FINDING_STATUSES, Finding
-
-    now, live = timezone.now(), set()
-    counts: dict[str, object] = {"created": 0, "updated": 0, "settled_by_a_person": 0}
-    for row in _newest(deployment):
-        for one in ta.answers(_document(row), now.astimezone(UTC).date(), UNREADABLE):
-            named = ta.QUESTIONS[one["question"]].finding
-            if named is None or one["reads"] != ta.YES:
-                continue
-            fingerprint = _fingerprint(one["question"], row.store)
-            live.add(fingerprint)
-            fields = {
-                "finding_type": f"{FINDING}{one['question']}", "title": f"{named[0]}: {row.store}", "severity": named[1],
-                "location": row.store, "last_seen": now, "raw": _raw(row, one)}
-            # No confidence is given: what a list says was counted, and how sure the list is nobody measured.
-            finding, created = Finding.objects.get_or_create(
-                deployment=deployment, fingerprint=fingerprint, defaults={**fields, "first_seen": now})
-            if created:
-                counts["created"] += 1
-                continue
-            for name, value in fields.items():
-                setattr(finding, name, value)
-            finding.save(update_fields=[*fields, "updated_at"])
-            counts["settled_by_a_person" if finding.status in RESOLVED_FINDING_STATUSES else "updated"] += 1
-    gone = (deployment.findings.filter(finding_type__startswith=FINDING).exclude(fingerprint__in=live)
-            .exclude(status__in=RESOLVED_FINDING_STATUSES).order_by("id"))
-    counts["no_longer_shown"] = [{"finding": str(one.uuid), "title": one.title} for one in gone]
-    return counts
-
-
-def _raw(row: TraceStoreAccess, one: Mapping) -> dict:
-    return {"machine_managed": True, "trace_store": {
-        "store": row.store, "question": one["question"], "count": one["count"], "not_known": one["not_known"], "of": one["of"],
-        "true_for": one["true_for"], "version": row.version, "digest": row.content_digest, "word": WORD}}

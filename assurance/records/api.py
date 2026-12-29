@@ -155,8 +155,6 @@ unserved and nothing else.
   :data:`~assurance.records.trace_access.MAX_FILE_BYTES`.
 - ``GET  deployments/<uuid>/trace-stores/<name>/``: the rows handed in for one. ``?question=``,
   ``?version=`` and ``?offset=`` narrow them.
-- ``POST deployments/<uuid>/trace-store-findings/``: make findings of what the newest lists show. They
-  count in the release decision as any finding does.
 
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
@@ -171,7 +169,6 @@ from __future__ import annotations
 import re
 from datetime import UTC, date, datetime, time
 
-from django.db import transaction
 from django.http import Http404, HttpResponse, QueryDict
 from django.shortcuts import get_object_or_404
 from django.urls import path
@@ -184,7 +181,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from assurance.models import Deployment, Finding
-from assurance.views import _is_admin, _is_privileged, _refresh_stored_decision
+from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
 from . import (
@@ -938,16 +935,6 @@ class TraceStoreRowsView(RecordsView):
             page_size=self.ROWS))
 
 
-class TraceStoreFindingsView(RecordsView):
-    def post(self, request, uuid):
-        deployment, _ = self.deployment(uuid), self.writer()
-        # They are findings like any other, so the decision is refreshed with them or neither is kept.
-        with transaction.atomic():
-            counts = trace_stores.findings(deployment)
-            _refresh_stored_decision(deployment)
-        return Response({"recorded": True, **counts})
-
-
 class ResultPartsView(RecordsView):
     def get(self, request, uuid):
         return Response(result_parts.read(self.deployment(uuid)))
@@ -1064,6 +1051,4 @@ urlpatterns = [
     path("deployments/<uuid:uuid>/outages/<uuid:outage>/orders/", OutageOrdersView.as_view(), name="deployment-outage-orders"),
     path("deployments/<uuid:uuid>/trace-stores/", TraceStoresView.as_view(), name="deployment-trace-stores"),
     path("deployments/<uuid:uuid>/trace-stores/<str:store>/", TraceStoreRowsView.as_view(), name="deployment-trace-store-rows"),
-    path(
-        "deployments/<uuid:uuid>/trace-store-findings/", TraceStoreFindingsView.as_view(), name="deployment-trace-store-findings"),
 ]

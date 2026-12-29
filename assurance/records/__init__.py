@@ -83,6 +83,5 @@ account, an engagement, a claim, a policy or a stop's command: people and record
 named as text. Its one key outside these tables, the deployment's, is kept without a
 database constraint, so an insert takes no lock on the row a pause locks. Every write is
 checked first, with no transaction open, and is then one insert. Nothing here runs by
-itself, and nothing here moves a release decision, a finding or a claim, but for the findings an
-admin asks to have made of the lists of who can read a trace store.
+itself, and nothing here moves a release decision, a finding or a claim.
 """
