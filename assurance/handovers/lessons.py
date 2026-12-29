@@ -252,7 +252,7 @@ def _ordered(names: tuple[str, ...], moved_by: Mapping[str, ho.Lesson], kind: st
 
 def as_shown(lesson: ho.Lesson) -> dict:
     fifths = lesson.worked * 5 // lesson.tries
-    share = {1: "in 1 of 5 tries or fewer", 4: "in 4 of 5 tries or more"}.get(fifths, f"in about {fifths} of 5 tries")
+    share = {1: "in about 1 of 5 tries or fewer", 4: "in about 4 of 5 tries or more"}.get(fifths, f"in about {fifths} of 5 tries")
     if lesson.name in CHECKS:
         what, said = "check", f"what {ho.WORDS['source'][lesson.name]} saw let the other side through"
     else:
