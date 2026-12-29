@@ -55,7 +55,7 @@ jobs:
       - name: Install what reads a signature (every file hash-pinned)
         timeout-minutes: 10
         env:
-          CHECK_SHA256: dac88c41ea1f4c9dedb8b49c6b3358768b18d718768a044954fab5677fb8878d
+          CHECK_SHA256: 2c567db27d11b94842cf977a59337514516d5c4f53903b2aa7c62b04c199bef0
         run: |
           echo "$CHECK_SHA256  check/tools/check_release_decision.py" | sha256sum --check --strict
           cat > check.lock <<'LOCK'
@@ -81,8 +81,8 @@ jobs:
         # (and the job's) could cancel it silently: WAIT <= 2400s, each request <= 30s,
         # and no sleep runs past the deadline.
         # MINOTAUR_STORE_READ_KEY is a key of the role release-verifier, made for this
-        # repository alone: it opens one route, the latest decision on one engine and commit,
-        # and nothing else of the store. Never a key of another role.
+        # product alone (release-verifier@<product>). It opens one route: the short answer on
+        # a commit of this product. Never a key of another role.
         timeout-minutes: 45
         env:
           STORE: ${{ vars.MINOTAUR_STORE_URL }}
@@ -108,14 +108,14 @@ jobs:
           while :; do
             # No -L: a redirect is never followed, so the key goes to this origin only.
             code=$(curl -sS --proto '=https' --max-redirs 0 --max-time 30 \
-              -H "X-Minotaur-Key: ${STORE_KEY}" -o decision.json -w '%{http_code}' \
-              "${STORE%/}/releases/latest?engine=${ENGINE}&build=${SHA}") || code=000
+              -H "X-Minotaur-Key: ${STORE_KEY}" -o answer.json -w '%{http_code}' \
+              "${STORE%/}/releases/latest/answer?engine=${ENGINE}&build=${SHA}") || code=000
             case "$code" in
               200) break ;;
               404) echo "no decision for ${SHA} yet" ;;
               409) echo "the latest decision for ${SHA} is behind the store: waiting for a new one" ;;
               000|5??) echo "the store did not answer (${code}); retrying" ;;
-              *) echo "::error::the store refused the request (${code})"; cat decision.json; exit 1 ;;
+              *) echo "::error::the store refused the request (${code})"; exit 1 ;;
             esac
             left=$(( deadline - $(date +%s) ))
             if [ "$left" -le 0 ]; then
@@ -134,11 +134,6 @@ jobs:
           MAX_AGE: ${{ vars.MINOTAUR_DECISION_MAX_AGE || '6h' }}
           SHA: ${{ steps.candidate.outputs.sha }}
         run: |
-          # This log is public: it names the gates that hold a release, and no more of them.
-          code=0
-          python -I check/tools/check_release_decision.py decision.json \
+          python -I check/tools/check_release_decision.py answer.json \
             --engine "$ENGINE" --build "$SHA" --keys "$KEYS" \
-            --max-age "$MAX_AGE" --store-id "$STORE_ID" > said.txt || code=$?
-          sed -nE -e 's/^(  - gate [A-Za-z ]+ is [a-z]+): .*/\1/' \
-            -e '/^(release gate: |  - |scanning, )/p' said.txt
-          exit "$code"
+            --max-age "$MAX_AGE" --store-id "$STORE_ID"
