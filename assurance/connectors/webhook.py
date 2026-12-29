@@ -65,6 +65,10 @@ class WebhookConnector(Connector):
             headers[cfg.token_header] = cfg.token
         return headers
 
+    def address(self) -> str | None:
+        cfg: WebhookConfig = self.config  # type: ignore[assignment]
+        return cfg.url if self.configured else None
+
     def _format_finding(self, finding: Any) -> tuple[str, dict, dict]:
         cfg: WebhookConfig = self.config  # type: ignore[assignment]
         payload = {"kind": "finding", "finding": finding_summary(finding)}

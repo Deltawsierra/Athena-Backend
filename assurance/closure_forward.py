@@ -329,8 +329,16 @@ def _send(pk: int, transport) -> str:
         )
         return Status.FAILED
     url, key = target
-    forward = ClosureEvidenceForward.objects.select_related("record").get(pk=pk)
+    forward = ClosureEvidenceForward.objects.select_related("record__finding").get(pk=pk)
     document = forward.record.document
+    from . import where_data_goes
+
+    where = where_data_goes.ask(
+        [forward.record.finding.deployment_id], where_data_goes.named("remediation-dataset", url), where_data_goes.CLOSURE)
+    if not where.goes:
+        # Not sent, and asked again by the retry: a rule may be changed, or read, by then.
+        _settle(pk, Status.FAILED, error=f"not sent: {where.said}")
+        return Status.FAILED
     transport = transport or _transport()
     try:
         answer = transport.post(url + ROUTE, headers={KEY_HEADER: key}, json=document)

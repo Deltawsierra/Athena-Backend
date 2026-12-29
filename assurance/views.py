@@ -1305,9 +1305,13 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         operational per-tenant ``ConnectorBinding`` (its endpoint and decrypted
         credential) pushes through a real transport (``RequestsTransport``); without
         one, the process-wide settings/env config applies, and a connector with
-        neither reports not-configured."""
+        neither reports not-configured. ``data_rule`` says what the deployment's rule on
+        where data may go answered (:mod:`assurance.where_data_goes`); what it does not
+        permit is not sent."""
         _require_admin(request)
+        from . import where_data_goes
         from .connectors import RequestsTransport, UnknownConnector, build_connector
+        from .connectors.base import without
 
         deployment = self.get_object()
         finding_uuid = _valid_uuid(request.data.get("finding"))
@@ -1338,8 +1342,15 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
             return Response({"detail": str(exc)}, status=400)
         # RequestsTransport is only ever *touched* when the connector is
         # configured; an inert connector short-circuits before any post.
-        result = conn.push_finding(finding, transport=RequestsTransport())
-        return Response(result.as_dict())
+        if not conn.configured:
+            return Response(conn.push_finding(finding, transport=RequestsTransport()).as_dict())
+        where = where_data_goes.ask(
+            [deployment.pk], where_data_goes.named(connector, conn.address()), where_data_goes.FINDING)
+        if not where.goes:
+            return Response({"ok": False, "external_ref": None, "detail": where.said, "connector": connector,
+                             "data_rule": where.as_dict()})
+        result = conn.push_finding(without(finding, where.removed), transport=RequestsTransport())
+        return Response({**result.as_dict(), "data_rule": where.as_dict()})
 
     @action(
         detail=True,

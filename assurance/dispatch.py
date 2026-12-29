@@ -51,6 +51,7 @@ from django.db import connections, transaction
 from django.db.models import F, Q
 from django.utils import timezone
 
+from .connectors.base import without
 from .markers import MARKER_VERSION, Marker
 from .models import (
     RESOLVED_FINDING_STATUSES,
@@ -62,6 +63,7 @@ from .models import (
     Finding,
 )
 from . import oplog as _oplog
+from . import where_data_goes
 from . import unfinished_ingests as _unfinished_ingests
 from . import worker_reports as _worker_reports
 from .oplog import emit_now, log_later
@@ -363,6 +365,16 @@ def _resolve_uncertain(attempt, connector, transport, finding):
     return attempt, None, look
 
 
+def _where(finding, binding, connector, kind, *, trigger):
+    """What the customer's rule on where data may go answers for this push. The one a pause
+    sets off is a notice of a stop: a rule that cannot be read does not hold it."""
+    return where_data_goes.ask(
+        [finding.deployment_id], where_data_goes.named(binding.connector, connector.address()), kind,
+        of_a_stop=trigger == DispatchAttempt.Trigger.BLOCKING_DECISION
+        and policy_epoch(finding.deployment) == Deployment.Decision.PAUSED,
+    )
+
+
 def _closed_issue(finding, binding, connector, transport, ref, *, trigger, before_push, reauthorize=False):
     """The finding's issue ``ref`` exists and the tracker has closed it -- it says
     the work is done -- while the finding is dispatched again. It is not reopened
@@ -382,8 +394,11 @@ def _closed_issue(finding, binding, connector, transport, ref, *, trigger, befor
         f"Athena: finding {finding.uuid} ({getattr(finding, 'title', '')}) is being dispatched again: "
         f"deployment {deployment.name} ({decision}). This issue is closed; it is not reopened automatically."
     )
-    result = connector.comment_on(ref, text, transport=transport)
-    if result is None:
+    where = _where(finding, binding, connector, where_data_goes.COMMENT, trigger=trigger)
+    result = connector.comment_on(ref, text, transport=transport) if where.goes else None
+    if not where.goes:
+        said = f"it was not told: {where.said}"
+    elif result is None:
         said = f"{binding.connector} takes no comment here, so it was not told"
     elif result.ok:
         said = "commented on it; it is not reopened"
@@ -527,11 +542,25 @@ def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, befor
             detail=f"{binding.connector} not configured",
         )
 
+    # Whether this record may go to that system, asked before anything of it does. An attempt
+    # that may have reached the provider keeps saying so: it is held as it is.
+    connector = connector or binding.build_connector()
+    where = _where(finding, binding, connector, where_data_goes.FINDING, trigger=trigger)
+    if not where.goes:
+        if existing is not None and existing.is_uncertain:
+            return _hold(existing, where.said)
+        return _record(
+            finding, binding, trigger=trigger,
+            # Held by the customer's own words is settled until they change; held because the
+            # words could not be read is a push that certainly did not go out, and is retried.
+            outcome=DispatchAttempt.Outcome.HELD_BY_DATA_RULE if where.read else DispatchAttempt.Outcome.FAILED,
+            detail=where.said[:_ERROR_LIMIT],
+        )
+
     # Operational: build the real (or injected) transport and push. push_finding
     # never raises — a transport error comes back as ok=False.
     if transport is None:
         transport = (transport_factory or _default_transport_factory)()
-        connector = binding.build_connector()
         if existing is None or existing.outcome == DispatchAttempt.Outcome.FAILED:
             # Before creating anything, look: an issue this installation made for
             # this finding by a push nobody recorded (a manual push, a restored
@@ -611,7 +640,8 @@ def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, befor
         # since anyone who can edit an old issue can make it mention the finding:
         # a possible duplicate, named in the new issue and here, never a lost one.
         logger.warning("finding %s: %s", finding.uuid, note)
-    result = connector.push_finding(finding, transport=transport, operation_id=op, note=note)
+    result = connector.push_finding(
+        without(finding, where.removed), transport=transport, operation_id=op, note=note)
     if result.ok:
         outcome = DispatchAttempt.Outcome.SENT
     elif result.uncertain:
@@ -844,7 +874,8 @@ MISSING = "no such deployment"  #: asked for by id, and there is none
 #: person (`manage.py reconcile_dispatch_attempt`); SKIPPED_NO_KEY needs the key
 #: configured; SKIPPED_EPOCH_MOVED needs a manual dispatch to re-authorize it. The
 #: others settle: SENT, and a binding an operator disabled or never configured
-#: (SKIPPED_DISABLED, SKIPPED_INERT).
+#: (SKIPPED_DISABLED, SKIPPED_INERT), and what the customer's own rule on where data may
+#: go does not permit (HELD_BY_DATA_RULE).
 _UNDONE = frozenset(
     {
         DispatchAttempt.Outcome.FAILED,

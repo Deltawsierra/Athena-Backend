@@ -67,6 +67,10 @@ class JiraConnector(Connector):
             issue_type=getattr(settings, "CONNECTOR_JIRA_ISSUE_TYPE", None) or "Bug",
         )
 
+    def address(self) -> str | None:
+        cfg: JiraConfig = self.config  # type: ignore[assignment]
+        return cfg.base_url if self.configured else None
+
     def _format_finding(self, finding: Any, note: str = "") -> tuple[str, dict, dict]:
         cfg: JiraConfig = self.config  # type: ignore[assignment]
         summary = finding_summary(finding)

@@ -65,6 +65,10 @@ class GitHubIssuesConnector(Connector):
             token=getattr(settings, "CONNECTOR_GITHUB_TOKEN", None),
         )
 
+    def address(self) -> str | None:
+        cfg: GitHubIssuesConfig = self.config  # type: ignore[assignment]
+        return cfg.base_url if self.configured else None
+
     def _format_finding(self, finding: Any, note: str = "") -> tuple[str, dict, dict]:
         cfg: GitHubIssuesConfig = self.config  # type: ignore[assignment]
         summary = finding_summary(finding)

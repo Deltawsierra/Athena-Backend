@@ -3349,6 +3349,9 @@ class DispatchAttempt(models.Model):
             "skipped_epoch_moved",
             "Skipped — authorized under an authority that has since changed",
         )
+        # The customer's rule on where data may go does not permit it, or it could not be
+        # read (assurance.where_data_goes). Asked again at the next trigger.
+        HELD_BY_DATA_RULE = "held_by_data_rule", "Held — the rule on where data may go does not permit it"
 
     class Trigger(models.TextChoices):
         SEVERITY = "severity", "Finding severity threshold"

@@ -171,7 +171,7 @@ from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
 from . import (
-    attribution, collected, connections, copy_tables, dependents, equipment, failure_cards, gate, handoffs, incident_records,
+    attribution, collected, connections, copy_tables, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_records,
     lists, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
     repair_plans, repair_tries, result_parts, runs, sheets, stages,
 )
@@ -828,6 +828,17 @@ class RepairObjectsView(RecordsView):
         return Response({"recorded": True, "entry": str(row.uuid), "repair": read}, status=status.HTTP_201_CREATED)
 
 
+class DestinationsView(RecordsView):
+    def get(self, request, uuid):
+        return Response(destinations.serve(self.deployment(uuid)))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = destinations.record(deployment, self.body(), by=by)
+        return Response({"recorded": True, "entry": str(row.uuid), **destinations.serve(deployment)},
+                        status=status.HTTP_201_CREATED)
+
+
 class OutagesView(RecordsView):
     #: One outage holds every count it rests on, so a page of them is short.
     OUTAGES = 5
@@ -952,5 +963,6 @@ urlpatterns = [
         "deployments/<uuid:uuid>/dependents/<uuid:subject>/text/", DependentsTextView.as_view(),
         name="deployment-dependents-text"),
     path("deployments/<uuid:uuid>/repair-objects/", RepairObjectsView.as_view(), name="deployment-repair-objects"),
+    path("deployments/<uuid:uuid>/data-destinations/", DestinationsView.as_view(), name="deployment-data-destinations"),
     path("deployments/<uuid:uuid>/outages/", OutagesView.as_view(), name="deployment-outages"),
 ]
