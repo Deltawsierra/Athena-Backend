@@ -105,6 +105,20 @@ CATALOGUE: tuple[Kind, ...] = (
     *_of_a_system("PromiseLook", "promise__deployment"),
     *_of_a_system("AdvisoryReading", "owned_list__deployment"),
     *_of_a_system("ClosureEvidenceForward", "record__finding__deployment"),
+    # --- what was handed over between this service and the one that tries to get through
+    *(
+        Kind(f"handovers.{name}", said, REMOVE, "deployment")
+        for name, said in (
+            ("Row", "what happened to each handover"),
+            ("Refusal", "handovers that were not taken"),
+            ("KeptResult", "signed scan results a handover names"),
+            ("Reading", "how far the other side of a pair was read"),
+        )
+    ),
+    Kind(
+        "handovers.Turn", "the lock of the handovers", SHARED,
+        why="It says whose turn it is to write, and names nobody.",
+    ),
     # --- the records of stops
     *(
         Kind(

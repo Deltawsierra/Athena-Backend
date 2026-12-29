@@ -3086,7 +3086,12 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         # reads the revision from. Read here, from this instance, it came from
         # before that transaction, and an operator's pause landing in between was
         # published as a live READY under the revision that recorded the pause.
-        return Response(decision_support(deployment))
+        #
+        # Beside it, and no part of it: what the other side of a pair got through and is not
+        # closed. It is read after the decision, and it moves nothing.
+        from .handovers import beside
+
+        return Response({**decision_support(deployment), "got_through_elsewhere": beside.of(deployment)})
 
     # ---- The histories behind the current-state reads (field guide G10) ----------
     #

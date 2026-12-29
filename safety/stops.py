@@ -1272,6 +1272,22 @@ NOT_STOPS = {
         "POST": "records the next signed version of a claims file, which says what may be said outward: "
         "an append-only record, checked first and written by one insert; it starts and stops nothing",
     },
+    # The handovers (assurance.handovers): what this service and the other side of a pair hand
+    # each other, signed. They ask the stops before anything goes out or is taken on. No stop
+    # reads, waits for or knows of them (tests/test_a_handover_obeys_the_stop.py).
+    "handovers-out": {"GET": "gives the other side of a pair what a person said yes to, and writes that it was fetched; "
+                      "stopped or not known, it gives nothing"},
+    "handovers": _get(),
+    "handover": _get(),
+    "handover-words": _get(),
+    "handover-offers": _get(),
+    "handover-drafts": {"POST": "writes a draft for a person to read: it leaves nothing and starts nothing"},
+    "handover-answer": {"POST": "writes a draft of an answer for a person to read: it leaves nothing and starts nothing"},
+    "handover-yes": {"POST": "records a person's yes to one signed document, which the other side may then fetch: it "
+                     "authorizes no work, and a stop ends it"},
+    "handover-take-back": {"POST": "records that a yes was taken back before anything was fetched; it stops no work"},
+    "handover-take-on": {"POST": "records that a person took a thread on: it starts no scan and changes no finding"},
+    "handover-not-for-us": {"POST": "records that a person declined a thread, and drafts the no: it stops no work"},
     # What is on record of a deployment's AI parts and of the secrets found in what was
     # handed in; reads.
     "deployment-ai-stack": _get(),

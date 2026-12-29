@@ -29,8 +29,9 @@ and refuses one that contradicts itself whoever signed it.
 Version 1 (:data:`DOCUMENT_SCHEMA`, :func:`validate_document`) is what this route took
 before Achilles signed anything:
 
-- ``deployment``: this backend's deployment uuid -- the tenant boundary here, the
-  deployment IS the tenant -- the outcome's own, repeated;
+- ``deployment``: whom it was signed for, the outcome's own, repeated: this backend's
+  deployment uuid, or the name the operator's own line of a pair gives that customer
+  at the other side (:mod:`assurance.handovers.pairs`), for the system of that pair;
 - ``scan_id``, ``release``: the Achilles scan (job) id and release, the outcome's
   ``observer.run_id`` and ``observer.version``;
 - ``observed_at``: the outcome's own instant;
@@ -535,10 +536,36 @@ def grade(result: dict, release: str) -> dict:
     return row
 
 
-def examine(deployment, body: Any, *, keyring, now: datetime) -> Examined | Refusal:
+def _held_in_common(deployment, tenant: str) -> list:
+    """The open pairs of ``deployment`` whose customer the other side calls ``tenant``: the
+    operator's own line says so (:mod:`assurance.handovers.pairs`). None where no file is named or
+    it cannot be read, and then only this backend's own uuid counts."""
+    from .handovers import pairs
+
+    try:
+        return [pair for pair in pairs.load().open_of(deployment.uuid) if pair.tenant == tenant]
+    except pairs.PairsNotRead:
+        return []
+
+
+def _of_another_system(deployment, document: Mapping[str, Any], common: list) -> bool:
+    """Whether a result signed under a tenant's name is of no system of ``common``. One customer can
+    have several systems, so its name alone does not say which of them was scanned."""
+    from .handovers import pairs
+
+    target = document.get("target")
+    host = target.get("host") if isinstance(target, dict) else None
+    return not any(host in pairs.hosts_of(pair, deployment) for pair in common)
+
+
+def examine(deployment, body: Any, *, keyring, now: datetime, tenant: str | None = None) -> Examined | Refusal:
     """Check everything about ``body`` that needs no row: the envelope's signature
     and signer, the deployment it names, its instant, and the document its digest
-    names. Reads and writes nothing in the database."""
+    names. Writes nothing.
+
+    ``tenant`` is the one name the result has to be signed for, from the line of a pair. Without
+    it that is this backend's uuid of ``deployment``, or the tenant a pair of it names, and then
+    the result has to be of that pair's system."""
     if not isinstance(body, dict):
         return Refusal(Code.MALFORMED, "the body is an object with envelope and result")
     envelope = body.get("envelope")
@@ -578,10 +605,13 @@ def examine(deployment, body: Any, *, keyring, now: datetime) -> Examined | Refu
             "that signs nothing else, signs a scan result",
             **ids,
         )
-    if outcome["deployment"] != str(deployment.uuid):
+    signed_for, common = outcome["deployment"], []
+    if tenant is None and signed_for != str(deployment.uuid):
+        common = _held_in_common(deployment, signed_for)
+    if signed_for != (tenant or str(deployment.uuid)) and not common:
         return Refusal(
             Code.WRONG_TENANT,
-            f"the result is signed for deployment {outcome['deployment']!r}, not this one ({deployment.uuid}); "
+            f"the result is signed for deployment {signed_for!r}, not this one ({tenant or deployment.uuid}); "
             "a signature proves who observed it, not where",
             **ids,
         )
@@ -625,6 +655,8 @@ def examine(deployment, body: Any, *, keyring, now: datetime) -> Examined | Refu
             f"the result names deployment {document['deployment']!r}; the outcome signs {outcome['deployment']!r}",
             **ids,
         )
+    if common and _of_another_system(deployment, document, common):
+        return Refusal(Code.WRONG_TENANT, "the result is of another system of that customer than this one", **ids)
     for name, value, signed in (
         ("scan_id", document["scan_id"], outcome["observer"]["run_id"]),
         ("release", said.release, outcome["observer"]["version"]),
@@ -880,7 +912,9 @@ def signature_now(row: AchillesScanResult, keyring) -> tuple[str, str]:
     ) != (
         SIGNER,
         WORKFLOW,
-        str(row.deployment.uuid),
+        # The tenant a pair names now, where it was signed under that and not under our uuid.
+        str(row.deployment.uuid) if not _held_in_common(row.deployment, outcome["deployment"])
+        else outcome["deployment"],
         row.scan_id,
         row.release,
         row.outcome_id,
