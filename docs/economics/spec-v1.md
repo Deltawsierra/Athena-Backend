@@ -5171,7 +5171,7 @@ cost estimate says `estimate: true`.
 |---|---|---|
 | each run's expected annual exposure, P90, P95 | `modeled_exposure` | that run's stored inputs and input digest |
 | `expected_reduction` | `modeled_exposure`; never booked, never savings realised | the residual run's stored inputs (they hold the current run's) |
-| `first_year_investment` (low, base, high) | `remediation_expense`, an estimate | the option's record and digest |
+| `first_year_investment` (low, base, high) | `planned_expense`, an estimate | the option's record and digest |
 | `tail_reduction.<p>.difference_of_percentiles` | not a measure: a difference of two percentiles | -- |
 | `risk_adjusted_roi`, `payback` | not money, not measures: ratios of two kinds | -- |
 
@@ -5184,10 +5184,10 @@ cost estimate says `estimate: true`.
   against the estimated cost: two kinds, which never add or net.
 - **Side by side.** `side_by_side` lists each pair the document compares, as
   `mythos_core.measures.side_by_side`, with the core's reason they do not add
-  (`modeled_with_modeled`, `modeled_with_booked`); `nets` says what each figure nets.
+  (`modeled_with_modeled`, `kind_mismatch`); `nets` says what each figure nets.
 - **The period and the basis.** Every figure is for the valuation day alone, as in
   section 38.2. An estimated cost rests on the option's record, so the core never adds it
-  to a booked expense (`basis_mismatch`).
+  to a booked expense (`kind_mismatch`).
 - **The format change.** v2 is v1 with `measures`, `side_by_side` and `nets`, and one key
   renamed: `tail_reduction.<p>.reduction` is `difference_of_percentiles`, its value
   unchanged. `ROI_SCHEMAS` lists both. The document is built on read and never stored,
@@ -9774,8 +9774,8 @@ So it never reads `measured` (section 38.2).
 **What it does not do.** It does not look up the evidence a figure names, does not count blocked
 requests itself, converts no currency, and does not say what abuse would have cost without the
 defence. The core has no kind of its own for the running cost of a defence: a booked one is held
-as `remediation_expense`, the core's kind for an expense, as the ROI document holds a cost
-(section 28.11).
+as `remediation_expense`, the core's kind for an expense. What an option says it will cost is a
+`planned_expense` (section 28.11).
 
 ## 40. Accepted lines, the shape of the tail, and the ledger of real losses
 
@@ -10876,6 +10876,12 @@ on them.
 (`began`, `noticed`, `stopped`, `back`, minutes in UTC). They come with a correction, as every change does. The EU form and
 the US worksheet of section 50 fill from them: an incident classified as not major is struck out and in no total, and the
 cost of the reference year is used where that year is a calendar year. What is not held stays open.
+
+**Planned beside spent.** An entry may hold `planned`: a list of amounts in the form of `costs`, each from a `budget`, an
+`offer`, an `order`, an `estimate` or another source, never from an invoice. It is the core's `planned_expense` and enters no sum of what
+was spent: `sums`, the EU form and every forecast check read `costs` alone. The ledger lists it under `planned` by year,
+kind of loss and currency, an open entry's too. Under `both_known` stand the entries whose final cost in that currency is known: what was planned
+for them, what was spent, and `difference`, spent less planned. For the others `not_known` says how many.
 
 ## 59. Several systems of one customer in one figure
 

@@ -60,4 +60,4 @@ def test_every_figure_of_the_roi_document_serves_estimate_as_its_standing_says(d
     scenario, _option, _current, residual = _service_runs(deployment, people, option_body("0.5"), draws=10_000)
     entries = remediation_service.roi_document(scenario, residual)["measures"]
     _agrees(entries)
-    assert {entry["kind"] for entry in entries} >= {measures.MODELED_EXPOSURE, measures.REMEDIATION_EXPENSE}
+    assert {entry["kind"] for entry in entries} >= {measures.MODELED_EXPOSURE, measures.PLANNED_EXPENSE}

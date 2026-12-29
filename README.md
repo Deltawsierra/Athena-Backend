@@ -2766,9 +2766,9 @@ with its digest):
 - the expected reduction is a `modeled_exposure`: the current run's mean less the residual
   run's, two runs that draw the same years, so it is the mean of the paired years'
   reductions. It is never booked, and never savings realised;
-- the first-year investment is a `remediation_expense`, the core's kind for an expense,
-  and an estimate (`estimate: true`): the cost the option states, not money spent. It
-  rests on the option's record, so it never adds to a booked expense;
+- the first-year investment is a `planned_expense`, the core's kind for money an option
+  says will be spent, and an estimate (`estimate: true`): not money spent, so it never adds
+  to a booked expense;
 - the ROI and the payback are ratios, not money, so not measures: each sets the modelled
   reduction against the estimated cost, two kinds that never add or net.
 

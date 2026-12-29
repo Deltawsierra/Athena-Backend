@@ -8,6 +8,12 @@ least and the most, and how many of its amounts are estimates. What came back is
 where one entry does not know it, and it is never read as nought. The year is the year it
 happened in, not the year it was paid.
 
+What a plan says will be spent on an incident is the core's own kind of money
+(``mythos_core.measures.PLANNED_EXPENSE``) and enters no sum of what was spent. It stands in rows
+of its own (:func:`_beside`), with what was spent beside it, and with the difference over those
+entries alone where both are known in one currency. A plan is no evidence that anything was paid,
+and what was not paid yet is not known, never nought.
+
 :func:`in_force_on` finds the result that stood on the day of a loss: the newest version of its
 scenario that was approved on that day and had a completed run by then. Its id and digest are
 kept with the loss, so that forecasts can be held against what happened later
@@ -20,6 +26,8 @@ from __future__ import annotations
 from collections import Counter
 from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
+
+from mythos_core.measures import PLANNED_EXPENSE
 
 from .engine.money import Money
 from .engine.stated import ESTIMATE, FINAL, UNKNOWN, ends
@@ -40,7 +48,11 @@ NOT_VERIFIED, NOT_CONFIRMED = "the stored entry does not verify", "not confirmed
 STILL_OPEN, COST_UNKNOWN = "still open", "its cost is not known"
 RULE = (
     "Only entries that a second person confirmed and that are final are summed, by the year it happened in. "
-    "Currencies are never added together."
+    "Currencies are never added together. What is only planned is in no sum of what was spent."
+)
+PLANNED_RULE = (
+    "Planned is what a budget, an offer, an order or an estimate says will be spent. It stands beside what was spent and "
+    "is never added to it. The difference is what was spent less what was planned, over the entries for which both are known."
 )
 
 
@@ -86,6 +98,8 @@ def entry(row: LossEntry, second: StatedConfirmation | None, corrected_by: str |
     said = dict(row.said)
     if said["near_miss"]:
         said = {**said, "loss": "0", "word": "near miss"}
+    if "planned" in said:
+        said = {**said, "planned_is": PLANNED_EXPENSE}
     return {**served, **said, "kind_label": FAMILIES[LossFamily(said["kind"])].label,
             "result_in_force": row.result_in_force}
 
@@ -135,6 +149,44 @@ def _add(sums: dict, said: dict) -> None:
                     held["estimates"] += amount["source"]["kind"] == ESTIMATE
 
 
+def _in(amounts: list[dict], currency: str) -> list[Decimal]:
+    held = [ends(one) for one in amounts if one["currency"] == currency]
+    return [sum((one[end] for one in held), Decimal(0)) for end in (0, 1)]
+
+
+def _beside(stands) -> list[dict]:
+    """What was planned for each year, kind of loss and currency, and what was spent beside it.
+    A confirmed entry counts here while it is open too: its plan is known, its cost is not yet."""
+    rows: dict = {}
+    for row, why in stands:
+        said = row.said if why not in (NOT_VERIFIED, NOT_CONFIRMED) else {}
+        for currency in sorted({one["currency"] for one in said.get("planned") or []}):
+            held = rows.setdefault((said["happened_on"][:4], said["kind"], currency), {
+                "entries": 0, "both": 0, "planned": [Decimal(0)] * 2, "of_both": [Decimal(0)] * 2, "spent": [Decimal(0)] * 2})
+            planned = _in(said["planned"], currency)
+            held["entries"] += 1
+            held["planned"] = [a + b for a, b in zip(held["planned"], planned, strict=True)]
+            if why is None and any(one["currency"] == currency for one in said["costs"]):
+                held["both"] += 1
+                held["of_both"] = [a + b for a, b in zip(held["of_both"], planned, strict=True)]
+                held["spent"] = [a + b for a, b in zip(held["spent"], _in(said["costs"], currency), strict=True)]
+    served = []
+    for (year, kind, currency), held in sorted(rows.items()):
+        both, planned, spent = held["both"], held["of_both"], held["spent"]
+        missing = held["entries"] - both
+        served.append({
+            "year": year, "kind": kind, "kind_label": FAMILIES[LossFamily(kind)].label, "currency": currency,
+            "entries": held["entries"], "planned_is": PLANNED_EXPENSE, "planned": _both(*held["planned"], currency),
+            "both_known": {
+                "entries": both, "planned": _both(*planned, currency), "spent": _both(*spent, currency),
+                "difference": _both(spent[0] - planned[1], spent[1] - planned[0], currency),
+            } if both else None,
+            "not_known": f"what was spent is not known, or not final, in {currency} for {missing} of {held['entries']} "
+            "entries" if missing else None,
+        })
+    return served
+
+
 def ledger(deployment) -> dict:
     """The deployment's newest entries, the sums, and what is not in them."""
     rows, second, stands = walk(deployment)
@@ -168,6 +220,8 @@ def ledger(deployment) -> dict:
     return {
         "rule": RULE,
         "sums": served,
+        "planned_rule": PLANNED_RULE,
+        "planned": _beside(stands),
         "near_misses": [{"year": y, "kind": k, "entries": n} for (y, k), n in sorted(near.items())],
         "left_out": [{"year": y, "why": why, "entries": n} for (y, why), n in sorted(left.items())],
         "entries": entries[:ENTRIES_LIMIT],
@@ -176,5 +230,5 @@ def ledger(deployment) -> dict:
 
 
 __all__ = [
-    "COST_UNKNOWN", "NOT_CONFIRMED", "NOT_VERIFIED", "RULE", "STILL_OPEN", "entry", "in_force_on", "ledger", "walk",
+    "COST_UNKNOWN", "NOT_CONFIRMED", "NOT_VERIFIED", "PLANNED_RULE", "RULE", "STILL_OPEN", "entry", "in_force_on", "ledger", "walk",
 ]
