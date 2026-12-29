@@ -136,6 +136,7 @@ from assurance.models import (
     ToolContractRewriteRefused,
 )
 from assurance.advisories import packing
+from assurance.watching.models import HeardSpan, OwnSpan, SpanRewriteRefused, WatchersExpected
 from assurance.advisories.models import (
     AdvisoryCopy,
     AdvisoryReading,
@@ -245,6 +246,9 @@ APPEND_ONLY = {
     RepairObjects: AssuranceRecordRewriteRefused,
     OutageCounts: AssuranceRecordRewriteRefused,
     DestinationsEntry: AssuranceRecordRewriteRefused,
+    WatchersExpected: AssuranceRecordRewriteRefused,
+    HeardSpan: SpanRewriteRefused,
+    OwnSpan: SpanRewriteRefused,
     LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
@@ -948,6 +952,18 @@ def _destinations_entry(w, n):
         **_said_by(w), version=n, supersedes=None if n == 1 else "sha256:0", why="x", destinations=[], content_digest="sha256:0")
 
 
+def _watchers_expected(w, n):
+    return WatchersExpected(deployment=w.dep, watchers=[], said_by_ref="user:1", said_by_name="ada")
+
+
+def _heard_span(w, n):
+    return HeardSpan(deployment=w.dep, watcher="camera", heard_from=NOW, heard_until=NOW, slot=n)
+
+
+def _own_span(w, n):
+    return OwnSpan(what="ran", heard_from=NOW, heard_until=NOW, slot=n)
+
+
 def _outage_counts(w, n):
     return OutageCounts(
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
@@ -1081,6 +1097,9 @@ RECORDS = {
     RepairObjects: (_repair_objects, "objects_named", [{"n": 99}]),
     OutageCounts: (_outage_counts, "document", {"n": 99}),
     DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
+    WatchersExpected: (_watchers_expected, "watchers", [{"n": 99}]),
+    HeardSpan: (_heard_span, "watcher", "another"),
+    OwnSpan: (_own_span, "what", "answered"),
     LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 
@@ -1443,6 +1462,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     # removed a customer is of no deployment, and outlives them all. The gateway's rows are
     # of the installation too.
     of_no_deployment = {
+        OwnSpan,
         RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
         OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
         OutsideRecord, OutsideSighting, OutsideContents, Incident, IncidentAct, IncidentLoss, IncidentMark, IncidentReport,

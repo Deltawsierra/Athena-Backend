@@ -60,6 +60,8 @@ from assurance.records.models import (
     SupplierSheet,
 )
 from assurance.retest_closure import record_closure_evidence
+from assurance.watching import expected
+from assurance.watching.models import WatchersExpected
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -380,6 +382,11 @@ class Rows:
                 {"id": f"c{k}", "process": f"desk-{k}", "unit": "order", "method": "paper", "done": k, "from": at(-3), "to": at(-2),
                  "basis": "observed"} for k in range(outages.MAX_COUNTS)]}}, by=self.by)
 
+    def watchers_expected(self) -> WatchersExpected:
+        n = next(_numbers)
+        return expected.say(self.deployment, {"watchers": [
+            {"watcher": f"engine:{n}-{k}-{'x' * 180}", "every_minutes": 5} for k in range(expected.WATCHERS_AT_MOST)]}, by=self.by)
+
     def writer(self, table):
         if table is LineExamination and self.examined is None:
             self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
@@ -406,7 +413,7 @@ class Rows:
             ConnectionList: self.connection_list, ConnectionLook: self.connection_look,
             IncidentRecordEntry: self.incident_record_entry, DependentsEntry: self.dependents_entry,
             RepairObjects: self.repair_objects, OutageCounts: self.outage_counts,
-            DestinationsEntry: self.destinations_entry,
+            WatchersExpected: self.watchers_expected, DestinationsEntry: self.destinations_entry,
         }[table]
 
 

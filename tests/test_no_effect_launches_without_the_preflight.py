@@ -198,6 +198,8 @@ EFFECTS = {
     ("deployment-attributions", "POST"): _RECORD,
     ("deployment-attribution-yes", "POST"): _RECORD,
     ("deployment-handover-packages", "POST"): _RECORD,
+    ("deployment-expected-watchers", "POST"): _RECORD,
+    ("deployment-beats", "POST"): _RECORD,
     ("deployment-connections", "POST"): _RECORD,
     ("deployment-connection-looks", "POST"): _RECORD,
     ("deployment-incident-records", "POST"): _RECORD,
