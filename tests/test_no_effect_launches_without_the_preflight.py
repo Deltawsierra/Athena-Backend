@@ -209,6 +209,7 @@ EFFECTS = {
     ("deployment-repair-objects", "POST"): _RECORD,
     ("deployment-data-destinations", "POST"): _RECORD,
     ("deployment-outages", "POST"): _RECORD,
+    ("deployment-outage-orders", "POST"): _RECORD,
     ("claims-file-versions", "POST"): _RECORD,
     # The handovers: each writes its own row. A yes lets a signed document be fetched, and starts nothing.
     ("handovers-out", "GET"): _RECORD,

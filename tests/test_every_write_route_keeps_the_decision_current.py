@@ -865,12 +865,19 @@ def _of_our_own_or_who_did_it(what):
             "system": "orders", "began_at": None, "ended_at": None, "source": "the order book", "counts": [{
                 "id": "a", "process": "orders", "unit": "order", "method": "paper", "done": 3, "basis": "observed",
                 "from": (timezone.now() - timedelta(hours=2)).isoformat(), "to": (timezone.now() - timedelta(hours=1)).isoformat()}]}}),
+        "orders": ("outages/{outage}/orders/", {
+            "time_zone": "Europe/Berlin", "why": "The orders were counted.",
+            "orders": [{"time": "2026-11-24T09:00", "route": "normal", "count": 3}]}),
         "look": ("connections/looks/", {"kind": "route", "name": "a modem", "says": "could_not_look", "how": "It is locked."}),
     }[what]
 
     def write(client):
         if what == "look":
             client.post(_base(dep) + "connections/", modem, format="json")
+        if what == "orders":
+            stated = {"system": "orders", "began_at": None, "ended_at": None, "source": "the order book", "counts": []}
+            outage = client.post(_base(dep) + "outages/", {"document": stated}, format="json").json()["outage"]
+            return client.post(_base(dep) + path.format(outage=outage["outage"]), {**body, "supersedes": outage["word"]["digest"]}, format="json")
         return client.post(_base(dep) + path, body, format="json")
 
     return dep, write
@@ -2221,6 +2228,10 @@ CANNOT_MOVE = {
     ("OutagesView", "post", "post"): (
         "records the work done while a customer's system was out in its own append-only table; the decision reads none",
         lambda: _of_our_own_or_who_did_it("outage"),
+    ),
+    ("OutageOrdersView", "post", "post"): (
+        "records the orders a customer counted around an outage in the same append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("orders"),
     ),
     ("OutsideReportView", "post", "post"): (
         "records which test of ours has something to say of one line of an outside report, in its own append-only "
