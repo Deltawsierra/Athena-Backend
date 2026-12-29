@@ -55,6 +55,8 @@ from pathlib import Path
 import pytest
 import requests
 
+from deploy import health
+
 ROOT = Path(__file__).resolve().parent.parent
 
 
@@ -348,6 +350,11 @@ SITES: dict[str, Site] = {
         "assurance/watching/heard.py::_answers",
         "this service's own health page, at the address the operator gave the command: a 3xx is no answer",
         _own_health_page,
+    ),
+    "container_health": Site(
+        "deploy/health.py::why_not",
+        "this service's own readiness on loopback: a 3xx is no answer about a stop, and reads as not healthy",
+        lambda base, _credential: health.why_not(f"{base}/api/health/ready/"),
     ),
     "advisories.file": Site(
         "assurance/advisories/fetch.py::ask",
