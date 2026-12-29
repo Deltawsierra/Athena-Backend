@@ -1244,6 +1244,11 @@ NOT_STOPS = {
         "GET": _READ,
         "POST": "records which exact objects a repair is of: an append-only record written by one insert; it changes none",
     },
+    "deployment-data-destinations": {
+        "GET": _READ,
+        "POST": "records which outside systems a system's records may be sent to: an append-only record written by one "
+        "insert; no stop asks it, and the notice a pause sends out goes whether or not it can be read",
+    },
     "deployment-outages": {
         "GET": _READ,
         "POST": "records how much work a customer got done while a system of theirs was out: an append-only record written "

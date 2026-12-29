@@ -14,7 +14,7 @@ from django.contrib.auth import get_user_model
 from django.utils import timezone
 from rest_framework import serializers
 
-from . import standards
+from . import replaced_why, standards
 from .change import CHANGE_LABELS, age_days, change_status, is_stale
 from .claim_confidence import confidence_basis as claim_confidence_basis
 from .composition import EVIDENCE_LABELS, EVIDENCE_OBSERVED_EFFECT, evidence_kind
@@ -1131,6 +1131,9 @@ class AssuranceClaimSerializer(serializers.ModelSerializer):
     superseded_by = serializers.UUIDField(
         source="superseded_by.uuid", read_only=True, allow_null=True
     )
+    # Why a version was replaced: the reason, its words and what moved; null while nothing
+    # replaced it, and "no reason was kept" for one replaced before a reason was.
+    replaced_because = serializers.SerializerMethodField()
     is_stale = serializers.BooleanField(read_only=True)
     # What ``confidence`` is, in one line (roadmap P2.7): with a number, that it is
     # ordinal and not a probability, the evidence class it is read for and the
@@ -1192,6 +1195,7 @@ class AssuranceClaimSerializer(serializers.ModelSerializer):
             "contradicting_summary",
             "invalidation_conditions",
             "superseded_by",
+            "replaced_because",
             "human_owner",
             "receipt_digest",
             "is_stale",
@@ -1215,6 +1219,9 @@ class AssuranceClaimSerializer(serializers.ModelSerializer):
         # None-safe: an unassessed deployment has no decision, and an absent
         # decision is never read as "ready".
         return obj.get_assessment_display() if obj.assessment else None
+
+    def get_replaced_because(self, obj) -> dict | None:
+        return replaced_why.said(obj)
 
     def get_confidence_basis(self, obj) -> str:
         return claim_confidence_basis(obj.status, obj.evidence_class, obj.confidence)

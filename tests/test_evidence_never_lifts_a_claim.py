@@ -247,7 +247,7 @@ def test_a_successor_that_asserts_nothing_never_retires_a_contradiction(successo
     fail = _record(claim, outcome=V.FAIL.value)
     assert claim.status == Status.UNKNOWN and claim.evidence_verdict == V.CONTESTED
 
-    ea.record_claim_evidence(claim, supersedes=fail, **_good(claim, **successor))
+    ea.record_claim_evidence(claim, supersedes=fail, reason="corrected", why="a later check", **_good(claim, **successor))
     claim.refresh_from_db()
 
     assert _admitted(claim, fail), "an item that asserts nothing retired a load-bearing failure"
@@ -262,7 +262,7 @@ def test_a_person_supported_contradiction_is_not_retired_by_a_successor_that_ass
     fail = _record(claim, outcome=V.FAIL.value)
     assert claim.status == Status.CONTRADICTED
     ea.record_claim_evidence(
-        claim, supersedes=fail,
+        claim, supersedes=fail, reason="corrected", why="a later check",
         **_good(claim, outcome=V.INSUFFICIENT_EVIDENCE.value, evidence_class=EvidenceClass.UNKNOWN.value,
                 state_check_ref="", state_checked_at=None),
     )
@@ -288,7 +288,7 @@ def test_an_observation_no_later_than_a_contradiction_never_retires_it(gap):
 
     earlier = seen - gap
     ea.record_claim_evidence(
-        claim, supersedes=fail, **_good(claim, observed_at=earlier, state_checked_at=earlier)
+        claim, supersedes=fail, reason="corrected", why="a later check", **_good(claim, observed_at=earlier, state_checked_at=earlier)
     )
     claim.refresh_from_db()
 
@@ -306,7 +306,7 @@ def test_a_later_checked_observation_still_retires_what_it_supersedes():
     now = timezone.now()
     fail = _record(claim, outcome=V.FAIL.value, observed_at=now - timedelta(minutes=5))
     ea.record_claim_evidence(
-        claim, supersedes=fail, **_good(claim, observed_at=now - timedelta(minutes=2))
+        claim, supersedes=fail, reason="corrected", why="a later check", **_good(claim, observed_at=now - timedelta(minutes=2))
     )
     claim.refresh_from_db()
     assert ea.SUPERSEDED in _refused(claim, fail)
@@ -425,7 +425,7 @@ def test_a_state_check_that_is_the_record_in_another_spelling_is_not_a_state_che
     dep = _deployment("chain")
     verified = _access_claim(dep)
     fail = _record(verified, outcome=V.FAIL.value)
-    ea.record_claim_evidence(verified, supersedes=fail, **_good(verified, state_check_ref=check))
+    ea.record_claim_evidence(verified, supersedes=fail, reason="corrected", why="a later check", **_good(verified, state_check_ref=check))
     verified.refresh_from_db()
     assert _admitted(verified, fail) and verified.status == Status.UNKNOWN
 

@@ -1914,6 +1914,13 @@ class World:
                 "path": f"agent/{seen}", "digest_before": None, "digest_after": None, "owner": None, "made_by": None, "made_at": None}]},
         ).status_code
         hour = [(timezone.now() - timedelta(hours=back)).isoformat() for back in (2, 1)]
+        permitted = [
+            {"destination": name, "classes": ["confidential"], "fields": {field: "take" for field in fields}}
+            for name, fields in (("remediation-dataset:127.0.0.1", ["document"]), (f"mail:{seen}.example", ["target"]))]
+        signals["data_destinations"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}data-destinations/", "deployment-data-destinations", format="json",
+            data={"why": f"agreed {seen}", "destinations": permitted},
+        ).status_code
         signals["outage"] = self.call(
             docs, "api.answers", admin, "post", f"{base}outages/", "deployment-outages", format="json",
             data={"document": {"system": f"orders {seen}", "began_at": None, "ended_at": None, "source": "the order book", "counts": [{
@@ -1939,7 +1946,7 @@ class World:
             signals["legal_supersede"] = self.call(
                 docs, "api.answers", admin, "post", f"{legal}{recorded.json()['obligation']['uuid']}/supersede/",
                 "deployment-legal-obligation-supersede",
-                data={"source_version": "2016/679 as amended", "operative_date": "2027-01-01"}, format="json",
+                data={"source_version": "2016/679 as amended", "operative_date": "2027-01-01", "reason": "newer_version", "why": "the text was amended"}, format="json",
             ).status_code
         claim = AssuranceClaim.objects.filter(deployment=self.deployment).first()
         if claim is not None:
@@ -2800,6 +2807,7 @@ ROUTES.update(
         "deployment-dependents": _READ,
         "deployment-dependents-text": _READ,
         "deployment-repair-objects": _READ,
+        "deployment-data-destinations": _READ,
         "deployment-outages": _READ,
         "deployment-advisory-updates": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
@@ -3503,7 +3511,7 @@ def test_every_path_ran(observed):
     assert {s["records"][name] for name in (
         "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
         "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route",
-        "incident_record", "dependents", "repair_objects", "outage")} == {201}, s["records"]
+        "incident_record", "dependents", "repair_objects", "data_destinations", "outage")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

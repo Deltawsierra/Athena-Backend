@@ -1365,6 +1365,9 @@ class LegalObligation(models.Model):
     superseded_by = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="supersedes"
     )
+    # Why it was replaced (:mod:`assurance.replaced_why`); both empty: no reason was kept.
+    replaced_reason = models.CharField(max_length=32, blank=True, default="", editable=False)
+    replaced_why = models.TextField(blank=True, default="", editable=False)
 
     # Who recorded this version (the legal-obligations route, :mod:`assurance.legal_api`).
     # SET_NULL with the name kept beside it, as an economics author is: removing an
@@ -1785,6 +1788,9 @@ class AssuranceClaim(models.Model):
         blank=True,
         related_name="supersedes",
     )
+    # Why it was replaced (:mod:`assurance.replaced_why`); both empty: no reason was kept.
+    replaced_reason = models.CharField(max_length=32, blank=True, default="", editable=False)
+    replaced_why = models.TextField(blank=True, default="", editable=False)
     # The human accountable for this claim. A re-derive never clobbers it.
     human_owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -2103,6 +2109,9 @@ class ClaimEvidence(models.Model):
     superseded_by = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="supersedes"
     )
+    # Why it was replaced (:mod:`assurance.replaced_why`); both empty: no reason was kept.
+    replaced_reason = models.CharField(max_length=32, blank=True, default="", editable=False)
+    replaced_why = models.TextField(blank=True, default="", editable=False)
 
     # Responsibility -- account, device, organisation and person, each its own
     # fact. ``actor_human`` is set only with ``human_identified_by``: a signed

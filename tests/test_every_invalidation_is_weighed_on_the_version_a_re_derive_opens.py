@@ -64,7 +64,7 @@ def _setup(dep, shape):
             claim, **_good(claim, outcome=V.FAIL.value, observed_at=now - timedelta(minutes=3))
         )
         target = ea.record_claim_evidence(
-            claim, supersedes=fail, **_good(claim, observed_at=now - timedelta(minutes=2))
+            claim, supersedes=fail, reason="corrected", why="a later check", **_good(claim, observed_at=now - timedelta(minutes=2))
         )
     else:
         # The only item is a counted fail: invalidating it releases the hold.
@@ -317,7 +317,7 @@ def test_a_successor_naming_another_deployments_item_is_refused_and_that_item_st
     held = (b.status, b.evidence_verdict)
 
     with pytest.raises(ea.EvidenceRefused, match="same claim"):
-        ea.record_claim_evidence(a, supersedes=fail, **_good(a))
+        ea.record_claim_evidence(a, supersedes=fail, reason="corrected", why="a later check", **_good(a))
 
     assert ClaimEvidence.objects.get(pk=fail.pk).superseded_by_id is None
     assert not ClaimEvidence.objects.filter(recorded_against=a).exists()

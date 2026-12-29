@@ -259,7 +259,7 @@ def test_superseding_links_the_versions_and_flags_for_review():
     v1 = _obligation(deployments=[dep], version="1")
     v2 = _obligation(version="2", operative=date(2027, 2, 1))
 
-    result = supersede_obligation(v1, v2)
+    result = supersede_obligation(v1, v2, reason="newer_version", why="the text was amended")
 
     v1.refresh_from_db()
     claim.refresh_from_db()
@@ -277,7 +277,7 @@ def test_superseding_carries_the_bindings_forward():
     v1 = _obligation(deployments=[kept, also], version="1")
     v2 = _obligation(version="2", operative=date(2027, 2, 1))
 
-    result = supersede_obligation(v1, v2)
+    result = supersede_obligation(v1, v2, reason="newer_version", why="the text was amended")
 
     assert set(v2.deployments.values_list("pk", flat=True)) == {kept.pk, also.pk}
     assert sorted(result["bindings_carried_forward"]) == sorted(
@@ -291,7 +291,7 @@ def test_superseding_does_not_re_add_a_binding_the_replacement_already_had():
     v1 = _obligation(deployments=[dep], version="1")
     v2 = _obligation(deployments=[dep], version="2", operative=date(2027, 2, 1))
 
-    result = supersede_obligation(v1, v2)
+    result = supersede_obligation(v1, v2, reason="newer_version", why="the text was amended")
 
     assert result["bindings_carried_forward"] == []
     assert v2.deployments.count() == 1
@@ -311,7 +311,7 @@ def test_superseding_never_judges_materiality():
         tier=LegalObligation.AuthorityTier.STATUTE,
     )
 
-    supersede_obligation(v1, v2)
+    supersede_obligation(v1, v2, reason="newer_version", why="the text was amended")
 
     claim.refresh_from_db()
     assert claim.legal_status == LegalStatus.REVIEW_PENDING
@@ -321,7 +321,7 @@ def test_superseding_never_judges_materiality():
 def test_an_obligation_cannot_supersede_itself():
     v1 = _obligation(version="1")
     with pytest.raises(ValueError):
-        supersede_obligation(v1, v1)
+        supersede_obligation(v1, v1, reason="newer_version", why="the text was amended")
     v1.refresh_from_db()
     assert v1.superseded_by_id is None
 

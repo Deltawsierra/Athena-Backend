@@ -112,7 +112,7 @@ def test_a_successor_recorded_from_a_copy_read_before_a_revoke_is_refused_and_th
 
     with pytest.raises(ea.EvidenceRefused, match="unwithdrawn"):
         ea.record_claim_evidence(
-            held_copy, supersedes=fail,
+            held_copy, supersedes=fail, reason="corrected", why="a later check",
             **_good(held_copy, outcome=V.PASS.value, observed_at=timezone.now() - timedelta(seconds=30)),
         )
 
@@ -170,7 +170,7 @@ def test_evidence_recorded_from_a_copy_read_before_a_contradiction_never_lifts_t
     _stop(control, Status.CONTRADICTED)
 
     ea.record_claim_evidence(
-        held_copy, supersedes=fail,
+        held_copy, supersedes=fail, reason="corrected", why="a later check",
         **_good(held_copy, outcome=V.PASS.value, observed_at=timezone.now() - timedelta(seconds=30)),
     )
 
@@ -319,7 +319,7 @@ def test_a_contradiction_during_an_evidence_ingest_lands_at_once_and_the_ingest_
     box: dict = {}
     thread = _in_thread(
         lambda: ea.record_claim_evidence(
-            claim, supersedes=fail,
+            claim, supersedes=fail, reason="corrected", why="a later check",
             **_good(claim, outcome=V.PASS.value, observed_at=timezone.now() - timedelta(seconds=30)),
         ),
         box,

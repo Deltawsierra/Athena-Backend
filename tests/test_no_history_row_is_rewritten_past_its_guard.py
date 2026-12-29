@@ -172,7 +172,7 @@ from assurance.records.models import (
     SupplierSheet,
 )
 from assurance.records.models import (
-    AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, DependentsEntry, HandoffPackage, IncidentRecordEntry, OutageCounts,
+    AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, DependentsEntry, DestinationsEntry, HandoffPackage, IncidentRecordEntry, OutageCounts,
     OwnIncidentEntry, RepairObjects,
 )
 from assurance.repair_states import VerificationIsAppendOnly
@@ -238,6 +238,7 @@ APPEND_ONLY = {
     DependentsEntry: AssuranceRecordRewriteRefused,
     RepairObjects: AssuranceRecordRewriteRefused,
     OutageCounts: AssuranceRecordRewriteRefused,
+    DestinationsEntry: AssuranceRecordRewriteRefused,
     LineExamination: AssuranceRecordRewriteRefused,
     OwnedList: AdvisoryRecordRewriteRefused,
     AdvisoryCopy: AdvisoryRecordRewriteRefused,
@@ -936,6 +937,11 @@ def _repair_objects(w, n):
         **_said_by(w), finding_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, objects_named=[], content_digest="sha256:0")
 
 
+def _destinations_entry(w, n):
+    return DestinationsEntry(
+        **_said_by(w), version=n, supersedes=None if n == 1 else "sha256:0", why="x", destinations=[], content_digest="sha256:0")
+
+
 def _outage_counts(w, n):
     return OutageCounts(
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
@@ -1053,6 +1059,7 @@ RECORDS = {
     DependentsEntry: (_dependents_entry, "says", "yes"),
     RepairObjects: (_repair_objects, "objects_named", [{"n": 99}]),
     OutageCounts: (_outage_counts, "document", {"n": 99}),
+    DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
     LineExamination: (_line_examination, "result", "not_confirmed"),
 }
 

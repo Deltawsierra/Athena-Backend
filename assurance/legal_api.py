@@ -24,7 +24,9 @@ not the URLconf, not a stop (``tests/test_legal_obligation_routes.py``,
 - ``POST deployments/<uuid>/legal-obligations/<obligation uuid>/supersede/``: record
   the next version of that obligation, attributed to the signed-in admin, which
   supersedes it (201). The previous version is never edited: only its link to the
-  version that replaced it is written (:func:`assurance.legal.link_supersession`).
+  version that replaced it is written (:func:`assurance.legal.link_supersession`),
+  with ``reason``, one of :data:`assurance.replaced_why.BY_A_PERSON`, and ``why`` in words;
+  both are asked for (400 without them), and an older one reads "no reason was kept".
   The same request again returns the version it recorded (200); another version of
   one already superseded is 409 (``obligation_superseded``, naming its successor).
 
@@ -93,7 +95,7 @@ from rest_framework.views import APIView
 
 from config.parsers import SafeJSONParser
 
-from . import legal
+from . import legal, replaced_why
 from .models import Deployment, LegalObligation, LegalReviewOwed, MaterialityDecision
 from .views import _is_admin, _is_privileged, _refresh_stored_decision
 
@@ -124,7 +126,7 @@ CREATE_FIELDS = frozenset(
      "note"}
 )
 SUPERSEDE_FIELDS = frozenset(
-    {"source_version", "operative_date", "authority_tier", "thresholds", "exemptions", "note"}
+    {"source_version", "operative_date", "authority_tier", "thresholds", "exemptions", "note", "reason", "why"}
 )
 
 _DATE = re.compile(r"[0-9]{4}-[0-9]{2}-[0-9]{2}")
@@ -319,6 +321,7 @@ def _served(obligation: LegalObligation, deployment) -> dict:
         "legal_review_status": obligation.legal_review_status,
         "current": successor is None,
         "superseded_by": None if successor is None else str(successor.uuid),
+        "replaced_because": replaced_why.said(obligation),
         # Nobody named is said as nobody: a version recorded before this route, or by
         # code, reads "not recorded", never as a person.
         "recorded_by": obligation.recorded_by_username or None,
@@ -385,6 +388,7 @@ def _history(obligation: LegalObligation, deployment) -> dict:
                 "operative_date": version.operative_date.isoformat(),
                 "authority_tier": version.authority_tier,
                 "superseded_by": None if version.superseded_by_id is None else str(version.superseded_by.uuid),
+                "replaced_because": replaced_why.said(version),
                 "recorded_by": version.recorded_by_username or None,
                 "recorded_at": version.created_at.isoformat(),
                 "binds_this_deployment": version.pk in bound_here,
@@ -559,6 +563,10 @@ class LegalObligationSupersedeView(_NoStoreView):
             "exemptions": _structure(body, "exemptions", list, previous.exemptions),
         }
         note = _note(body)
+        try:
+            because = replaced_why.read(body.get("reason"), body.get("why"))
+        except replaced_why.ReasonRefused as refused:
+            raise _refused("reason_missing", refused.detail, refused.field) from None
         with transaction.atomic():
             # One successor per version: the row is read under a lock where the
             # database takes one, so two supersessions of one version cannot both land.
@@ -587,7 +595,7 @@ class LegalObligationSupersedeView(_NoStoreView):
                         current=str(successor.uuid),
                     )
             else:
-                answer, carried, settle = self._record(request, deployment, locked, wanted, note)
+                answer, carried, settle = self._record(request, deployment, locked, wanted, note, because)
                 if not isinstance(answer, dict):
                     return answer  # refused: nothing recorded
                 created = True
@@ -598,7 +606,7 @@ class LegalObligationSupersedeView(_NoStoreView):
         return Response(answer, status=status.HTTP_201_CREATED if created else status.HTTP_200_OK)
 
     @staticmethod
-    def _record(request, deployment, locked, wanted, note):
+    def _record(request, deployment, locked, wanted, note, because):
         """In the supersession's own transaction: the new version, its link and the
         bindings it carries, and the review each bound deployment is owed -- a fixed
         number of statements, however many deployments the rule binds. The flags are
@@ -629,7 +637,7 @@ class LegalObligationSupersedeView(_NoStoreView):
         # What a rule moving is: the versions linked, the bindings carried forward,
         # and every bound deployment owed its review flag -- written once this
         # commits, one deployment per transaction, judging none of them.
-        carried = legal.link_supersession(locked, replacement)
+        carried = legal.link_supersession(locked, replacement, because=because)
         legal.owe_reviews(
             replacement,
             note=f"Supersedes {locked} (v{locked.source_version}). {_attribution(request.user, note)}",

@@ -207,7 +207,7 @@ def test_a_target_authored_successor_cannot_retire_an_independent_contradiction(
     assert claim.evidence_verdict == V.CONTESTED and claim.status == Status.UNKNOWN
 
     # The target files a pass OVER the contradiction.
-    ea.record_claim_evidence(claim, **_good(claim, origin=Origin.TARGET.value), supersedes=contradiction)
+    ea.record_claim_evidence(claim, **_good(claim, origin=Origin.TARGET.value), supersedes=contradiction, reason="corrected", why="a later check")
     claim.refresh_from_db()
 
     assert ea.SUPERSEDED not in (_refused(claim, contradiction) or [])
@@ -221,7 +221,7 @@ def test_an_independent_successor_does_retire_what_it_supersedes():
     that carries weight retires the old item."""
     claim = _access_claim(_deployment())
     contradiction = _record(claim, outcome=V.FAIL.value)
-    ea.record_claim_evidence(claim, **_good(claim), supersedes=contradiction)
+    ea.record_claim_evidence(claim, **_good(claim), supersedes=contradiction, reason="corrected", why="a later check")
     claim.refresh_from_db()
 
     assert ea.SUPERSEDED in _refused(claim, contradiction)
