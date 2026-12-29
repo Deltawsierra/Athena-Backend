@@ -1,0 +1,102 @@
+# This service with no more than it needs. Written, not built (README, "In a container", has the commands to try it).
+#
+#     docker compose --file deploy/compose.yaml up --detach
+#
+# Three things are named by whoever starts it, and it does not start without them:
+#   ATHENA_BACKEND_FILES     a folder it can only read. In it values/, with one file for each variable that is a
+#                            secret, named after it: DJANGO_SECRET_KEY, CYBERENGINE_OPERATOR_KEY and so on.
+#   ATHENA_BACKEND_DATABASE  a folder for the database, on a disk of its own. Owned by 10001.
+#   DJANGO_ALLOWED_HOSTS     the names it answers to, with commas between.
+# No secret stands here: this file is copied, mailed and committed.
+services:
+  backend:
+    image: athena-backend:local
+    # Built on this machine (deploy/Dockerfile). Never fetched: a stranger's image could bear the same name.
+    pull_policy: never
+    # Process 1 is a small one that hands signals on and buries children, so `docker stop` reaches gunicorn.
+    init: true
+    # A number with no rights on the host either.
+    user: "10001:10001"
+    # Whoever gets in cannot change this service's code or leave a program behind.
+    read_only: true
+    # It listens above port 1024 and changes no owner, so it needs none.
+    cap_drop:
+      - ALL
+    # No program gains rights by being started. No seccomp line: Docker's default profile stays on.
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      DJANGO_ALLOWED_HOSTS: "${DJANGO_ALLOWED_HOSTS:?name the hosts it answers to}"
+      # All of the container's own addresses. Who reaches those is said under ports and networks.
+      ATHENA_BIND: "0.0.0.0:8000"
+      # Processes. Each keeps two of its eight threads for stops (serve.sh).
+      WEB_CONCURRENCY: "3"
+      # The engine by its name on the inner network.
+      CYBERENGINE_URL: "http://athena-engine:8099"
+    ports:
+      # This machine alone, for the proxy that ends TLS. It speaks plain HTTP, so never an outer address.
+      - "127.0.0.1:8000:8000"
+    networks:
+      # The engine, the console and a proxy that runs in a container. It has no way out.
+      inside:
+        aliases:
+          - athena-backend
+      # Connectors, mail and the port above, which Docker opens on no network without a way out.
+      outside:
+    volumes:
+      # The database. A pause and its signatures are rows in it, so reports and logs must not fill its disk. Not
+      # made here if it is missing: Docker would make it on the same disk, and as root.
+      - type: bind
+        source: "${ATHENA_BACKEND_DATABASE:?name the folder for the database, on a disk of its own}"
+        target: /var/lib/athena-backend
+        bind:
+          create_host_path: false
+      # The scans' PDF reports.
+      - media:/srv/athena-backend/media
+      - type: bind
+        source: "${ATHENA_BACKEND_FILES:?name the folder of the secrets}"
+        target: /etc/athena-backend
+        read_only: true
+        bind:
+          create_host_path: false
+    tmpfs:
+      # Temporary files, gunicorn's own, the workers' counts and the places for economics runs, in memory and gone
+      # with the container. Nothing in it can be run.
+      - /tmp:size=256m,mode=1777,noexec,nosuid,nodev
+    # Started again by itself, but not after `docker stop`: a stop is given here, so it should be up. A pause that
+    # was given is a row in the database and in force again with it.
+    restart: unless-stopped
+    # More than the 30 s serve.sh gives requests to end. A scan is the engine's, and goes on.
+    stop_grace_period: 45s
+    # One service cannot take the machine's memory. No swap: a stop must not wait for a disk. Measured at rest
+    # without a container: 360 MB. Economics runs were not measured in it.
+    mem_limit: 2g
+    memswap_limit: 2g
+    # When the whole machine is short of memory, others are ended first. Docker without root refuses this line.
+    oom_score_adj: -500
+    # Threads count, and each process keeps two for stops. A bound on a fork bomb, not on the service.
+    pids_limit: 1024
+    # A process holds up to 1,000 connections (serve.sh), and each is a file, as the database is.
+    ulimits:
+      nofile:
+        soft: 4096
+        hard: 4096
+    # A weight and no quota: a quota halts every thread for the rest of its period, the thread of a stop too.
+    cpu_shares: 1024
+    logging:
+      # What Docker keeps of the output: 250 MB at most, or it fills the disk.
+      driver: json-file
+      options:
+        max-size: 50m
+        max-file: "5"
+networks:
+  # Made once by hand, `docker network create --internal athena-inside`, since the engine joins it too.
+  inside:
+    name: athena-inside
+    external: true
+  # The bridge has a name, so that a rule of the host's firewall can be written for it.
+  outside:
+    driver_opts:
+      com.docker.network.bridge.name: athena-be-out
+volumes:
+  media:
