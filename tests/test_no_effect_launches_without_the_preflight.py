@@ -85,6 +85,8 @@ EFFECTS = {
     ("gateway-signatures", "POST"): _RECORD,
     ("gateway-routes", "POST"): _RECORD,
     ("accounts:provider-sign-in", "POST"): _SIGN_IN_BY_STATEMENT,
+    ("accounts:saml-start", "POST"): "answers an address and a signed note of the request: no engine, no target, and nothing written",
+    ("accounts:saml-sign-in", "POST"): _SIGN_IN_BY_STATEMENT,
     ("accounts:user-list", "POST"): _RECORD,
     ("accounts:user-detail", "PUT"): _RECORD,
     ("accounts:user-detail", "PATCH"): _RECORD,

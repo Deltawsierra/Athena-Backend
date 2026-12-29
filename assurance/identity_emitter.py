@@ -25,10 +25,12 @@ WHAT IS EMITTED.
   ``exp`` (the session the sign-in opened, before any refresh); ``assertion_digest``
   is :func:`assertion_digest` -- ``sha256:`` over the deployment and a digest of that
   refresh token -- so the token itself never enters a record.
-* On each sign-in by an identity provider's statement (:mod:`safety.provider_sign_in`):
+* On each sign-in by an identity provider's statement (:mod:`safety.provider_sign_in`,
+  :mod:`safety.saml_sign_in`):
   the same record, whose ``person`` is ``oidc:<issuer>#<subject>``, as the provider
   names them, whose ``principal`` is the account here they are linked to, and whose
-  ``identity_provider`` is that issuer with protocol ``oidc``. The provider's statement
+  ``identity_provider`` is that issuer with protocol ``oidc``; both say ``saml`` where
+  a SAML provider said so. The provider's statement
   is in it nowhere. A keyring entry that BINDS this backend's sign-in key to issuers
   refuses it, since the principal is an account here and no subject of theirs; unbound,
   as it is delivered, it proves the hop from the person to the account.
@@ -255,7 +257,10 @@ def account_ref(username: str) -> str:
 
 
 def provider_ref(person) -> str:
-    """How a record names a person of an identity provider: ``oidc:<issuer>#<subject>``."""
+    """How a record names a person of an identity provider: ``oidc:<issuer>#<subject>``, or
+    ``saml:`` and the same where that is how it said so."""
+    if person.protocol != identity_evidence.SUBJECT_PROTOCOL:
+        return f"{person.protocol}:{person.issuer}#{person.subject}"
     return identity_evidence.SUBJECT_SCHEME.format(issuer=person.issuer) + person.subject
 
 
@@ -277,7 +282,7 @@ def authentication_document(
         "principal": account_ref(username),
         "identity_provider": (
             {"issuer": ISSUER, "protocol": PROTOCOL} if person is None
-            else {"issuer": person.issuer, "protocol": identity_evidence.SUBJECT_PROTOCOL}
+            else {"issuer": person.issuer, "protocol": person.protocol}
         ),
         "assertion_digest": digest,
         "authenticated_at": _stamp(authenticated_at),

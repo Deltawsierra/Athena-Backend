@@ -117,7 +117,7 @@ def client_ip(request):
 # the engine learns nothing from a credential that it could not learn from the
 # path, and forwarding them puts passwords and refresh tokens into another
 # service's logs.
-SENSITIVE_PATHS = ("/api/token", "/admin/login", "/api/accounts/users", "/api/accounts/provider-sign-in")
+SENSITIVE_PATHS = ("/api/token", "/admin/login", "/api/accounts/users", "/api/accounts/provider-sign-in", "/api/accounts/saml")
 
 # Only these content types are worth inspecting. A multipart upload is skipped:
 # forwarding it would copy the whole file into another service.

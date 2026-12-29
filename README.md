@@ -430,6 +430,7 @@ takes each once, and signs in the account an administrator linked to that person
 (`manage.py provider_identity link`), with that account's own role; a person nobody
 linked is answered 403. No stop asks the provider or waits for it, and a refused
 statement counts against the address's limit above (`safety.provider_sign_in`).
+A provider that speaks SAML 2.0 instead is the section after this one.
 
 A stop draft is never refused and never throttled. Drafted again by the same
 account while its identical draft (same engine, same action, same reason) is
@@ -697,6 +698,78 @@ into the machine's reading for the next re-derive to lift. `0047` fills both
 fields for the events of every account that still exists. An account removed
 before `0047` has no name left to copy, and its events read as the machine's.
 Rolling back past `0047` drops the snapshot.
+
+### Signing in through a SAML 2.0 provider
+
+Beside the OpenID Connect provider above, and under its rules: the provider says who
+somebody is, an administrator here has said which account that is, and the account's own
+role is the one they get. Nothing a statement says makes anybody an administrator. Off
+until all five are set:
+
+| Variable | What it holds |
+| --- | --- |
+| `ATHENA_SAML_ENTITY_ID` | This service's name at the provider. Take an address, such as `https://console.example/saml`. |
+| `ATHENA_SAML_CALLBACK_URL` | Where the provider sends the browser back: the console's `/api/auth/saml/callback`. |
+| `ATHENA_SAML_ISSUER` | The provider's own name (its entity id), exactly as it writes it, with its last slash. |
+| `ATHENA_SAML_SIGN_IN_URL` | Its https address for signing in (HTTP-Redirect). |
+| `ATHENA_SAML_CERTIFICATE_FILE` | A PEM file with its signing certificate, or with two while it changes. |
+
+With the first two set, `GET /api/accounts/saml/metadata/` describes this service, for a
+provider that reads that.
+
+**Microsoft Entra ID.** Enterprise apps, New application, create your own (not from the
+gallery); then Single sign-on, SAML.
+1. Basic SAML Configuration: Identifier is `ATHENA_SAML_ENTITY_ID`, Reply URL is
+   `ATHENA_SAML_CALLBACK_URL`. Leave Sign on URL and Relay State empty.
+2. SAML Certificates: keep "Sign SAML assertion" and SHA-256. Download Certificate (Base64):
+   that is the PEM file.
+3. From "Set up": Login URL is `ATHENA_SAML_SIGN_IN_URL`, Microsoft Entra Identifier is
+   `ATHENA_SAML_ISSUER` (`https://sts.windows.net/<tenant>/`).
+4. Leave token encryption off, and assign the people. This service asks for a persistent
+   name, and Entra answers with one it makes for this application alone
+   ([Microsoft](https://learn.microsoft.com/en-us/entra/identity-platform/single-sign-on-saml-protocol)).
+
+**Okta.** Applications, Create App Integration, SAML 2.0.
+1. Single sign-on URL is `ATHENA_SAML_CALLBACK_URL`, also for Recipient and Destination;
+   Audience URI is `ATHENA_SAML_ENTITY_ID`. Leave Default RelayState empty.
+2. Name ID format: Persistent; a request that asks for a format has to find it set
+   ([Okta](https://help.okta.com/oie/en-us/content/topics/apps/aiw-saml-reference.htm)).
+   Application username: Custom, `user.getInternalProperty("id")`. Left at its default it is an
+   address, which Okta may give to somebody else later, whatever the format is called.
+3. Advanced settings: Assertion Signature signed, RSA-SHA256 and SHA256, encryption off.
+4. From the setup instructions of the Sign On tab: the single sign-on URL, the issuer and
+   the X.509 certificate are the other three.
+
+**Who gets in.** Somebody nobody has linked is answered 403 with the name the provider has for
+them, which the console can show. Link it to an account:
+
+    python manage.py provider_identity link --saml --username ann --issuer ISSUER --subject NAME --by "J. Doe"
+
+**When the provider changes its certificate:** put the new one beside the old one in the file,
+make it active at the provider, then take the old one out. The file is read at every sign-in, so
+nothing restarts. An expired certificate vouches for nobody.
+
+**What is refused:** anything not signed by a certificate in the file, whatever certificate came
+with it; SHA-1; a second assertion; an encrypted one; a document type; another audience,
+recipient or destination; a statement older than five minutes, used before, or not the answer to
+the request this very browser began, within ten minutes; so also a sign-in the provider begins by
+itself (its own tile for this application does not work). The clocks may differ by 30 seconds. The
+person is told that it was not accepted. The log names the rule, and nothing out of the statement.
+
+**What it does not do:** sign its requests, read the provider's metadata, or single logout. Signing
+out ends the session here and leaves the one at the provider.
+
+**Stops.** This service never asks the provider anything, so one that is away holds nothing up.
+The password sign-in, and every stop sent with the service token, stay as they are. Keep a
+password on one administrator's account for the day nobody can sign in at the provider.
+
+**For the console:** `POST /api/accounts/saml/start/` with `{"next": "/path"}` answers `url`,
+`attempt` and `expires_in`. Keep `attempt` in a cookie no script reads, for that browser alone, and
+send the browser to `url`. The provider's form then arrives from another site, and a `SameSite=Lax`
+cookie does not come with it: use `SameSite=None; Secure`, or answer the form with a page of the
+console that sends it once more. `POST /api/accounts/saml/sign-in/` with `{"saml_response": ...,
+"attempt": ...}` answers the token pair, `person` and `next`, the page to open. The form's
+`RelayState` is not needed and leads nowhere.
 
 ## Log-file uploads
 
@@ -2256,6 +2329,12 @@ first, paginated, scoped as the finding is; finding detail carries its latest te
 and the scan run it was listed under, the verdict as the engine sent it and whether it
 is one this backend knows, the engine's detail, the run's end (`completed`, or `aborted`
 after its check was filed), when the engine checked, and who collected it and when.
+Beside the verdict stands `scan_verdict`: what the engine said the retest came to, in the
+six words every product shares (`mythos_core.scan_verdict`), with its label and its
+causes. `closed` says that the retest did not report the finding again;
+`finding_closed_on_retest` is said only where ordinary work still succeeded as well, and a
+retest that did not check that reads `audit_incomplete`. It is null for a check whose
+engine did not say it.
 The engine's detail and result are kept and served with every credential the target
 carries withheld (its login, its query, `;param` and fragment values), as every scan
 answer is.

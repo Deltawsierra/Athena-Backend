@@ -20,6 +20,7 @@ from .claim_confidence import confidence_basis as claim_confidence_basis
 from .composition import EVIDENCE_LABELS, EVIDENCE_OBSERVED_EFFECT, evidence_kind
 from .receipt import finding_receipt
 from .repair_states import repair_of
+from .retest_checks import scan_verdict_of
 from .retest_closure import closure_standing
 from .models import (
     ApprovedWorkflow,
@@ -114,6 +115,8 @@ class RetestCheckSerializer(serializers.ModelSerializer):
     the finding's ``closure`` says what a closure stands on, and no check moves it."""
 
     collected_by = serializers.CharField(source="collected_by.username", read_only=True, allow_null=True)
+    # What the engine said the retest came to, in the shared words; null where it did not say.
+    scan_verdict = serializers.SerializerMethodField()
 
     class Meta:
         model = RetestCheck
@@ -124,6 +127,7 @@ class RetestCheckSerializer(serializers.ModelSerializer):
             "twin_run_id",
             "verdict",
             "verdict_known",
+            "scan_verdict",
             "detail",
             "state",
             "stopped_after_recording",
@@ -132,6 +136,9 @@ class RetestCheckSerializer(serializers.ModelSerializer):
             "collected_by",
         ]
         read_only_fields = fields
+
+    def get_scan_verdict(self, obj) -> dict | None:
+        return scan_verdict_of(obj)
 
 
 class FindingStatusChangeSerializer(serializers.ModelSerializer):

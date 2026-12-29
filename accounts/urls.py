@@ -3,6 +3,7 @@ from django.urls import path, include
 from rest_framework.routers import DefaultRouter
 from accounts.views import UserViewSet
 from safety.provider_sign_in import ProviderSignInView
+from safety.saml_sign_in import SamlMetadataView, SamlSignInView, SamlStartView
 from safety.limit import limited
 
 app_name = "accounts"
@@ -29,5 +30,9 @@ urlpatterns = [
     path("", include(_routed)),
     # Signing in by the identity provider's own statement (safety.provider_sign_in).
     path("provider-sign-in/", ProviderSignInView.as_view(), name="provider-sign-in"),
+    # The same by a SAML 2.0 provider's (safety.saml_sign_in).
+    path("saml/start/", SamlStartView.as_view(), name="saml-start"),
+    path("saml/sign-in/", SamlSignInView.as_view(), name="saml-sign-in"),
+    path("saml/metadata/", SamlMetadataView.as_view(), name="saml-metadata"),
 ]
 

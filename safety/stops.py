@@ -502,12 +502,15 @@ WAYS_TO_A_STOP = {
     "token_obtain_pair": frozenset({"POST"}),
     # The one way in for a person whose account has no password.
     "accounts:provider-sign-in": frozenset({"POST"}),
+    # The same by a SAML provider, which takes two: beginning it, and coming back.
+    "accounts:saml-start": frozenset({"POST"}),
+    "accounts:saml-sign-in": frozenset({"POST"}),
     "accounts:user-me": frozenset({"GET"}),
     **{read: frozenset({"GET"}) for reads in SHOWN_BY.values() for read in reads},
 }
 
-#: The two sign-ins among them.
-SIGN_IN_ROUTES = frozenset({"token_obtain_pair", "accounts:provider-sign-in"})
+#: The sign-ins among them.
+SIGN_IN_ROUTES = frozenset({"token_obtain_pair", "accounts:provider-sign-in", "accounts:saml-start", "accounts:saml-sign-in"})
 
 _READ = "a read: it returns data and changes no running work and no authority"
 _CONFIG = "configures a deployment's settings: it starts and stops nothing"
@@ -553,6 +556,20 @@ NOT_STOPS = {
             "(safety.provider_sign_in)"
         )
     },
+    "accounts:saml-start": {
+        "POST": (
+            "begins a sign-in through a SAML provider: it answers an address and a signed note of the request, "
+            "writes nothing and stops nothing. On the way of a person to a stop, as the sign-in itself is "
+            "(safety.saml_sign_in)"
+        )
+    },
+    "accounts:saml-sign-in": {
+        "POST": (
+            "signs in by a SAML provider's statement: it issues a token and stops nothing. Counted and never "
+            "refused by the gateway, and limited per address, as the other provider's is (safety.saml_sign_in)"
+        )
+    },
+    "accounts:saml-metadata": _get("describes this service to a SAML provider: it reads two configured values"),
     "accounts:user-detail": {
         "GET": _READ,
         "PUT": "edits an account, but every field of its serializer is read-only, so it changes nothing",

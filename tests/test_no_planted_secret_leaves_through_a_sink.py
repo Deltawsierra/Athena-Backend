@@ -2447,6 +2447,9 @@ ROUTES: dict[str, str] = {
     "accounts:user-detail": _READ,
     "accounts:user-me": _READ,
     "accounts:provider-sign-in": _DOCS + "a sign-in: answers the pair it issued and the account's name, and nothing from stored records",
+    "accounts:saml-start": _DOCS + "begins a sign-in: answers the provider's address, a request made for it and a signed note of that",
+    "accounts:saml-sign-in": _DOCS + "a sign-in: answers the pair it issued, the account's name and the provider's own name for the person",
+    "accounts:saml-metadata": _DOCS + "this service's name and address at the provider, as configured: nothing from stored records",
     "accounts:user-set-role": _DOCS + "a role change: answers the user it changed, as user-detail reads it",
     "audit_log_list": _READ,
     # How the gateway stands: words of its own list, counts by route name, and signed records.

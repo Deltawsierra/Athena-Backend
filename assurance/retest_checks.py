@@ -74,6 +74,14 @@ from .models import Finding, RetestCheck
 #: The verdicts the engine's retest files (athena-engine ``engine/replay/runner.py``).
 #: Any other word is kept as the engine sent it and served ``verdict_known: false``.
 KNOWN_VERDICTS = ("closed", "still_open", "inconclusive")
+#: Where the engine puts its shared word beside its verdict, in the result kept in ``raw``.
+SCAN_VERDICT = "scan_verdict"
+#: The most each verdict can come to in the shared words. A word that says more is not taken.
+_AT_MOST = {
+    "closed": "finding_closed_on_retest",
+    "still_open": "finding_open",
+    "inconclusive": "audit_incomplete",
+}
 #: How much of the engine's ``detail`` is kept, after the target's login is withheld.
 MAX_DETAIL_CHARS = 1000
 #: The shape of an engine run id (a registry id): the only thing sent to the engine's
@@ -390,6 +398,36 @@ def _row(finding, scan, read, result, *, run_id, twin_run_id, twin_id, user):
         collected_by=user if getattr(user, "is_authenticated", False) else None,
         raw=_withheld(scan, result),
     )
+
+
+def scan_verdict_of(check) -> dict | None:
+    """What the engine said this retest came to, in the words every product shares
+    (``mythos_core.scan_verdict``): ``{"word", "label", "causes"}``, or None where the
+    engine did not say it then. Read from the result kept in ``raw``.
+
+    ``closed`` alone says that the retest did not report the finding again. That the
+    finding is closed is said only here, and only where the engine said that ordinary work
+    still succeeded as well. A word that is not one of a retest, or that says more than the
+    verdict beside it, reads as audit incomplete or as the less favourable one."""
+    # Imported here: a reader that does not load must not keep this service, and with it its
+    # stops, from starting.
+    from mythos_core import scan_verdict
+
+    said = check.raw.get(SCAN_VERDICT) if isinstance(check.raw, dict) else None
+    if said is None:
+        return None
+    held = said if isinstance(said, dict) else {}
+    word = held.get("word")
+    if not isinstance(word, str) or word not in scan_verdict.SUBJECT_WORDS[scan_verdict.RETEST]:
+        held, word = {"causes": ["record_unreadable"]}, scan_verdict.AUDIT_INCOMPLETE
+    word = scan_verdict.less_favourable(_AT_MOST.get(check.verdict), word)
+    listed = held.get("causes")
+    causes = [one for one in listed if isinstance(one, str)] if isinstance(listed, list) else []
+    return {
+        "word": word,
+        "label": scan_verdict.LABELS[word],
+        "causes": [{"cause": one, "says": says} for one, says in scan_verdict.CAUSES.items() if one in causes],
+    }
 
 
 def _withheld(scan, value):

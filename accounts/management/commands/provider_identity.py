@@ -3,11 +3,16 @@ Link a person of the identity provider to an account here, or end that.
 
     python manage.py provider_identity list
     python manage.py provider_identity link --username ann --issuer https://idp.example/realms/one --subject 24400320 --by "J. Doe"
+    python manage.py provider_identity link --username ann --saml --issuer https://sts.example/one/ --subject Uz2Pqz1X7pxe --by "J. Doe"
     python manage.py provider_identity unlink --username ann
 
 The issuer and the subject are the provider's own names for itself and for the person;
 the console's Teams page shows both of somebody who has signed in there. An email
 address or a username is neither. The account keeps the role it has.
+
+`--saml` says that they sign in by SAML: the issuer is the provider's entity id, the
+subject the persistent name id it gives the person (safety.saml_sign_in). An account has
+one person, so somebody who changes from one kind of provider to the other is unlinked first.
 
 `--remove-password` takes the account's password away as well, so that the provider is
 the one way in to it. `unlink` also ends the sessions the account has open.
@@ -18,6 +23,7 @@ from django.core.management.base import BaseCommand, CommandError
 from django.db import IntegrityError, transaction
 
 from accounts.models import ProviderIdentity
+from safety.provider_sign_in import Person
 
 
 class Command(BaseCommand):
@@ -28,6 +34,7 @@ class Command(BaseCommand):
         parser.add_argument("--username")
         parser.add_argument("--issuer")
         parser.add_argument("--subject")
+        parser.add_argument("--saml", action="store_true", help="the provider is a SAML one, and the subject its persistent name id")
         parser.add_argument("--by", default="", help="who is linking them, for the record")
         parser.add_argument("--remove-password", action="store_true", help="the provider becomes the one way in to the account")
 
@@ -58,6 +65,8 @@ class Command(BaseCommand):
         issuer, subject = (options["issuer"] or "").strip(), (options["subject"] or "").strip()
         if not issuer or not subject:
             raise CommandError("--issuer and --subject name the person, as the provider does")
+        if options["saml"]:
+            issuer = Person(issuer, subject, "saml").linked_issuer
         if account.get_username() == getattr(settings, "FAILSAFE_SERVICE_USER", None):
             raise CommandError("the failsafe service account is nobody's to sign in to")
         try:
