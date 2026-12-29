@@ -3726,6 +3726,80 @@ Run at least three processes, as `serve.sh` does: the economics run cap is deriv
 `WEB_CONCURRENCY`, or set `ATHENA_ECONOMICS_RUN_CAP` explicitly ("Economics runs at once:
 the cap", above).
 
+### In a container
+
+`deploy/Dockerfile` and `deploy/compose.yaml` start this service with no more than it needs. They are
+**written, not built**: no Docker ran where they were written. What was tried without it, in a Linux
+namespace with a read-only root, uid 10001 and no capability, is the migration, the start with
+`serve.sh`, the health check, writing a report's file and the end on SIGTERM. The reason for each line
+stands beside it in the files.
+
+**How a stop gets there.**
+
+- A pause and its signatures are rows in the database, so `ATHENA_BACKEND_DATABASE` is a mount of its
+  own, apart from the reports. Give it a disk of its own. A restart finds every command as it was left.
+- Two threads of each process are kept for stops, as `serve.sh` has it, and the container's bound of
+  processes is far above what the service starts.
+- Memory is bounded without swap. A worker the kernel ends is started again by gunicorn, and a
+  container that ends by itself is started again by Docker.
+- `docker stop` lets the requests that are being answered finish for up to 30 seconds, and Docker waits
+  for 45. **It does not end a scan.** A scan runs in the engine and goes on: stop it first.
+- `healthy` means that a stop could be taken: the database and Mythos-Core answer
+  (`deploy/health.py`). An engine that is away does not make this service unhealthy.
+
+**Trying it.** Docker 23 or later. `TOKENFILE` holds a token that may read the private core.
+
+```bash
+export ATHENA_BACKEND_FILES=/srv/athena-backend-files ATHENA_BACKEND_DATABASE=/srv/athena-backend-db
+export DJANGO_ALLOWED_HOSTS=athena.example.com      # the names it answers to
+sudo install -d -o 10001 -g 10001 -m 0700 $ATHENA_BACKEND_DATABASE $ATHENA_BACKEND_FILES/values
+openssl rand -hex 32 | sudo install -o 10001 -m 0400 /dev/stdin $ATHENA_BACKEND_FILES/values/DJANGO_SECRET_KEY
+docker network create --internal athena-inside
+docker build --secret id=mythos_core_token,src=TOKENFILE -f deploy/Dockerfile -t athena-backend:local .
+docker compose -f deploy/compose.yaml run --rm backend python manage.py migrate --no-input
+docker compose -f deploy/compose.yaml up --detach --wait
+docker compose -f deploy/compose.yaml stop
+```
+
+1. The build ends with `athena-backend:local`, and `docker history --no-trunc athena-backend:local`
+   shows no token.
+2. `run` names each migration with `OK`.
+3. `up --wait` comes back once the service is `healthy`, in about a minute at most.
+4. `curl -i -H "Host: athena.example.com" http://127.0.0.1:8000/api/health/` answers a redirect to
+   HTTPS, and with `-H "X-Forwarded-Proto: https"` as well, `{"status": "ok"}`.
+5. `stop` is over within 45 seconds, and `docker compose -f deploy/compose.yaml ps -a` shows exit 0.
+
+**Secrets** are files in `$ATHENA_BACKEND_FILES/values`, each named after the variable it is for:
+`DJANGO_SECRET_KEY`, `CYBERENGINE_OPERATOR_KEY`, `CYBERENGINE_ECONOMICS_SIGNER_KEY`,
+`CYBERENGINE_RECOVERY_SIGNER_KEY`, `FAILSAFE_SERVICE_TOKEN`, `FAILSAFE_POLL_TOKEN` and any other. This
+service reads them as variables, so `deploy/start.py` reads the files into its own environment before
+it starts `serve.sh`: they are in no image, no run file and no `docker inspect`. One that is empty or
+cannot be read is named in the log and the start goes on. Settings that are no secret may be given the
+same way. `ATHENA_SIGNIN_RECORD_KEY_FILE` and `ATHENA_GRANT_RECORD_KEY_FILE` are paths: their files in
+`values/` hold the path, below `/etc/athena-backend`.
+
+**Who reaches whom.** This machine reaches the service on `127.0.0.1:8000`, for a proxy that ends TLS.
+The engine, the console and a proxy in a container reach it as `athena-backend:8000` on
+`athena-inside`, which has no way out. The proxy is not in the run file. Plain HTTP is answered with a
+redirect unless the proxy says `X-Forwarded-Proto: https`, so the address an engine polls for its
+commands is the proxy's `https` one. The service reaches the engine as `athena-engine:8099`. What else
+it calls goes out through `athena-be-out`: connectors, mail and the sign-in provider, where they are set.
+
+**What a run file cannot do.** It cannot say which addresses a container may call. That is for the
+machine's firewall, here with one address left open:
+
+```bash
+sudo iptables -I DOCKER-USER -i athena-be-out -m conntrack --ctstate NEW ! -d 203.0.113.10 -j DROP
+```
+
+The way between this service and the engine does not go through `athena-be-out`. Nor can a run file
+give a volume a size, or make a folder a disk of its own.
+
+**To know.** `requirements.txt` pins versions without hashes; what a build took is in the image, in
+`/opt/athena-backend/what-was-installed.txt`. `sh` stays in the image because `serve.sh` needs it, and
+Python because it is what runs. The log goes to the container's output alone. The site (`dist/`) is not
+in this image. If your settings put the reports elsewhere than `media/`, move the volume with them.
+
 ## Connector dispatch that a stop owes
 
 A pause, or any recompute that leaves a blocking decision, never waits on a
