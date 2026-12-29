@@ -36,11 +36,11 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime, timedelta, timezone
+from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from typing import TypeVar
 
-from django.utils import timezone as clock
+from django.utils import timezone
 
 from . import core as ho
 from . import pairs, results, rows, threads
@@ -60,11 +60,11 @@ _Any = TypeVar("_Any")
 
 
 def _now() -> datetime:
-    return clock.now()
+    return timezone.now()
 
 
 def _month(at: datetime) -> datetime:
-    return at.astimezone(timezone.utc).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    return at.astimezone(UTC).replace(day=1, hour=0, minute=0, second=0, microsecond=0)
 
 
 def next_month(at: datetime) -> datetime:

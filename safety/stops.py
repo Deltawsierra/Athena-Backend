@@ -1288,6 +1288,14 @@ NOT_STOPS = {
     "handover-take-back": {"POST": "records that a yes was taken back before anything was fetched; it stops no work"},
     "handover-take-on": {"POST": "records that a person took a thread on: it starts no scan and changes no finding"},
     "handover-not-for-us": {"POST": "records that a person declined a thread, and drafts the no: it stops no work"},
+    # What several customers' tries showed together: it orders a proposal, and no stop reads it.
+    "lessons": _get(),
+    "lessons-hold": {"POST": "records that a lesson is held, so that a proposal has its shipped order again: it holds no work"},
+    "lessons-count-again": {"POST": "records that a held lesson counts again for the order of a proposal; it starts nothing"},
+    "handover-proposed": _get(),
+    "handover-learned": _get(),
+    "handover-learned-allow": {"POST": "records whether a customer's contract lets its tries count for others"},
+    "handover-learned-back": {"POST": "records that such a yes was taken back; it stops no work"},
     # What is on record of a deployment's AI parts and of the secrets found in what was
     # handed in; reads.
     "deployment-ai-stack": _get(),

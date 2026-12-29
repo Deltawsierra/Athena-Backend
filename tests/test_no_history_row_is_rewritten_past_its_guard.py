@@ -1468,7 +1468,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
         RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
         OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
         OutsideRecord, OutsideSighting, OutsideContents, Incident, IncidentAct, IncidentLoss, IncidentMark, IncidentReport,
-        WatchDraft, WatchEntry}
+        WatchDraft, WatchEntry, LessonNote}
     assert set(gone) >= set(RECORDS) - of_no_deployment
 
     world.dep.delete()
