@@ -106,8 +106,8 @@ def test_it_is_off_until_it_is_set_up_right_and_a_password_signs_in_all_the_same
         assert answer.status_code == 404 and answer.data["code"] == "provider_sign_in_off"
     # Nothing set is no mistake, and is not said as one.
     assert ("by a SAML statement is off" in caplog.text) == (what != "nothing set")
-    get_user_model().objects.create_user(username="cleo", password="a-long-pass-phrase", role="analyst")
-    assert APIClient().post("/api/token/", {"username": "cleo", "password": "a-long-pass-phrase"}, format="json").status_code == 200
+    get_user_model().objects.create_user(username="cleo", password="a-long-pass-phrase", role="analyst")  # pragma: allowlist secret
+    assert APIClient().post("/api/token/", {"username": "cleo", "password": "a-long-pass-phrase"}, format="json").status_code == 200  # pragma: allowlist secret
 
 
 def test_without_the_libraries_this_way_in_is_off_and_the_rest_runs(ann, monkeypatch, caplog):  # noqa: F811
