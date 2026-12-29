@@ -360,6 +360,20 @@ def _record_drift():
     return dep, lambda c: c.post(_base(dep) + "record-bom-drift/")
 
 
+#: A store whose own AI may delete in it.
+_A_STORE = {"store": "traces", "product": "another", "read_out": {"on": "2026-12-01"}, "rows": [
+    {"kind": "service_key", "id": "app", "delete": True, "belongs_to_the_ai": True}]}
+
+
+def _make_findings_of_who_can_read():
+    from assurance.records import trace_stores
+
+    dep = _scanned()
+    trace_stores.hand_in(dep, _A_STORE, by=dep.owner)
+    recompute_decision(dep)
+    return dep, lambda c: c.post(_base(dep) + "trace-store-findings/")
+
+
 def _re_derive_the_claims():
     dep = Deployment.objects.create(name="claims", owner=_admin())
     _approved(dep)
@@ -568,6 +582,7 @@ MOVES = {
     ("DeploymentViewSet", "authority_chains", "post"): _record_a_chain_nothing_proves,
     ("DeploymentViewSet", "declared_architecture", "put"): _declare_a_component_nobody_observed,
     ("DeploymentViewSet", "record_bom_drift", "post"): _record_drift,
+    ("TraceStoreFindingsView", "post", "post"): _make_findings_of_who_can_read,
     ("DeploymentViewSet", "recompute_claims", "post"): _re_derive_the_claims,
     ("DeploymentViewSet", "check_invalidations", "post"): _invalidate_the_claims,
     ("ClaimViewSet", "transition", "post"): _contradict_a_claim,
@@ -868,6 +883,7 @@ def _of_our_own_or_who_did_it(what):
         "orders": ("outages/{outage}/orders/", {
             "time_zone": "Europe/Berlin", "why": "The orders were counted.",
             "orders": [{"time": "2026-11-24T09:00", "route": "normal", "count": 3}]}),
+        "readers": ("trace-stores/", _A_STORE),
         "look": ("connections/looks/", {"kind": "route", "name": "a modem", "says": "could_not_look", "how": "It is locked."}),
     }[what]
 
@@ -2232,6 +2248,11 @@ CANNOT_MOVE = {
     ("OutageOrdersView", "post", "post"): (
         "records the orders a customer counted around an outage in the same append-only table; the decision reads none",
         lambda: _of_our_own_or_who_did_it("orders"),
+    ),
+    ("TraceStoresView", "post", "post"): (
+        "records who can read what an AI was asked in its own append-only table; the decision reads none of it, only the "
+        "findings an admin asks to have made of it",
+        lambda: _of_our_own_or_who_did_it("readers"),
     ),
     ("OutsideReportView", "post", "post"): (
         "records which test of ours has something to say of one line of an outside report, in its own append-only "

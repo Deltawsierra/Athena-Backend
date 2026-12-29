@@ -179,7 +179,7 @@ from assurance.records.models import (
 )
 from assurance.records.models import (
     AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, DependentsEntry, DestinationsEntry, HandoffPackage, IncidentRecordEntry, OutageCounts,
-    OwnIncidentEntry, RepairObjects,
+    OwnIncidentEntry, RepairObjects, TraceStoreAccess,
 )
 from assurance.repair_states import VerificationIsAppendOnly
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
@@ -250,6 +250,7 @@ APPEND_ONLY = {
     DependentsEntry: AssuranceRecordRewriteRefused,
     RepairObjects: AssuranceRecordRewriteRefused,
     OutageCounts: AssuranceRecordRewriteRefused,
+    TraceStoreAccess: AssuranceRecordRewriteRefused,
     DestinationsEntry: AssuranceRecordRewriteRefused,
     WatchersExpected: AssuranceRecordRewriteRefused,
     HeardSpan: SpanRewriteRefused,
@@ -974,6 +975,10 @@ def _outage_counts(w, n):
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
 
 
+def _trace_store_access(w, n):
+    return TraceStoreAccess(**_said_by(w), store=f"store-{n}", version=1, document={}, content_digest="sha256:0")
+
+
 def _handover_row(w, n):
     return HandoverRow(deployment=w.dep, what="drafted", pair="a-pair", handover=f"thread-{n}", draft={"n": n})
 
@@ -1118,6 +1123,7 @@ RECORDS = {
     DependentsEntry: (_dependents_entry, "says", "yes"),
     RepairObjects: (_repair_objects, "objects_named", [{"n": 99}]),
     OutageCounts: (_outage_counts, "document", {"n": 99}),
+    TraceStoreAccess: (_trace_store_access, "document", {"n": 99}),
     DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
     WatchersExpected: (_watchers_expected, "watchers", [{"n": 99}]),
     HeardSpan: (_heard_span, "watcher", "another"),
