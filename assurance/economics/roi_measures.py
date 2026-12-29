@@ -21,10 +21,10 @@ is not one:
   v1's ``reduction``) is not a percentile of the reduction, so not a figure the model
   computed: it is not held as a measure, its value is shown as before, and the two
   percentiles stand side by side.
-- **The first-year investment** is ``remediation_expense``, the core's kind for an
-  expense, and an ESTIMATE: the cost the option states (a cost is never observed), not
-  money spent. It rests on the option's record and digest, so the core never adds it to
-  a booked expense (``basis_mismatch``).
+- **The first-year investment** is ``planned_expense``, the core's kind for money a plan
+  or an option says will be spent, and an ESTIMATE: the cost the option states (a cost is
+  never observed), not money spent. The core never adds it to a booked expense
+  (``kind_mismatch``).
 - **The ROI and the payback** are ratios, not money, so not measures: each sets the
   modelled reduction against the estimated cost, two kinds that never add or net.
 
@@ -54,12 +54,12 @@ DIFFERENCE_IS = (
 )
 COST_IS = (
     "an estimate: the implementation cost and one year of the recurring cost as the option states them (a cost is "
-    "never observed), not money spent. It is held as remediation_expense, the core's kind for an expense, resting on "
-    "the option's record, so it never adds to a booked expense"
+    "never observed), not money spent. It is held as planned_expense, the core's kind for money an option says will be "
+    "spent, so it never adds to a booked expense"
 )
 RATIO_IS = (
     "a ratio, not money, so not a measure: it sets the modelled reduction (modeled_exposure) against the estimated "
-    "first-year cost (remediation_expense), two kinds that never add or net; decision support, not a return realised"
+    "first-year cost (planned_expense), two kinds that never add or net; decision support, not a return realised"
 )
 NEGATIVE_IS = (
     "below zero the reduction is an increase, and the core's money is unsigned: it is not held as a measure, and is "
@@ -150,7 +150,7 @@ def figures_of(figures: dict, runs: Runs) -> list[em.Figure]:
         else:
             put(REDUCTION, reduction, measures.MODELED_EXPOSURE, runs.reduction)
         for point in POINTS:
-            put(f"{INVESTMENT}.{point}", (block.get(INVESTMENT) or {}).get(point), measures.REMEDIATION_EXPENSE,
+            put(f"{INVESTMENT}.{point}", (block.get(INVESTMENT) or {}).get(point), measures.PLANNED_EXPENSE,
                 runs.option)
         for tail in TAILS:
             part = (block.get("tail_reduction") or {}).get(tail) or {}
@@ -171,7 +171,7 @@ def served(held: list[em.Figure]) -> list[dict]:
     ``estimate: false``, two statements that read as contradicting."""
     return [
         {**entry, "estimate": entry["standing"] == em.ESTIMATED}
-        for entry in em.served(held, estimated=frozenset({measures.REMEDIATION_EXPENSE}))
+        for entry in em.served(held)
     ]
 
 

@@ -7,7 +7,7 @@ says what kind it is (roadmap AT-6b; ``docs/economics/spec-v1.md``, section 28.1
   to the last minor unit;
 - the expected reduction is a modelled figure: ``modeled_exposure``, never a booked kind,
   never savings realised;
-- the first-year investment is ``remediation_expense`` and says it is an estimate; it never
+- the first-year investment is ``planned_expense`` and says it is an estimate; it never
   adds to a booked expense;
 - unlike kinds are never netted: each pair the document compares stands side by side with
   the core's reason they do not add, and no sum or difference of a pair is served;
@@ -152,7 +152,7 @@ def test_every_amount_is_a_measure_of_its_kind_and_none_changed(deployment, peop
         entry = typed[f"headline.first_year_investment.{point}"]
         expected.add(f"headline.first_year_investment.{point}")
         assert roi["figures"]["first_year_investment"][point] == value == entry["measure"]["amount"]
-        assert entry["kind"] == measures.REMEDIATION_EXPENSE and entry["estimate"] is True
+        assert entry["kind"] == measures.PLANNED_EXPENSE and entry["estimate"] is True
         assert entry["measure"]["basis"] == {"snapshot_id": f"remediation-option:{option.uuid}",
                                              "content_hash": option.option_digest}
         assert entry["measure"]["source"] == f"{er.OPTION_SCHEMA}:{option.uuid}"
@@ -160,7 +160,7 @@ def test_every_amount_is_a_measure_of_its_kind_and_none_changed(deployment, peop
     # Every amount, and only amounts: the ROI and the payback are never measures.
     assert set(typed) == expected
     assert not [label for label in typed if "roi" in label or "payback" in label]
-    assert {entry["kind"] for entry in roi["measures"]} == {measures.MODELED_EXPOSURE, measures.REMEDIATION_EXPENSE}
+    assert {entry["kind"] for entry in roi["measures"]} == {measures.MODELED_EXPOSURE, measures.PLANNED_EXPENSE}
 
 
 def test_the_route_serves_v2_with_its_digest_and_its_measures(deployment, people):
@@ -218,14 +218,14 @@ def test_a_reduction_below_zero_is_not_a_measure_and_says_why():
 def test_unlike_kinds_are_never_netted_and_stand_side_by_side(deployment, people):
     _, _, _, _, roi = _insured_roi(deployment, people)
     pairs = [(p["line"], p["left"], p["right"], tuple(p["kinds"]), p["do_not_add"]) for p in roi["side_by_side"]]
-    modeled, expense = measures.MODELED_EXPOSURE, measures.REMEDIATION_EXPENSE
+    modeled, expense = measures.MODELED_EXPOSURE, measures.PLANNED_EXPENSE
     expected = []
     for line in ("headline", "gross_cash"):
         expected += [
             (line, f"{line}.current_expected_annual_exposure", f"{line}.residual_expected_annual_exposure",
              (modeled, modeled), "modeled_with_modeled"),
             (line, f"{line}.expected_reduction", "headline.first_year_investment.base", (modeled, expense),
-             "modeled_with_booked"),
+             "kind_mismatch"),
             (line, f"{line}.tail_reduction.p90.current", f"{line}.tail_reduction.p90.residual", (modeled, modeled),
              "modeled_with_modeled"),
             (line, f"{line}.tail_reduction.p95.current", f"{line}.tail_reduction.p95.residual", (modeled, modeled),
@@ -247,13 +247,13 @@ def test_unlike_kinds_are_never_netted_and_stand_side_by_side(deployment, people
     by = {f.label: f for f in typed if f.section == "headline"}
     with pytest.raises(measures.MeasuresDoNotAdd) as refused:
         em.total([by["expected_reduction"], by["first_year_investment.base"]])
-    assert refused.value.code == "modeled_with_booked"
+    assert refused.value.code == "kind_mismatch"
     estimate = by["first_year_investment.base"].measure
     booked = measures.Measure(kind=measures.REMEDIATION_EXPENSE, amount=estimate.amount, period=estimate.period,
                               cumulative=False, basis="observed", source="ledger/2026-q4")
     with pytest.raises(measures.MeasuresDoNotAdd) as apart:
         measures.total([estimate, booked])
-    assert apart.value.code == "basis_mismatch"
+    assert apart.value.code == "kind_mismatch"
 
 
 def _current(roi):

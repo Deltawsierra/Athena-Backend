@@ -203,6 +203,7 @@ EFFECTS = {
     ("deployment-incident-records", "POST"): _RECORD,
     ("deployment-dependents", "POST"): _RECORD,
     ("deployment-repair-objects", "POST"): _RECORD,
+    ("deployment-data-destinations", "POST"): _RECORD,
     ("deployment-outages", "POST"): _RECORD,
     ("claims-file-versions", "POST"): _RECORD,
     ("deployment-declared-architecture", "PUT"): _RECORD,

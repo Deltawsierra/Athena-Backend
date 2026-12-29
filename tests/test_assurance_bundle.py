@@ -83,38 +83,38 @@ def _subjects(bundle, stream):
 def test_every_stream_is_present_and_subject_scoped_by_deployment():
     """One request, five streams, each row named by what it accuses."""
     admin = _admin()
-    provider = _provider("OpenAI EU", region="us-east-1", trains_on_data="No", subprocessors="None")
+    provider = _provider("Amber Models EU", region="us-east-1", trains_on_data="No", subprocessors="None")
     deployment = stamped_under_the_rules_in_force(
-        Deployment.objects.create(name="payments-agent", decision=Deployment.Decision.NOT_RECOMMENDED)
+        Deployment.objects.create(name="invoice-matcher", decision=Deployment.Decision.NOT_RECOMMENDED)
     )
     Asset.objects.create(
         deployment=deployment, provider=provider, kind=Asset.Kind.MODEL,
-        classification=Asset.Classification.KNOWN, name="gpt-x", identifier="gpt-x",
+        classification=Asset.Classification.KNOWN, name="amber-small", identifier="amber-small",
     )
     DataBoundary.objects.create(deployment=deployment, allowed_regions=["eu-west-1"])
     Finding.objects.create(
         deployment=deployment, fingerprint="fp-drift",
         finding_type="bom_drift.undeclared_provider",
-        title="Undeclared provider", severity="high", location="fallback-llm",
+        title="Undeclared provider", severity="high", location="standby-model",
     )
 
     bundle = _bundle(admin)
 
-    assert bundle["boundary_flows"][0]["subject"] == "payments-agent/openai-eu"
+    assert bundle["boundary_flows"][0]["subject"] == "invoice-matcher/amber-models-eu"
     assert bundle["boundary_flows"][0]["status"] == "violation"
-    assert bundle["findings"][0]["subject"] == "payments-agent/fallback-llm"
+    assert bundle["findings"][0]["subject"] == "invoice-matcher/standby-model"
     assert bundle["findings"][0]["finding_type"] == "bom_drift.undeclared_provider"
     assert bundle["decisions"] == [
-        {"subject": "payments-agent", "state": "not_recommended", "environment": deployment.environment}
+        {"subject": "invoice-matcher", "state": "not_recommended", "environment": deployment.environment}
     ]
-    assert bundle["deployments_assessed"] == ["payments-agent"]
+    assert bundle["deployments_assessed"] == ["invoice-matcher"]
 
 
 def test_two_deployments_reaching_one_provider_are_two_subjects():
     """Un-scoped subjects would merge a clean flow with a violating one."""
     admin = _admin()
-    provider = _provider("OpenAI", region="us-east-1", trains_on_data="No", subprocessors="None")
-    for name, regions in (("payments-agent", ["eu-west-1"]), ("rag-assistant", ["us-east-1"])):
+    provider = _provider("Amber Models", region="us-east-1", trains_on_data="No", subprocessors="None")
+    for name, regions in (("invoice-matcher", ["eu-west-1"]), ("contract-search", ["us-east-1"])):
         deployment = Deployment.objects.create(name=name)
         Asset.objects.create(
             deployment=deployment, provider=provider, kind=Asset.Kind.MODEL,
@@ -124,22 +124,22 @@ def test_two_deployments_reaching_one_provider_are_two_subjects():
 
     bundle = _bundle(admin)
 
-    assert _subjects(bundle, "boundary_flows") == ["payments-agent/openai", "rag-assistant/openai"]
+    assert _subjects(bundle, "boundary_flows") == ["contract-search/amber-models", "invoice-matcher/amber-models"]
     by_subject = {row["subject"]: row["status"] for row in bundle["boundary_flows"]}
-    assert by_subject["payments-agent/openai"] == "violation"
-    assert by_subject["rag-assistant/openai"] == "approved"
+    assert by_subject["invoice-matcher/amber-models"] == "violation"
+    assert by_subject["contract-search/amber-models"] == "approved"
 
 
 def test_a_benign_reading_is_reported_rather_than_omitted():
     """'Assessed and fine' must be distinguishable from 'not assessed'."""
     admin = _admin()
-    provider = _provider("Anthropic", region="eu-west-1", trains_on_data="No", subprocessors="None")
+    provider = _provider("Birch Models", region="eu-west-1", trains_on_data="No", subprocessors="None")
     deployment = stamped_under_the_rules_in_force(
-        Deployment.objects.create(name="clean-agent", decision=Deployment.Decision.READY)
+        Deployment.objects.create(name="translation-desk", decision=Deployment.Decision.READY)
     )
     Asset.objects.create(
         deployment=deployment, provider=provider, kind=Asset.Kind.MODEL,
-        classification=Asset.Classification.KNOWN, name="claude", identifier="claude",
+        classification=Asset.Classification.KNOWN, name="birch-small", identifier="birch-small",
     )
     DataBoundary.objects.create(deployment=deployment, allowed_regions=["eu-west-1"])
 
@@ -147,7 +147,7 @@ def test_a_benign_reading_is_reported_rather_than_omitted():
 
     assert [row["status"] for row in bundle["boundary_flows"]] == ["approved"]
     assert [row["state"] for row in bundle["decisions"]] == ["ready"]
-    assert bundle["deployments_assessed"] == ["clean-agent"]
+    assert bundle["deployments_assessed"] == ["translation-desk"]
 
 
 def test_an_empty_portfolio_is_distinguishable_from_a_clean_one():
@@ -165,24 +165,24 @@ def test_an_empty_portfolio_is_distinguishable_from_a_clean_one():
 def test_a_shadow_destination_is_its_own_row_not_folded_into_a_flow():
     """An unmanaged sink is outside any boundary; attributing it would be a guess."""
     admin = _admin()
-    deployment = Deployment.objects.create(name="rag-assistant")
+    deployment = Deployment.objects.create(name="contract-search")
     Asset.objects.create(
         deployment=deployment, provider=None, kind=Asset.Kind.DATA_STORE,
-        classification=Asset.Classification.UNMANAGED, name="unmanaged sink",
-        identifier="s3://unknown",
+        classification=Asset.Classification.UNMANAGED, name="stray bucket",
+        identifier="s3://stray-bucket",
     )
 
     bundle = _bundle(admin)
 
-    assert _subjects(bundle, "boundary_flows") == ["rag-assistant/unmanaged-sink"]
+    assert _subjects(bundle, "boundary_flows") == ["contract-search/stray-bucket"]
     assert bundle["boundary_flows"][0]["status"] == "shadow"
 
 
 def test_both_kinds_of_unknown_reach_the_bundle():
     """The register's two sources, side by side, each named by its own gap."""
     admin = _admin()
-    provider = _provider("OpenAI", region="eu-west-1", subprocessors="None")
-    deployment = Deployment.objects.create(name="payments-agent")
+    provider = _provider("Amber Models", region="eu-west-1", subprocessors="None")
+    deployment = Deployment.objects.create(name="invoice-matcher")
     Asset.objects.create(
         deployment=deployment, provider=provider, kind=Asset.Kind.MODEL,
         classification=Asset.Classification.KNOWN, name="m", identifier="m",
@@ -190,7 +190,7 @@ def test_both_kinds_of_unknown_reach_the_bundle():
     DataBoundary.objects.create(deployment=deployment, allowed_regions=["eu-west-1"])
     finding = Finding.objects.create(
         deployment=deployment, fingerprint="fp-unverified",
-        finding_type="prompt_injection", title="Unconfirmed", severity="high",
+        finding_type="tool_misuse", title="Unconfirmed", severity="high",
     )
     Evidence.objects.create(
         finding=finding, classification=EvidenceClass.UNKNOWN, source="engine_scan"
@@ -200,12 +200,12 @@ def test_both_kinds_of_unknown_reach_the_bundle():
     bundle = _bundle(admin)
 
     assert _subjects(bundle, "unknowns") == [
-        "payments-agent/prompt-injection",
-        "payments-agent/training-posture",
+        "invoice-matcher/tool-misuse",
+        "invoice-matcher/training-posture",
     ]
     by_subject = {row["subject"]: row["source"] for row in bundle["unknowns"]}
-    assert by_subject["payments-agent/training-posture"] == "posture"
-    assert by_subject["payments-agent/prompt-injection"] == "derived"
+    assert by_subject["invoice-matcher/training-posture"] == "posture"
+    assert by_subject["invoice-matcher/tool-misuse"] == "derived"
 
 
 # ---------------------------------------------------------------------- claims
@@ -216,7 +216,7 @@ def test_only_the_current_version_of_a_claim_is_reported():
     from django.utils import timezone
 
     admin = _admin()
-    deployment = Deployment.objects.create(name="rag-assistant")
+    deployment = Deployment.objects.create(name="contract-search")
     common = dict(
         deployment=deployment, claim_type=AssuranceClaim.ClaimType.AI_BOM,
         statement="the bill of materials is complete", system_fingerprint="fp",
@@ -231,7 +231,7 @@ def test_only_the_current_version_of_a_claim_is_reported():
     bundle = _bundle(admin)
 
     assert [row["status"] for row in bundle["claims"]] == ["contradicted"]
-    assert bundle["claims"][0]["subject"] == "rag-assistant/ai_bom"
+    assert bundle["claims"][0]["subject"] == "contract-search/ai_bom"
 
 
 def test_a_revoked_claim_is_still_reported_as_the_current_answer():
@@ -242,7 +242,7 @@ def test_a_revoked_claim_is_still_reported_as_the_current_answer():
     closed is history.
     """
     admin = _admin()
-    deployment = Deployment.objects.create(name="legacy-bot")
+    deployment = Deployment.objects.create(name="archive-tagger")
     AssuranceClaim.objects.create(
         deployment=deployment, claim_type=AssuranceClaim.ClaimType.DATA_BOUNDARY,
         statement="data stays in the EU", system_fingerprint="fp", policy_version="v1",
@@ -251,7 +251,7 @@ def test_a_revoked_claim_is_still_reported_as_the_current_answer():
     )
 
     bundle = _bundle(admin)
-    assert [row["subject"] for row in bundle["claims"]] == ["legacy-bot/data_boundary"]
+    assert [row["subject"] for row in bundle["claims"]] == ["archive-tagger/data_boundary"]
     assert bundle["claims"][0]["status"] == "stale"
 
 
@@ -272,11 +272,11 @@ def test_the_bundle_never_widens_what_a_caller_can_see():
 
 def test_naming_a_deployment_narrows_the_portfolio():
     admin = _admin()
-    Deployment.objects.create(name="payments-agent")
-    Deployment.objects.create(name="rag-assistant")
+    Deployment.objects.create(name="invoice-matcher")
+    Deployment.objects.create(name="contract-search")
 
-    bundle = _bundle(admin, {"deployments": ["payments-agent"]})
-    assert bundle["deployments_assessed"] == ["payments-agent"]
+    bundle = _bundle(admin, {"deployments": ["invoice-matcher"]})
+    assert bundle["deployments_assessed"] == ["invoice-matcher"]
 
 
 def test_naming_a_deployment_the_caller_cannot_see_returns_nothing_not_an_error():
@@ -289,7 +289,7 @@ def test_naming_a_deployment_the_caller_cannot_see_returns_nothing_not_an_error(
 
 def test_a_malformed_deployments_filter_is_refused():
     request = APIRequestFactory().post(
-        "/api/assurance/deployments/check/", {"deployments": "payments-agent"}, format="json"
+        "/api/assurance/deployments/check/", {"deployments": "invoice-matcher"}, format="json"
     )
     force_authenticate(request, user=_admin())
     response = DeploymentViewSet.as_view({"post": "check"})(request)

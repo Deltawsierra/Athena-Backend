@@ -203,7 +203,7 @@ class _World:
         now = timezone.now()
 
         def rec(supersedes=None, **over):
-            ea.record_claim_evidence(claim, supersedes=supersedes, **_good(claim, **over))
+            ea.record_claim_evidence(claim, supersedes=supersedes, reason="corrected", why="a later check", **_good(claim, **over))
 
         if op == "fail":
             rec(outcome=V.FAIL.value)
@@ -404,7 +404,7 @@ def test_a_hold_a_persons_move_releases_restores_no_more_confidence_than_the_rea
         now=audited_at,
     )
     ea.record_claim_evidence(
-        hostile, supersedes=fail,
+        hostile, supersedes=fail, reason="corrected", why="a later check",
         **_good(hostile, outcome=V.PASS.value, observed_at=audited_at + timedelta(minutes=30),
                 state_checked_at=audited_at + timedelta(minutes=31)),
         now=audited_at,

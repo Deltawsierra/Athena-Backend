@@ -40,7 +40,7 @@ class Source:
                 page = int(parse_qs(url.query).get("NextToken", ["1"])[0])
                 source.asked.append((url.path.strip("/"), page))
                 body, seconds = answer(url.path.strip("/"), page)
-                raw = json.dumps(body).encode()
+                raw = json.dumps({**body, "complete": "NextToken" not in body}).encode()
                 self.send_response(200)
                 self.send_header("Content-Length", str(len(raw)))
                 self.end_headers()

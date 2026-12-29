@@ -113,6 +113,7 @@ from django.db.models import Count, Max, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
+from . import replaced_why
 from .change import EVIDENCE_TTL_DAYS
 from .claim_confidence import claim_confidence, confidence_basis
 from .models import AssuranceClaim, ClaimEvent, ClaimEvidence, ClaimVerdict, EvidenceClass
@@ -1362,6 +1363,8 @@ def record_claim_evidence(
     areas=None,
     summary: str = "",
     supersedes: ClaimEvidence | None = None,
+    reason: str = "",
+    why: str = "",
     recorded_by=None,
     now=None,
 ) -> ClaimEvidence:
@@ -1384,7 +1387,11 @@ def record_claim_evidence(
     recorded against it and audited that copy, and the withdrawal was undone
     (round 4, X1a/X1b). The item is written in that short transaction, and the
     claim is then audited from its committed row (:func:`audit_claim`), weighing the
-    evidence outside the lock."""
+    evidence outside the lock.
+
+    ``supersedes`` names the item this one takes the place of, and then ``reason`` and
+    ``why`` say for what reason (:mod:`assurance.replaced_why`): without them it is refused.
+    """
     from .claims import _locked_row
 
     now = now or timezone.now()
@@ -1417,6 +1424,13 @@ def record_claim_evidence(
             "or an account names an account, never who was at it"
         )
 
+    because = ("", "")
+    if supersedes is not None:
+        try:
+            because = replaced_why.read(reason, why)
+        except replaced_why.ReasonRefused as refused:
+            raise EvidenceRefused(f"evidence that takes another's place says why: {refused.detail}") from None
+
     with transaction.atomic():
         row = _locked_row(claim)
         if not _is_audited(row):
@@ -1430,7 +1444,7 @@ def record_claim_evidence(
             ):
                 raise EvidenceRefused("an item supersedes only evidence recorded against the same claim")
         item = _create_item(
-            row, supersedes=supersedes, subject_deployment=subject_deployment,
+            row, supersedes=supersedes, because=because, subject_deployment=subject_deployment,
             subject_claim_type=subject_claim_type, subject_asset=subject_asset, subject_route=subject_route,
             subject_inputs=subject_inputs, origin=origin, signer=signer, signature_verified=signature_verified,
             content_digest=content_digest, outcome=outcome, evidence_class=evidence_class,
@@ -1447,13 +1461,13 @@ def record_claim_evidence(
 
 
 def _create_item(
-    claim, *, supersedes, subject_deployment, subject_claim_type, subject_asset, subject_route, subject_inputs,
+    claim, *, supersedes, because, subject_deployment, subject_claim_type, subject_asset, subject_route, subject_inputs,
     origin, signer, signature_verified, content_digest, outcome, evidence_class, observed_at, expires_at,
     state_check_ref, state_checked_at, conditions, residual_uncertainty, actor_account, actor_account_kind,
     actor_device, actor_organization, actor_human, human_identified_by, recorded_by, areas, summary, now,
 ) -> ClaimEvidence:
     """Write one evidence item against the locked, committed row ``claim``
-    (:func:`record_claim_evidence`), and mark what it supersedes."""
+    (:func:`record_claim_evidence`), and mark what it supersedes, with why."""
     item = ClaimEvidence.objects.create(
         deployment_id=claim.deployment_id,
         claim_fingerprint=claim.fingerprint,
@@ -1489,7 +1503,8 @@ def _create_item(
     if supersedes is not None:
         # Recorded, not decided: whether the successor retires it is the audit's
         # question (a successor that carries no weight retires nothing).
-        ClaimEvidence.objects.filter(pk=supersedes.pk).update(superseded_by=item)
+        ClaimEvidence.objects.filter(pk=supersedes.pk).update(
+            superseded_by=item, replaced_reason=because[0], replaced_why=because[1])
     return item
 
 
@@ -1598,7 +1613,7 @@ def evidence_record(item: ClaimEvidence) -> dict:
         )
     if item.superseded_by_id is not None:
         invalidation_events.append(
-            {"event": "superseded", "by_evidence": str(item.superseded_by.uuid)}
+            {"event": "superseded", "by_evidence": str(item.superseded_by.uuid), **replaced_why.said(item)}
         )
     return {
         "identity": {

@@ -447,7 +447,12 @@ def eu_costs(deployment: Deployment, today: date, *, first: date, last: date) ->
                 + " The second, third and fourth columns are not in the form.",
                 "The amounts are those a second person confirmed. The guidelines take what stands in your financial "
                 "statements, provisions with it: hold each amount against them.",
-            ],
+            ]
+            + (
+                [f"For {plans} of {len(listed)} the ledger also holds what is planned to be spent. It is in no column and in no total."]
+                if (plans := sum(1 for row, _why in listed if row.said.get("planned")))
+                else []
+            ),
         },
         {
             "heading": "Earlier incidents that may have cost something in this year",
@@ -567,6 +572,13 @@ def us_materiality(deployment: Deployment, today: date, *, incident=None) -> dic
             "as recorded",
         )
 
+    planned = _amounts(said, "planned") if said and "planned" in said else {}
+    still_to_come = (
+        "; ".join(_between(both, code) for code, both in sorted(planned.items()))
+        + " is planned in all, by what was entered, and is in no sum: how much of it is still to be spent is not recorded"
+        if planned
+        else None
+    )
     modelled: list[tuple] = []
     if row is not None and row.scenario_id is not None:
         built, not_read = exposure_report.read_version(row.scenario)
@@ -668,7 +680,7 @@ def us_materiality(deployment: Deployment, today: date, *, incident=None) -> dic
                 ("Cost so far", money("costs")),
                 ("Came back", money("recovered")),
                 *modelled,
-                ("Cost still to come", opened()),
+                ("Cost still to come", opened(still_to_come)),
                 ("Revenue of the last year", opened()),
                 ("Income of the last year", opened()),
                 ("Market value before it was known", opened()),
@@ -868,6 +880,26 @@ def insurer(deployment: Deployment, today: date) -> dict:
         f"Not in the sums: {one['entries']} of {one['year']}, {one['why']}."
         for one in ledger["left_out"]
     ]
+    planned = [
+        [
+            one["year"],
+            one["kind_label"],
+            str(one["entries"]),
+            ends_of(one, "planned"),
+            *(
+                [opened(one["not_known"])] * 2
+                if both is None
+                else [
+                    filled(ends_of({**both, "currency": one["currency"]}, name), None if one["not_known"] is None else (
+                        f"for {both['entries']} of {one['entries']} entries, whose plan was "
+                        f"{ends_of({**both, 'currency': one['currency']}, 'planned')}"))
+                    for name in ("spent", "difference")
+                ]
+            ),
+        ]
+        for one in ledger["planned"]
+        for both in (one["both_known"],)
+    ]
     near = sum(one["entries"] for one in ledger["near_misses"])
     sections = [
         {
@@ -928,6 +960,20 @@ def insurer(deployment: Deployment, today: date) -> dict:
                 )
             ],
         },
+        *(
+            [
+                {
+                    "heading": "Planned, and what was spent beside it",
+                    "table": {
+                        "columns": ["Year", "Kind", "Incidents", "Planned", "Spent", "Spent less planned"],
+                        "rows": planned,
+                    },
+                    "text": [ledger["planned_rule"]],
+                }
+            ]
+            if planned
+            else []
+        ),
         modelled,
         {
             "heading": "Your policies",

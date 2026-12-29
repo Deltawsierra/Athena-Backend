@@ -61,6 +61,7 @@ import time
 from django.db import transaction
 
 from . import observability as obs
+from . import replaced_why
 from .models import AssuranceClaim, ClaimEvent, LegalObligation, MaterialityDecision
 
 
@@ -163,9 +164,13 @@ def flag_for_materiality_review(
 
 
 @transaction.atomic
-def link_supersession(previous: LegalObligation, replacement: LegalObligation) -> list:
+def link_supersession(
+    previous: LegalObligation, replacement: LegalObligation, *, because: tuple[str, str] = ("", "")
+) -> list:
     """The record half of a supersession: link the versions and carry the previous
     version's bindings forward. Flags nothing. Returns the deployments carried.
+    ``because``: the reason and the words (:func:`assurance.replaced_why.read`), kept on
+    the version that was replaced.
 
     A fixed number of statements however many deployments the rule binds -- the
     bindings are compared and carried as sets, never one query per deployment -- so
@@ -178,7 +183,8 @@ def link_supersession(previous: LegalObligation, replacement: LegalObligation) -
         raise ValueError("an obligation cannot supersede itself")
 
     previous.superseded_by = replacement
-    previous.save(update_fields=["superseded_by", "updated_at"])
+    previous.replaced_reason, previous.replaced_why = because
+    previous.save(update_fields=["superseded_by", "replaced_reason", "replaced_why", "updated_at"])
 
     already = set(replacement.deployments.values_list("pk", flat=True))
     carried = list(previous.deployments.exclude(pk__in=already).order_by("pk"))
@@ -192,10 +198,12 @@ def supersede_obligation(
     previous: LegalObligation,
     replacement: LegalObligation,
     *,
+    reason: str,
+    why: str,
     note: str = "",
 ) -> dict:
-    """Record that one version of a rule has replaced another, and flag what that
-    touches.
+    """Record that one version of a rule has replaced another, for what ``reason`` and
+    ``why`` in words, and flag what that touches.
 
     This is what "the rule moved" actually is, and it is the reason
     :func:`flag_for_materiality_review` exists rather than being a function nobody
@@ -214,7 +222,7 @@ def supersede_obligation(
     that quietly bound fewer deployments than the rule it replaced would move
     claims out of scope with nobody deciding to.
     """
-    carried = link_supersession(previous, replacement)
+    carried = link_supersession(previous, replacement, because=replaced_why.read(reason, why))
 
     flagged = flag_for_materiality_review(
         replacement,

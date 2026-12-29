@@ -1771,6 +1771,14 @@ the check can miss one. It is a list and no gate: nothing here turns a key off, 
   the state before, the response, the state after and the retest. Each is "not known" where no record holds it.
 - `GET .../advisory-updates/`: for each part whose version changed between the two newest lists of a place,
   which advisories that closed, which stay open, and which are not known.
+- `GET` and `POST .../data-destinations/`: which outside systems this system's records may be sent to,
+  with the classes of data and the fields each may take (`mythos_core.data_policy`). It is asked before a
+  finding becomes a ticket, an issue or an event, before a scan's report is mailed and before a closure
+  document goes to the remediation dataset. What it does not permit is not sent, and the answer names the
+  rule. With none written nothing is held, and the answer says so. Once one is written, a destination it
+  does not name is held. A download and the calls to the product's own engine are not covered, and no stop
+  waits for it: only the ticket a pause sets off can be held, by what the customer wrote and never by a
+  rule that cannot be read.
 - `GET` and `POST .../outages/`: how much work a customer got done while a system of theirs was out, from
   their order records, per hour and beside a usual day. It is never turned into money.
 - Every finding carries `standards`: where its type falls in OWASP's Top 10 for Agentic Applications and in
@@ -1865,10 +1873,12 @@ guarded, so a fault in it leaves these routes unserved and every stop served:
   recorded against it on this deployment's claims.
 - `POST .../legal-obligations/<obligation uuid>/supersede/`: records the next
   version, attributed to the signed-in admin (201). The body is `source_version`,
-  `operative_date`, and optionally `authority_tier`, `thresholds`, `exemptions` and
+  `operative_date`, `reason` (one of `corrected`, `newer_version`, `expired`,
+  `subject_changed`, `rule_changed`, `other`), `why` in words, and optionally `authority_tier`, `thresholds`, `exemptions` and
   `note`; what it leaves out is the previous version's. The jurisdiction and source
   stay the same: a different instrument is a new obligation. The previous version is
-  never edited. Only its link to its successor is written. The same request again
+  never edited. Only its link to its successor and why it was replaced are written; one
+  replaced before a reason was asked for reads "no reason was kept". The same request again
   returns the version it recorded (200) and flags nothing new. It does settle any
   review its first answer left owed. Another change to a version already superseded
   is 409 (`obligation_superseded`, naming the current version). A version is never
@@ -2766,9 +2776,9 @@ with its digest):
 - the expected reduction is a `modeled_exposure`: the current run's mean less the residual
   run's, two runs that draw the same years, so it is the mean of the paired years'
   reductions. It is never booked, and never savings realised;
-- the first-year investment is a `remediation_expense`, the core's kind for an expense,
-  and an estimate (`estimate: true`): the cost the option states, not money spent. It
-  rests on the option's record, so it never adds to a booked expense;
+- the first-year investment is a `planned_expense`, the core's kind for money an option
+  says will be spent, and an estimate (`estimate: true`): not money spent, so it never adds
+  to a booked expense;
 - the ROI and the payback are ratios, not money, so not measures: each sets the modelled
   reduction against the estimated cost, two kinds that never add or net.
 
@@ -3746,6 +3756,17 @@ posture check read unknown, and a push may have been carried out. A value that i
 `manage.py check` (`assurance.E303`), is logged once at start, and the default is
 used. `ASSURANCE_AUTO_DISPATCH_ENABLED=False` stops all of it without dropping
 anything owed.
+
+**How much of a posture source was read** (`assurance/posture/reading.py`). A posture check passes only on a
+list that ended by the source's own word: a next-page mark that is null or empty, a flag, a `Link` header
+with no next page, a stated total that was reached, a page without a mark after one that had it, or
+`"complete": true` from a source that keeps no marks. A source that says nothing of the end reads unknown.
+An empty list passes only where the source also says that this account may see entries:
+`"field_access": "readable"`, or a word for each list by name. The other words there are `not_readable`,
+`not_asked` and `not_there`, and a row may carry the same key for its own fields. Each report says under
+`reading` how the read of each resource ended (the source said so, our limit, an error, a repeated page).
+After a read that was cut a resource "must be read anew", kept with the binding, until one whole read of it
+has succeeded. A binding without such a record reads "how much was read is not known".
 
 Logging. A stop's thread never writes to a log handler. A dispatch that is neither
 recorded nor started is named at ERROR, with the `retry_blocking_dispatches

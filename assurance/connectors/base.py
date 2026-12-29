@@ -41,6 +41,7 @@ human-readable line, and ``connector`` names which adapter produced it.
 
 from __future__ import annotations
 
+import copy
 import time
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
@@ -570,6 +571,11 @@ class Connector(ABC):
             )
         return self._parse(response)
 
+    def address(self) -> str | None:
+        """The address this connector sends to, which the rule on where data may go names a
+        destination by; ``None`` when it is not configured. Each adapter says its own."""
+        return None
+
     def find_existing(
         self,
         finding: Any,
@@ -768,13 +774,17 @@ class Connector(ABC):
 # ---------------------------------------------------------------------------
 
 
+#: What stands in a field that may not go to a destination.
+NOT_SENT = "not sent here"
+
+
 def finding_summary(finding: Any) -> dict:
     """A stable, JSON-safe view of a finding an adapter formats from — the fields
     a ticket / control-evidence / event needs: identity, severity, the narrative,
     the control mapping, and which deployment it belongs to. Reads only attributes
     the :class:`~assurance.models.Finding` model already exposes."""
     deployment = finding.deployment
-    return {
+    summary = {
         "uuid": str(finding.uuid),
         "fingerprint": finding.fingerprint,
         "finding_type": finding.finding_type,
@@ -791,6 +801,22 @@ def finding_summary(finding: Any) -> dict:
             "environment": deployment.environment,
         },
     }
+    # What the rule on where data may go takes out for this destination, put on this copy of
+    # the finding by whoever sends it (:func:`without`): the field stays, and says so.
+    for name in getattr(finding, "fields_taken_out", ()):
+        held = summary[name]
+        summary[name] = (
+            {key: NOT_SENT for key in held} if name == "deployment" else {} if isinstance(held, dict) else NOT_SENT)
+    return summary
+
+
+def without(finding: Any, fields) -> Any:
+    """A copy of ``finding`` whose ``fields`` no adapter sends the content of."""
+    if not fields:
+        return finding
+    copied = copy.copy(finding)
+    copied.fields_taken_out = frozenset(fields)
+    return copied
 
 
 def finding_body(summary: dict) -> str:

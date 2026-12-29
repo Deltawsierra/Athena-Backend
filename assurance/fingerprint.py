@@ -241,9 +241,9 @@ def compute_system_fingerprint(deployment) -> str:
 # to bind to it. That made invalidation a co-invalidation: any change anywhere
 # moved every claim's bound state at once, so widening the data boundary staled
 # the AI-BOM and effective-access claims too, though neither reads the boundary.
-# Minotaur measured it as two false accusations on every run, and the key's
-# `claim.effective_access_stale` case sat as a known gap because "a change touched
-# THIS claim's inputs" could not be told apart from "something changed".
+# Those were two false accusations, and a permission change could not move the access
+# claim alone, because "a change touched THIS claim's inputs" could not be told apart
+# from "something changed".
 #
 # So each claim type binds to a fingerprint of the inputs its deriver actually
 # reads, and only those. Propagation between claims is no longer a separate edge

@@ -10,8 +10,8 @@ used -- FX 0.5%, cost index 1.0%, relative to the primary -- is a conflict the
 normalization record lists, with the downgrade ``source_disagreement``, one grade step
 for the line. At or under the tolerance nothing is flagged.
 
-The figures are the worked example of the specification (section 12.8): EUR 400,000 on 30
-September 2026 in USD that day, the ECB quoting EUR/USD 1.1230 and H.10 1.1310. Every
+The figures are the worked example of the specification (section 12.8): GBP 265,000 on 30
+April 2026 in USD that day, the BOE quoting GBP/USD 1.3480 and H.10 1.3610. Every
 rate here is made up for the test. SYNTHETIC / ILLUSTRATIVE.
 """
 
@@ -37,16 +37,16 @@ from assurance.models import Deployment
 
 SPEC = Path(__file__).resolve().parent.parent / "docs" / "economics" / "spec-v1.md"
 HASH = "sha256:" + "e" * 64
-DAY = date(2026, 9, 30)
-ECB, H10, TEST = "ecb-eur-reference-rates", "fed-h10-daily-rates", "made-up-fx-and-index"
-CPI = IndexSelector("MADE-UP-CPI-US", "US", "Made-up consumer prices, all items", "2020-03=100", "USD")
-#: The key's relative differences: 0.008 / 1.1230 and 0.008 / 1.1310, at 60 digits.
-ECB_PRIMARY = "0.00712377560106856634016028495102404274265360641139804096170971"
-H10_PRIMARY = "0.00707338638373121131741821396993810786914235190097259062776304"
+DAY = date(2026, 4, 30)
+BOE, H10, TEST = "boe-daily-spot-rates", "fed-h10-daily-rates", "made-up-fx-and-index"
+CPI = IndexSelector("MADE-UP-CPI-US", "US", "Made-up consumer prices, all items", "2021-01=100", "USD")
+#: The two relative differences, |1.3610 - 1.3480| over the rate used, at the engine's 60 digits.
+BOE_PRIMARY = money.decimal_text(money.compute(lambda: Decimal("0.013") / Decimal("1.3480")))
+H10_PRIMARY = money.decimal_text(money.compute(lambda: Decimal("0.013") / Decimal("1.3610")))
 
 
-def rate(provider: str, key: str, value: str, *, base="EUR", quote="USD", day=DAY, rate_type="reference") -> FXRate:
-    return FXRate(base, quote, Decimal(value), rate_type, provider, datetime(2026, 9, 30, 15, tzinfo=timezone.utc), day,
+def rate(provider: str, key: str, value: str, *, base="GBP", quote="USD", day=DAY, rate_type="reference") -> FXRate:
+    return FXRate(base, quote, Decimal(value), rate_type, provider, datetime(2026, 4, 30, 15, tzinfo=timezone.utc), day,
                   HASH, source_key=key)
 
 
@@ -56,12 +56,12 @@ def cpi(period: str, value: str, *, provider="MADE-UP-REF", key=TEST, vintage=No
                       vintage or end, HASH, source_key=key, provider=provider)
 
 
-INDEX = IndexBook([cpi("2026-09", "325.500")])
+INDEX = IndexBook([cpi("2026-04", "141.200")])
 
 
-def eur_to_usd(rates, providers, *, index=INDEX, amount="400000", event=DAY, valuation=DAY, **rules):
+def gbp_to_usd(rates, providers, *, index=INDEX, amount="265000", event=DAY, valuation=DAY, **rules):
     policy = NormalizationPolicy("USD", "USD", FXPolicy(tuple(providers), **rules), CPI)
-    return normalize(Money(Decimal(amount), "EUR"), event_date=event, valuation_date=valuation, policy=policy,
+    return normalize(Money(Decimal(amount), "GBP"), event_date=event, valuation_date=valuation, policy=policy,
                      fx_book=FXBook(rates), index_book=index)
 
 
@@ -71,27 +71,27 @@ def key_fields(conflict: dict) -> dict:
     return {name: conflict[name] for name in names}
 
 
-def the_two(h10_value: str, ecb_value: str = "1.1230") -> list[FXRate]:
-    return [rate("ECB", ECB, ecb_value), rate("FRB-H10", H10, h10_value)]
+def the_two(h10_value: str, boe_value: str = "1.3480") -> list[FXRate]:
+    return [rate("BOE", BOE, boe_value), rate("FRB-H10", H10, h10_value)]
 
 
 # ====================================================================
-# Over, at and under the tolerance (the key's cases 18 and 19)
+# Over, at and under the tolerance
 # ====================================================================
 
 
 def test_over_the_tolerance_the_primary_is_used_and_the_conflict_listed():
-    result = eur_to_usd(the_two("1.1310"), ("ECB", "FRB-H10"))
+    result = gbp_to_usd(the_two("1.3610"), ("BOE", "FRB-H10"))
     record = result.as_dict()
-    assert (record["value"]["amount"], record["display"]) == ("449200", "449200.00 USD")
-    assert record["chain"][0]["provider"] == "ECB" and record["chain"][0]["quoted_rate"] == "1.123"
+    assert (record["value"]["amount"], record["display"]) == ("357220", "357220.00 USD")
+    assert record["chain"][0]["provider"] == "BOE" and record["chain"][0]["quoted_rate"] == "1.348"
     (conflict,) = record["conflicts"]
     assert key_fields(conflict) == {
-        "pair": "EUR/USD", "date": "2026-09-30", "primary": ECB, "primary_value": "1.123", "secondary": H10,
-        "secondary_value": "1.131", "relative_difference": ECB_PRIMARY,
+        "pair": "GBP/USD", "date": "2026-04-30", "primary": BOE, "primary_value": "1.348", "secondary": H10,
+        "secondary_value": "1.361", "relative_difference": BOE_PRIMARY,
     }
     assert (conflict["kind"], conflict["step"], conflict["tolerance"]) == ("fx", "event_fx", "0.005")
-    assert (conflict["primary_provider"], conflict["secondary_provider"]) == ("ECB", "FRB-H10")
+    assert (conflict["primary_provider"], conflict["secondary_provider"]) == ("BOE", "FRB-H10")
     assert record["confidence_downgrades"] == ["source_disagreement"]
     assert record["chain"][0]["downgrades"] == ["source_disagreement"] and record["chain"][0]["conflicts"] == [conflict]
     assert result.graded(ConfidenceGrade.A) is ConfidenceGrade.B
@@ -101,87 +101,87 @@ def test_over_the_tolerance_the_primary_is_used_and_the_conflict_listed():
 @pytest.mark.parametrize(
     "h10_value, flagged",
     [
-        ("1.128615", False),  # exactly 0.5% over the ECB's, relative to it: 0.005615 / 1.1230
-        ("1.128616", True),  # a millionth more
-        ("1.117385", False),  # exactly 0.5% under it
-        ("1.117384", True),
-        ("1.1280", False),  # under the tolerance
-        ("1.1230", False),  # the same rate
+        ("1.354740", False),  # exactly 0.5% over the BOE's, relative to it: 0.00674 / 1.3480
+        ("1.354741", True),  # a millionth more
+        ("1.341260", False),  # exactly 0.5% under it
+        ("1.341259", True),
+        ("1.3520", False),  # under the tolerance
+        ("1.3480", False),  # the same rate
     ],
 )
 def test_at_or_under_the_tolerance_nothing_is_flagged(h10_value, flagged):
-    record = eur_to_usd(the_two(h10_value), ("ECB", "FRB-H10")).as_dict()
-    assert record["display"] == "449200.00 USD" and record["chain"][0]["provider"] == "ECB"
+    record = gbp_to_usd(the_two(h10_value), ("BOE", "FRB-H10")).as_dict()
+    assert record["display"] == "357220.00 USD" and record["chain"][0]["provider"] == "BOE"
     assert bool(record["conflicts"]) is flagged
     assert record["confidence_downgrades"] == (["source_disagreement"] if flagged else [])
 
 
 # ====================================================================
-# The favourable secondary is never chosen (the key's case 20)
+# The favourable secondary is never chosen
 # ====================================================================
 
 
 def test_the_favourable_secondary_is_never_chosen():
-    """H.10 is the policy's first: its 1.1310 is used, although the ECB's 1.1230 would
-    state the smaller figure (449,200.00). The difference is relative to H.10."""
-    record = eur_to_usd(the_two("1.1310"), ("FRB-H10", "ECB")).as_dict()
-    assert (record["value"]["amount"], record["display"]) == ("452400", "452400.00 USD")
+    """H.10 is the policy's first: its 1.3610 is used, although the BOE's 1.3480 would
+    state the smaller figure (357,220.00). The difference is relative to H.10."""
+    record = gbp_to_usd(the_two("1.3610"), ("FRB-H10", "BOE")).as_dict()
+    assert (record["value"]["amount"], record["display"]) == ("360665", "360665.00 USD")
     assert record["chain"][0]["provider"] == "FRB-H10"
     (conflict,) = record["conflicts"]
     assert key_fields(conflict) == {
-        "pair": "EUR/USD", "date": "2026-09-30", "primary": H10, "primary_value": "1.131", "secondary": ECB,
-        "secondary_value": "1.123", "relative_difference": H10_PRIMARY,
+        "pair": "GBP/USD", "date": "2026-04-30", "primary": H10, "primary_value": "1.361", "secondary": BOE,
+        "secondary_value": "1.348", "relative_difference": H10_PRIMARY,
     }
     assert record["confidence_downgrades"] == ["source_disagreement"]
-    # The mirror: the ECB first and H.10 the lower: the ECB's figure, not H.10's 446,000.00.
-    mirror = eur_to_usd(the_two("1.1150"), ("ECB", "FRB-H10")).as_dict()
-    assert mirror["display"] == "449200.00 USD" and mirror["conflicts"][0]["secondary_value"] == "1.115"
+    # The mirror: the BOE first and H.10 the lower: the BOE's figure, not H.10's 353,775.00.
+    mirror = gbp_to_usd(the_two("1.3350"), ("BOE", "FRB-H10")).as_dict()
+    assert mirror["display"] == "357220.00 USD" and mirror["conflicts"][0]["secondary_value"] == "1.335"
 
 
 def test_a_secondary_quoted_the_other_way_round_is_compared_in_the_pairs_direction():
-    """H.10 quoting USD/EUR 0.8800 is EUR/USD 1/0.88 = 1.13636...: compared as that,
-    relative to the ECB's 1.1230, and listed both ways."""
-    rates = [rate("ECB", ECB, "1.1230"), rate("FRB-H10", H10, "0.8800", base="USD", quote="EUR")]
-    record = eur_to_usd(rates, ("ECB", "FRB-H10")).as_dict()
+    """H.10 quoting USD/GBP 0.7300 is GBP/USD 1/0.73 = 1.36986...: compared as that,
+    relative to the BOE's 1.3480, and listed both ways."""
+    rates = [rate("BOE", BOE, "1.3480"), rate("FRB-H10", H10, "0.7300", base="USD", quote="GBP")]
+    record = gbp_to_usd(rates, ("BOE", "FRB-H10")).as_dict()
     (conflict,) = record["conflicts"]
-    inverted = money.compute(lambda: Decimal(1) / Decimal("0.88"))
-    assert conflict["pair"] == "EUR/USD" and Decimal(conflict["secondary_value"]) == inverted
+    inverted = money.compute(lambda: Decimal(1) / Decimal("0.73"))
+    assert conflict["pair"] == "GBP/USD" and Decimal(conflict["secondary_value"]) == inverted
     assert Decimal(conflict["relative_difference"]) == money.compute(
-        lambda: abs(inverted - Decimal("1.1230")) / Decimal("1.1230"))
-    assert conflict["secondary_quoted"] == {"base": "USD", "quote": "EUR", "rate": "0.88", "direction": "inverted"}
+        lambda: abs(inverted - Decimal("1.3480")) / Decimal("1.3480"))
+    assert conflict["secondary_quoted"] == {"base": "USD", "quote": "GBP", "rate": "0.73", "direction": "inverted"}
 
 
 def test_a_source_the_policy_leaves_out_is_still_compared():
-    """A policy that names only the ECB cannot hide H.10's disagreement: every usable
+    """A policy that names only the BOE cannot hide H.10's disagreement: every usable
     source in the books is compared. Only the policy's provider is ever used."""
-    record = eur_to_usd(the_two("1.1310"), ("ECB",)).as_dict()
-    assert record["display"] == "449200.00 USD"
+    record = gbp_to_usd(the_two("1.3610"), ("BOE",)).as_dict()
+    assert record["display"] == "357220.00 USD"
     assert [c["secondary"] for c in record["conflicts"]] == [H10]
 
 
 def test_disagreement_is_one_grade_step_for_the_whole_normalization():
-    """Both conversions disagree (EUR to USD on the event date, USD back to EUR on the
+    """Both conversions disagree (GBP to USD on the event date, USD back to GBP on the
     valuation date): both conflicts are listed, and the line is lowered one step."""
-    rates = the_two("1.1310") + [rate("ECB", ECB, "1.1000", day=date(2026, 10, 30)),
-                                 rate("FRB-H10", H10, "1.1100", day=date(2026, 10, 30))]
-    index = IndexBook([cpi("2026-09", "325.500"), cpi("2026-10", "325.500")])
-    policy = NormalizationPolicy("USD", "EUR", FXPolicy(("ECB", "FRB-H10")), CPI)
-    result = normalize(Money(Decimal("400000"), "EUR"), event_date=DAY, valuation_date=date(2026, 10, 31),
+    rates = the_two("1.3610") + [rate("BOE", BOE, "1.3300", day=date(2026, 5, 29)),
+                                 rate("FRB-H10", H10, "1.3420", day=date(2026, 5, 29))]
+    index = IndexBook([cpi("2026-04", "141.200"), cpi("2026-05", "141.200")])
+    policy = NormalizationPolicy("USD", "GBP", FXPolicy(("BOE", "FRB-H10")), CPI)
+    result = normalize(Money(Decimal("265000"), "GBP"), event_date=DAY, valuation_date=date(2026, 5, 31),
                        policy=policy, fx_book=FXBook(rates), index_book=index)
     assert result.status == "normalized", result.as_dict()["unavailable"]
     record = result.as_dict()
     assert [c["step"] for c in record["conflicts"]] == ["event_fx", "valuation_fx"]
-    assert record["chain"][2]["rule"] == "last_official_rate"  # Saturday the 31st reads Friday's rates
-    assert record["conflicts"][1]["date"] == "2026-10-30"
+    assert record["chain"][2]["rule"] == "last_official_rate"  # Sunday the 31st reads Friday's rates
+    assert record["conflicts"][1]["date"] == "2026-05-29"
     assert record["confidence_downgrades"] == ["source_disagreement"]
     assert result.graded(ConfidenceGrade.A) is ConfidenceGrade.B
 
 
 def test_an_interpolated_estimate_is_not_compared():
     """An estimate is a rate no source quoted: there is nothing to compare it with."""
-    rates = [rate("ECB", ECB, "1.1200", day=date(2026, 9, 29)), rate("ECB", ECB, "1.1260", day=date(2026, 10, 1)),
-             rate("FRB-H10", H10, "1.2000")]
-    record = eur_to_usd(rates, ("ECB",), missing_rate="interpolate").as_dict()
+    rates = [rate("BOE", BOE, "1.3450", day=date(2026, 4, 29)), rate("BOE", BOE, "1.3510", day=date(2026, 5, 1)),
+             rate("FRB-H10", H10, "1.4500")]
+    record = gbp_to_usd(rates, ("BOE",), missing_rate="interpolate").as_dict()
     assert record["chain"][0]["rule"] == "linear_interpolation" and record["conflicts"] == []
     assert record["confidence_downgrades"] == ["estimated_rate"]
 
@@ -192,35 +192,35 @@ def test_an_interpolated_estimate_is_not_compared():
 
 
 def test_a_fallback_past_the_primary_carries_primary_unavailable_and_names_both():
-    record = eur_to_usd([rate("FRB-H10", H10, "1.1310")], ("ECB", "FRB-H10")).as_dict()
-    assert record["display"] == "452400.00 USD"
+    record = gbp_to_usd([rate("FRB-H10", H10, "1.3610")], ("BOE", "FRB-H10")).as_dict()
+    assert record["display"] == "360665.00 USD"
     step = record["chain"][0]
-    assert (step["configured_primary"], step["provider"], step["primary_unavailable"]) == ("ECB", "FRB-H10", True)
+    assert (step["configured_primary"], step["provider"], step["primary_unavailable"]) == ("BOE", "FRB-H10", True)
     assert step["downgrades"] == ["primary_unavailable"]
-    assert record["primary_unavailable"] == [{"step": "event_fx", "primary": "ECB", "used": "FRB-H10"}]
+    assert record["primary_unavailable"] == [{"step": "event_fx", "primary": "BOE", "used": "FRB-H10"}]
     assert record["confidence_downgrades"] == ["primary_unavailable"]
     # The primary there: no fallback, no downgrade.
-    there = eur_to_usd(the_two("1.1240"), ("ECB", "FRB-H10")).as_dict()
+    there = gbp_to_usd(the_two("1.3520"), ("BOE", "FRB-H10")).as_dict()
     assert there["primary_unavailable"] == [] and there["confidence_downgrades"] == []
     assert there["chain"][0]["primary_unavailable"] is False
 
 
 def test_a_weekend_reads_the_primarys_last_official_rate_not_a_fallback():
-    saturday = date(2026, 10, 3)
-    rates = [rate("ECB", ECB, "1.1230", day=date(2026, 10, 2)), rate("FRB-H10", H10, "1.1240", day=date(2026, 10, 2))]
-    index = IndexBook([cpi("2026-10", "325.500", vintage=date(2026, 10, 31))])
-    policy = NormalizationPolicy("USD", "USD", FXPolicy(("ECB", "FRB-H10")), CPI)
-    result = normalize(Money(Decimal("1"), "EUR"), event_date=saturday, valuation_date=date(2026, 10, 31),
+    saturday = date(2026, 5, 2)
+    rates = [rate("BOE", BOE, "1.3480", day=date(2026, 5, 1)), rate("FRB-H10", H10, "1.3520", day=date(2026, 5, 1))]
+    index = IndexBook([cpi("2026-05", "141.200", vintage=date(2026, 5, 31))])
+    policy = NormalizationPolicy("USD", "USD", FXPolicy(("BOE", "FRB-H10")), CPI)
+    result = normalize(Money(Decimal("1"), "GBP"), event_date=saturday, valuation_date=date(2026, 5, 31),
                        policy=policy, fx_book=FXBook(rates), index_book=index)
     step = result.as_dict()["chain"][0]
-    assert (step["rule"], step["provider"], step["primary_unavailable"]) == ("last_official_rate", "ECB", False)
+    assert (step["rule"], step["provider"], step["primary_unavailable"]) == ("last_official_rate", "BOE", False)
 
 
 def test_a_fallback_and_a_disagreement_each_lower_the_line_once():
-    """H.10 used past the ECB, and a third source disagreeing with it: two downgrades,
+    """H.10 used past the BOE, and a third source disagreeing with it: two downgrades,
     two steps, each named once."""
-    rates = [rate("FRB-H10", H10, "1.1310"), rate("OTHER", "other-rates", "1.2000")]
-    result = eur_to_usd(rates, ("ECB", "FRB-H10"))
+    rates = [rate("FRB-H10", H10, "1.3610"), rate("OTHER", "other-rates", "1.4500")]
+    result = gbp_to_usd(rates, ("BOE", "FRB-H10"))
     assert result.confidence_downgrades == ("source_disagreement", "primary_unavailable")
     assert result.graded(ConfidenceGrade.A) is ConfidenceGrade.C
     assert result.as_dict()["conflicts"][0]["primary"] == H10
@@ -243,61 +243,61 @@ MIRROR = "MIRROR-CPI"
 
 def index_twice(mirror_value: str, *, mirror_vintage=None):
     return IndexBook([
-        cpi("2026-08", "320.000"), cpi("2026-09", "325.500"),
-        cpi("2026-08", "320.000", provider=MIRROR, key="mirror-cpi", vintage=mirror_vintage),
-        cpi("2026-09", mirror_value, provider=MIRROR, key="mirror-cpi", vintage=mirror_vintage),
+        cpi("2026-03", "138.000"), cpi("2026-04", "141.200"),
+        cpi("2026-03", "138.000", provider=MIRROR, key="mirror-cpi", vintage=mirror_vintage),
+        cpi("2026-04", mirror_value, provider=MIRROR, key="mirror-cpi", vintage=mirror_vintage),
     ])
 
 
 def indexed(book, providers=("MADE-UP-REF",)):
-    return cost_index.index(Money(Decimal("1000"), "USD"), date(2026, 8, 15), DAY, book, CPI, providers=providers)
+    return cost_index.index(Money(Decimal("1000"), "USD"), date(2026, 3, 16), DAY, book, CPI, providers=providers)
 
 
 @pytest.mark.parametrize(
     "mirror_value, flagged",
-    [("328.755", False), ("328.756", True), ("322.245", False), ("322.244", True), ("326", False)],
+    [("142.612", False), ("142.613", True), ("139.788", False), ("139.787", True), ("141.5", False)],
 )
 def test_an_index_over_one_percent_is_flagged_and_at_it_is_not(mirror_value, flagged):
-    """325.500 x 1.01 = 328.755: exactly 1.0% is not flagged, a thousandth more is."""
+    """141.200 x 1.01 = 142.612: exactly 1.0% is not flagged, a thousandth more is."""
     step = indexed(index_twice(mirror_value))
     record = step.as_dict()
     assert record["provider"] == "MADE-UP-REF" and record["ratio"] == money.decimal_text(
-        money.compute(lambda: Decimal("325.500") / Decimal("320.000")))
+        money.compute(lambda: Decimal("141.200") / Decimal("138.000")))
     assert bool(record["conflicts"]) is flagged
     assert record["downgrades"] == (["source_disagreement"] if flagged else [])
     if flagged:
         (conflict,) = record["conflicts"]
         assert (conflict["kind"], conflict["series"], conflict["period"], conflict["primary"], conflict["secondary"]) == (
-            "cost_index", CPI.series_id, "2026-09", TEST, "mirror-cpi")
+            "cost_index", CPI.series_id, "2026-04", TEST, "mirror-cpi")
         assert conflict["tolerance"] == "0.01"
         assert Decimal(conflict["relative_difference"]) == money.compute(
-            lambda: abs(Decimal(mirror_value) - Decimal("325.5")) / Decimal("325.5"))
+            lambda: abs(Decimal(mirror_value) - Decimal("141.2")) / Decimal("141.2"))
 
 
 def test_an_index_reads_the_policys_source_never_the_favourable_one():
-    """The mirror's lower September would index the cost by less; the policy's source is
+    """The mirror's lower April would index the cost by less; the policy's source is
     read all the same, and the mirror is listed against it."""
-    step = indexed(index_twice("300.000"))
-    assert step.provider == "MADE-UP-REF" and step.to_point.value == Decimal("325.500")
-    favoured = indexed(index_twice("300.000"), providers=(MIRROR, "MADE-UP-REF"))
-    assert favoured.provider == MIRROR and favoured.conflicts[0]["secondary_value"] == "325.5"
+    step = indexed(index_twice("130.000"))
+    assert step.provider == "MADE-UP-REF" and step.to_point.value == Decimal("141.200")
+    favoured = indexed(index_twice("130.000"), providers=(MIRROR, "MADE-UP-REF"))
+    assert favoured.provider == MIRROR and favoured.conflicts[0]["secondary_value"] == "141.2"
 
 
 def test_an_index_no_policy_names_is_never_chosen_between_when_its_sources_disagree():
-    book = index_twice("300.000")
-    refused = indexed(book, providers=("ECB",))
+    book = index_twice("130.000")
+    refused = indexed(book, providers=("BOE",))
     assert isinstance(refused, Unavailable) and refused.reason == "index_primary_unset"
     # Agreeing, the choice is immaterial: the first by name is read, and nothing is flagged.
-    agreeing = indexed(index_twice("325.600"), providers=("ECB",))
+    agreeing = indexed(index_twice("141.300"), providers=("BOE",))
     assert agreeing.provider == "MADE-UP-REF" and agreeing.conflicts == () and agreeing.downgrades == ()
     assert agreeing.configured_primary is None
 
 
 def test_an_index_past_its_primary_carries_primary_unavailable():
-    """The policy's index source has no September yet; the mirror's is read, and the
+    """The policy's index source has no April yet; the mirror's is read, and the
     step says so."""
-    book = IndexBook([cpi("2026-08", "320.000"), cpi("2026-08", "320.000", provider=MIRROR, key="mirror-cpi"),
-                      cpi("2026-09", "325.500", provider=MIRROR, key="mirror-cpi")])
+    book = IndexBook([cpi("2026-03", "138.000"), cpi("2026-03", "138.000", provider=MIRROR, key="mirror-cpi"),
+                      cpi("2026-04", "141.200", provider=MIRROR, key="mirror-cpi")])
     step = indexed(book)
     record = step.as_dict()
     assert (record["provider"], record["configured_primary"], record["downgrades"]) == (
@@ -307,10 +307,10 @@ def test_an_index_past_its_primary_carries_primary_unavailable():
 def test_two_providers_may_publish_one_series_on_one_day():
     """Each provider's values are held apart: the same month and vintage from two
     publishers is no duplicate. From one, it still is."""
-    book = index_twice("325.500")
+    book = index_twice("141.200")
     assert book.providers(CPI) == ["MADE-UP-REF", MIRROR]
     with pytest.raises(MoneyRefused) as refused:
-        IndexBook([cpi("2026-09", "325.500"), cpi("2026-09", "325.600")])
+        IndexBook([cpi("2026-04", "141.200"), cpi("2026-04", "141.300")])
     assert refused.value.code == "observation_duplicate"
 
 
@@ -320,12 +320,12 @@ def test_two_providers_may_publish_one_series_on_one_day():
 
 
 def test_the_record_is_the_same_whatever_order_the_books_were_filled_in():
-    rates = the_two("1.1310") + [rate("OTHER", "other-rates", "1.2000"), rate("ZED", "zed-rates", "1.0000")]
+    rates = the_two("1.3610") + [rate("OTHER", "other-rates", "1.4500"), rate("ZED", "zed-rates", "1.2000")]
     records = set()
     for seed in range(5):
         shuffled = rates[:]
         random.Random(seed).shuffle(shuffled)
-        record = eur_to_usd(shuffled, ("ECB", "FRB-H10")).as_dict()
+        record = gbp_to_usd(shuffled, ("BOE", "FRB-H10")).as_dict()
         assert json.loads(json.dumps(record)) == record
         records.add(json.dumps(record, sort_keys=True))
     (record,) = [json.loads(text) for text in records]
@@ -338,7 +338,7 @@ def test_the_record_is_the_same_whatever_order_the_books_were_filled_in():
 
 
 def _register(key, provider, *, fx_rates=(), points=(), tier="benchmark", licence="open", deployment=None,
-              retrieved="2026-09-30T18:00:00+00:00"):
+              retrieved="2026-04-30T18:00:00+00:00"):
     document = {
         "schema": "mythos.economics.observation-snapshot/v1",
         "label": "Test data for the source-disagreement tests: made up, not a source for any figure",
@@ -356,31 +356,31 @@ def _register(key, provider, *, fx_rates=(), points=(), tier="benchmark", licenc
     return version
 
 
-def _posted(h10_value="1.1310", *, ecb_tier="benchmark", h10_licence="open"):
-    _register(ECB, "ECB", fx_rates=[("EUR", "USD", "2026-09-30", "1.1230")], tier=ecb_tier)
-    _register(H10, "FRB-H10", fx_rates=[("EUR", "USD", "2026-09-30", h10_value)], licence=h10_licence,
-              retrieved="2026-10-05T16:00:00+00:00")
-    _register(TEST, "MADE-UP-REF", points=[("2026-09", "325.500", "2026-09-30")])
+def _posted(h10_value="1.3610", *, boe_tier="benchmark", h10_licence="open"):
+    _register(BOE, "BOE", fx_rates=[("GBP", "USD", "2026-04-30", "1.3480")], tier=boe_tier)
+    _register(H10, "FRB-H10", fx_rates=[("GBP", "USD", "2026-04-30", h10_value)], licence=h10_licence,
+              retrieved="2026-05-05T16:00:00+00:00")
+    _register(TEST, "MADE-UP-REF", points=[("2026-04", "141.200", "2026-04-30")])
 
 
 def _normalized(deployment, providers):
     policy = NormalizationPolicy("USD", "USD", FXPolicy(tuple(providers)), CPI)
-    return normalization_service.normalize_for(deployment, Money(Decimal("400000"), "EUR"), event_date=DAY,
+    return normalization_service.normalize_for(deployment, Money(Decimal("265000"), "GBP"), event_date=DAY,
                                                valuation_date=DAY, policy=policy)
 
 
 @pytest.fixture
 def staging():
-    return Deployment.objects.create(name="payments-staging", environment="staging")
+    return Deployment.objects.create(name="treasury-staging", environment="staging")
 
 
 @pytest.mark.django_db
 @pytest.mark.parametrize(
     "h10_value, providers, display, conflict",
     [
-        ("1.1310", ("ECB", "FRB-H10"), "449200.00 USD", (ECB, "1.123", H10, "1.131", ECB_PRIMARY)),
-        ("1.128615", ("ECB", "FRB-H10"), "449200.00 USD", None),
-        ("1.1310", ("FRB-H10", "ECB"), "452400.00 USD", (H10, "1.131", ECB, "1.123", H10_PRIMARY)),
+        ("1.3610", ("BOE", "FRB-H10"), "357220.00 USD", (BOE, "1.348", H10, "1.361", BOE_PRIMARY)),
+        ("1.354740", ("BOE", "FRB-H10"), "357220.00 USD", None),
+        ("1.3610", ("FRB-H10", "BOE"), "360665.00 USD", (H10, "1.361", BOE, "1.348", H10_PRIMARY)),
     ],
 )
 def test_the_worked_example_for_a_deployment(staging, h10_value, providers, display, conflict):
@@ -395,60 +395,60 @@ def test_the_worked_example_for_a_deployment(staging, h10_value, providers, disp
         (found,) = record["conflicts"]
         assert key_fields(found) == dict(zip(
             ("pair", "date", "primary", "primary_value", "secondary", "secondary_value", "relative_difference"),
-            ("EUR/USD", "2026-09-30", *conflict)))
+            ("GBP/USD", "2026-04-30", *conflict)))
         assert record["confidence_downgrades"] == ["source_disagreement"]
     assert record["chain"][0]["observations"][0]["source_version"] == 1
 
 
 @pytest.mark.django_db
 def test_a_primary_the_gate_refuses_is_unavailable_and_never_silent():
-    """A production deployment: the ECB's version is still unverified, which a
-    production run may not use, so the ECB has no usable rate: H.10's is used, the
-    record names both, and the ECB's unusable rate is not compared."""
-    production = Deployment.objects.create(name="payments-prod", environment="production")
-    _posted("1.1310", ecb_tier="unverified")
-    record = _normalized(production, ("ECB", "FRB-H10")).as_dict()
-    assert record["display"] == "452400.00 USD"
-    assert record["primary_unavailable"] == [{"step": "event_fx", "primary": "ECB", "used": "FRB-H10"}]
+    """A production deployment: the BOE's version is still unverified, which a
+    production run may not use, so the BOE has no usable rate: H.10's is used, the
+    record names both, and the BOE's unusable rate is not compared."""
+    production = Deployment.objects.create(name="treasury-prod", environment="production")
+    _posted("1.3610", boe_tier="unverified")
+    record = _normalized(production, ("BOE", "FRB-H10")).as_dict()
+    assert record["display"] == "360665.00 USD"
+    assert record["primary_unavailable"] == [{"step": "event_fx", "primary": "BOE", "used": "FRB-H10"}]
     assert record["confidence_downgrades"] == ["primary_unavailable"] and record["conflicts"] == []
 
 
 @pytest.mark.django_db
 def test_a_secondary_the_gate_refuses_is_not_compared(staging):
-    _posted("1.1310", h10_licence="unreviewed")
-    record = _normalized(staging, ("ECB", "FRB-H10")).as_dict()
-    assert record["display"] == "449200.00 USD" and record["conflicts"] == []
-    assert [v.source_key for v in normalization_service.usable_versions(staging, DAY)] == [ECB, TEST]
+    _posted("1.3610", h10_licence="unreviewed")
+    record = _normalized(staging, ("BOE", "FRB-H10")).as_dict()
+    assert record["display"] == "357220.00 USD" and record["conflicts"] == []
+    assert [v.source_key for v in normalization_service.usable_versions(staging, DAY)] == [BOE, TEST]
 
 
 @pytest.mark.django_db
 def test_a_version_that_does_not_cover_the_date_is_not_read(staging):
     """H.10's newer version starts after the valuation date: it does not cover it, and
-    is not read; the older one, which agrees with the ECB, is. Covering it, the newer
+    is not read; the older one, which agrees with the BOE, is. Covering it, the newer
     one is read, and its disagreement is listed."""
-    _posted("1.1240")
-    later = _register(H10, "FRB-H10", fx_rates=[("EUR", "USD", "2026-10-02", "1.1600")],
-                      retrieved="2026-10-07T16:00:00+00:00")
+    _posted("1.3520")
+    later = _register(H10, "FRB-H10", fx_rates=[("GBP", "USD", "2026-05-01", "1.3900")],
+                      retrieved="2026-05-07T16:00:00+00:00")
     assert later.version == 2
     used = {v.source_key: v.version for v in normalization_service.usable_versions(staging, DAY)}
     assert used[H10] == 1
-    assert _normalized(staging, ("ECB", "FRB-H10")).as_dict()["conflicts"] == []
-    _register(H10, "FRB-H10", fx_rates=[("EUR", "USD", "2026-09-30", "1.1500"), ("EUR", "USD", "2026-10-02", "1.1600")],
-              retrieved="2026-10-08T16:00:00+00:00")
+    assert _normalized(staging, ("BOE", "FRB-H10")).as_dict()["conflicts"] == []
+    _register(H10, "FRB-H10", fx_rates=[("GBP", "USD", "2026-04-30", "1.3700"), ("GBP", "USD", "2026-05-01", "1.3900")],
+              retrieved="2026-05-08T16:00:00+00:00")
     assert {v.source_key: v.version for v in normalization_service.usable_versions(staging, DAY)}[H10] == 3
-    record = _normalized(staging, ("ECB", "FRB-H10")).as_dict()
-    assert [c["secondary_value"] for c in record["conflicts"]] == ["1.15"]
+    record = _normalized(staging, ("BOE", "FRB-H10")).as_dict()
+    assert [c["secondary_value"] for c in record["conflicts"]] == ["1.37"]
 
 
 @pytest.mark.django_db
 def test_tenancy_another_deployments_source_is_never_read(staging):
-    """The second deployment's own source quotes EUR/USD 1.2000: its normalization
+    """The second deployment's own source quotes GBP/USD 1.4500: its normalization
     lists the conflict; the first deployment's never reads that source."""
-    other = Deployment.objects.create(name="another-bank", environment="staging")
-    _posted("1.1240")
-    _register("own-bank-rates", "OWN-BANK", fx_rates=[("EUR", "USD", "2026-09-30", "1.2000")], deployment=other)
-    mine = _normalized(staging, ("ECB", "FRB-H10")).as_dict()
-    theirs = _normalized(other, ("ECB", "FRB-H10")).as_dict()
+    other = Deployment.objects.create(name="another-treasury", environment="staging")
+    _posted("1.3520")
+    _register("own-bank-rates", "OWN-BANK", fx_rates=[("GBP", "USD", "2026-04-30", "1.4500")], deployment=other)
+    mine = _normalized(staging, ("BOE", "FRB-H10")).as_dict()
+    theirs = _normalized(other, ("BOE", "FRB-H10")).as_dict()
     assert mine["conflicts"] == [] and mine["confidence_downgrades"] == []
     assert [c["secondary"] for c in theirs["conflicts"]] == ["own-bank-rates"]
     assert "own-bank-rates" not in {v.source_key for v in normalization_service.usable_versions(staging, DAY)}
@@ -456,8 +456,8 @@ def test_tenancy_another_deployments_source_is_never_read(staging):
 
 @pytest.mark.django_db
 def test_a_deployments_normalization_is_deterministic(staging):
-    _posted("1.1310")
-    first, second = (_normalized(staging, ("ECB", "FRB-H10")).as_dict() for _ in range(2))
+    _posted("1.3610")
+    first, second = (_normalized(staging, ("BOE", "FRB-H10")).as_dict() for _ in range(2))
     assert json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
 
 

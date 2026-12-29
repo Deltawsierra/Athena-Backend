@@ -61,7 +61,7 @@ inert, exactly as before — ``connected: false`` and the catalog only.
 from __future__ import annotations
 
 from abc import ABC
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field as dataclass_field
 import copy
 import time
 from collections import Counter
@@ -73,6 +73,26 @@ from ..capability import RISK_BASELINE, RISK_ELEVATED, RISK_HIGH, _RISK_ORDER, _
 from ..connectors.base import DEFAULT_DEADLINE_SECONDS, DeadlineExceeded, PageBound, RequestsTransport
 from ..models import EvidenceClass, evidence_strength
 from . import pages
+from .reading import (
+    CANNOT_FOLLOW,
+    EMPTY_UNSHOWN,
+    ENDED,
+    ERROR,
+    FIELD_WORDS,
+    NOT_ASKED,
+    NOT_READABLE,
+    NOT_SAID,
+    NOT_THERE,
+    OUR_LIMIT,
+    PAGE_REPEATED,
+    READ,
+    READABLE,
+    SOURCE_SAID,
+    Reading,
+    access,
+    field_word,
+    standing,
+)
 
 # ---------------------------------------------------------------------------
 # Status vocabulary — the honest verdict of a single check
@@ -228,7 +248,9 @@ class PostureCheck:
     resource: str
     category: str
     description: str
-    evaluate: Evaluator = field(compare=False, repr=False, default=lambda _data: (
+    #: The list of the resource the check reads.
+    field: str = ""
+    evaluate: Evaluator = dataclass_field(compare=False, repr=False, default=lambda _data: (
         STATUS_UNKNOWN, EvidenceClass.NOT_DOCUMENTED.value, "no evaluator"))
 
     def catalog_dict(self) -> dict:
@@ -260,6 +282,9 @@ class PostureFinding:
     detail: str
     resource: str
     category: str
+    #: The list the check read, and what is known of it (:data:`.reading.FIELD_WORDS`).
+    field: str = ""
+    field_state: str = NOT_ASKED
 
     def as_dict(self) -> dict:
         try:
@@ -276,6 +301,9 @@ class PostureFinding:
             "detail": self.detail,
             "resource": self.resource,
             "category": self.category,
+            "field": self.field,
+            "field_state": self.field_state,
+            "field_state_words": FIELD_WORDS[self.field_state],
         }
 
 
@@ -328,22 +356,37 @@ def measured_gap(detail: str) -> "tuple[str, str, str]":
 #: Why a row was not judged, as the report says it.
 UNREAD = "could not be read"
 UNMEASURED = "carried no measured result"
+#: The same for a row that lacks the field the check judges: three reasons, kept apart.
+ROW_WORDS = {
+    NOT_THERE: "did not hold the field that is judged",
+    NOT_READABLE: "held a field this account may not read",
+    NOT_ASKED: "held a field that was not asked for",
+}
 
 #: What a check says of one row: True, a gap; False, no gap; None, a row the check is not
-#: about; or why it could not be judged (:data:`UNREAD`, :data:`UNMEASURED`).
+#: about; or why it could not be judged (:data:`UNREAD`, :data:`UNMEASURED`, :data:`ROW_WORDS`).
 RowJudge = Callable[[dict], "bool | str | None"]
+
+
+def unread(row: dict, field_name: str) -> str:
+    """Why ``field_name`` of ``row`` gives no answer: what the row says of it itself, that
+    it is not there, or a value this check cannot read."""
+    said = access(row, field_name)
+    if said in (NOT_READABLE, NOT_ASKED):
+        return ROW_WORDS[said]
+    return UNREAD if field_name in row else ROW_WORDS[NOT_THERE]
 
 
 def gap_when_set(row: dict, field_name: str) -> "bool | str":
     """A row whose ``field_name`` is a gap when it is set. Only a stated ``false`` is none."""
     value = row.get(field_name)
-    return True if value else False if value is False else UNREAD
+    return True if value else False if value is False else unread(row, field_name)
 
 
 def gap_when_off(row: dict, field_name: str) -> "bool | str":
     """A row whose ``field_name`` is a gap when it is off. Only a stated ``true`` is none."""
     value = row.get(field_name)
-    return True if value is False else False if value is True else UNREAD
+    return True if value is False else False if value is True else unread(row, field_name)
 
 
 def _listed(data: Any, key: str, absent: str) -> "tuple[list, None] | tuple[None, tuple[str, str, str]]":
@@ -516,7 +559,7 @@ class PostureAssessment(ABC):
 
     # -- the inert-by-default guard ---------------------------------------
 
-    def assess(self, *, fetcher: Fetcher | None = None) -> dict:
+    def assess(self, *, fetcher: Fetcher | None = None, kept: Callable[[dict[str, Reading]], dict] | None = None) -> dict:
         """Assess this domain and return a computed, JSON-safe report.
 
         The inert-by-default guard lives here: an **unconfigured** domain returns
@@ -527,7 +570,9 @@ class PostureAssessment(ABC):
         where the answer has more than one, and the checks are evaluated against what
         came back. A fetch that fails is treated as *no data* — the checks over it read
         ``unknown``, never a crash — and one that was not read to the end is never a
-        pass (:meth:`_fetch_all`).
+        pass (:meth:`_fetch_all`). ``kept``, where the caller has a record of this
+        domain's reads, is given how each resource was read and answers with the record
+        after it, so the report says what must be read anew and since when.
         """
         if not self.configured:
             return self._not_connected_report()
@@ -536,8 +581,8 @@ class PostureAssessment(ABC):
             # fetcher. The view always injects one (built from the per-tenant
             # binding), so this default is the fallback path, not the norm.
             fetcher = RequestsFetcher()
-        data, partial = self._fetch_all(fetcher)
-        return self._connected_report(data, partial)
+        data, readings = self._fetch_all(fetcher)
+        return self._connected_report(data, readings, kept(readings) if kept is not None else {})
 
     # -- reports -----------------------------------------------------------
 
@@ -555,6 +600,7 @@ class PostureAssessment(ABC):
             "detail": f"{self.name} posture source not configured",
             "checks": catalog,
             "findings": [],
+            "reading": [],
             "summary": {
                 "connected": False,
                 "planned": len(catalog),
@@ -567,10 +613,10 @@ class PostureAssessment(ABC):
             },
         }
 
-    def _fetch_all(self, fetcher: Fetcher) -> tuple[dict[str, Any], dict[str, str]]:
-        """``(data, partial)``: what was read of every resource, and, for each that is not
-        shown to be the whole of it, why. A failed or non-2xx read yields ``None`` for
-        that resource, so its checks read ``unknown`` rather than crashing.
+    def _fetch_all(self, fetcher: Fetcher) -> tuple[dict[str, Any], dict[str, Reading]]:
+        """``(data, readings)``: what was read of every resource, and how each read ended.
+        A failed or non-2xx read yields ``None`` for that resource, so its checks read
+        ``unknown`` rather than crashing.
 
         The first page of every resource is read whatever the others took; the pages
         after it share one :class:`~assurance.connectors.base.PageBound`. Each resource's
@@ -578,97 +624,117 @@ class PostureAssessment(ABC):
         most that for each resource."""
         bound = PageBound(float(getattr(fetcher, "deadline", DEFAULT_DEADLINE_SECONDS) or DEFAULT_DEADLINE_SECONDS))
         data: dict[str, Any] = {}
-        partial: dict[str, str] = {}
+        readings: dict[str, Reading] = {}
         for resource in self.resources():
-            data[resource], why = self._fetch_one(fetcher, resource, bound)
-            if why:
-                partial[resource] = why
-        return data, partial
+            data[resource], readings[resource] = self._fetch_one(fetcher, resource, bound)
+        return data, readings
 
-    def _fetch_page(self, fetcher: Fetcher, resource: str, params: dict | None) -> tuple[Any, pages.Said] | str | None:
-        """One page of ``resource`` and what it says of the rest; ``None`` when it could
-        not be read, or the words for why when it was too large to be."""
+    def _fetch_page(self, fetcher: Fetcher, resource: str, params: dict | None) -> tuple[Any, pages.Said] | Reading:
+        """One page of ``resource`` and what it says of the rest, or how the read ended when
+        the page could not be read."""
         from safety.outbound import AnswerTooLarge
 
         try:
             response = fetcher.fetch(resource, params=params)
         except AnswerTooLarge as exc:
-            return str(exc)
+            return Reading(OUR_LIMIT, why=str(exc))
         except Exception:  # noqa: BLE001 — a read failure is missing data, not a crash
-            return None
+            return Reading(ERROR)
         try:
             status = int(response.status_code)
             if not (200 <= status < 300):
-                return None
+                return Reading(ERROR, refused=status in (401, 403))
             body = response.json()
             if not isinstance(body, dict):
-                return body, pages.Said()
+                return Reading(ERROR)
             return body, pages.said(body, getattr(response, "headers", None), status)
         except Exception:  # noqa: BLE001 — an unreadable body is missing data
-            return None
+            return Reading(ERROR)
 
-    def _fetch_one(self, fetcher: Fetcher, resource: str, bound: PageBound) -> tuple[Any, str]:
-        """``(body, why)``: every page of ``resource`` that was read, as one answer, and why
-        that is not the whole, or blank when nothing says there is more. All its pages
-        are one fetch with one deadline, the bound's seconds from here."""
+    def _fetch_one(self, fetcher: Fetcher, resource: str, bound: PageBound) -> tuple[Any, Reading]:
+        """``(body, reading)``: every page of ``resource`` that was read, as one answer, and
+        how the read ended. All its pages are one fetch with one deadline, the bound's
+        seconds from here."""
         ends = time.monotonic() + bound.seconds
         until = getattr(fetcher, "until", None)
         fetcher = until(ends) if callable(until) else fetcher
         first = self._resource_params(resource)
         read = self._fetch_page(fetcher, resource, first)
         bound.pages += 1
-        if isinstance(read, str):
+        if isinstance(read, Reading):
+            if not read.why and time.monotonic() >= ends:
+                return None, Reading(OUR_LIMIT, why=(
+                    f"the read stopped at its limit of time ({bound.seconds:g} seconds) before the first page was answered"))
             return None, read
-        if read is None and time.monotonic() >= ends:
-            return None, f"the read stopped at its limit of time ({bound.seconds:g} seconds) before the first page was answered"
-        if read is None or not isinstance(read[0], dict):
-            return (None if read is None else read[0]), ""
         body, last = pages.opened(read[0]), read[1]
-        asked, total, count = [first or {}], last.total, 1
+        asked, seen, total, count = [first or {}], [pages.lists(read[0])], last.total, 1
 
-        def part(why: str) -> tuple[dict, str]:
+        def part(ended: str, why: str) -> tuple[dict, Reading]:
             much = "only the first page was read" if count == 1 else f"only the first {count} pages were read"
-            return body, f"{much}: {why}"
+            return body, Reading(ended, count, f"{much}: {why}")
 
         stopped = (f"the read stopped at its limit of pages or of time ({bound.seconds:g} seconds), "
                    "and the answer says there is more")
         while last.more:
             if last.follow is None:
-                return part("the answer says there is more, and not in a way this read can follow")
+                return part(CANNOT_FOLLOW, "the answer says there is more, and not in a way this read can follow")
             params = {**(first or {}), **last.follow}
             if params in asked:
-                return part("the answer names a page that was already read as the next one")
+                return part(PAGE_REPEATED, "the answer names a page that was already read as the next one")
             if bound.reached() or time.monotonic() >= ends:
-                return part(stopped)
+                return part(OUR_LIMIT, stopped)
             asked.append(params)
             read = self._fetch_page(fetcher, resource, params)
             bound.pages += 1
-            if isinstance(read, str):
-                return part(f"the answer says there is more, and {read}")
-            if read is None and time.monotonic() >= ends:
-                return part(stopped)
-            if read is None or not isinstance(read[0], dict):
-                return part("the answer says there is more, and the next page could not be read")
+            if isinstance(read, Reading):
+                if read.why:
+                    return part(OUR_LIMIT, f"the answer says there is more, and {read.why}")
+                if time.monotonic() >= ends:
+                    return part(OUR_LIMIT, stopped)
+                return part(ERROR, "the answer says there is more, and the next page could not be read")
+            if pages.lists(read[0]) and pages.lists(read[0]) in seen:
+                return part(PAGE_REPEATED, "the next page holds the same rows as a page that was already read")
+            seen.append(pages.lists(read[0]))
             if not pages.join(body, read[0], count):
-                return part("the next page does not fit the ones before it")
+                return part(ERROR, "the next page does not fit the ones before it")
             count, last = count + 1, read[1]
             total = max((n for n in (total, last.total) if n is not None), default=None)
         why = pages.short_of(body, last, total, followed=count > 1)
-        return part(why) if why else (body, "")
+        if why:
+            return part(CANNOT_FOLLOW, why)
+        if last.ended or count > 1 or pages.reached(body, total):
+            return body, Reading(SOURCE_SAID, count)
+        return body, Reading(NOT_SAID, count)
 
-    def _connected_report(self, data: dict[str, Any], partial: dict[str, str]) -> dict:
-        """Evaluate every check against the fetched data into an honest report. A check over
-        a resource that is ``partial`` never passes: what it saw is only what was read."""
+    def _judge(self, check: PostureCheck, payload: Any, reading: Reading) -> tuple[str, str, str, str]:
+        """``(status, evidence class, detail, the word for its list)`` of one check. A pass
+        needs a list that ended by the source's own word and, where the list is empty, an
+        account that is shown to see entries. A gap that was seen stays a gap."""
+        status, evidence_class, detail = check.evaluate(payload)
+        word = field_word(payload, check.field, reading)
+        if word in (NOT_READABLE, NOT_ASKED) and status == STATUS_UNKNOWN:
+            detail = f"{detail}: {FIELD_WORDS[word]}"
+        if reading.why and status == STATUS_GAP:
+            detail = f"{detail}; {reading.why}, so there may be more"
+        elif reading.why:
+            seen = "no gap was seen on what was read" if status == STATUS_PASS else detail
+            status, evidence_class, detail = unknown(f"{reading.why}; {seen}")
+        elif status == STATUS_PASS:
+            short = "" if reading.whole else ENDED[reading.ended]
+            if not payload.get(check.field) and access(payload, check.field) != READABLE:
+                empty = FIELD_WORDS[word] if word != READ else EMPTY_UNSHOWN
+                short = f"{short}; {empty}" if short else empty
+            if short:
+                status, evidence_class, detail = unknown(f"{short}; no gap was seen on what was read")
+        return status, evidence_class, detail, word
+
+    def _connected_report(self, data: dict[str, Any], readings: dict[str, Reading], kept: dict) -> dict:
+        """Evaluate every check against the fetched data into an honest report, with how
+        much was read of each resource beside the findings (:meth:`_judge`)."""
         findings: list[PostureFinding] = []
         for check in self.CHECKS:
-            payload = data.get(check.resource)
-            status, evidence_class, detail = check.evaluate(payload)
-            why = partial.get(check.resource)
-            if why and status == STATUS_GAP:
-                detail = f"{detail}; {why}, so there may be more"
-            elif why:
-                seen = "no gap was seen on what was read" if status == STATUS_PASS else detail
-                status, evidence_class, detail = unknown(f"{why}; {seen}")
+            status, evidence_class, detail, word = self._judge(
+                check, data.get(check.resource), readings[check.resource])
             findings.append(
                 PostureFinding(
                     check=check.key,
@@ -679,6 +745,8 @@ class PostureAssessment(ABC):
                     detail=detail,
                     resource=check.resource,
                     category=check.category,
+                    field=check.field,
+                    field_state=word,
                 )
             )
         # Most actionable first: gap, then unknown, then pass; within a status, the
@@ -716,6 +784,14 @@ class PostureAssessment(ABC):
                 key=lambda c: (_RISK_ORDER.index(c["severity"]), c["check"]),
             ),
             "findings": [f.as_dict() for f in findings],
+            "reading": [
+                {
+                    "resource": resource,
+                    **reading.as_dict(),
+                    **standing(kept.get(resource) or {"ended": reading.ended}),
+                }
+                for resource, reading in readings.items()
+            ],
             "summary": summary,
         }
 

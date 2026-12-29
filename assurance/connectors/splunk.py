@@ -56,6 +56,10 @@ class SplunkConnector(Connector):
             sourcetype=getattr(settings, "CONNECTOR_SPLUNK_SOURCETYPE", None) or "athena:finding",
         )
 
+    def address(self) -> str | None:
+        cfg: SplunkConfig = self.config  # type: ignore[assignment]
+        return cfg.base_url if self.configured else None
+
     def _format_finding(self, finding: Any) -> tuple[str, dict, dict]:
         cfg: SplunkConfig = self.config  # type: ignore[assignment]
         summary = finding_summary(finding)

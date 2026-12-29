@@ -66,6 +66,11 @@ WHOLE = {
         "repo_drift": {"baseline_present": True, "drifted": []},
     },
 }
+#: Each says that this account may see the entries: an empty list passes on nothing less.
+WHOLE = {
+    domain: {resource: {"field_access": "readable", **answer} for resource, answer in reads.items()}
+    for domain, reads in WHOLE.items()
+}
 DOMAINS = {"cloud": _configured_cloud, "secrets": _configured_secrets, "repo": _configured_repo}
 EVERY_READ = [(domain, resource) for domain, reads in WHOLE.items() for resource in reads]
 
@@ -112,7 +117,7 @@ class Pages:
     def fetch(self, resource, *, params=None):
         self.asked.append((resource, params))
         if resource != self.resource:
-            return _Answer(self.whole[resource])
+            return _Answer({**self.whole[resource], "complete": True})
         if self.pages:
             answer = self.pages.pop(0)
         elif self.always is not None:
@@ -241,13 +246,13 @@ def test_an_answer_that_says_it_was_cut_or_never_says_it_ended_does_not_pass(bod
 
 
 def test_a_source_that_ignores_the_mark_is_not_read_as_whole():
-    """A source that answers every request with its first page names the same next page
-    each time: the read says so, and does not go round."""
+    """A source that answers every request with its first page gives the same rows and the
+    same next page each time: the read says so, and does not go round."""
     first = {"principals": [{"name": "svc"}], "Marker": "t-2"}
     findings, fetcher = _read("cloud", "iam", always=lambda _: _Answer(first))
     assert findings["cloud_iam_wildcard"]["status"] == STATUS_UNKNOWN
     assert findings["cloud_iam_wildcard"]["detail"].startswith(
-        "only the first 2 pages were read: the answer names a page that was already read")
+        "only the first page was read: the next page holds the same rows as a page that was already read")
     assert len([r for r, _ in fetcher.asked if r == "iam"]) == 2
 
 
@@ -288,14 +293,13 @@ def test_a_read_that_runs_out_of_time_is_unknown():
 
 
 @pytest.mark.parametrize("body, headers", [
-    ({}, {}),
+    ({"complete": True}, {}),
     ({"NextToken": None}, {}),
     ({"nextPageToken": ""}, {}),
     ({"IsTruncated": False}, {}),
     ({"IsTruncated": False, "Marker": "the request's own"}, {}),
     ({"Truncated": False, "Limit": 1}, {}),
     ({"total_count": 1}, {}),
-    ({"per_page": 30}, {}),
     ({"per_page": 1, "total": 1}, {}),
     ({"nextLink": None}, {}),
     ({"pageInfo": {"hasNextPage": False, "endCursor": None}}, {}),
@@ -303,7 +307,7 @@ def test_a_read_that_runs_out_of_time_is_unknown():
     ({}, {"Link": '<https://scm.example/x?page=1>; rel="prev", <https://scm.example/x?page=1>; rel="first"'}),
     ({}, {"X-Next-Page": "", "X-Total": "1"}),
 ])
-def test_an_answer_that_says_it_ended_or_says_nothing_of_more_passes_as_before(body, headers):
+def test_an_answer_that_says_it_ended_passes(body, headers):
     findings, fetcher = _read("cloud", "iam", _Answer({**WHOLE["cloud"]["iam"], **body}, headers))
     assert findings["cloud_iam_wildcard"]["status"] == STATUS_PASS, findings["cloud_iam_wildcard"]["detail"]
     assert findings["cloud_iam_wildcard"]["detail"] == "no principal was observed holding wildcard action permissions"

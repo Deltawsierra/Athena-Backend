@@ -127,7 +127,7 @@ def test_every_stop_answers_within_its_bound_while_a_supersession_over_many_depl
             began = time.monotonic()
             response = client.post(
                 f"/api/assurance/deployments/{deployments[0].uuid}/legal-obligations/{v1.uuid}/supersede/",
-                {"source_version": "2016/679 as amended", "operative_date": "2027-01-01"}, format="json",
+                {"source_version": "2016/679 as amended", "operative_date": "2027-01-01", "reason": "newer_version", "why": "the text was amended"}, format="json",
             )
             run["status"], run["took"] = response.status_code, time.monotonic() - began
         except Exception as exc:  # noqa: BLE001 - reported by the assertions below

@@ -191,6 +191,7 @@ RECORD_TABLES = {
         "OwnIncidentEntry", "AttributionEntry", "AttributionYes", "HandoffPackage", "ConnectionList", "ConnectionLook"),
     "0134_incident_records_dependents_repair_objects_and_outages": (
         "IncidentRecordEntry", "DependentsEntry", "RepairObjects", "OutageCounts"),
+    "0135_how_much_was_read_and_where_data_goes": ("DestinationsEntry",),
 }
 #: The same for the loss figures': an accepted line, a stated loss and its confirmation, and
 #: what a frequency rests on were written by people, and no run brings them back.

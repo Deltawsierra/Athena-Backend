@@ -1365,6 +1365,9 @@ class LegalObligation(models.Model):
     superseded_by = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="supersedes"
     )
+    # Why it was replaced (:mod:`assurance.replaced_why`); both empty: no reason was kept.
+    replaced_reason = models.CharField(max_length=32, blank=True, default="", editable=False)
+    replaced_why = models.TextField(blank=True, default="", editable=False)
 
     # Who recorded this version (the legal-obligations route, :mod:`assurance.legal_api`).
     # SET_NULL with the name kept beside it, as an economics author is: removing an
@@ -1785,6 +1788,9 @@ class AssuranceClaim(models.Model):
         blank=True,
         related_name="supersedes",
     )
+    # Why it was replaced (:mod:`assurance.replaced_why`); both empty: no reason was kept.
+    replaced_reason = models.CharField(max_length=32, blank=True, default="", editable=False)
+    replaced_why = models.TextField(blank=True, default="", editable=False)
     # The human accountable for this claim. A re-derive never clobbers it.
     human_owner = models.ForeignKey(
         settings.AUTH_USER_MODEL,
@@ -2103,6 +2109,9 @@ class ClaimEvidence(models.Model):
     superseded_by = models.ForeignKey(
         "self", on_delete=models.SET_NULL, null=True, blank=True, related_name="supersedes"
     )
+    # Why it was replaced (:mod:`assurance.replaced_why`); both empty: no reason was kept.
+    replaced_reason = models.CharField(max_length=32, blank=True, default="", editable=False)
+    replaced_why = models.TextField(blank=True, default="", editable=False)
 
     # Responsibility -- account, device, organisation and person, each its own
     # fact. ``actor_human`` is set only with ``human_identified_by``: a signed
@@ -3205,6 +3214,10 @@ class PostureBinding(_CredentialBinding):
     )
     # The posture-domain registry name (``"cloud"``, ``"secrets"``, ``"repo"``).
     domain = models.CharField(max_length=64)
+    # How much of the source the last read took in, for each resource, and since when one
+    # must be read anew (:mod:`assurance.posture.reading`). Words and counts only, never
+    # what was read. Empty: how much was read is not known.
+    last_read = models.JSONField(default=dict, blank=True, editable=False)
 
     class Meta:
         ordering = ["deployment", "domain"]
@@ -3237,6 +3250,23 @@ class PostureBinding(_CredentialBinding):
         from .posture import build_assessment
 
         return build_assessment(self.domain, self.build_config())
+
+    def keep_reading(self, readings: dict, began) -> dict:
+        """Keep how a read that ``began`` then took in each resource, and answer with what
+        stands after it, by resource. A read that began before the one that is kept, or
+        of a source the binding no longer points at, changes nothing but says so of
+        itself: an older whole read never closes a newer gap."""
+        from .posture import reading
+
+        with transaction.atomic():
+            row = type(self).objects.select_for_update(no_key=True).filter(pk=self.pk).first()
+            at = began.isoformat()
+            if row is None or (row.endpoint, row.secret_ciphertext) != (self.endpoint, self.secret_ciphertext):
+                return reading.resources_of(reading.carry({}, readings, at))
+            kept = reading.carry(row.last_read, readings, at)
+            if str(row.last_read.get("at") or "") <= at:
+                type(self).objects.filter(pk=self.pk).update(last_read=kept)
+        return reading.resources_of(kept)
 
     def is_operational(self) -> bool:
         if not self.enabled:
@@ -3328,6 +3358,9 @@ class DispatchAttempt(models.Model):
             "skipped_epoch_moved",
             "Skipped — authorized under an authority that has since changed",
         )
+        # The customer's rule on where data may go does not permit it, or it could not be
+        # read (assurance.where_data_goes). Asked again at the next trigger.
+        HELD_BY_DATA_RULE = "held_by_data_rule", "Held — the rule on where data may go does not permit it"
 
     class Trigger(models.TextChoices):
         SEVERITY = "severity", "Finding severity threshold"

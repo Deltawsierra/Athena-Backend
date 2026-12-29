@@ -319,6 +319,7 @@ ROUTES = {
     "deployment-dependents": {"GET": _R, "POST": _E},
     "deployment-dependents-text": {"GET": _R},
     "deployment-repair-objects": {"GET": _R, "POST": _E},
+    "deployment-data-destinations": {"GET": _R, "POST": _E},
     "deployment-outages": {"GET": _R, "POST": _E},
     "deployment-advisory-updates": {"GET": _R},
     "deployment-result-parts": {"GET": _R, "POST": _E},

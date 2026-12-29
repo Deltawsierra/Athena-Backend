@@ -1164,3 +1164,29 @@ class OutageCounts(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"outage {self.outage_ref} v{self.version}"
+
+
+class DestinationsEntry(AssuranceRecord):
+    """One version of which outside systems a deployment's records may be sent to, with the
+    classes of data and the fields each may take (:mod:`assurance.records.destinations`)."""
+
+    deployment = deployment_key()
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    why = models.TextField(blank=True, default="")
+    destinations = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        verbose_name_plural = "destinations entries"
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "version"], name="uq_destinations_entry_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="destinations_entry_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"where data may go v{self.version}"

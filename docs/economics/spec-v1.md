@@ -1204,17 +1204,17 @@ they disagree, none is chosen between them and the step is unavailable,
 `index_primary_unset`. An index value now names its provider (`provider`, from its
 source version).
 
-**Worked.** EUR 400,000 on 30 September 2026, in USD that
-day, the ECB quoting EUR/USD 1.1230 and H.10 1.1310, both usable:
+**Worked example.** GBP 265,000 on 30 April 2026, in USD that
+day, the BOE quoting GBP/USD 1.3480 and H.10 1.3610, both usable:
 
 | Policy's providers | Used | Figure | Conflict | Downgrades |
 |---|---|---|---|---|
-| ECB, FRB-H10 | the ECB's 1.1230 | 449200.00 USD | H.10 1.1310, 0.008 / 1.1230 = 0.00712377... | `source_disagreement` |
-| ECB, FRB-H10, H.10 at 1.128615 | the ECB's 1.1230 | 449200.00 USD | none: exactly 0.5% | none |
-| FRB-H10, ECB | H.10's 1.1310 | 452400.00 USD | the ECB 1.1230, 0.008 / 1.1310 | `source_disagreement` |
-| ECB, FRB-H10, the ECB with no usable rate | H.10's 1.1310 | 452400.00 USD | none | `primary_unavailable` |
+| BOE, FRB-H10 | the BOE's 1.3480 | 357220.00 USD | H.10 1.3610, 0.013 / 1.3480 = 0.00964391... | `source_disagreement` |
+| BOE, FRB-H10, H.10 at 1.354740 | the BOE's 1.3480 | 357220.00 USD | none: exactly 0.5% | none |
+| FRB-H10, BOE | H.10's 1.3610 | 360665.00 USD | the BOE 1.3480, 0.013 / 1.3610 | `source_disagreement` |
+| BOE, FRB-H10, the BOE with no usable rate | H.10's 1.3610 | 360665.00 USD | none | `primary_unavailable` |
 
-The third row is the favourable secondary: the ECB's rate would state the smaller
+The third row is the favourable secondary: the BOE's rate would state the smaller
 figure, and it is not used.
 
 **Where it shows.** Since section 36 a build normalizes the figures its run reads through
@@ -1968,8 +1968,7 @@ writes only the deployment in its path.
 
 `tests/test_economics_known_answers.py` holds the owner's specification's two
 worked examples as committed tests, labelled SYNTHETIC / ILLUSTRATIVE, with every
-expected figure computed by hand in the comments. They are the known-answer seeds
-for Minotaur's economic-exposure tests.
+expected figure computed by hand in the comments.
 
 - **Section 30, the bank payment agent.** 18,000 transactions a day, a 0.5 to 2.0
   hour window, 7 of 20 attempts succeeding, USD 25,000 per transfer, 70% to 95%
@@ -5172,7 +5171,7 @@ cost estimate says `estimate: true`.
 |---|---|---|
 | each run's expected annual exposure, P90, P95 | `modeled_exposure` | that run's stored inputs and input digest |
 | `expected_reduction` | `modeled_exposure`; never booked, never savings realised | the residual run's stored inputs (they hold the current run's) |
-| `first_year_investment` (low, base, high) | `remediation_expense`, an estimate | the option's record and digest |
+| `first_year_investment` (low, base, high) | `planned_expense`, an estimate | the option's record and digest |
 | `tail_reduction.<p>.difference_of_percentiles` | not a measure: a difference of two percentiles | -- |
 | `risk_adjusted_roi`, `payback` | not money, not measures: ratios of two kinds | -- |
 
@@ -5185,10 +5184,10 @@ cost estimate says `estimate: true`.
   against the estimated cost: two kinds, which never add or net.
 - **Side by side.** `side_by_side` lists each pair the document compares, as
   `mythos_core.measures.side_by_side`, with the core's reason they do not add
-  (`modeled_with_modeled`, `modeled_with_booked`); `nets` says what each figure nets.
+  (`modeled_with_modeled`, `kind_mismatch`); `nets` says what each figure nets.
 - **The period and the basis.** Every figure is for the valuation day alone, as in
   section 38.2. An estimated cost rests on the option's record, so the core never adds it
-  to a booked expense (`basis_mismatch`).
+  to a booked expense (`kind_mismatch`).
 - **The format change.** v2 is v1 with `measures`, `side_by_side` and `nets`, and one key
   renamed: `tail_reduction.<p>.reduction` is `difference_of_percentiles`, its value
   unchanged. `ROI_SCHEMAS` lists both. The document is built on read and never stored,
@@ -9775,8 +9774,8 @@ So it never reads `measured` (section 38.2).
 **What it does not do.** It does not look up the evidence a figure names, does not count blocked
 requests itself, converts no currency, and does not say what abuse would have cost without the
 defence. The core has no kind of its own for the running cost of a defence: a booked one is held
-as `remediation_expense`, the core's kind for an expense, as the ROI document holds a cost
-(section 28.11).
+as `remediation_expense`, the core's kind for an expense. What an option says it will cost is a
+`planned_expense` (section 28.11).
 
 ## 40. Accepted lines, the shape of the tail, and the ledger of real losses
 
@@ -10877,6 +10876,12 @@ on them.
 (`began`, `noticed`, `stopped`, `back`, minutes in UTC). They come with a correction, as every change does. The EU form and
 the US worksheet of section 50 fill from them: an incident classified as not major is struck out and in no total, and the
 cost of the reference year is used where that year is a calendar year. What is not held stays open.
+
+**Planned beside spent.** An entry may hold `planned`: a list of amounts in the form of `costs`, each from a `budget`, an
+`offer`, an `order`, an `estimate` or another source, never from an invoice. It is the core's `planned_expense` and enters no sum of what
+was spent: `sums`, the EU form and every forecast check read `costs` alone. The ledger lists it under `planned` by year,
+kind of loss and currency, an open entry's too. Under `both_known` stand the entries whose final cost in that currency is known: what was planned
+for them, what was spent, and `difference`, spent less planned. For the others `not_known` says how many.
 
 ## 59. Several systems of one customer in one figure
 

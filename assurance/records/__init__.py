@@ -63,6 +63,8 @@ objects a repair is of, and what got done by hand in an outage.
   its change has come.
 - :mod:`~assurance.records.repair_objects`: the exact objects a repair is of, joined with its
   decision, its yes, its states before and after, and its retest.
+- :mod:`~assurance.records.destinations`: which outside systems a system's records may be sent
+  to, and what each may take (asked at the sending by :mod:`assurance.where_data_goes`).
 - :mod:`~assurance.records.outages`: the work done while a customer's own system was out.
 - :mod:`~assurance.records.admission`: whether evidence is fresh and about this very act.
 - :mod:`~assurance.records.versions`: how the next version of a word is written.

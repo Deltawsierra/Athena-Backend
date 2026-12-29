@@ -120,11 +120,11 @@ def test_a_booked_kind_that_is_not_a_measure_is_unknown():
 
 
 def test_the_rois_stated_cost_is_an_estimate_and_its_modelled_figures_too():
-    cost = _booked(kind=measures.REMEDIATION_EXPENSE)
+    cost = _booked(kind=measures.PLANNED_EXPENSE)
     modelled = em.modeled(RUN, "ROI", "reduction", "1.00")
     served = {entry["kind"]: entry for entry in roi_measures.served([cost, modelled])}
-    assert served[measures.REMEDIATION_EXPENSE]["standing"] == em.ESTIMATED
-    assert served[measures.REMEDIATION_EXPENSE]["estimate"] is True
+    assert served[measures.PLANNED_EXPENSE]["standing"] == em.ESTIMATED
+    assert served[measures.PLANNED_EXPENSE]["estimate"] is True
     assert served[measures.MODELED_EXPOSURE]["standing"] == em.ESTIMATED
 
 
@@ -162,7 +162,7 @@ def test_every_figure_of_the_roi_document_says_its_unit_period_and_standing(depl
     entries = document["measures"]
     _each_says_it(entries)
     for entry in entries:
-        expected = em.ESTIMATED if entry["kind"] in (measures.MODELED_EXPOSURE, measures.REMEDIATION_EXPENSE) else None
+        expected = em.ESTIMATED if entry["kind"] in (measures.MODELED_EXPOSURE, measures.PLANNED_EXPENSE) else None
         assert entry["standing"] == (expected or em.UNKNOWN), entry
     # A served amount is never a sum the document made of what it serves.
     amounts = [Decimal(entry["measure"]["amount"]) for entry in entries if entry["measure"] is not None]

@@ -27,7 +27,7 @@ from rest_framework.exceptions import ParseError, PermissionDenied, ValidationEr
 from rest_framework.response import Response
 from rest_framework.settings import api_settings
 
-from django.db import OperationalError, connection, transaction
+from django.db import DatabaseError, OperationalError, connection, transaction
 
 from config.parsers import SafeJSONParser
 from safety.limit import NOT_IN_FORCE_HEADERS, lock_refused, not_in_force_body, say_owed
@@ -1305,9 +1305,13 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         operational per-tenant ``ConnectorBinding`` (its endpoint and decrypted
         credential) pushes through a real transport (``RequestsTransport``); without
         one, the process-wide settings/env config applies, and a connector with
-        neither reports not-configured."""
+        neither reports not-configured. ``data_rule`` says what the deployment's rule on
+        where data may go answered (:mod:`assurance.where_data_goes`); what it does not
+        permit is not sent."""
         _require_admin(request)
+        from . import where_data_goes
         from .connectors import RequestsTransport, UnknownConnector, build_connector
+        from .connectors.base import without
 
         deployment = self.get_object()
         finding_uuid = _valid_uuid(request.data.get("finding"))
@@ -1338,8 +1342,15 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
             return Response({"detail": str(exc)}, status=400)
         # RequestsTransport is only ever *touched* when the connector is
         # configured; an inert connector short-circuits before any post.
-        result = conn.push_finding(finding, transport=RequestsTransport())
-        return Response(result.as_dict())
+        if not conn.configured:
+            return Response(conn.push_finding(finding, transport=RequestsTransport()).as_dict())
+        where = where_data_goes.ask(
+            [deployment.pk], where_data_goes.named(connector, conn.address()), where_data_goes.FINDING)
+        if not where.goes:
+            return Response({"ok": False, "external_ref": None, "detail": where.said, "connector": connector,
+                             "data_rule": where.as_dict()})
+        result = conn.push_finding(without(finding, where.removed), transport=RequestsTransport())
+        return Response({**result.as_dict(), "data_rule": where.as_dict()})
 
     @action(
         detail=True,
@@ -1416,6 +1427,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         when no key is configured; the credential VALUE is never returned; DELETE
         reverts the domain to inert (``connected: false``, catalog only)."""
         from .posture import UnknownPostureDomain, get_assessment_class
+        from .posture.reading import another_source
 
         deployment = self.get_object()
         try:
@@ -1446,6 +1458,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
                 domain=domain,
                 created_by=request.user,
             )
+        pointed_at = (binding.endpoint, binding.secret_ciphertext)
         error = _apply_credential_binding_write(binding, request.data)
         if error:
             return Response({"detail": error}, status=400)
@@ -1453,6 +1466,9 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
             binding.full_clean(exclude=["created_by"])
         except DjangoValidationError as exc:
             return Response(getattr(exc, "message_dict", {"detail": exc.messages}), status=400)
+        if pointed_at != (binding.endpoint, binding.secret_ciphertext):
+            # What was read before says nothing of another source or another account.
+            binding.last_read = another_source(binding.last_read)
         binding.save()
         return Response(_credential_binding_state(binding), status=201 if creating else 200)
 
@@ -1716,8 +1732,10 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         which posture assessments exist and which are configured for THIS
         deployment (an operational per-tenant binding) versus inert, without
         triggering anything. Mirrors the ``connectors`` list. No credential value
-        is ever returned, only whether one is on file."""
+        is ever returned, only whether one is on file. ``reading`` says whether the last
+        read of each domain was whole, or that it must be read anew and since when."""
         from .posture import available_domains, build_assessment
+        from .posture.reading import standing_of
 
         deployment = self.get_object()  # scope/permission check on the deployment
         bindings = {
@@ -1736,6 +1754,8 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
                     "bound": binding is not None,
                     "binding_operational": operational,
                     "has_secret": bool(binding and binding.has_secret),
+                    "reading": standing_of(
+                        binding.last_read if binding else {}, build_assessment(name).resources()),
                 }
             )
         return Response({"domains": rows})
@@ -1745,7 +1765,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         """3.2 Cloud Assurance posture (credential-gated): public exposure, IAM
         over-permissioning, storage exposure, network reachability, and drift as
         paths into the deployment. A read — open to any authenticated operator,
-        computed, never stored. Inert by default: with no cloud credentials
+        computed, never stored (only how much was read is). Inert by default: with no cloud credentials
         configured the domain makes no fetch and returns ``{"connected": false,
         ...}`` with the catalog of checks it would run (the house verdict idiom —
         200, read ``connected``). The live wiring ships: a deployment's operational
@@ -1758,7 +1778,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         """3.3 Secrets / Crypto posture (credential-gated): TLS/cert validity,
         KMS/key rotation, secret-store hygiene, committed-secret indicators, and
         encryption at rest. A read — open to any authenticated operator, computed,
-        never stored. Inert by default (``connected: false`` with no credentials).
+        never stored (only how much was read is). Inert by default (``connected: false`` with no credentials).
         No secret VALUE is ever emitted — only presence/hygiene facts. The live
         wiring ships: a deployment's operational per-tenant ``PostureBinding`` has it
         assessed against the resource the binding points at, through a read-only
@@ -1770,7 +1790,7 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         """3.4 Repository / SDLC posture (credential-gated): branch protection,
         CI/CD runner exposure, dependency risk, IaC misconfig, embedded secrets,
         and pipeline drift. A read — open to any authenticated operator, computed,
-        never stored. Inert by default (``connected: false`` with no credentials).
+        never stored (only how much was read is). Inert by default (``connected: false`` with no credentials).
         The live wiring ships: a deployment's operational per-tenant
         ``PostureBinding`` has it assessed against the resource the binding points
         at, through a read-only ``RequestsFetcher``."""
@@ -1796,10 +1816,20 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         if binding is not None and binding.is_operational():
             assessment = binding.build_assessment()
             fetcher = self._posture_fetcher_for(binding)
-        else:
-            assessment = build_assessment(domain)
-            fetcher = RequestsFetcher()
-        return assessment.assess(fetcher=fetcher)
+            began = timezone.now()
+
+            def kept(readings):
+                try:
+                    return binding.keep_reading(readings, began)
+                except DatabaseError:
+                    # The report still says how this read ended; only the record of it is
+                    # missing, and the one before it stands.
+                    logging.getLogger(__name__).exception("how much of a posture source was read could not be kept")
+                    return {}
+
+            return assessment.assess(fetcher=fetcher, kept=kept)
+        assessment = build_assessment(domain)
+        return assessment.assess(fetcher=RequestsFetcher())
 
     def _posture_fetcher_for(self, binding):
         """The read-only fetcher a configured posture binding fetches through. Built

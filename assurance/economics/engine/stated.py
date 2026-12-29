@@ -4,6 +4,7 @@ of a forecast.
 :func:`tolerance` reads "we accept a chance of P that a year costs more than X".
 :func:`loss` reads one real incident: what it cost and what came back, and where it is known the
 day it was found, how it was classified, its report's number, its cost by year and its times.
+What a plan says will be spent on it stands under ``planned`` and never among its costs.
 :func:`measured_time` reads one time of a drill, an exercise or a replica. :func:`forecast_period`
 reads the quarter or the year a forecast is fixed for, and :func:`period_complete` that such a
 period is complete. Each returns the one document that is stored, every amount a decimal
@@ -60,6 +61,8 @@ REAL, MADE_UP = "real", "made_up"
 MONTHS = MappingProxyType({"quarter": 3, "year": 12})
 EVENTS_MAX = 10_000
 SOURCES = ("invoice", "accounts", "bank_statement", "settlement", "decision_of_an_authority", ESTIMATE, "other")
+#: Where a planned figure comes from. None of them says that anything was paid.
+PLAN_SOURCES = ("budget", "offer", "order", ESTIMATE, "other")
 PAYERS = ("insurer", "supplier", "tax", "other")
 TEXT_MAX, AMOUNTS_MAX = 2000, 50
 #: What an entry of the ledger may hold beside its cost, once it is known.
@@ -143,13 +146,13 @@ def tolerance(body) -> dict:
     }
 
 
-def _amount(body, path: str, named: str, words=None) -> dict:
+def _amount(body, path: str, named: str, words=None, sources=SOURCES) -> dict:
     body = _fields(body, path, {named, "currency", "source"}, {"exact", "low", "high"})
     source = _fields(body["source"], f"{path}.source", {"kind", "said"})
     held = {
         named: text(body[named], f"{path}.{named}") if words is None else _one_of(body[named], words, f"{path}.{named}"),
         "currency": body["currency"],
-        "source": {"kind": _one_of(source["kind"], SOURCES, f"{path}.source.kind"),
+        "source": {"kind": _one_of(source["kind"], sources, f"{path}.source.kind"),
                    "said": text(source["said"], f"{path}.source.said")},
     }
     stated = set(body) & {"exact", "low", "high"}
@@ -168,15 +171,15 @@ def _amount(body, path: str, named: str, words=None) -> dict:
     return {**held, "low": decimal_text(low), "high": decimal_text(high)}
 
 
-def _amounts(value, path: str, named: str, words=None) -> list[dict]:
+def _amounts(value, path: str, named: str, words=None, sources=SOURCES) -> list[dict]:
     if not isinstance(value, list) or not 1 <= len(value) <= AMOUNTS_MAX:
         raise StatedRefused("stated_malformed", f"{path} is a list of 1 to {AMOUNTS_MAX} amounts, or its word")
-    return [_amount(entry, f"{path}[{at}]", named, words) for at, entry in enumerate(value)]
+    return [_amount(entry, f"{path}[{at}]", named, words, sources) for at, entry in enumerate(value)]
 
 
 def loss(body, today: date) -> dict:
     """The stored document of one real loss, or of one near miss."""
-    _fields(body, "the loss", {"kind", "what", "happened_on", "state"}, {"near_miss", "period", "costs", "recovered", *AFTERWARDS})
+    _fields(body, "the loss", {"kind", "what", "happened_on", "state"}, {"near_miss", "period", "costs", "recovered", "planned", *AFTERWARDS})
     near = body.get("near_miss", False)
     if type(near) is not bool:
         raise StatedRefused("stated_malformed", "near_miss is true or false")
@@ -197,7 +200,7 @@ def loss(body, today: date) -> dict:
             raise StatedRefused("stated_malformed", "the period ends after it begins")
     held.update(_afterwards(body, held, today))
     if near:
-        if {"costs", "recovered", "cost_by_year"} & set(body):
+        if {"costs", "recovered", "cost_by_year", "planned"} & set(body):
             raise StatedRefused("stated_malformed", "a near miss cost nought and got nothing back: it states no amounts")
         return {**held, "costs": [], "recovered": NONE}
     for name in ("costs", "recovered"):
@@ -208,6 +211,8 @@ def loss(body, today: date) -> dict:
         body["recovered"] if body["recovered"] in (UNKNOWN, NONE)
         else _amounts(body["recovered"], "recovered", "from", PAYERS)
     )
+    if body.get("planned") is not None:
+        held["planned"] = _amounts(body["planned"], "planned", "for", sources=PLAN_SOURCES)
     if body.get("cost_by_year") is not None:
         held["cost_by_year"] = _by_year(body["cost_by_year"], held)
     return held

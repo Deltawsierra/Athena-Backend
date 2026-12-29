@@ -62,7 +62,8 @@ GDPR = {
     "source_version": "2016/679",
     "operative_date": "2018-05-25",
 }
-CHANGE = {"source_version": "2016/679 as amended 2026", "operative_date": "2027-01-01"}
+CHANGE = {"source_version": "2016/679 as amended 2026", "operative_date": "2027-01-01",
+          "reason": "newer_version", "why": "the text was amended"}
 
 
 def _user(role, name):
@@ -643,14 +644,14 @@ def test_a_change_supersedes_and_never_rewrites(people, deployment, django_captu
     assert LegalObligation.objects.count() == 2
 
     # A version has one successor: another change to it is refused, naming the current one.
-    other = admin.post(_supersede(deployment, v1), {"source_version": "3", "operative_date": "2028-01-01"},
+    other = admin.post(_supersede(deployment, v1), {"source_version": "3", "operative_date": "2028-01-01", "reason": "newer_version", "why": "the text was amended"},
                        format="json")
     assert other.status_code == 409, other.content
     assert other.json()["code"] == "obligation_superseded" and other.json()["current"] == str(v2.uuid)
-    taken = admin.post(_supersede(deployment, v2), {"source_version": "2016/679", "operative_date": "2028-01-01"},
+    taken = admin.post(_supersede(deployment, v2), {"source_version": "2016/679", "operative_date": "2028-01-01", "reason": "newer_version", "why": "the text was amended"},
                        format="json")
     assert taken.status_code == 409 and taken.json()["code"] == "obligation_version_taken"
-    third = admin.post(_supersede(deployment, v2), {"source_version": "3", "operative_date": "2028-01-01"},
+    third = admin.post(_supersede(deployment, v2), {"source_version": "3", "operative_date": "2028-01-01", "reason": "newer_version", "why": "the text was amended"},
                        format="json")
     assert third.status_code == 201, third.content
     assert _as_stored(v1) == before
@@ -738,6 +739,7 @@ def test_the_list_and_the_detail_serve_this_deployments_record(people, deploymen
         "legal_review_status": "unreviewed",
         "current": True,
         "superseded_by": None,
+        "replaced_because": None,
         "recorded_by": "admin",
         "recorded_at": first["recorded_at"],
         "detail": _detail(deployment, newer),
@@ -754,7 +756,7 @@ def test_the_list_and_the_detail_serve_this_deployments_record(people, deploymen
     assert detail["obligation"] == first
     assert detail["history"]["versions"] == [{
         "uuid": str(newer.uuid), "source_version": "2024/1689", "operative_date": "2026-08-02",
-        "authority_tier": "regulation", "superseded_by": None, "recorded_by": "admin",
+        "authority_tier": "regulation", "superseded_by": None, "replaced_because": None, "recorded_by": "admin",
         "recorded_at": first["recorded_at"], "binds_this_deployment": True,
     }]
     decisions = detail["materiality_decisions"]

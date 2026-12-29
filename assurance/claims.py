@@ -63,6 +63,7 @@ from django.db import models, transaction
 from django.utils import timezone
 
 from . import observability as obs
+from . import replaced_why
 from .access import assess_effective_access
 from .bom import build_ai_bom
 from .bom_drift import assess_bom_drift
@@ -998,7 +999,7 @@ def record_retroactive_claim(
 
 def _supersede(
     current: AssuranceClaim, deployment, *, identity_fp, system_fp, input_fp, pol_version, receipt_digest,
-    derived, now, note, held=False, audited=None, carried_stop=None,
+    derived, now, note, reason, held=False, audited=None, carried_stop=None,
 ) -> AssuranceClaim:
     """Close the current version (``valid_to`` set, status SUPERSEDED, its own
     ClaimEvent), open a new current version bound to the new system state, and link
@@ -1006,8 +1007,9 @@ def _supersede(
     created so the partial unique constraint (one current version per identity) is
     never momentarily violated. ``held``: a fired latent condition holds the claim,
     and the new version opens at STALE. ``carried_stop``: a person's stop on
-    ``current`` (:func:`_persons_stop`), which the new version opens at. Returns the new
-    version."""
+    ``current`` (:func:`_persons_stop`), which the new version opens at. ``reason``: what
+    moved, one of :data:`assurance.replaced_why.REASONS`, kept on the closed version with
+    ``note`` as its words. Returns the new version."""
     old_status = current.status
     current.valid_to = now
     current.status = Status.SUPERSEDED
@@ -1038,7 +1040,8 @@ def _supersede(
         carried=None if carried_stop is None else (carried_stop, current),
     )
     current.superseded_by = new_claim
-    current.save(update_fields=["superseded_by", "updated_at"])
+    current.replaced_reason, current.replaced_why = reason, note
+    current.save(update_fields=["superseded_by", "replaced_reason", "replaced_why", "updated_at"])
     # And the watches declared on it: a latent condition is about the claim, not one
     # version of it. Left on the closed version, it was evaluated never again -- only
     # current versions are -- while the posture went on counting it as watched.
@@ -1344,10 +1347,13 @@ def _plan_step(plan: _Plan, step: dict, *, current, evidence, items, held: bool)
         return
 
     if state_moved and policy_moved:
+        reason = replaced_why.SUBJECT_CHANGED
         note = "The inputs this claim rests on and the assurance policy both changed; version superseded."
     elif state_moved:
+        reason = replaced_why.SUBJECT_CHANGED
         note = "The inputs this claim rests on changed; version superseded."
     elif policy_moved:
+        reason = replaced_why.RULE_CHANGED
         note = "Assurance policy changed; version superseded."
     else:
         # Neither the inputs this claim is bound to nor the policy moved,
@@ -1359,6 +1365,7 @@ def _plan_step(plan: _Plan, step: dict, *, current, evidence, items, held: bool)
         # state holds but its reading does not. Either way a reading that
         # moved is a new version, and the note says why, so the gap is
         # visible in the claim's own history rather than silent.
+        reason = replaced_why.READING_CHANGED
         note = (
             "The reading changed though no input this claim is bound to did; "
             "version superseded."
@@ -1367,6 +1374,7 @@ def _plan_step(plan: _Plan, step: dict, *, current, evidence, items, held: bool)
     step.update(
         action="supersede",
         note=note,
+        reason=reason,
         carried_stop=stop,
         audited=audit_new(derived_base) if stop is None else audit_new(stop.to_status, by_person=True),
     )
@@ -1444,7 +1452,7 @@ def _write_plan(plan: _Plan) -> dict:
                 counts["updated"] += 1
             claim_footing.note_derived(row, plan.routes, plan.footings.get(row.pk), now=now)
         elif action == "supersede":
-            new = _supersede(row, dep, note=step["note"], carried_stop=step["carried_stop"], **common)
+            new = _supersede(row, dep, note=step["note"], reason=step["reason"], carried_stop=step["carried_stop"], **common)
             claim_footing.note_derived(new, plan.routes, None, now=now)
             counts["superseded"] += 1
 

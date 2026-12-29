@@ -538,7 +538,7 @@ def _supersede_a_legal_obligation():
     bound.deployments.add(dep)
     return dep, lambda c: c.post(
         _base(dep) + f"legal-obligations/{bound.uuid}/supersede/",
-        {"source_version": "2016/679 as amended", "operative_date": "2027-01-01"},
+        {"source_version": "2016/679 as amended", "operative_date": "2027-01-01", "reason": "newer_version", "why": "the text was amended"},
         format="json",
     )
 
@@ -849,6 +849,7 @@ def _of_our_own_or_who_did_it(what):
             "kind": "key", "name": "reports key", "used_at": "a supplier", "made_at": None, "made_from": None}}),
         "objects": ("repair-objects/", {"finding": str(finding.uuid), "objects": [{
             "path": "agent/refund.py", "digest_before": None, "digest_after": None, "owner": None, "made_by": None, "made_at": None}]}),
+        "destinations": ("data-destinations/", {"why": "It was agreed.", "destinations": []}),
         "outage": ("outages/", {"document": {
             "system": "orders", "began_at": None, "ended_at": None, "source": "the order book", "counts": [{
                 "id": "a", "process": "orders", "unit": "order", "method": "paper", "done": 3, "basis": "observed",
@@ -2144,6 +2145,10 @@ CANNOT_MOVE = {
     ("RepairObjectsView", "post", "post"): (
         "records the exact objects of a repair in its own append-only table; the decision reads none",
         lambda: _of_our_own_or_who_did_it("objects"),
+    ),
+    ("DestinationsView", "post", "post"): (
+        "records where a system's records may be sent in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("destinations"),
     ),
     ("OutagesView", "post", "post"): (
         "records the work done while a customer's system was out in its own append-only table; the decision reads none",

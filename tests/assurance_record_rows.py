@@ -19,7 +19,7 @@ from assurance.models import Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
-    attribution, connections, copy_cells, copy_tables, dependents, devices, equipment, failure_cards, handoffs, incident_records, lists,
+    attribution, connections, copy_cells, copy_tables, dependents, destinations, devices, equipment, failure_cards, handoffs, incident_records, lists,
     outages, outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_objects, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets,
     suppliers,
 )
@@ -31,6 +31,7 @@ from assurance.records.models import (
     ConnectionList,
     ConnectionLook,
     DependentsEntry,
+    DestinationsEntry,
     IncidentRecordEntry,
     OutageCounts,
     RepairObjects,
@@ -365,6 +366,14 @@ class Rows:
             "objects": [{"path": f"agent/{k}/{'x' * 300}", "digest_before": None, "digest_after": None, "owner": "the orders team",
                          "made_by": None, "made_at": None} for k in range(repair_objects.MAX_OBJECTS)]}, by=self.by)
 
+    def destinations_entry(self) -> DestinationsEntry:
+        n = next(_numbers)
+        head = DestinationsEntry.objects.filter(deployment=self.deployment).order_by("-version").first()
+        return destinations.record(self.deployment, {
+            "why": f"agreed again, {n}", "supersedes": None if head is None else head.content_digest, "destinations": [
+                {"destination": f"mail:{k}.example", "classes": ["confidential"], "fields": {f"field_{f}": "take" for f in range(20)}}
+                for k in range(destinations.MAX_DESTINATIONS)]}, by=self.by)
+
     def outage_counts(self) -> OutageCounts:
         return outages.record(self.deployment, {"document": {
             "system": f"orders {next(_numbers)}", "began_at": None, "ended_at": None, "source": "the order book", "counts": [
@@ -397,6 +406,7 @@ class Rows:
             ConnectionList: self.connection_list, ConnectionLook: self.connection_look,
             IncidentRecordEntry: self.incident_record_entry, DependentsEntry: self.dependents_entry,
             RepairObjects: self.repair_objects, OutageCounts: self.outage_counts,
+            DestinationsEntry: self.destinations_entry,
         }[table]
 
 

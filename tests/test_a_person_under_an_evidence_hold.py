@@ -254,7 +254,7 @@ def test_a_persons_downgrade_under_refused_adverse_evidence_is_accepted_and_a_la
     assert hostile.status == Status.UNKNOWN
     assert ea.reading_status(hostile) == Status.SUPPORTED
 
-    ea.record_claim_evidence(hostile, supersedes=stale, **_good(hostile))
+    ea.record_claim_evidence(hostile, supersedes=stale, reason="corrected", why="a later check", **_good(hostile))
     derive_claims(control_dep)
     derive_claims(hostile_dep)
     control, hostile = _current(control_dep), _current(hostile_dep)
@@ -417,7 +417,7 @@ class _World:
                 return "skip"
             outcome = {"pass_succ": V.PASS, "null_succ": V.INSUFFICIENT_EVIDENCE, "fail_succ": V.FAIL}[op].value
             ea.record_claim_evidence(
-                claim, supersedes=rng.choice(live_fails),
+                claim, supersedes=rng.choice(live_fails), reason="corrected", why="a later check",
                 **_good(claim, outcome=outcome, observed_at=now - timedelta(seconds=30)),
             )
         elif op == "inval":

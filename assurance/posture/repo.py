@@ -28,7 +28,6 @@ from .base import (
     PostureAssessment,
     PostureCheck,
     PostureConfig,
-    UNREAD,
     config_gap,
     config_pass,
     gap_when_off,
@@ -36,6 +35,7 @@ from .base import (
     judge_presence,
     judge_rows,
     kinds_of,
+    unread,
 )
 
 
@@ -65,7 +65,7 @@ def _of_default(branch: dict, judge) -> "bool | str | None":
     """``judge`` of a default branch; None for one that says it is not. A branch that does
     not say may be one, so it is not passed over."""
     default = branch.get("default")
-    return judge(branch) if default else None if default is False else UNREAD
+    return judge(branch) if default else None if default is False else unread(branch, "default")
 
 
 def _names(branches: list) -> str:
@@ -84,7 +84,7 @@ def _eval_branch_protection(data) -> "tuple[str, str, str]":
 def _unreviewed(branch: dict) -> "bool | str":
     count = branch.get("required_reviews")
     if not isinstance(count, int) or count is True:
-        return UNREAD
+        return unread(branch, "required_reviews")
     return count < 1
 
 
@@ -101,7 +101,7 @@ def _exposed(runner: dict) -> "bool | str":
     """A self-hosted runner on a public repository. A runner that states it is not one, or
     not on one, is not exposed whatever else it leaves out."""
     hosted, public = runner.get("self_hosted"), runner.get("public_repo")
-    return True if hosted and public else False if hosted is False or public is False else UNREAD
+    return True if hosted and public else False if hosted is False or public is False else unread(runner, "self_hosted" if hosted is None else "public_repo")
 
 
 def _eval_runner_exposure(data) -> "tuple[str, str, str]":
@@ -118,7 +118,7 @@ def _write_all(workflow: dict) -> "bool | str":
     granted = workflow.get("token_permissions")
     if isinstance(granted, dict) or (isinstance(granted, str) and granted.strip()):
         return granted == "write-all"
-    return UNREAD
+    return unread(workflow, "token_permissions")
 
 
 def _eval_workflow_permissions(data) -> "tuple[str, str, str]":
@@ -199,6 +199,7 @@ class RepoPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="branch_protection",
             category="source_control",
+            field="branches",
             description="Whether the default branch has branch protection enabled.",
             evaluate=_eval_branch_protection,
         ),
@@ -208,6 +209,7 @@ class RepoPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="branch_protection",
             category="source_control",
+            field="branches",
             description="Whether the default branch requires at least one review.",
             evaluate=_eval_required_reviews,
         ),
@@ -217,6 +219,7 @@ class RepoPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="cicd",
             category="pipeline",
+            field="runners",
             description="Self-hosted runners attached to public repositories.",
             evaluate=_eval_runner_exposure,
         ),
@@ -226,6 +229,7 @@ class RepoPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="cicd",
             category="pipeline",
+            field="workflows",
             description="Workflows granting the pipeline token write-all permissions.",
             evaluate=_eval_workflow_permissions,
         ),
@@ -235,6 +239,7 @@ class RepoPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="dependencies",
             category="supply_chain",
+            field="vulnerable",
             description="Dependencies with known vulnerabilities.",
             evaluate=_eval_dependency_risk,
         ),
@@ -244,6 +249,7 @@ class RepoPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="iac",
             category="supply_chain",
+            field="misconfigurations",
             description="Misconfigurations found in infrastructure-as-code.",
             evaluate=_eval_iac_misconfig,
         ),
@@ -253,6 +259,7 @@ class RepoPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="embedded_secrets",
             category="secrets",
+            field="indicators",
             description="Indicators of secrets embedded in the repository (presence only).",
             evaluate=_eval_embedded_secrets,
         ),
@@ -262,6 +269,7 @@ class RepoPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="repo_drift",
             category="drift",
+            field="drifted",
             description="Pipeline settings that have drifted from the declared baseline.",
             evaluate=_eval_repo_drift,
         ),

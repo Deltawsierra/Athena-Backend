@@ -131,7 +131,7 @@ def test_a_posture_answer_over_the_limit_is_unknown_and_says_why(way):
         resource = path.strip("/")
         if resource == "public_exposure":
             return OVER[way](WHOLE["cloud"][resource])
-        return json.dumps(WHOLE["cloud"][resource]).encode(), {}
+        return json.dumps({**WHOLE["cloud"][resource], "complete": True}).encode(), {}
 
     with Service(answer) as service:
         findings = _by_check(_configured_cloud().assess(fetcher=RequestsFetcher(service.base)))
@@ -148,7 +148,7 @@ def test_a_later_page_over_the_limit_keeps_the_gap_that_was_seen():
     def answer(path):
         resource = path.split("?")[0].strip("/")
         if resource != "storage":
-            return json.dumps(WHOLE["cloud"][resource]).encode(), {}
+            return json.dumps({**WHOLE["cloud"][resource], "complete": True}).encode(), {}
         if "NextToken" in path:
             return OVER["with no length"](WHOLE["cloud"]["storage"])
         page = {"buckets": [{"name": "b", "public": True, "encrypted": True}], "NextToken": "2"}

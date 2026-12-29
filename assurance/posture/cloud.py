@@ -38,6 +38,7 @@ from .base import (
     judge_rows,
     measured_gap,
     measured_pass,
+    unread,
 )
 from dataclasses import dataclass
 
@@ -74,7 +75,7 @@ def _open_to_any(group: dict) -> "bool | str":
     is spelled. A value that is no address range is one this check cannot read."""
     value = group.get("ingress_cidr")
     try:
-        return ipaddress.ip_network(value, strict=False).prefixlen == 0 if isinstance(value, str) else UNREAD
+        return ipaddress.ip_network(value, strict=False).prefixlen == 0 if isinstance(value, str) else unread(group, "ingress_cidr")
     except ValueError:
         return UNREAD
 
@@ -103,7 +104,7 @@ def _eval_network_reachability(data) -> "tuple[str, str, str]":
 def _wildcard(principal: dict) -> "bool | str":
     """Whether a principal holds wildcard actions: a flag, or the list or count of them."""
     value = principal.get("wildcard_actions")
-    return True if value else False if value is False or value == [] or value == 0 else UNREAD
+    return True if value else False if value is False or value == [] or value == 0 else unread(principal, "wildcard_actions")
 
 
 def _eval_iam_wildcard(data) -> "tuple[str, str, str]":
@@ -174,6 +175,7 @@ class CloudPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="public_exposure",
             category="network",
+            field="public_endpoints",
             description="Internet-facing endpoints that front the AI deployment.",
             evaluate=_eval_public_exposure,
         ),
@@ -183,6 +185,7 @@ class CloudPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="network",
             category="network",
+            field="security_groups",
             description="Security groups that allow ingress from any address (0.0.0.0/0).",
             evaluate=_eval_unrestricted_ingress,
         ),
@@ -192,6 +195,7 @@ class CloudPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="network",
             category="network",
+            field="probes",
             description="Whether a probe actually reached a sensitive internal target.",
             evaluate=_eval_network_reachability,
         ),
@@ -201,6 +205,7 @@ class CloudPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="iam",
             category="identity",
+            field="principals",
             description="Principals granted wildcard ('*') actions — over-permissioning.",
             evaluate=_eval_iam_wildcard,
         ),
@@ -210,6 +215,7 @@ class CloudPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="iam",
             category="identity",
+            field="principals",
             description="Principals holding administrator-equivalent access.",
             evaluate=_eval_iam_admin_sprawl,
         ),
@@ -219,6 +225,7 @@ class CloudPosture(PostureAssessment):
             severity=RISK_HIGH,
             resource="storage",
             category="storage",
+            field="buckets",
             description="Object-storage buckets exposed to public read.",
             evaluate=_eval_storage_public,
         ),
@@ -228,6 +235,7 @@ class CloudPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="storage",
             category="storage",
+            field="buckets",
             description="Object-storage buckets without encryption-at-rest enabled.",
             evaluate=_eval_storage_encryption,
         ),
@@ -237,6 +245,7 @@ class CloudPosture(PostureAssessment):
             severity=RISK_ELEVATED,
             resource="drift",
             category="drift",
+            field="drifted_resources",
             description="Running resources that have drifted from the declared baseline.",
             evaluate=_eval_drift,
         ),
