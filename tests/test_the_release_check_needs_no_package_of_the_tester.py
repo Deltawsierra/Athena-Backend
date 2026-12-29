@@ -131,6 +131,7 @@ def test_the_step_lets_a_good_decision_through_and_no_other(tmp_path):
             cwd=tmp_path,
             capture_output=True,
             text=True,
+            encoding="utf-8",
             timeout=60,
         )
         return said.returncode, said.stdout
