@@ -473,7 +473,7 @@ def test_the_measure_catches_a_reader_and_a_pattern_that_grow_too_fast():
     def pattern(size):
         return lambda text="a" * size: re.fullmatch(r"[a-z]*[a-z]*!", text)
 
-    assert _growth(slow, 300) > MOST_GROWTH and _growth(pattern, 100) > MOST_GROWTH
+    assert _growth(slow, 900) > MOST_GROWTH and _growth(pattern, 200) > MOST_GROWTH
 
 
 def test_no_pattern_of_the_readers_takes_longer_than_its_text_is_long():
