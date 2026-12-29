@@ -1139,6 +1139,9 @@ NOT_STOPS = {
         "reads time to find, time to answer and wrong alarms from what is recorded: it writes nothing, and starts and "
         "stops nothing"
     ),
+    "deployment-defense-numbers": _get(
+        "reads how well the defenses worked, in counts of what is recorded: it writes nothing, and starts and stops nothing"
+    ),
     "deployment-finding-beginnings": {
         "GET": _READ,
         "POST": "records when a person says a finding's weakness began, or who found it first: an append-only record, "
@@ -1270,6 +1273,11 @@ NOT_STOPS = {
         "GET": _READ,
         "POST": "records how much work a customer got done while a system of theirs was out: an append-only record written "
         "by one insert; it brings nothing back",
+    },
+    "deployment-outage-orders": {
+        "GET": _READ,
+        "POST": "records the orders a customer counted hour by hour around an outage: an append-only record, read within "
+        "bounds and written by one insert; it starts and stops nothing, and the release decision does not read it",
     },
     "deployment-advisory-updates": {"GET": _READ},
     "deployment-result-parts": {

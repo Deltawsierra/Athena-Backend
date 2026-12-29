@@ -21,6 +21,9 @@ unserved and nothing else.
 - ``GET  deployments/<uuid>/outcome-measures/``: time to find, time to answer and wrong
   alarms, for the findings first recorded in one window: ``?from=`` and ``?to=``, two days,
   the first in it and the last not; the last 90 days where neither is named.
+- ``GET  deployments/<uuid>/defense-numbers/``: how well the defenses worked, figure by figure, over
+  the same window, each with its count, its base, its range, what it does not prove, or why it is
+  not measured here and which system could.
 - ``GET  deployments/<uuid>/finding-beginnings/``: what people stated of when a finding's
   weakness began and who found it first, the newest first.
 - ``POST deployments/<uuid>/finding-beginnings/``: state one (201).
@@ -141,6 +144,9 @@ unserved and nothing else.
 - ``GET  deployments/<uuid>/outages/``: how much work a customer got done while a system of theirs
   was out, from their own order records.
 - ``POST deployments/<uuid>/outages/``: record the next version of one (201).
+- ``GET  deployments/<uuid>/outages/<outage uuid>/orders/``: the counted hours handed in for one.
+- ``POST deployments/<uuid>/outages/<outage uuid>/orders/``: hand them in (201), as a list, or as a
+  form with ``said`` and a CSV ``file`` of at most :data:`~assurance.records.outage_orders.MAX_FILE_BYTES`.
 
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
@@ -171,8 +177,8 @@ from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
 from . import (
-    attribution, collected, connections, copy_tables, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_records,
-    lists, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
+    attribution, collected, connections, copy_tables, defense_numbers, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_records,
+    lists, outage_orders, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
     repair_plans, repair_tries, result_parts, runs, sheets, stages,
 )
 from . import outside_formats as of
@@ -362,6 +368,12 @@ class OutcomeMeasuresView(RecordsView):
     def get(self, request, uuid):
         deployment = self.deployment(uuid)
         return Response(outcomes.reading(deployment, opened=_day(request, "from"), closed=_day(request, "to")))
+
+
+class DefenseNumbersView(RecordsView):
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(defense_numbers.reading(deployment, opened=_day(request, "from"), closed=_day(request, "to")))
 
 
 class FindingBeginningsView(RecordsView):
@@ -849,8 +861,35 @@ class OutagesView(RecordsView):
     def post(self, request, uuid):
         deployment, by = self.deployment(uuid), self.writer()
         row = outages.record(deployment, self.body(), by=by)
-        [read] = outages.page(deployment, offset=0, page_size=1)["outages"]
-        return Response({"recorded": True, "entry": str(row.uuid), "outage": read}, status=status.HTTP_201_CREATED)
+        return Response(
+            {"recorded": True, "entry": str(row.uuid), "outage": outages.of(deployment, row)}, status=status.HTTP_201_CREATED)
+
+
+class OutageOrdersView(RecordsView):
+    #: The orders come as JSON, or as a form with a file, which is read as the outside reports' are.
+    parser_classes = [RawBodyParser, MultiPartParser]
+    ROWS = 200
+
+    def _form(self, request) -> tuple[object, bytes]:
+        if self.declared() > outage_orders.MAX_FILE_BYTES + FORM_BYTES:
+            raise RecordRefused("report_too_large", f"a file is at most {outage_orders.MAX_FILE_BYTES} bytes")
+        posted, said = request.FILES.getlist("file"), request.data.getlist("said")
+        if len(posted) != 1 or len(said) != 1 or set(request.data) != {"file", "said"} or not isinstance(said[0], str):
+            raise RecordRefused("malformed", "orders are posted as a form with one file and what is said of it, and nothing else")
+        try:
+            return strict.loads(said[0]), posted[0].read(outage_orders.MAX_FILE_BYTES + 1)
+        except strict.StrictRefused as exc:
+            raise RecordRefused("malformed", f"what is said of the file is not strict JSON ({exc.code})") from None
+
+    def get(self, request, uuid, outage):
+        return Response(outages.rows_page(self.deployment(uuid), str(outage), offset=self.offset(), page_size=self.ROWS))
+
+    def post(self, request, uuid, outage):
+        deployment, by = self.deployment(uuid), self.writer()
+        said, file = self._form(request) if request.content_type.startswith("multipart/form-data") else (self.body(), None)
+        row = outages.hand_in(deployment, str(outage), said, by=by, file=file)
+        return Response(
+            {"recorded": True, "entry": str(row.uuid), "outage": outages.of(deployment, row)}, status=status.HTTP_201_CREATED)
 
 
 class ResultPartsView(RecordsView):
@@ -890,6 +929,7 @@ urlpatterns = [
     ),
     path("deployments/<uuid:uuid>/measured-runs/", MeasuredRunsView.as_view(), name="deployment-measured-runs"),
     path("deployments/<uuid:uuid>/people-counts/", PeopleCountsView.as_view(), name="deployment-people-counts"),
+    path("deployments/<uuid:uuid>/defense-numbers/", DefenseNumbersView.as_view(), name="deployment-defense-numbers"),
     path("deployments/<uuid:uuid>/outcome-measures/", OutcomeMeasuresView.as_view(), name="deployment-outcome-measures"),
     path(
         "deployments/<uuid:uuid>/finding-beginnings/", FindingBeginningsView.as_view(), name="deployment-finding-beginnings"
@@ -965,4 +1005,5 @@ urlpatterns = [
     path("deployments/<uuid:uuid>/repair-objects/", RepairObjectsView.as_view(), name="deployment-repair-objects"),
     path("deployments/<uuid:uuid>/data-destinations/", DestinationsView.as_view(), name="deployment-data-destinations"),
     path("deployments/<uuid:uuid>/outages/", OutagesView.as_view(), name="deployment-outages"),
+    path("deployments/<uuid:uuid>/outages/<uuid:outage>/orders/", OutageOrdersView.as_view(), name="deployment-outage-orders"),
 ]

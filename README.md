@@ -1772,6 +1772,17 @@ key has no database constraint, so an insert takes no lock on the row a pause lo
 `ATHENA_TEST_POSTGRES_URL` names a server). A migration that would drop a recorded row is
 refused before it unapplies anything.
 
+### How well the defenses worked, in numbers
+
+`GET /api/assurance/deployments/<uuid>/defense-numbers/` (`?from=` and `?to=` as in `outcome-measures/`)
+serves each figure of the metric set (`docs/metric-spec/v1.md`) and six more: unsafe proposals, repairs said to be done that were
+not, stale evidence, holds that moved on without a decision, critical regressions, and effects across
+customers. Each row has its `count`, what it is out of (`of`), how many could not be told (`unknown`) and the
+`range` those leave. A figure says what it does not prove. One this service cannot count reads "not
+measured", with why and which system could: never 0. What a recorded run measured stands beside it, one row
+for each family, with the run's own bound. Nothing is added up to one score
+(`assurance/records/defense_numbers.py`).
+
 ### The results of tools you already use
 
 A report of a scanner or a test tool you already run can be brought in and read beside this
@@ -1939,6 +1950,19 @@ the check can miss one. It is a list and no gate: nothing here turns a key off, 
   rule that cannot be read.
 - `GET` and `POST .../outages/`: how much work a customer got done while a system of theirs was out, from
   their order records, per hour and beside a usual day. It is never turned into money.
+- `POST .../outages/<outage>/orders/` (an admin): the orders the customer counted, hour by hour, for one
+  stated outage and the weeks before it. As JSON (`time_zone`, `why`, `supersedes`, `orders`, and where
+  wanted `not_ordinary` and `value_per_order`), or as a form with a CSV `file` and the rest as JSON in
+  `said`. A row has exactly `time` (a full hour), `route` (`normal`, `fallback`, `unknown`) and `count`: a
+  file with any other column is refused whole. `GET` reads the rows back.
+
+  The outage then carries `from_orders`: what was done by each route, what was usual for those hours, what
+  is missing, how long until it was usual again, and what is missing at the customer's own value for one
+  order. Usual is the middle of the same hours of the same weekdays in the newest eight weeks at most
+  that can be compared, from the lowest to the highest. Under four such weeks it is "not known". An hour
+  with no row was not counted, and is never read as none. Nothing says that the outage caused the
+  difference, and `limits` says what was not taken off: a holiday nobody named, growth, orders that came
+  later (`assurance/records/outage_orders.py`).
 - Every finding carries `standards`: where its type falls in OWASP's Top 10 for Agentic Applications and in
   NIST's draft Cyber AI Profile, with the edition, or "not mapped" (`assurance/standards.py`).
 
