@@ -3259,7 +3259,7 @@ class PostureBinding(_CredentialBinding):
         from .posture import reading
 
         with transaction.atomic():
-            row = type(self).objects.select_for_update().filter(pk=self.pk).first()
+            row = type(self).objects.select_for_update(no_key=True).filter(pk=self.pk).first()
             at = began.isoformat()
             if row is None or (row.endpoint, row.secret_ciphertext) != (self.endpoint, self.secret_ciphertext):
                 return reading.resources_of(reading.carry({}, readings, at))

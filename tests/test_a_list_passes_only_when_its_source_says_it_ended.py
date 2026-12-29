@@ -88,7 +88,7 @@ def test_a_source_whose_read_was_cut_must_be_read_anew_until_a_whole_read(deploy
     silent = read(_Answer(WHOLE["cloud"]["storage"]))
     assert (silent["standing"], silent["read_anew_since"]) == ("must_be_read_anew", cut["read_anew_since"])
     # Another credential opens no gap of its own and closes none.
-    _put_config(deployment.owner, deployment, "cloud", {"secret": "another"})
+    _put_config(deployment.owner, deployment, "cloud", {"secret": "another"})  # pragma: allowlist secret
     assert listed()["standing"] == "must_be_read_anew"
     assert read(_Answer(whole))["standing"] == "whole" and listed()["standing"] == "whole"
     assert "assets" not in str(PostureBinding.objects.get(pk=binding.pk).last_read)
