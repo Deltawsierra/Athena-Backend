@@ -41,56 +41,26 @@ jobs:
         with:
           python-version: "3.11"
 
-      - name: Install the verifier (every file hash-pinned)
+      # One file of this repository, from the commit this workflow stands in, and held to the
+      # digest that is named here.
+      - name: Take the check
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          path: check
+          sparse-checkout: tools/check_release_decision.py
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+
+      - name: Install what reads a signature (every file hash-pinned)
         timeout-minutes: 10
         env:
-          TOKEN: ${{ secrets.MINOTAUR_READ_TOKEN }}
-          BACKEND_ASSET: ${{ vars.MINOTAUR_BACKEND_WHEEL_ASSET }}
-          BACKEND_NAME: ${{ vars.MINOTAUR_BACKEND_WHEEL_NAME }}
-          BACKEND_SHA256: ${{ vars.MINOTAUR_BACKEND_WHEEL_SHA256 }}
-          ENGINE_ASSET: ${{ vars.MINOTAUR_ENGINE_WHEEL_ASSET }}
-          ENGINE_NAME: ${{ vars.MINOTAUR_ENGINE_WHEEL_NAME }}
-          ENGINE_SHA256: ${{ vars.MINOTAUR_ENGINE_WHEEL_SHA256 }}
+          CHECK_SHA256: 934a0370921100f78ed18c003a995a0b82c5b2046293d5767ac1f55b365be0ea
         run: |
-          mkdir -p wheels
-          : > verifier.lock
-          for wheel in "$BACKEND_ASSET $BACKEND_NAME $BACKEND_SHA256" \
-                       "$ENGINE_ASSET $ENGINE_NAME $ENGINE_SHA256"; do
-            set -- $wheel
-            case "$1" in
-              https://api.github.com/repos/Deltawsierra/Minotaur-Backend/releases/assets/*) ;;
-              https://api.github.com/repos/Deltawsierra/Minotaur-Engine/releases/assets/*) ;;
-              *) echo "::error::a wheel asset is not a Minotaur release asset URL"; exit 1 ;;
-            esac
-            if ! printf '%s' "${1##*/}" | grep -Eq '^[0-9]+$'; then
-              echo "::error::a wheel asset URL does not end in an asset id"; exit 1
-            fi
-            if ! printf '%s' "$2" | grep -Eq '^[A-Za-z0-9_.+-]+\.whl$'; then
-              echo "::error::a wheel name is not a wheel file name"; exit 1
-            fi
-            if ! printf '%s' "$3" | grep -Eq '^[0-9a-f]{64}$'; then
-              echo "::error::a wheel sha256 is not 64 hex"; exit 1
-            fi
-            # The API serves a private repository's asset: octet-stream, then a redirect
-            # to storage (-L), and curl drops the token on that cross-host hop.
-            curl -fsSL --proto '=https' --max-time 120 \
-              -H "Authorization: Bearer ${TOKEN}" -H "Accept: application/octet-stream" \
-              -o "wheels/$2" "$1"
-            printf './wheels/%s --hash=sha256:%s\n' "$2" "$3" >> verifier.lock
-          done
-          cat >> verifier.lock <<'LOCK'
-          blinker==1.9.0 \
-              --hash=sha256:ba0efaa9080b619ff2f3459d1d500c57bddea4a6b424b60a91141db6fd2f08bc
-          certifi==2026.7.22 \
-              --hash=sha256:62f22742b58a1a33014a2b6b706588a8d7e2a88ae7bd1a6ebe8c992928483775
+          echo "$CHECK_SHA256  check/tools/check_release_decision.py" | sha256sum --check --strict
+          cat > check.lock <<'LOCK'
           cffi==2.1.1 \
               --hash=sha256:34e261f78cb6ceaaa36f42f2613f4380d94d9c759a9c73c769ee6e0247364632
-          charset-normalizer==3.5.2 \
-              --hash=sha256:1c50fe28bbc2ced33386f298650d91218076c05420e6cbd790b913adc41659e7 \
-              --hash=sha256:211d5a3eb6af8f513b8d4ca19a8c1b7accab1b5f0d3175f9826b03c1a920dc1f \
-              --hash=sha256:b6b751274acb69d77b3323d6b7dbaa3c7fdfc1eb829b7eb61d262f32e1af9685
-          click==8.5.0 \
-              --hash=sha256:255bc9599cf7748b4b1a446ccc735421bd08a2ae529a8b88597d3de5664ee360
           cryptography==50.0.2 \
               --hash=sha256:1981f1db4630889b9ef7803fadef12b056f428cb6b85c27ba57b774793b6093c \
               --hash=sha256:4061c0079120205fb760c58acab6443e217307dcf05e3702cf970e0689972856 \
@@ -101,31 +71,18 @@ jobs:
               --hash=sha256:ee247f5c245c9a2fe7c8e2214e295918838e44e00a45a6718451e4004219e767 \
               --hash=sha256:f21e8a22c8605750c7af886bab299a363721264061b4ac0a30efb73cfd58efc5 \
               --hash=sha256:f2f9bd7f90c64fe89253f0a2c05e3c4856072660429ce8831b4235bf29403a67
-          flask==3.1.3 \
-              --hash=sha256:f4bcbefc124291925f1a26446da31a5178f9483862233b23c0c96a20701f670c
-          idna==3.20 \
-              --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
-          itsdangerous==2.2.0 \
-              --hash=sha256:c6242fc49e35958c8b15141343aa660db5fc54d4f13a1db01a3f5891b98700ef
-          jinja2==3.1.6 \
-              --hash=sha256:85ece4451f492d0c13c5dd7c13a64681a86afae63a5f347908daf103ce6d2f67
-          markupsafe==3.0.4 \
-              --hash=sha256:6da83a088f8ef93b2d483a8232a4dbf4d69d3d8496b568a03c56becac43e1808
           pycparser==3.0 \
               --hash=sha256:b727414169a36b7d524c1c3e31839a521725078d7b2ff038656844266160a992
-          requests==2.34.2 \
-              --hash=sha256:2a0d60c172f83ac6ab31e4554906c0f3b3588d37b5cb939b1c061f4907e278e0
-          urllib3==2.8.0 \
-              --hash=sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3
-          werkzeug==3.1.9 \
-              --hash=sha256:6392e50c78460ba618e5b21f08a71f59c99ce99cdc6cf6e3dd7e6ccca8754fab
           LOCK
-          python -m pip install --require-hashes --only-binary=:all: --no-deps -r verifier.lock
+          python -m pip install --require-hashes --only-binary=:all: --no-deps -r check.lock
 
       - name: Wait for a fresh decision for the candidate, from the configured store only
         # The loop below ends by itself, with its own error, before this step's timeout
         # (and the job's) could cancel it silently: WAIT <= 2400s, each request <= 30s,
         # and no sleep runs past the deadline.
+        # MINOTAUR_STORE_READ_KEY is a key of the role release-verifier, made for this
+        # repository alone: it opens one route, the latest decision on one engine and commit,
+        # and nothing else of the store. Never a key of another role.
         timeout-minutes: 45
         env:
           STORE: ${{ vars.MINOTAUR_STORE_URL }}
@@ -177,6 +134,11 @@ jobs:
           MAX_AGE: ${{ vars.MINOTAUR_DECISION_MAX_AGE || '6h' }}
           SHA: ${{ steps.candidate.outputs.sha }}
         run: |
-          python -m minotaur_backend.release_gate verify decision.json \
+          # This log is public: it names the gates that hold a release, and no more of them.
+          code=0
+          python -I check/tools/check_release_decision.py decision.json \
             --engine "$ENGINE" --build "$SHA" --keys "$KEYS" \
-            --max-age "$MAX_AGE" --store-id "$STORE_ID"
+            --max-age "$MAX_AGE" --store-id "$STORE_ID" > said.txt || code=$?
+          sed -nE -e 's/^(  - gate [A-Za-z ]+ is [a-z]+): .*/\1/' \
+            -e '/^(release gate: |  - |scanning, )/p' said.txt
+          exit "$code"
