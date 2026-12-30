@@ -88,7 +88,11 @@ pytestmark = pytest.mark.django_db
 
 
 def _hex(count: int) -> str:
-    return secrets.token_hex(count)
+    """Random, and never with six digits in a row: a record that refuses an account number would
+    take such a word for one, in about one run of six."""
+    while re.search(r"[0-9]{6}", made := secrets.token_hex(count)):
+        pass
+    return made
 
 
 @dataclass(frozen=True)
