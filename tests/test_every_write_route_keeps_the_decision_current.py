@@ -1014,6 +1014,32 @@ def _permission(path):
     return dep, lambda c: c.put(f"/api/assurance/scan-permissions/{path.format(dep.uuid)}/", {"on": False}, format="json")
 
 
+def _kept_apart(path, body, **settings):
+    """A write to the register of contracts or the list of weakened guards, neither of which the decision reads."""
+    from django.test import override_settings
+
+    dep = _scanned()
+
+    def write(c):
+        with override_settings(**settings):
+            return c.post(f"/api/assurance/{path}/", body() if callable(body) else body, format="json")
+
+    return dep, write
+
+
+def _a_recorded_contract():
+    from tests.contracts_made_up import KEYS, contract
+
+    return _kept_apart("contracts", lambda: {"record": contract(hosts=["offline.invalid"])}, CONTRACT_KEYS=KEYS)
+
+
+def _a_guard_seen():
+    from assurance.weakened.models import WeakenedGuardTold
+
+    told = WeakenedGuardTold.objects.create(act="detector_off", by_ref="user:0")
+    return _kept_apart("weakened-guards/seen", {"id": f"told:{told.pk}"})
+
+
 def _permit_a_retest():
     from unittest import mock
 
@@ -2333,6 +2359,20 @@ CANNOT_MOVE = {
     ("ScanSettingView", "put", "put"): (
         "says what one scan may do, in its own append-only table, which the decision reads none of",
         _permission_of_a_scan,
+    ),
+    ("ContractsView", "post", "post"): (
+        "records a customer's signed contract in an append-only row the decision reads none of", _a_recorded_contract,
+    ),
+    ("CustomerTakesBackView", "post", "post"): (
+        "records what a customer takes back in an append-only row the decision reads none of",
+        lambda: _kept_apart("contracts/take-back", {"customer": "northwind", "everything": True}),
+    ),
+    ("WeakenedView", "post", "post"): (
+        "notes that a guard was weakened in an append-only row the decision reads none of",
+        lambda: _kept_apart("weakened-guards", {"change": "00000000-0000-4000-8000-000000000001", "act": "detector_off"}),
+    ),
+    ("SeenView", "post", "post"): (
+        "notes that a second person looked at it in an append-only row the decision reads none of", _a_guard_seen,
     ),
     ("permit_a_retest", "post", "post"): (
         "signs what one retest may do: one append-only row the decision does not read; it starts nothing",

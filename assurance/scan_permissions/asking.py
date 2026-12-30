@@ -17,11 +17,13 @@ import logging
 import re
 from contextlib import nullcontext
 from typing import TYPE_CHECKING
+from urllib.parse import urlsplit
 
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Q
 from django.utils import timezone
+from mythos_core.authority.context import normalise_host
 
 from . import rule
 from .models import (
@@ -135,14 +137,35 @@ def normal_of(scan, permission: str, default: Default) -> bool:
     return any(system_of(one, permission, scan) for one in systems)
 
 
+def contract(permission: str, host: str | None):
+    """What the recorded contracts say of it for ``host``, None where it needs none. Raises where they cannot be read."""
+    if not rule.PERMISSIONS[permission].needs_contract:
+        return None
+    from assurance.contracts import standing
+
+    return standing.holds(permission, host)
+
+
+def covered(permission: str, host: str | None) -> bool | None:
+    """The order's level of the rule: None where the permission needs no contract."""
+    said = contract(permission, host)
+    return None if said is None else said.on
+
+
+def host_of(scan) -> str | None:
+    """The host of ``scan`` as the engine dials it."""
+    return None if scan is None else normalise_host(urlsplit(scan.target_url).hostname or "")
+
+
 def stopped(scan) -> bool:
     return scan.status == scan.STATUS_STOPPED or (runs(scan) and scan.stop_requested_at is not None)
 
 
 def read(
-    permission: str, *, scan=None, deployment=None, customer=None, installation: bool | None = None, own=None
+    permission: str, *, scan=None, deployment=None, customer=None, installation: bool | None = None, own=None, host=None
 ) -> Decision:
-    """:func:`ask`, and what cannot be read raises. ``own`` is a yes or no given for this one use alone.
+    """:func:`ask`, and what cannot be read raises. ``own`` is a yes or no given for this one use alone; ``host`` is
+    the system it is for, the scan's own where none is named.
 
     A retest is asked at its own start, by the default as it is then and the setting of the scan it goes back
     to. A signed set is made without asking after a stop: a stop goes out by itself and waits for no set."""
@@ -152,7 +175,7 @@ def read(
         default_of(permission, of),
         stopped=of is not None and permission not in rule.SHIPS and stopped(of),
         installation=installation,
-        order=rule.contract(permission),
+        order=covered(permission, host or host_of(scan)) if rule.PERMISSIONS[permission].needs_contract else None,
         scan=mine,
         system=None if deployment is None else system_of(deployment, permission, scan),
         customer=None if customer is None else customer_of(customer, permission),

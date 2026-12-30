@@ -169,7 +169,7 @@ def test_with_nothing_stored_the_shipped_defaults_hold_and_everybody_signed_in_r
         rule.ALERTS: (False, False),
         rule.TOLD: (False, False),
     }
-    assert "no register of contracts" in " ".join(served["not_asked"])
+    assert "only where the recorded contract allows it" in " ".join(served["not_asked"])
     assert "not signed" in " ".join(served["not_asked"]) and served["you"] == {
         "may_change_defaults": False,
         "may_turn_off_in_a_scan": False,

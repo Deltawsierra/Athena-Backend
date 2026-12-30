@@ -142,11 +142,11 @@ def _asked(client) -> str | None:
         return NOT_ANSWERED
 
 
-def what_holds(scan, *, own=None) -> dict[str, Decision]:
-    """The four as they stand now. ``own``: a yes given for this one retest, by permission. Raises where
-    one cannot be read."""
+def what_holds(scan, *, own=None, host=None) -> dict[str, Decision]:
+    """The four as they stand now, for ``host`` or the scan's own. ``own``: a yes given for this one retest, by
+    permission. Raises where one cannot be read."""
     with reading():
-        return {name: read(name, scan=scan if own is None or name == rule.RETEST else None, own=(own or {}).get(name))
+        return {name: read(name, scan=scan if own is None or name == rule.RETEST else None, own=(own or {}).get(name), host=host)
                 for name in rule.SHIPS}
 
 
@@ -197,7 +197,7 @@ def turned_off(row: ScanPermissionSet) -> dict[str, Decision]:
     if row.retest:
         own = {name: True for name, one in row.permissions.items() if one["level"] == rule.SCAN and one["on"]}
         own.pop(rule.RETEST, None)
-    now = what_holds(scan, own=own)
+    now = what_holds(scan, own=own, host=row.target_host)
     return {name: now[name] for name, was in row.permissions.items() if was["on"] and not now[name].on}
 
 

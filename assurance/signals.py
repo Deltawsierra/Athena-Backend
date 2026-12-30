@@ -229,6 +229,7 @@ HEARD_TABLES = {"0137_who_was_watching": ("HeardSpan", "OwnSpan")}
 PERMISSION_TABLES = {
     "0141_what_a_scan_may_do": ("ScanPermissionDefault", "ScanPermissionSetting", "ScanPermissionUse"),
     "0144_signed_permissions": ("ScanPermissionSet", "ScanSignIn"),
+    "0145_contracts_and_weakened_guards": ("ContractRecord", "WeakenedGuardTold", "WeakenedGuardSeen"),
 }
 
 

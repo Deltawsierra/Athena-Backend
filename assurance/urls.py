@@ -306,6 +306,18 @@ try:
 except Exception:
     logger.exception("The routes of what a scan may do could not be loaded; they are not served, and nothing else is")
     scan_permission_urlpatterns = []
+# The register of customers' contracts (assurance.contracts) and the list of weakened guards
+# (assurance.weakened). Neither is a stop, and each is GUARDED like the rest, in a guard of its own.
+try:
+    from .contracts.api import urlpatterns as contract_urlpatterns
+except Exception:
+    logger.exception("The routes of the register of contracts could not be loaded; they are not served, and nothing else is")
+    contract_urlpatterns = []
+try:
+    from .weakened.api import urlpatterns as weakened_urlpatterns
+except Exception:
+    logger.exception("The routes of the weakened guards could not be loaded; they are not served, and nothing else is")
+    weakened_urlpatterns = []
 try:
     from .trace_findings import urlpatterns as trace_finding_urlpatterns
 except Exception:
@@ -390,6 +402,8 @@ urlpatterns = (
     + advisory_urlpatterns
     + words_urlpatterns
     + scan_permission_urlpatterns
+    + contract_urlpatterns
+    + weakened_urlpatterns
     + trace_finding_urlpatterns
     + rule_map_urlpatterns
 )

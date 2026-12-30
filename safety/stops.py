@@ -1340,6 +1340,22 @@ NOT_STOPS = {
         "PUT": "sets whether the chat assistant may read one customer's alerts: one added row. It ends no scan, and no "
         "stop reads it or waits for it",
     },
+    "contracts": {
+        "GET": _READ,
+        "POST": "records a customer's signed contract: one added row. It starts nothing, and no stop reads it",
+    },
+    "contracts-take-back": {
+        "POST": "records what a customer takes back: one added row, in force with it. It ends no scan (Stop does), and "
+        "no stop reads it or waits for it",
+    },
+    "contracts-engagements": _get(),
+    "weakened-guards": {
+        "GET": _READ,
+        "POST": "notes a change of a guard after it was made: one added row. It undoes nothing, and no stop reads it",
+    },
+    "weakened-guards-seen": {
+        "POST": "notes that a second person looked at such a change: one added row. It undoes nothing, and no stop reads it",
+    },
     "deployment-result-parts": {
         "GET": _READ,
         "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",

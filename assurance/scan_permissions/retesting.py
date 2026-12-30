@@ -71,7 +71,7 @@ def _set_of(user, data) -> signing.ScanPermissionSet | str:
     try:
         with reading():
             kind = read(starting.kind_of(data.get("test_type")))
-        holds = signing.what_holds(scan, own=own)
+        holds = signing.what_holds(scan, own=own, host=signing.host_of(url))
         default = default_of(rule.SIGN_IN)
     except (DatabaseError, LookupError, TypeError, ValueError, AttributeError):
         raise ChangeRefused(409, "permissions_not_read", starting.UNREAD) from None

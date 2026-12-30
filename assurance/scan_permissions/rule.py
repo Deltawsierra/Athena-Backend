@@ -6,8 +6,9 @@ nowhere here: a ceiling can only say no, a scan's own setting goes before the sy
 default, and what cannot be read is off. The engine is handed the result, signed (:mod:`.signing`).
 
 Four permissions are the engine's own (``of_the_engine``): a signed set names exactly these. Two of them need the
-customer's contract (``needs_contract``). There is no register of contracts yet, so :func:`contract` covers
-them for nobody and they stay off, whatever the page or a scan says. Nobody at the customer is asked.
+customer's contract (``needs_contract``): they are on only where the recorded contract in force for the tested
+system holds the box of the same name (:mod:`assurance.contracts`), whatever the page or a scan says. Nobody at the
+customer is asked.
 
 The two of the assistant are asked by the console that holds the assistant, before each question. No scan
 asks them, so no scan has a setting of them (``of_a_scan``).
@@ -50,7 +51,7 @@ SAYS: Mapping[str, tuple[str, str]] = {
     UNREADABLE: ("", "The permissions could not be read, so this is off"),
     STOP: ("", "A Stop was asked for this scan"),
     INSTALLATION: ("", "This installation cannot do it as it is set up"),
-    ORDER: ("", "It needs the customer's contract, and Athena keeps no register of contracts yet"),
+    ORDER: ("", "No recorded contract in force allows it for this system"),
     LOCK: ("", "Locked off for every scan"),
     SCAN: ("On for this scan", "Off for this scan"),
     SYSTEM: ("On for this system", "Off for this system"),
@@ -59,9 +60,9 @@ SAYS: Mapping[str, tuple[str, str]] = {
 }
 #: The ceiling this service does not ask of every permission, in words for the page.
 NOT_ASKED: Mapping[str, str] = {
-    ORDER: "Athena keeps no register of contracts yet. What needs the contract is off for everybody. For the rest nothing "
-    "on this page says whether the contract covers it, and whoever turns something on has to know that it does. Nobody "
-    "at the customer is asked. The engagement holds the scope, the window and the status, and it is not signed.",
+    ORDER: "What needs the customer's contract is on only where the recorded contract allows it. Of the rest a recorded "
+    "contract says nothing, so whoever turns it on has to know that it is agreed. Nobody at the customer is asked again. "
+    "The engagement holds the scope, the window and the status, and it is not signed.",
 }
 
 
@@ -70,7 +71,8 @@ class Permission:
     """One yes or no about what a scan may do. ``asks`` is the one sentence put to whoever turns it
     on; ``not_done`` is what a report says where it was off. ``of_a_scan`` is false for what no scan asks;
     ``of_a_customer`` is true where one customer can have a setting of its own; ``of_the_engine`` where the
-    engine keeps to it by the signed set; ``needs_contract`` where only the customer's contract can allow it."""
+    engine keeps to it by the signed set; ``needs_contract`` where only the box of that name in the customer's contract
+    can allow it."""
 
     id: str
     title: str
@@ -238,12 +240,6 @@ def said(answer: Decision) -> str:
 
 def readable(answer: Decision) -> bool:
     return answer.level != UNREADABLE
-
-
-def contract(permission: str) -> bool | None:
-    """Whether the customer's contract covers it, and None where it needs none. With no register of
-    contracts, what needs one is covered for nobody."""
-    return False if PERMISSIONS[permission].needs_contract else None
 
 
 def shipped(permission: str) -> Default:

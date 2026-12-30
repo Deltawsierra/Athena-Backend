@@ -217,6 +217,10 @@ EFFECTS = {
     ("scan-permissions-scan-setting", "PUT"): _RECORD,
     ("scan-permissions-system-setting", "PUT"): _RECORD,
     ("scan-permissions-customer-setting", "PUT"): _RECORD,
+    ("contracts", "POST"): _RECORD,
+    ("contracts-take-back", "POST"): _RECORD,
+    ("weakened-guards", "POST"): _RECORD,
+    ("weakened-guards-seen", "POST"): _RECORD,
     # It signs what a retest may do; the console sends the retest.
     ("pentest:permit_a_retest", "POST"): _RECORD,
     ("deployment-crossovers", "POST"): _RECORD,

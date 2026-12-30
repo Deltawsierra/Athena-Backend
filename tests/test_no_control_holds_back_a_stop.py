@@ -155,6 +155,8 @@ STOP_WORDS = re.compile(
 NAMED_LIKE_A_STOP_BUT_NOT = {
     # A read of what may be handed over: "off" is in the word, and in nothing it does.
     "handover-offers",
+    # A read of what the recorded contracts say of each engagement: "engage" is in the word.
+    "contracts-engagements",
     "claim-withdraw-latent-condition",
     # Withdraws a PENDING request to raise a financial source's trust tier (the
     # owner's decision of 12 Oct 2026): the request has not taken effect, and

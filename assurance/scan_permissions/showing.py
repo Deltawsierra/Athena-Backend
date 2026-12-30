@@ -15,8 +15,10 @@ from django.db.models import Q
 
 from . import rule, signing
 from .asking import (
+    contract,
     customer_of,
     default_of,
+    host_of,
     kinds_of,
     newest_setting,
     normal_of,
@@ -33,6 +35,8 @@ from .models import ScanPermissionDefault, ScanPermissionSetting, ScanPermission
 PAGE = 50
 #: How many of the scans or systems that differ one answer names; the count is of all.
 NAMED = 50
+#: What is said of a permission no box of a contract names.
+SILENT = "A recorded contract says nothing of this."
 SCOPE_SAID = "These hold for every scan and every customer of this installation that has no setting of its own."
 
 
@@ -129,6 +133,18 @@ def scans_that_differ(user, permission: str, default: rule.Default) -> list[dict
     ]
 
 
+def _of_the_contracts(one: rule.Permission) -> dict:
+    """What the recorded contracts say of a permission, over all customers."""
+    if not one.needs_contract:
+        return {"needed": False, "says": SILENT}
+    from assurance.contracts import standing
+
+    customers, hold = standing.counted(one.id)
+    if not customers:
+        return {"needed": True, "says": "It needs the customer's contract, and none is on record and in force."}
+    return {"needed": True, "says": f"It needs the customer's contract. Of {customers} in force, {hold} allow{'s' if hold == 1 else ''} it."}
+
+
 def overview(user) -> dict:
     admin, starter = is_admin(user), is_starter(user)
     newest = {
@@ -154,6 +170,7 @@ def overview(user) -> dict:
                 "of_the_engine": one.of_the_engine,
                 # Why nobody can turn it on here yet, in words; null where it works.
                 "cannot": why_not,
+                "contract": _of_the_contracts(one),
                 "on": default.on,
                 "locked": default.locked,
                 "who_may": default.who_may,
@@ -233,8 +250,9 @@ def panel(user, scan) -> dict:
             continue
         default, own = default_of(one.id, scan), own_of(scan, one.id)
         normal = normal_of(scan, one.id, default)
+        of_the_contract = contract(one.id, host_of(scan))
         answer = rule.decide(
-            default, stopped=not one.of_the_engine and stopped(scan), order=rule.contract(one.id), scan=own
+            default, stopped=not one.of_the_engine and stopped(scan), order=None if of_the_contract is None else of_the_contract.on, scan=own
         )
         on = normal if answer.level == rule.DEFAULT else answer.on
         if in_the_run and on and not in_the_set[one.id]["on"]:
@@ -255,6 +273,10 @@ def panel(user, scan) -> dict:
                 "own": own,
                 "said": "Asked when the scan started, and on then" if one.at_start else said,
                 "level": answer.level,
+                "contract": {
+                    "needed": of_the_contract is not None,
+                    "says": SILENT if of_the_contract is None else f"{of_the_contract.says}.",
+                },
                 "differs": not one.at_start and own is not None and own != normal,
                 "version": 0 if row is None else row.version,
                 "changed": None

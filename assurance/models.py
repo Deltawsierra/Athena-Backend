@@ -32,6 +32,7 @@ from .append_only import HistoryForeignKey, HistoryQuerySet, insert_only
 from .advisories import models as advisory_models  # noqa: F401 -- the advisory tables are this app's
 from .customer_data import models as customer_data_models  # noqa: F401 -- a removal order's tables are this app's
 from .economics import models as economics_models  # noqa: F401 -- Economic Exposure's models are this app's
+from .contracts import models as contract_models  # noqa: F401 -- the register of contracts is this app's
 from .economics import first_models as economics_first_models  # noqa: F401 -- the tables of a first answer are this app's
 from .economics.reading import models as reading_models  # noqa: F401 -- the reading desk's tables are this app's
 from .economics.reading import incident_models  # noqa: F401 -- the collection of incidents' tables are this app's
@@ -40,6 +41,7 @@ from .economics.reading import watch_models  # noqa: F401 -- the tables of the t
 from .records import models as record_models  # noqa: F401 -- the assurance records' tables are this app's
 from .scan_permissions import models as scan_permission_models  # noqa: F401 -- what a scan may do: its tables are this app's
 from .watching import models as watching_models  # noqa: F401 -- the tables of who was heard are this app's
+from .weakened import models as weakened_models  # noqa: F401 -- the list of weakened guards is this app's
 
 # ---------------------------------------------------------------------------
 # Shared vocabularies
