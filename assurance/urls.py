@@ -299,6 +299,13 @@ try:
 except Exception:
     logger.exception("The route of a bank's words could not be loaded; it is not served, and nothing else is")
     words_urlpatterns = []
+# What a scan may do (assurance.scan_permissions). Not a stop, and GUARDED like the rest, in a guard
+# of its own.
+try:
+    from .scan_permissions.api import urlpatterns as scan_permission_urlpatterns
+except Exception:
+    logger.exception("The routes of what a scan may do could not be loaded; they are not served, and nothing else is")
+    scan_permission_urlpatterns = []
 try:
     from .trace_findings import urlpatterns as trace_finding_urlpatterns
 except Exception:
@@ -382,6 +389,7 @@ urlpatterns = (
     + record_urlpatterns
     + advisory_urlpatterns
     + words_urlpatterns
+    + scan_permission_urlpatterns
     + trace_finding_urlpatterns
     + rule_map_urlpatterns
 )

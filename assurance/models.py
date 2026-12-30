@@ -38,6 +38,7 @@ from .economics.reading import incident_models  # noqa: F401 -- the collection o
 from .economics.reading import starting_models  # noqa: F401 -- outside values and starting values are this app's
 from .economics.reading import watch_models  # noqa: F401 -- the tables of the two watches are this app's
 from .records import models as record_models  # noqa: F401 -- the assurance records' tables are this app's
+from .scan_permissions import models as scan_permission_models  # noqa: F401 -- what a scan may do: its tables are this app's
 from .watching import models as watching_models  # noqa: F401 -- the tables of who was heard are this app's
 
 # ---------------------------------------------------------------------------
@@ -3291,8 +3292,13 @@ class DispatchPolicy(models.Model):
     deployment = models.OneToOneField(
         Deployment, on_delete=models.CASCADE, related_name="dispatch_policy"
     )
-    # Off unless explicitly enabled — the honesty default (no surprise outbound).
+    # The system's own setting of whether tickets open by themselves. Off unless explicitly
+    # enabled — the honesty default (no surprise outbound). Switching it off is a stop, and is
+    # this column alone: who changed it, when and why is kept beside it (assurance.scan_permissions).
     enabled = models.BooleanField(default=False)
+    # The system has no setting of its own: what holds for every scan holds here. ``enabled`` is
+    # false then, so that a reader of that column alone sends nothing.
+    follows_default = models.BooleanField(default=False, db_default=False)
     # A finding at or above this severity qualifies for dispatch.
     min_severity = models.CharField(
         max_length=16, choices=SEVERITY_CHOICES, default=SEVERITY_HIGH

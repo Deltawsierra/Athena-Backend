@@ -375,14 +375,16 @@ def _where(finding, binding, connector, kind, *, trigger):
     )
 
 
-def _closed_issue(finding, binding, connector, transport, ref, *, trigger, before_push, reauthorize=False):
+def _closed_issue(
+    finding, binding, connector, transport, ref, *, trigger, before_push, by_itself, reauthorize=False,
+):
     """The finding's issue ``ref`` exists and the tracker has closed it -- it says
     the work is done -- while the finding is dispatched again. It is not reopened
     (a person's call) and no second issue is filed: it is told, by a comment, and
     the attempt is recorded SENT_TO_CLOSED, with a WARNING, so the operator sees
     that the tracker and the decision disagree. ``None`` when ``before_push`` stopped
     it before the comment (nothing is recorded then)."""
-    if before_push is not None and not before_push():
+    if (before_push is not None and not before_push()) or _off_by_permission(finding, by_itself) is not None:
         return None
     deployment = finding.deployment
     decision = policy_epoch(deployment)
@@ -418,7 +420,7 @@ def _closed_issue(finding, binding, connector, transport, ref, *, trigger, befor
     return attempt
 
 
-def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, before_push=None):
+def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, before_push=None, by_itself=False):
     """Dispatch one finding to one connector binding, honestly. Returns the
     resulting :class:`~assurance.models.DispatchAttempt`, or ``None`` when
     ``before_push`` stopped it before anything was sent. Records a skip (and
@@ -458,7 +460,8 @@ def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, befor
         if closed_ref is not None:
             # The push landed, and the tracker has closed its issue since.
             return _closed_issue(
-                finding, binding, connector, transport, closed_ref, trigger=trigger, before_push=before_push
+                finding, binding, connector, transport, closed_ref, trigger=trigger, before_push=before_push,
+                by_itself=by_itself,
             )
         if existing.is_terminal:
             return existing
@@ -542,6 +545,16 @@ def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, befor
             detail=f"{binding.connector} not configured",
         )
 
+    # Whether a ticket may open by itself, asked before anything of it is done. Off, nothing is sent
+    # and nothing recorded; not readable, it is a push that certainly did not go out, and is retried.
+    off = _off_by_permission(finding, by_itself)
+    if off is not None:
+        if off.readable:
+            return None
+        if existing is not None and existing.is_uncertain:
+            return _hold(existing, off.said)
+        return _record(finding, binding, trigger=trigger, outcome=DispatchAttempt.Outcome.FAILED, detail=off.said)
+
     # Whether this record may go to that system, asked before anything of it does. An attempt
     # that may have reached the provider keeps saying so: it is held as it is.
     connector = connector or binding.build_connector()
@@ -586,7 +599,7 @@ def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, befor
             if look.state == look.FOUND:
                 return _closed_issue(
                     finding, binding, connector, transport, look.external_ref,
-                    trigger=trigger, before_push=before_push, reauthorize=moved is not None,
+                    trigger=trigger, before_push=before_push, by_itself=by_itself, reauthorize=moved is not None,
                 )
 
     op = operation_id(finding, binding.connector)
@@ -620,8 +633,9 @@ def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, befor
     # The last check, as close to the request as it can be: the decision that
     # asked for this push still holds. Made after every step that can wait -- the
     # reconciled decision above, the look, the record just written -- so a lift
-    # that committed during any of them is seen here, and nothing is sent.
-    if before_push is not None and not before_push():
+    # that committed during any of them is seen here, and nothing is sent. So is a permission
+    # turned off meanwhile.
+    if (before_push is not None and not before_push()) or _off_by_permission(finding, by_itself) is not None:
         if prior is None:
             DispatchAttempt.objects.filter(pk=sending.pk, outcome=DispatchAttempt.Outcome.SENDING).delete()
         else:
@@ -660,7 +674,7 @@ def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, befor
     return sending
 
 
-def dispatch_finding(finding, *, trigger, transport_factory=None, before_push=None):
+def dispatch_finding(finding, *, trigger, transport_factory=None, before_push=None, by_itself=False):
     """Dispatch one finding to every connector bound to its deployment.
 
     Returns the list of :class:`~assurance.models.DispatchAttempt` records (one per
@@ -672,7 +686,10 @@ def dispatch_finding(finding, *, trigger, transport_factory=None, before_push=No
 
     ``before_push``: asked immediately before each request goes out, and once it
     has answered false nothing more is dispatched -- the decision trigger's check
-    that the decision which asked for the push still holds. It must not raise."""
+    that the decision which asked for the push still holds. It must not raise.
+
+    ``by_itself``: no person sends this, so whether tickets may open by themselves is asked before it
+    and again right before each request (:func:`_off_by_permission`)."""
     from .crypto import encryption_available
 
     key_ok = encryption_available()
@@ -688,6 +705,7 @@ def dispatch_finding(finding, *, trigger, transport_factory=None, before_push=No
                 key_ok=key_ok,
                 transport_factory=transport_factory,
                 before_push=before_push,
+                by_itself=by_itself,
             )
             if attempt is not None:
                 attempts.append(attempt)
@@ -720,37 +738,61 @@ def dispatch_finding(finding, *, trigger, transport_factory=None, before_push=No
     return attempts
 
 
+def _policy_of(deployment) -> tuple[DispatchPolicy, bool]:
+    """The system's policy, and whether it has one. Without one its thresholds are the ones a new
+    policy has: whether tickets open by themselves is not the policy's to say any more
+    (:mod:`assurance.scan_permissions`)."""
+    policy = DispatchPolicy.objects.filter(deployment=deployment).first()
+    return (policy, True) if policy is not None else (DispatchPolicy(deployment=deployment), False)
+
+
+def _off_by_permission(finding, by_itself: bool):
+    """The answer that keeps a ticket for ``finding`` from opening by itself, or None where it may, or
+    where a person sends it. Asked before anything is done and again right before the request. Named
+    here and not at load: a pause loads this module and asks no permission."""
+    if not by_itself:
+        return None
+    from .scan_permissions.asking import ask_for_a_ticket
+
+    answer = ask_for_a_ticket(finding)
+    return None if answer.on else answer
+
+
 def maybe_dispatch_finding(finding, *, transport_factory=None):
-    """The policy-gated entry point for the severity trigger: dispatch a finding
-    only when its deployment has an enabled policy the finding qualifies for, and
-    the deployment actually has connector bindings. A no-op otherwise (no records,
-    no outbound) — the inert-by-default behaviour."""
+    """The gated entry point for the severity trigger: dispatch a finding only when it is at or above
+    its deployment's threshold, the deployment has connector bindings, and tickets may open by
+    themselves for its scan or its system. A no-op otherwise (no records, no outbound), as delivered."""
     if not getattr(settings, "ASSURANCE_AUTO_DISPATCH_ENABLED", True):
         return []
-    policy = DispatchPolicy.objects.filter(
-        deployment=finding.deployment, enabled=True
-    ).first()
-    if policy is None or not policy.finding_qualifies(finding):
-        return []
     if not ConnectorBinding.objects.filter(deployment=finding.deployment).exists():
+        return []
+    policy, stored = _policy_of(finding.deployment)
+    if not policy.finding_qualifies(finding):
+        return []
+    from .scan_permissions.asking import ask_for_a_ticket
+
+    answer = ask_for_a_ticket(finding, asked_for=stored)
+    if not answer.on and answer.readable:
         return []
     return dispatch_finding(
         finding,
         trigger=DispatchAttempt.Trigger.SEVERITY,
         transport_factory=transport_factory,
+        by_itself=True,
     )
 
 
 def _blocking_decision_policy(deployment, decision=None):
     """The policy the decision trigger dispatches ``deployment`` under, or ``None``
-    when it does not: auto-dispatch off, no enabled policy opting into the trigger,
-    a decision that is not blocking, or no connector bound. ``decision``: the one
-    to judge, when it is not yet the instance's own."""
+    when it does not: auto-dispatch off, no policy opting into the trigger, a decision that
+    is not blocking, or no connector bound. ``decision``: the one to judge, when it is not
+    yet the instance's own. Whether a ticket may open is NOT asked here: a pause runs through
+    this, and no stop reads a permission. The run asks it for each finding, before its push."""
     if not _auto_dispatch_enabled():
         return None
     if (deployment.decision if decision is None else decision) not in _BLOCKING_DECISIONS:
         return None
-    policy = DispatchPolicy.objects.filter(deployment=deployment, enabled=True).first()
+    policy = DispatchPolicy.objects.filter(deployment=deployment).first()
     if policy is None or not policy.on_blocking_decision:
         return None
     if not ConnectorBinding.objects.filter(deployment=deployment).exists():
@@ -780,12 +822,16 @@ def dispatch_for_blocking_decision(deployment, *, transport_factory=None, before
             break
         if not policy.finding_qualifies(finding):
             continue
+        off = _off_by_permission(finding, True)
+        if off is not None and off.readable:
+            continue
         attempts.extend(
             dispatch_finding(
                 finding,
                 trigger=DispatchAttempt.Trigger.BLOCKING_DECISION,
                 transport_factory=transport_factory,
                 before_push=before_push,
+                by_itself=True,
             )
         )
     return attempts
@@ -1218,7 +1264,6 @@ class _Claim:
                     "deployment__decision_revision",
                     "logged_revision",
                     "logged_decision",
-                    "deployment__dispatch_policy__enabled",
                     "deployment__dispatch_policy__on_blocking_decision",
                 )
                 .first()
@@ -1226,9 +1271,9 @@ class _Claim:
             if state is None:
                 self.halted = self.LOST
                 return False
-            *read, enabled, opted_in = state
+            *read, opted_in = state
             decision, revision = in_force_of(*read)
-            if decision not in _BLOCKING_DECISIONS or not (enabled and opted_in):
+            if decision not in _BLOCKING_DECISIONS or not opted_in:
                 self.halted = self.WITHDRAWN
                 return False
             if decision != self.deployment.decision:

@@ -1001,6 +1001,21 @@ def _posture_config_delete():
     return dep, lambda c: c.delete(_base(dep) + "posture/cloud/config/")
 
 
+def _permission(path):
+    """A change of what a scan may do: of all scans, or of one system's tickets."""
+    dep = _scanned()
+    return dep, lambda c: c.put(f"/api/assurance/scan-permissions/{path.format(dep.uuid)}/", {"on": False}, format="json")
+
+
+def _permission_of_a_scan():
+    from pentest.models import PentestScan
+
+    dep = _scanned()
+    scan = PentestScan.objects.create(target_url="https://offline.invalid/", consent=True, status=PentestScan.STATUS_COMPLETED)
+    return dep, lambda c: c.put(
+        f"/api/assurance/scan-permissions/scans/{scan.uuid}/email_report/", {"on": False}, format="json")
+
+
 def _dispatch_policy():
     dep = _scanned()
     return dep, lambda c: c.put(_base(dep) + "dispatch-policy/", {"enabled": False}, format="json")
@@ -2272,6 +2287,18 @@ CANNOT_MOVE = {
     ("OutageOrdersView", "post", "post"): (
         "records the orders a customer counted around an outage in the same append-only table; the decision reads none",
         lambda: _of_our_own_or_who_did_it("orders"),
+    ),
+    ("DefaultView", "put", "put"): (
+        "says what a scan may do from now on, in its own append-only table, which the decision reads none of",
+        lambda: _permission("defaults/start_vulnerability_scans"),
+    ),
+    ("ScanSettingView", "put", "put"): (
+        "says what one scan may do, in its own append-only table, which the decision reads none of",
+        _permission_of_a_scan,
+    ),
+    ("SystemSettingView", "put", "put"): (
+        "says whether one system opens tickets by itself: its switch and an append-only row, and the decision reads neither",
+        lambda: _permission("systems/{}/open_tickets"),
     ),
     ("TraceStoresView", "post", "post"): (
         "records who can read what an AI was asked in its own append-only table; the decision reads none of it, only the "

@@ -129,6 +129,18 @@ CATALOGUE: tuple[Kind, ...] = (
         "handovers.LessonNote", "lessons an administrator held", KEEP, searched=True,
         why="A lesson counts several customers together and names none. The reason is what the administrator typed.",
     ),
+    *(
+        Kind(
+            f"assurance.{name}", said, KEEP, searched=True,
+            why="It says who allowed a scan what, when and why, and names a scan or a system by its number alone. The "
+            "reason is what a person typed.",
+        )
+        for name, said in (
+            ("ScanPermissionDefault", "what every scan may do"),
+            ("ScanPermissionSetting", "what one scan or one system may do"),
+            ("ScanPermissionUse", "what a scan was answered when it asked"),
+        )
+    ),
     # --- the records of stops
     *(
         Kind(
