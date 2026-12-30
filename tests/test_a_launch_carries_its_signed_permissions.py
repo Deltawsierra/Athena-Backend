@@ -224,6 +224,13 @@ def test_a_retest_is_signed_for_its_own_launch_and_refused_where_it_is_off(world
     def permit(**more):
         return world.ask(world.boss, "post", "pentest/retests/permissions/", {**body, **more})
 
+    # An engine that takes no set: a plain retest goes as it did, and one that signs in does not go.
+    takes, world.understood = world.understood, set()
+    plain = permit()
+    assert (plain.status_code, plain.json()["launch_id"], plain.json()["permissions"]) == (200, None, None) and plain.json()["why"]
+    assert permit(sign_in=ON["sign_in"]).json()["reason"] == "engine_cannot"
+    world.understood = takes
+
     one, two = permit().json(), permit(sign_in=ON["sign_in"]).json()
     assert one["launch_id"] != two["launch_id"]
     assert not world.told(one["permissions"], one["launch_id"]).may("sign_in")
@@ -238,7 +245,7 @@ def test_a_retest_is_signed_for_its_own_launch_and_refused_where_it_is_off(world
     assert permit().json()["reason"] == "permission_off"
     assert permit(scan=None).status_code == 201
     world.understood = set()
-    assert permit(scan=None).json()["reason"] == "engine_cannot"
+    assert permit().json()["reason"] == "permission_off"
 
 
 def test_a_stop_pressed_while_a_set_is_signed_goes_out_at_once_and_nothing_starts(world, monkeypatch):

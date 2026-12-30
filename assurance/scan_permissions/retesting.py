@@ -5,9 +5,10 @@ the address of the finding, ``scan`` the scan that found it, and ``sign_in`` ``{
 retest signs in. Answered 201 ``{"launch_id", "permissions"}``: the console sends the set with the retest, under that
 launch id. Each is good for one retest, so whoever has to send it again asks again; no person is asked twice.
 
-It is refused where the engagement does not authorise the address, where its kind of test or a retest is off or
-cannot be read, and where the engine does not take signed permissions: a retest is one of the four, and
-nothing is dropped quietly. A sign-in typed for a retest does not pass here; the console hands it to the engine.
+It is refused where the engagement does not authorise the address, and where its kind of test or a retest is off or
+cannot be read. Where the engine does not take signed permissions, or no key signs them here yet, a retest that signs
+in is refused, and a plain one goes as it did before there were sets: 200 ``{"launch_id": null, "permissions": null,
+"why"}``. An engine that was told to require a set refuses it itself. A sign-in typed for a retest does not pass here; the console hands it to the engine.
 
 It starts nothing and sends nothing. No stop comes here.
 """
@@ -53,7 +54,8 @@ def _scan(user, asked: object):
     return found
 
 
-def _set_of(user, data) -> signing.ScanPermissionSet:
+def _set_of(user, data) -> signing.ScanPermissionSet | str:
+    """The signed set of this retest, or why a plain one goes without."""
     from pentest.views import authorise_target, target_is_out_of_bounds
 
     url = data.get("url")
@@ -92,7 +94,9 @@ def _set_of(user, data) -> signing.ScanPermissionSet:
         cannot = "No engine is set up"
     cannot = cannot or signing.not_named(url)
     if cannot is not None:
-        raise _refuse(409, "engine_cannot", f"{rule.PERMISSIONS[rule.RETEST].title}: {cannot}.")
+        if not own:
+            return cannot
+        raise _refuse(409, "engine_cannot", f"{rule.PERMISSIONS[rule.SIGN_IN].title}: {cannot}.")
     try:
         return signing.first(
             f"athena-backend-retest-{uuid.uuid4()}", signing.host_of(url), holds, scan_ref=scan.uuid if scan else None,
@@ -115,6 +119,8 @@ def permit_a_retest(request):
         row = _set_of(request.user, request.data)
     except (ChangeRefused, RecordRefused) as refused:
         return Response({"error": refused.reason, "reason": refused.code}, status=refused.status)
+    if isinstance(row, str):
+        return Response({"launch_id": None, "permissions": None, "why": row}, headers={"Cache-Control": "no-store"})
     return Response(
         {"launch_id": row.launch_id, "permissions": row.envelope}, status=201, headers={"Cache-Control": "no-store"}
     )

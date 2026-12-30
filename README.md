@@ -2127,8 +2127,8 @@ system's own switch for automatic tickets goes on as it was.
 
 **The engine is told by a signed set.** Each scan's launch and each retest carries one: the engine's four, for that one
 launch, host and customer (`signing.py`). It goes only to an engine that lists `permissions` under `understands` on its
-`/health`. At any other, a scan that asks for none of the four starts as before, and nothing that asks for one is started,
-a retest included. While a scan runs the engine asks every five seconds for a newer set; what was turned off is in the
+`/health`. At any other, a scan or a retest that asks for no sign-in, no wrong password and no missing mark goes as before,
+and nothing that asks for one is started. While a scan runs the engine asks every five seconds for a newer set; what was turned off is in the
 next one, and what was turned on counts from the next launch. No stop reads or waits for a set. A full queue at the
 engine is tried again three times, each under a new key and a new set.
 

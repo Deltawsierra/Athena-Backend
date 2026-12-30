@@ -501,3 +501,7 @@ INSTALLED_APPS = [*INSTALLED_APPS, "claimsfile"]
 from assurance.handovers.wiring import wire as _wire_handovers  # noqa: E402
 
 _wire_handovers(globals())
+
+# What one scan may do, signed for the engine (assurance/scan_permissions/signing.py).
+SCAN_PERMISSIONS_SIGNING_KEY = os.environ.get("SCAN_PERMISSIONS_SIGNING_KEY", "")
+SCAN_PERMISSIONS_CUSTOMER = os.environ.get("SCAN_PERMISSIONS_CUSTOMER", "")
