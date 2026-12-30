@@ -78,7 +78,7 @@ class _Clock:
     def before_each(self, execute, sql, params, many, context):
         if self.over() and not str(sql).lstrip().upper().startswith(_ENDS):
             raise TookTooLong
-        return execute(sql, params, many, context)
+        return execute(sql, params, many, context)  # not-a-decision-writer: another's statement, handed on as it came
 
     def while_one_runs(self) -> int:
         """SQLite breaks the statement off where this is not 0: once, so that what ends the transaction can run."""
@@ -98,11 +98,13 @@ def _snapshot(clock: _Clock) -> Iterator[None]:
             if lite:
                 connection.transaction_mode = mode
             else:
-                most = max(1, int(clock.seconds * 1000))
+                most = f"{max(1, int(clock.seconds * 1000))}ms"
                 with connection.cursor() as cursor:
                     cursor.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
-                    cursor.execute(f"SET LOCAL statement_timeout = {most}")
-                    cursor.execute(f"SET LOCAL idle_in_transaction_session_timeout = {most}")
+                    # For this transaction alone, as SET LOCAL is.
+                    cursor.execute(
+                        "SELECT set_config('statement_timeout', %s, true), set_config('idle_in_transaction_session_timeout', %s, true)",
+                        [most, most])
             yield
     finally:
         if lite:
