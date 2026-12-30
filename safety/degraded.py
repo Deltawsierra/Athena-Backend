@@ -464,6 +464,8 @@ ROUTES = {
     "pentest:collect_pentest_scan": {"POST": _E},
     "pentest:download_scan_pdf": {"GET": _R},
     "pentest:resend_scan_email": {"POST": _E},
+    "pentest:permit_a_retest": {"POST": _E},
+    "pentest:engine_scan_permissions": {"GET": _R},
     "pentest:pentest_scan_status": {"GET": _R},
     "pentest:allowed_pentest_checks": {"GET": _R},
     "pentest:engagements": {"GET": _R, "POST": _E},

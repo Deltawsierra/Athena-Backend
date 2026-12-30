@@ -14,7 +14,9 @@ held, and the answer says that nothing could be read. No stop asks here.
 from __future__ import annotations
 
 import logging
+import re
 from contextlib import nullcontext
+from typing import TYPE_CHECKING
 
 from django.core.exceptions import ValidationError
 from django.db import DatabaseError, connection, transaction
@@ -28,7 +30,10 @@ from .models import (
     ScanPermissionSetting,
     ScanPermissionUse,
 )
-from .rule import Decision, Default
+from .rule import Default
+
+if TYPE_CHECKING:
+    from mythos_core.scan_permissions import Decision
 
 logger = logging.getLogger(__name__)
 _UNREAD = (DatabaseError, ValidationError, LookupError, TypeError, ValueError, AttributeError)
@@ -134,20 +139,33 @@ def stopped(scan) -> bool:
     return scan.status == scan.STATUS_STOPPED or (runs(scan) and scan.stop_requested_at is not None)
 
 
+def read(
+    permission: str, *, scan=None, deployment=None, customer=None, installation: bool | None = None, own=None
+) -> Decision:
+    """:func:`ask`, and what cannot be read raises. ``own`` is a yes or no given for this one use alone.
+
+    A retest is asked at its own start, by the default as it is then and the setting of the scan it goes back
+    to. A signed set is made without asking after a stop: a stop goes out by itself and waits for no set."""
+    of = None if permission == rule.RETEST else scan
+    mine = own_of(scan, permission) if own is None and scan is not None else own
+    return rule.decide(
+        default_of(permission, of),
+        stopped=of is not None and permission not in rule.SHIPS and stopped(of),
+        installation=installation,
+        order=rule.contract(permission),
+        scan=mine,
+        system=None if deployment is None else system_of(deployment, permission, scan),
+        customer=None if customer is None else customer_of(customer, permission),
+    )
+
+
 def ask(
     permission: str, *, scan=None, deployment=None, customer=None, installation: bool | None = None
 ) -> Decision:
     """Whether ``scan`` may do it now, or whether it may be done for ``customer``. Never raises."""
     try:
         with reading():
-            return rule.decide(
-                default_of(permission, scan),
-                stopped=scan is not None and stopped(scan),
-                installation=installation,
-                scan=None if scan is None else own_of(scan, permission),
-                system=None if deployment is None else system_of(deployment, permission, scan),
-                customer=None if customer is None else customer_of(customer, permission),
-            )
+            return read(permission, scan=scan, deployment=deployment, customer=customer, installation=installation)
     except _UNREAD:
         logger.exception("the permission %s could not be read", permission)
         return rule.decide(None)
@@ -229,7 +247,7 @@ def not_done(scan) -> list[dict]:
         {
             "permission": row.permission,
             "said": rule.PERMISSIONS[row.permission].not_done,
-            "why": Decision(False, row.level).said,
+            "why": rule.said(rule.Decision(False, row.level)),
             "at": row.asked_at,
         }
         for row in newest.values()
@@ -237,8 +255,48 @@ def not_done(scan) -> list[dict]:
     ]
 
 
+#: What an entry of the engine's ``not_tested`` names that is no check of its own name.
+_NOT_TESTED = {
+    "bruteforce": rule.PERMISSIONS[rule.WRONG_PASSWORDS].not_done, rule.SIGN_IN: rule.PERMISSIONS[rule.SIGN_IN].not_done,
+}
+#: The same where it was turned off while the scan ran: some of it may have been tested before.
+_NOT_TO_THE_END = {
+    "bruteforce": "Wrong passwords were not tried to the end.",
+    rule.SIGN_IN: "What is behind the sign-in was not tested to the end.",
+}
+_A_CHECK = re.compile(r"[a-z][a-z0-9_]{0,63}")
+
+
+def not_tested(scan) -> list[dict]:
+    """What the engine says ``scan`` did not test because a permission was off. ``asked`` where the scan was
+    set to do it and was kept from it: such a scan is not whole and has no verdict."""
+    said = scan.engine_response.get("not_tested") if isinstance(scan.engine_response, dict) else None
+    out = []
+    for one in said if isinstance(said, list) else []:
+        check, permission = (one.get("check"), one.get("permission")) if isinstance(one, dict) else (None, None)
+        if permission not in rule.SHIPS or not isinstance(check, str) or not _A_CHECK.fullmatch(check):
+            continue
+        asked = one.get("asked") is not False
+        words, other = (_NOT_TO_THE_END, "did not finish") if asked else (_NOT_TESTED, "did not run")
+        out.append(
+            {
+                "check": check,
+                "permission": permission,
+                "title": rule.PERMISSIONS[permission].title,
+                "said": words.get(check, f"The check {check} {other}."),
+                "asked": asked,
+                "at": one["at"] if isinstance(one.get("at"), str) else None,
+            }
+        )
+    return out
+
+
+NOT_TESTED = "Not tested, because a permission was off:"
+
+
 def lines_of_scan(scan) -> list[str]:
-    """The lines of a scan's report on what was not done; none for one that is on no record. Never raises."""
+    """The lines of a scan's report on what was not done and not tested; none for one that is on no record.
+    Never raises."""
     if getattr(scan, "pk", None) is None:
         return []
     try:
@@ -247,4 +305,11 @@ def lines_of_scan(scan) -> list[str]:
     except _UNREAD:
         logger.exception("what scan %s did not do could not be read", scan.uuid)
         return [NOT_KNOWN]
-    return [NOT_DONE, *(f"{one['said']} {one['why']}." for one in held)] if held else []
+    kept_from = [
+        f"{one['said']} {one['title']} was {'turned off while the scan ran' if one['asked'] else 'off'}."
+        for one in not_tested(scan)
+    ]
+    return [
+        *([NOT_DONE, *(f"{one['said']} {one['why']}." for one in held)] if held else []),
+        *([NOT_TESTED, *kept_from] if kept_from else []),
+    ]

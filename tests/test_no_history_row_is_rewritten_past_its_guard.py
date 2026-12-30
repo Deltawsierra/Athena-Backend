@@ -183,7 +183,7 @@ from assurance.records.models import (
 )
 from assurance.repair_states import VerificationIsAppendOnly
 from assurance.scan_permissions.models import (
-    ScanPermissionDefault, ScanPermissionRewriteRefused, ScanPermissionSetting, ScanPermissionUse,
+    ScanPermissionDefault, ScanPermissionRewriteRefused, ScanPermissionSet, ScanPermissionSetting, ScanPermissionUse,
 )
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
@@ -262,6 +262,7 @@ APPEND_ONLY = {
     ScanPermissionDefault: ScanPermissionRewriteRefused,
     ScanPermissionSetting: ScanPermissionRewriteRefused,
     ScanPermissionUse: ScanPermissionRewriteRefused,
+    ScanPermissionSet: ScanPermissionRewriteRefused,
     DestinationsEntry: AssuranceRecordRewriteRefused,
     WatchersExpected: AssuranceRecordRewriteRefused,
     HeardSpan: SpanRewriteRefused,
@@ -1005,6 +1006,14 @@ def _scan_permission_use(w, n):
     return ScanPermissionUse(scan_ref=uuid.UUID(int=n), permission="email_report", on=False, level="default")
 
 
+def _scan_permission_set(w, n):
+    from django.utils import timezone
+
+    return ScanPermissionSet(
+        launch_id=f"athena-backend-retest-{n}", revision=1, target_host="offline.invalid", permissions={}, envelope={},
+        signed_at=timezone.now())
+
+
 def _outage_counts(w, n):
     return OutageCounts(
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
@@ -1182,6 +1191,7 @@ RECORDS = {
     ScanPermissionDefault: (_scan_permission_default, "on", True),
     ScanPermissionSetting: (_scan_permission_setting, "on", True),
     ScanPermissionUse: (_scan_permission_use, "on", True),
+    ScanPermissionSet: (_scan_permission_set, "retest", True),
     DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
     WatchersExpected: (_watchers_expected, "watchers", [{"n": 99}]),
     HeardSpan: (_heard_span, "watcher", "another"),
@@ -1548,7 +1558,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     # removed a customer is of no deployment, and outlives them all. The gateway's rows are
     # of the installation too. What a scan may do names a scan or a system by its number alone.
     of_no_deployment = {
-        OwnSpan, ScanPermissionDefault, ScanPermissionSetting, ScanPermissionUse,
+        OwnSpan, ScanPermissionDefault, ScanPermissionSet, ScanPermissionSetting, ScanPermissionUse,
         RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
         OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
         OutsideRecord, OutsideSighting, OutsideContents, Incident, IncidentAct, IncidentLoss, IncidentMark, IncidentReport,

@@ -549,7 +549,9 @@ def _dispatch_one(finding, binding, *, trigger, key_ok, transport_factory, befor
     # and nothing recorded; not readable, it is a push that certainly did not go out, and is retried.
     off = _off_by_permission(finding, by_itself)
     if off is not None:
-        if off.readable:
+        from .scan_permissions.rule import readable
+
+        if readable(off):
             return None
         if existing is not None and existing.is_uncertain:
             return _hold(existing, off.said)
@@ -770,9 +772,10 @@ def maybe_dispatch_finding(finding, *, transport_factory=None):
     if not policy.finding_qualifies(finding):
         return []
     from .scan_permissions.asking import ask_for_a_ticket
+    from .scan_permissions.rule import readable
 
     answer = ask_for_a_ticket(finding, asked_for=stored)
-    if not answer.on and answer.readable:
+    if not answer.on and readable(answer):
         return []
     return dispatch_finding(
         finding,
@@ -817,13 +820,15 @@ def dispatch_for_blocking_decision(deployment, *, transport_factory=None, before
     findings = (
         deployment.findings.exclude(status__in=_RESOLVED_STATUSES).order_by("pk")
     )
+    from .scan_permissions.rule import UNREADABLE
+
     for finding in findings:
         if before_push is not None and getattr(before_push, "halted", None):
             break
         if not policy.finding_qualifies(finding):
             continue
         off = _off_by_permission(finding, True)
-        if off is not None and off.readable:
+        if off is not None and off.level != UNREADABLE:
             continue
         attempts.extend(
             dispatch_finding(

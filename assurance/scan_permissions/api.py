@@ -31,7 +31,7 @@ from rest_framework.views import APIView
 
 from assurance.records.refusals import RecordRefused
 
-from . import changing, rule, showing
+from . import changing, rule, showing, signing
 from .changing import ChangeRefused
 from .models import ScanPermissionSetting as Setting
 
@@ -128,6 +128,8 @@ class ScanSettingView(_View):
     def put(self, request, uuid, permission):
         scan = self.scan(uuid)
         changing.change_setting_of_scan(request.user, scan, permission, self.body("version", "on", "why"))
+        if permission in rule.SHIPS:
+            signing.renew_of(scan)
         return Response(showing.panel(request.user, scan))
 
 

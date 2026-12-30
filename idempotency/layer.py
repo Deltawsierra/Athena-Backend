@@ -53,6 +53,7 @@ from django.core.exceptions import ImproperlyConfigured, PermissionDenied
 from django.db import DatabaseError, IntegrityError, transaction
 from django.http import Http404, QueryDict
 from django.utils import timezone
+from django.utils.crypto import salted_hmac
 from rest_framework import exceptions
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -198,6 +199,11 @@ def request_digest(route: str, request, target: dict) -> str:
     body = request.data
     if isinstance(body, QueryDict):
         body = {name: body.getlist(name) for name in body}
+    if isinstance(body, dict) and body.get("auth"):
+        # A sign-in typed for a scan: kept under this service's own key, so that nobody can try
+        # passwords against what is stored.
+        typed = json.dumps(body["auth"], sort_keys=True, cls=_Canonical)
+        body = {**body, "auth": salted_hmac(_DIGEST_DOMAIN + ".auth", typed, algorithm="sha256").hexdigest()}
     query = {name: request.query_params.getlist(name) for name in request.query_params}
     canonical = json.dumps(
         [_DIGEST_DOMAIN, route, request.method, {name: str(value) for name, value in target.items()}, query, body],

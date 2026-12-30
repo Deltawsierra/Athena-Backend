@@ -44,6 +44,7 @@ LEFT_OUT = {
     },
     "assurance.ConnectorBinding": {"secret_ciphertext": STORED},
     "assurance.PostureBinding": {"secret_ciphertext": STORED},
+    "assurance.ScanSignIn": {"secret_ciphertext": STORED},
     "assurance.DecisionDispatchDue": {"run_token": "a token of the run that has the work in hand"},
 }
 

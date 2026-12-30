@@ -141,6 +141,15 @@ CATALOGUE: tuple[Kind, ...] = (
             ("ScanPermissionUse", "what a scan was answered when it asked"),
         )
     ),
+    Kind(
+        "assurance.ScanPermissionSet", "what the engine was told a scan may do", KEEP, searched=True,
+        why="It is the signed proof of what one test was allowed. It names the host that was tested and no customer.",
+    ),
+    Kind(
+        "assurance.ScanSignIn", "sign-ins of scans whose start is not known yet", KEEP,
+        why="It is encrypted and names a scan by its number. It goes by itself with the scan's first answer, and at the "
+        "latest with the end of its testing window.",
+    ),
     # --- the records of stops
     *(
         Kind(

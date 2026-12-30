@@ -13,7 +13,7 @@ import re
 from django.contrib.auth import get_user_model
 from django.db.models import Q
 
-from . import rule
+from . import rule, signing
 from .asking import (
     customer_of,
     default_of,
@@ -21,12 +21,13 @@ from .asking import (
     newest_setting,
     normal_of,
     not_done,
+    not_tested,
     own_of,
     runs,
     stopped,
     system_of,
 )
-from .changing import is_admin, is_starter, refused_on, settings_in_force
+from .changing import cannot, is_admin, is_starter, refused_on, settings_in_force
 from .models import ScanPermissionDefault, ScanPermissionSetting, ScanPermissionUse
 
 PAGE = 50
@@ -94,7 +95,7 @@ def standing_of_customer(user, customer) -> dict:
         answer = rule.decide(default, customer=own)
         stands[one.id] = {
             "on": answer.on,
-            "said": answer.said,
+            "said": rule.said(answer),
             "level": answer.level,
             "own": own,
             "version": 0 if row is None else row.version,
@@ -116,6 +117,8 @@ def scans_that_differ(user, permission: str, default: rule.Default) -> list[dict
     scans = scans_visible_to(user).filter(uuid__in=own)
     if permission in rule.STARTS:
         scans = scans.filter(status="unknown")
+    elif permission in rule.IN_THE_RUN:
+        scans = scans.filter(status__in=["pending", "unknown"])
     else:
         scans = scans.exclude(status__in=["failed", "stopped"])
         if permission == rule.EMAIL:
@@ -137,6 +140,7 @@ def overview(user) -> dict:
         row, default = newest[one.id], default_of(one.id)
         scans, systems = scans_that_differ(user, one.id, default), systems_that_differ(user, one.id, default)
         customers = customers_that_differ(user, one.id, default)
+        why_not = cannot(one.id)
         out.append(
             {
                 "id": one.id,
@@ -147,6 +151,9 @@ def overview(user) -> dict:
                 "at_start": one.at_start,
                 "of_a_scan": one.of_a_scan,
                 "of_a_customer": one.of_a_customer,
+                "of_the_engine": one.of_the_engine,
+                # Why nobody can turn it on here yet, in words; null where it works.
+                "cannot": why_not,
                 "on": default.on,
                 "locked": default.locked,
                 "who_may": default.who_may,
@@ -164,7 +171,7 @@ def overview(user) -> dict:
                 "scans": {"count": len(scans), "named": scans[:NAMED]},
                 "systems": {"count": len(systems), "named": systems[:NAMED]},
                 "customers": {"count": len(customers), "named": customers[:NAMED]},
-                "may_turn_on_for_one_scan": rule.may_turn_on(default, admin=admin, starter=starter),
+                "may_turn_on_for_one_scan": why_not is None and rule.may_turn_on(default, admin=admin, starter=starter),
             }
         )
     return {
@@ -195,8 +202,20 @@ def _not_in_its_hands(scan) -> list[dict]:
     ]
 
 
+def _of_the_engine(scan) -> tuple[dict | None, dict]:
+    """The newest signed set of ``scan``'s launch as the page shows it, and what it says of each permission.
+    ``due``: something was turned off that no set says yet; the engine is given it when it next asks."""
+    row = signing.newest_of(scan)
+    if row is None:
+        return None, {}
+    due = runs(scan) and bool(signing.turned_off(row))
+    said = {"revision": row.revision, "signed_at": row.signed_at, "due": due, "signs_in": row.signs_in}
+    return said, row.permissions
+
+
 def panel(user, scan) -> dict:
     """What one scan may do, before it is over and after."""
+    signed, in_the_set = _of_the_engine(scan)
     kinds = kinds_of(scan)
     known = ScanPermissionUse.objects.filter(scan_ref=scan.uuid, permission__in=rule.STARTS).exists()
     running, stands = runs(scan), []
@@ -208,11 +227,21 @@ def panel(user, scan) -> dict:
     for one in rule.PERMISSIONS.values():
         if not one.of_a_scan or (one.at_start and (one.id not in kinds or not known)):
             continue
+        in_the_run = one.id in rule.IN_THE_RUN
+        # Of a scan that was given no set the engine was told nothing: there is nothing to show or change.
+        if in_the_run and signed is None:
+            continue
         default, own = default_of(one.id, scan), own_of(scan, one.id)
         normal = normal_of(scan, one.id, default)
-        answer = rule.decide(default, stopped=stopped(scan), scan=own)
+        answer = rule.decide(
+            default, stopped=not one.of_the_engine and stopped(scan), order=rule.contract(one.id), scan=own
+        )
         on = normal if answer.level == rule.DEFAULT else answer.on
-        said = rule.SAYS[rule.SYSTEM][0] if on and answer.level == rule.DEFAULT and not default.on else answer.said
+        if in_the_run and on and not in_the_set[one.id]["on"]:
+            # Off stays off for this scan, whatever was turned on since.
+            answer = rule.Decision(False, in_the_set[one.id]["level"])
+            on = False
+        said = rule.SAYS[rule.SYSTEM][0] if on and answer.level == rule.DEFAULT and not default.on else rule.said(answer)
         row, lock = rows[one.id], locks[one.id]
         stands.append(
             {
@@ -234,15 +263,19 @@ def panel(user, scan) -> dict:
                 "locked": None
                 if not default.locked or lock is None or not lock.locked
                 else {"at": lock.changed_at, "by": _by(lock.changed_by_ref, names), "why": lock.why},
+                "of_the_engine": one.of_the_engine,
                 "may_turn_on": not one.at_start
+                and not in_the_run
                 and not running
+                and cannot(one.id) is None
                 and is_starter(user)
                 and refused_on(user, one.id, default) is None,
-                "may_turn_off": not one.at_start and is_starter(user),
+                "may_turn_off": not one.at_start and is_starter(user) and (running or not in_the_run),
             }
         )
     return {
-        "scan": {"uuid": str(scan.uuid), "status": scan.status, "running": running},
+        "scan": {"uuid": str(scan.uuid), "status": scan.status, "running": running, "engine_run_id": scan.engine_run_id},
+        "signed": signed,
         "running_said": "This scan is running. What is turned on now counts from the next one." if running else "",
         "off_said": "Turning a permission off does not stop the scan.",
         "permissions": stands,
@@ -250,6 +283,7 @@ def panel(user, scan) -> dict:
         "not_signed": rule.NOT_ASKED[rule.ORDER],
         "not_asked": list(rule.NOT_ASKED.values()),
         "not_done": not_done(scan),
+        "not_tested": not_tested(scan),
     }
 
 
