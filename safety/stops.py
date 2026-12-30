@@ -1571,6 +1571,13 @@ NOT_STOPS = {
             "of this record; it starts and stops nothing"
         )
     },
+    "pentest:permit_a_retest": {
+        "POST": "signs what one retest may do: one added row. It starts nothing and stops nothing",
+    },
+    "pentest:engine_scan_permissions": _get(
+        "tells the engine the newest signed set of a launch. Turning a permission off is not a stop; a stop goes to the "
+        "engine by itself and waits for none of this"
+    ),
     "pentest:download_scan_pdf": _get("renders a scan report as a PDF: a read that changes nothing"),
     "pentest:resend_scan_email": {"POST": "sends a scan report again by email: it stops nothing"},
     "pentest:pentest_scan_status": _get(),

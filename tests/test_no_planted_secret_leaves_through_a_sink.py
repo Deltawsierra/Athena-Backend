@@ -152,6 +152,12 @@ ORIGINS: dict[str, Origin] = {
     "request.body": Origin(
         "cnrybody" + _hex(12), "text in a request body: a defender text scan, a CVE to classify"
     ),
+    "permissions.key": Origin(
+        _hex(32), "SCAN_PERMISSIONS_SIGNING_KEY, the key that signs what a scan may do"
+    ),
+    "request.scan_sign_in": Origin(
+        "cnrylogin" + _hex(12), "the password a scan signs in to the tested system with"
+    ),
     "request.target_userinfo": Origin(
         "cnrytarget" + _hex(12), "the password in a scan target URL's userinfo"
     ),
@@ -189,6 +195,8 @@ CREDENTIALS = frozenset(
         "signing.key",
         "proxy.userinfo",
         "request.password",
+        "request.scan_sign_in",
+        "permissions.key",
         "economics.feed_key",
     }
 )
@@ -261,7 +269,8 @@ DECLARATIONS: tuple[Declaration, ...] = (
     ),
     Declaration(
         frozenset({"credential.key", "gate.token", "effect.token", "closure.token", "failsafe.poll_token",
-                   "failsafe.service_token", "signing.key", "request.password"}),
+                   "failsafe.service_token", "signing.key", "request.password", "permissions.key",
+                   "request.scan_sign_in"}),
         _ALL,
         "README.md",
         "A credential this service holds or is sent reaches no answer, record, export, e-mail, log, file, span or command output",
@@ -359,7 +368,7 @@ class Fake:
                 if mode == "stall":
                     time.sleep(STALL_SECONDS)
                 headers = {}
-                if mode == "echo":
+                if mode == "echo" and self.path != "/health":
                     status, answer = 500, {
                         "detail": "upstream error",
                         "request": {"headers": dict(self.headers), "body": body.decode("utf-8", "replace")},
@@ -422,7 +431,7 @@ class Engine:
             return 200, {"allow": True, "action": "allow"}
         # The engine's liveness, in its contract: what the readiness route asks.
         if (method, path) == ("GET", "/health"):
-            return 200, {"status": "ok"}
+            return 200, {"status": "ok", "understands": ["permissions"]}
         if (method, path) == ("POST", "/api/scan"):
             run_id = str(uuid.uuid4())
             # The engine names a target with its userinfo replaced (athena-engine's
@@ -680,6 +689,7 @@ class World:
             MINOTAUR_OUTCOMES_URL=self.service.base + "/",
             MINOTAUR_RUNNER_KEY=None,
             ASSURANCE_CREDENTIAL_KEY=CANARY["credential.key"],
+            SCAN_PERMISSIONS_SIGNING_KEY=CANARY["permissions.key"],
             MEDIA_ROOT=str(self.media),
             EMAIL_BACKEND="django.core.mail.backends.locmem.EmailBackend",
             DEFENDER_TIMEOUT_SECONDS=2,
@@ -1179,6 +1189,20 @@ class World:
             launched = self._launch(docs, admin, self.engagement_id, target)
             signals["launch"] = launched.status_code
             self.scan_ids.append(launched.json().get("scan_id"))
+            # A scan that signs in: the engine refuses it and quotes the whole launch back.
+            signed_in = self._launch(
+                docs, admin, self.engagement_id, "https://offline.invalid/",
+                permissions={"sign_in": {"on": True, "why": "a test account"}},
+                auth={"enabled": True, "login_url": "https://offline.invalid/login", "identities": [
+                    {"name": "test account", "login_fields": {"name": "tester", "word": CANARY["request.scan_sign_in"]}}]})
+            signals["signed_in_scan_was_sent"] = signed_in.json().get("engine_status") == 500
+            retest = self.call(
+                docs, "api.answers", admin, "post", "/api/pentest/retests/permissions/", "pentest:permit_a_retest",
+                data={"url": target, "engagement_id": self.engagement_id}, format="json").json()
+            signals["the_engine_is_given_its_set"] = self.call(
+                docs, "api.answers", self.client(), "get",
+                f"/api/pentest/engine/scan-permissions/{retest.get('launch_id')}/", "pentest:engine_scan_permissions",
+                HTTP_X_FAILSAFE_POLL_TOKEN=CANARY["failsafe.poll_token"]).status_code
             signals["classify"] = self.call(
                 docs, "api.answers", admin, "post", "/api/detection/cve/classify/", "detection:cve-classify",
                 data={"text": f"CVE text {CANARY['request.body']}"}, format="json",
@@ -2583,6 +2607,8 @@ ROUTES: dict[str, str] = {
     "pentest:engagements": _READ,
     "pentest:list_pentest_scans": _READ,
     "pentest:pentest_scan_status": _READ,
+    "pentest:permit_a_retest": _READ,
+    "pentest:engine_scan_permissions": _READ,
     "pentest:reconcile_pentest_scan": _READ,
     "pentest:resend_scan_email": _READ,
     "pentest:run_llm_pentest_scan": _DOCS + "an LLM scan's launch; answers as run_pentest_scan does, "
@@ -3436,6 +3462,7 @@ COMMANDS: dict[str, str] = {
     # places before it is recorded (tests/test_an_ai_stack_is_told_from_what_is_on_record.py).
     "import_secrets_found": "commands: records "  # pragma: allowlist secret
     "which kinds of secret a file holds and where; prints a uuid and counts, or why not",
+    "scan_permissions_key": "commands: prints the public half of the key that signs what a scan may do",
     "note_who_was_watching": "commands: writes who was heard; prints counts and whether this service answered",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
     # Reads a rule map a person made, before it is switched on: prints each rule's name and
@@ -3515,6 +3542,8 @@ _WRITES = re.compile(
 
 #: Every module that writes a file, and the sink it is.
 FILE_WRITERS: dict[str, str] = {
+    "assurance/management/commands/scan_permissions_key.py": "files: a new signing key, where the operator names a file, read by "
+    "its owner alone; never the key this service holds",
     "pentest/models.py": "files: the scan's PDF report (upload_to pentest_reports/, under MEDIA_ROOT), "
     "written by pentest.utils.save_pdf_to_scan through the scan's FileField",
     # Not under MEDIA_ROOT, so not read by the files search: each slot file is created
@@ -3622,6 +3651,7 @@ def test_every_path_ran(observed):
     assert s["scan_success"]["status"] == "completed", s["scan_success"]
     assert s["scan_success"]["pdf"] == 200
     assert s["scan_failure"]["engine_got_key"] is True
+    assert (s["scan_failure"]["signed_in_scan_was_sent"], s["scan_failure"]["the_engine_is_given_its_set"]) == (True, 200)
     assert s["scan_failure"]["echo_answered"] is True, s["scan_failure"]
     assert s["scan_failure"]["failed_scan_has_a_login"] is True, s["scan_failure"]
     assert s["scan_timeout_and_retry"]["status"] == "unknown", s["scan_timeout_and_retry"]

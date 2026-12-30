@@ -228,6 +228,7 @@ HEARD_TABLES = {"0137_who_was_watching": ("HeardSpan", "OwnSpan")}
 #: The same for what a scan may do: without it nobody can say who allowed what, and why.
 PERMISSION_TABLES = {
     "0141_what_a_scan_may_do": ("ScanPermissionDefault", "ScanPermissionSetting", "ScanPermissionUse"),
+    "0144_signed_permissions": ("ScanPermissionSet", "ScanSignIn"),
 }
 
 

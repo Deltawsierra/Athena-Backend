@@ -2104,14 +2104,15 @@ shown under `contract` and was held against nothing here.
 
 ## What a scan may do
 
-Four permissions, each on or off for all scans, and each changeable for one scan: start penetration tests, start
-vulnerability scans, email the report, open tickets by itself (`assurance/scan_permissions/`). Two more say what the
+Eight permissions, each on or off for all scans, and each changeable for one scan: start penetration tests, start
+vulnerability scans, email the report, open tickets by itself, and the engine's four, sign in to the tested system, try
+wrong passwords, send requests without our mark, go back for a retest (`assurance/scan_permissions/`). Two more say what the
 console's chat assistant may be told, and are off until an administrator turns them on: the alerts, where one customer
-can differ, and the names of sites with their counts. The console asks them before each question. One rule decides
-(`rule.py`): a Stop, what the installation can do, what the customer signed and a lock can only say no; then the scan's
+can differ, and the names of sites with their counts. The console asks them before each question. One rule decides,
+the shared core's (`mythos_core.scan_permissions`): a Stop, what the installation can do, what the customer signed and a lock can only say no; then the scan's
 own setting goes before the system's or the customer's, and the default. What this service does not ask yet is named and
-never read as a yes: the engine's own answer, and the customer's contract, for there is no register of contracts. The
-engagement is asked as before, and it is not signed.
+never read as a yes: the customer's contract, for there is no register of contracts. Wrong passwords and requests
+without our mark need that contract, so they are off for everybody and the page says so. The engagement is asked as before, and it is not signed.
 
 It is asked again right before a launch goes out, an email is sent and a ticket is opened. What was turned on while a
 scan ran does not count for that scan. What cannot be read is off: a start is refused, and no stop asks or waits.
@@ -2123,6 +2124,28 @@ system's own switch for automatic tickets goes on as it was.
 - `PUT .../defaults/<id>/` (an admin): the next default, a lock, or who may turn it on for one scan.
 - `GET .../scans/<uuid>/`, `PUT .../scans/<uuid>/<id>/`: one scan; `PUT .../systems/<uuid>/<id>/`: one system's tickets;
   `PUT .../customers/<uuid>/<id>/`: one customer's alerts, by the uuid the console knows the customer by.
+
+**The engine is told by a signed set.** Each scan's launch and each retest carries one: the engine's four, for that one
+launch, host and customer (`signing.py`). It goes only to an engine that lists `permissions` under `understands` on its
+`/health`. At any other, a scan or a retest that asks for no sign-in, no wrong password and no missing mark goes as before,
+and nothing that asks for one is started. While a scan runs the engine asks every five seconds for a newer set; what was turned off is in the
+next one, and what was turned on counts from the next launch. No stop reads or waits for a set. A full queue at the
+engine is tried again three times, each under a new key and a new set.
+
+Set it up once: `python manage.py scan_permissions_key --new FILE` writes a new key and prints the line for the engine's
+`scan_permissions.issuer_public_keys`. Give this service the key as `SCAN_PERMISSIONS_SIGNING_KEY`, and as
+`SCAN_PERMISSIONS_CUSTOMER` the customer the engine binds its operator key to (empty for a key bound to none). At the engine,
+`ask_url` is this service's address and `ask_token` its `FAILSAFE_POLL_TOKEN`.
+
+A scan signs in with a test account given in its launch (`auth`, the engine's own block), at the tested system's own
+address. It goes to the engine and into no answer, log, report or export. It is kept, encrypted with
+`ASSURANCE_CREDENTIAL_KEY`, only while a launch sent has had no answer; without that key no scan signs in.
+
+- `POST /api/pentest/retests/permissions/`: the set of one retest, which the console sends to the engine.
+- `GET /api/pentest/engine/scan-permissions/<launch id>/?since=<revision>`: the engine's question, by its poll token. 304
+  where nothing changed.
+
+A scan kept from something it was set to test has no verdict, and its report says what was not tested.
 
 ## A bank's own words
 
@@ -3643,7 +3666,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned 7547cf8, imported 7547cf8 from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned 8f08a2c, imported 8f08a2c from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.

@@ -23,15 +23,17 @@ from assurance.models import Deployment, DispatchPolicy
 from assurance.scan_permissions import asking, changing, rule
 from assurance.scan_permissions.models import (
     ScanPermissionDefault,
+    ScanPermissionSet,
     ScanPermissionSetting,
     ScanPermissionUse,
+    ScanSignIn,
 )
 from pentest.models import Engagement, PentestScan
 from tests import test_assurance_connector_dispatch as tickets
 
 pytestmark = pytest.mark.django_db
 
-TABLES = (ScanPermissionDefault, ScanPermissionSetting, ScanPermissionUse)
+TABLES = (ScanPermissionDefault, ScanPermissionSetting, ScanPermissionUse, ScanPermissionSet, ScanSignIn)
 ENGINE = "ai_engine.services.cyberengine_client.CyberEngineClient"
 HOST = "offline.invalid"
 
@@ -106,7 +108,7 @@ class World:
         )
 
     def unreadable(self):
-        """The three tables cannot be read or written; everything else can."""
+        """The tables cannot be read or written; everything else can."""
         whole = QuerySet._fetch_all
 
         def fetch(rows):
@@ -145,7 +147,7 @@ def test_the_rule_is_what_its_formula_says_in_every_case():
         assert got.on == (not stopped and installation is not False and order is not False and not locked and chosen)
         # A ceiling nobody asked is said, never passed over.
         assert got.not_asked == tuple(n for n, asked in (("installation", installation), ("order", order)) if asked is None)
-        assert got.said
+        assert rule.said(got)
         # A customer's own setting chooses where a system's does: below every ceiling, above the default.
         assert scan is not None or got.on == rule.decide(
             rule.Default(on, locked), stopped=stopped, installation=installation, order=order, customer=system
@@ -158,6 +160,10 @@ def test_with_nothing_stored_the_shipped_defaults_hold_and_everybody_signed_in_r
     assert {one["id"]: (one["on"], one["stored"]) for one in served["permissions"]} == {
         rule.PENETRATION: (True, False),
         rule.VULNERABILITY: (True, False),
+        rule.SIGN_IN: (False, False),
+        rule.WRONG_PASSWORDS: (False, False),
+        rule.NO_MARK: (False, False),
+        rule.RETEST: (True, False),
         rule.EMAIL: (False, False),
         rule.TICKETS: (False, False),
         rule.ALERTS: (False, False),

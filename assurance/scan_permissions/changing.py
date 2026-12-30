@@ -95,6 +95,28 @@ def _insert(row) -> None:
         raise _changed_meanwhile() from None
 
 
+def cannot(permission: str) -> str | None:
+    """Why it can be turned on for nobody here: only the contract could allow it, or the engine or this
+    installation is not set up for it."""
+    if rule.contract(permission) is False:
+        return rule.said(rule.Decision(False, rule.ORDER))
+    if permission not in rule.SHIPS:
+        return None
+    from .signing import why_not
+
+    why = why_not()
+    if why is None and permission == rule.SIGN_IN:
+        from .sign_in import why_not as no_sign_in
+
+        why = no_sign_in()
+    return why
+
+
+def _refused_as_it_cannot(permission: str) -> ChangeRefused | None:
+    why = cannot(permission)
+    return None if why is None else ChangeRefused(409, "cannot_be_turned_on", f"{rule.PERMISSIONS[permission].title}: {why}.")
+
+
 def change_default(user, name: str, body: dict) -> ScanPermissionDefault:
     """Store the next default of one permission."""
     if not is_admin(user):
@@ -112,6 +134,9 @@ def change_default(user, name: str, body: dict) -> ScanPermissionDefault:
     _held_to(body.get("version"), was.version, off=not on and locked >= was.locked and who == was.who_may)
     if (on, locked, who) == (was.on, was.locked, was.who_may):
         raise ChangeRefused(409, "nothing_changed", "That is how it stands already.")
+    refusal = _refused_as_it_cannot(one.id) if on and not was.on else None
+    if refusal is not None:
+        raise refusal
     row = ScanPermissionDefault(
         scope=INSTALLATION,
         permission=one.id,
@@ -163,6 +188,8 @@ def change_setting_of_scan(user, scan, name: str, body: dict) -> ScanPermissionS
     _held_to(body.get("version"), version, off=on is False)
     if on == was and row is not None:
         raise ChangeRefused(409, "nothing_changed", "That is how it stands already.")
+    if one.id in rule.IN_THE_RUN and not runs(scan):
+        raise ChangeRefused(409, "scan_ended", "This scan has ended. It is asked again when the next one starts.")
     normal = normal_of(scan, one.id, default)
     before, after = (normal if own is None else own for own in (was, on))
     if after:
@@ -173,6 +200,9 @@ def change_setting_of_scan(user, scan, name: str, body: dict) -> ScanPermissionS
             raise ChangeRefused(
                 409, "scan_runs", "This scan is running, so it can only be allowed less. Turn it on once it has ended."
             )
+        refusal = None if before else _refused_as_it_cannot(one.id)
+        if refusal is not None:
+            raise refusal
     row = ScanPermissionSetting(
         subject=ScanPermissionSetting.SCAN,
         subject_ref=scan.uuid,

@@ -93,7 +93,7 @@ def _saying_no_login_of_its_target(method):
     of the login that target carries (:func:`_saying_none_of`)."""
     @functools.wraps(method)
     def call(self, target, *args, **kwargs):
-        with _saying_none_of(outbound.logins_in(target)):
+        with _saying_none_of([*outbound.logins_in(target), *kwargs.get("withheld", ())]):
             return method(self, target, *args, **kwargs)
     return call
 
@@ -1034,6 +1034,13 @@ class CyberEngineClient:
             raise outcome["error"]
         return outcome["answer"]
 
+    def understands(self) -> frozenset[str]:
+        """What this engine says on ``/health`` that a caller may send it (``understands``):
+        empty for one from before it said so. Asked right before a launch, under health()'s
+        deadline and beside its one ask, so that a launch never makes the readiness read fail."""
+        said = self._health_answer(time.monotonic() + HEALTH_DEADLINE_SECONDS).get("understands")
+        return frozenset(one for one in said if isinstance(one, str)) if isinstance(said, list) else frozenset()
+
     def _health_answer(self, deadline: float) -> dict:
         """health()'s ask, on its own thread: the body read as it arrives, chunk by
         chunk, and no longer than ``deadline``."""
@@ -1099,7 +1106,9 @@ class CyberEngineClient:
     def run_scan(self, target: str, engagement_ref: str | None = None, *,
                  idempotency_key: str | None = None, resend: bool = False,
                  on_run=None, collect_seconds: float | None = None,
-                 testing_window_ends_at: str | None = None) -> dict:
+                 testing_window_ends_at: str | None = None, permissions: dict | None = None,
+                 auth: dict | None = None, no_mark: bool = False, wrong_passwords: bool = False,
+                 withheld: tuple = ()) -> dict:
         """
         Run a scan and return its findings.
 
@@ -1170,8 +1179,13 @@ class CyberEngineClient:
         itself. One that does not know the field ignores it. It is part of the launch the
         engine compares a ``resend`` with, so a resend passes the first one's.
 
-        No error this raises says the login ``target`` carries
-        (``_saying_no_login_of_its_target``).
+        ``permissions``: the signed set of this launch, whose launch id is ``idempotency_key``
+        (assurance.scan_permissions.signing), sent only to an engine that says it understands
+        one. ``auth``, ``no_mark`` and ``wrong_passwords`` are what the launch asks for under it:
+        the engine's sign-in block, no mark, and the check that can lock accounts.
+
+        No error this raises says the login ``target`` carries, or one of ``withheld``: the
+        values of ``auth`` (``_saying_no_login_of_its_target``).
         """
         inline_wait = SCAN_INLINE_WAIT_SECONDS
         if collect_seconds is not None:
@@ -1181,6 +1195,14 @@ class CyberEngineClient:
             payload["engagement_ref"] = engagement_ref
         if testing_window_ends_at:
             payload["testing_window_ends_at"] = testing_window_ends_at
+        if permissions is not None:
+            payload["permissions"] = permissions
+        if auth is not None:
+            payload["auth"] = auth
+        if no_mark:
+            payload["scan_marker"] = False
+        if wrong_passwords:
+            payload["login_lockout_check"] = True
 
         try:
             resp = self._send_post(

@@ -738,7 +738,7 @@ def _dispatch_policy_state(policy, deployment, *, ask: bool = True) -> dict:
     from .scan_permissions import asking, rule
 
     answer = asking.ask(rule.TICKETS, deployment=deployment) if ask else rule.Decision(False, rule.SYSTEM)
-    automatic = {"on": answer.on, "said": answer.said, "level": answer.level}
+    automatic = {"on": answer.on, "said": rule.said(answer), "level": answer.level}
     if policy is None:
         return {
             "automatic_tickets": automatic,

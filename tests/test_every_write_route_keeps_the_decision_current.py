@@ -1014,6 +1014,33 @@ def _permission(path):
     return dep, lambda c: c.put(f"/api/assurance/scan-permissions/{path.format(dep.uuid)}/", {"on": False}, format="json")
 
 
+def _permit_a_retest():
+    from unittest import mock
+
+    from django.test import override_settings
+
+    from pentest.models import Engagement
+
+    dep = _scanned()
+    now = timezone.now()
+    engagement = Engagement.objects.create(
+        name="Q3", status="running", scope_hosts=["offline.invalid"], testing_window_start=now - timedelta(hours=1),
+        testing_window_end=now + timedelta(hours=1))
+
+    def permitted(c):
+        engine = "ai_engine.services.cyberengine_client.CyberEngineClient"
+        with (
+            override_settings(SCAN_PERMISSIONS_SIGNING_KEY="5a" * 32, CYBERENGINE_OPERATOR_KEY="made-up"),
+            mock.patch(f"{engine}.understands", lambda client: frozenset({"permissions"})),
+            mock.patch("pentest.views.target_is_out_of_bounds", lambda url: None),
+        ):
+            return c.post(
+                "/api/pentest/retests/permissions/", {"url": "https://offline.invalid/", "engagement_id": engagement.pk},
+                format="json")
+
+    return dep, permitted
+
+
 def _permission_of_a_scan():
     from pentest.models import PentestScan
 
@@ -2306,6 +2333,10 @@ CANNOT_MOVE = {
     ("ScanSettingView", "put", "put"): (
         "says what one scan may do, in its own append-only table, which the decision reads none of",
         _permission_of_a_scan,
+    ),
+    ("permit_a_retest", "post", "post"): (
+        "signs what one retest may do: one append-only row the decision does not read; it starts nothing",
+        _permit_a_retest,
     ),
     ("SystemSettingView", "put", "put"): (
         "says whether one system opens tickets by itself: its switch and an append-only row, and the decision reads neither",
