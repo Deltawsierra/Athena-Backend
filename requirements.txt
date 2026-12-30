@@ -663,4 +663,16 @@ zopfli==0.2.3.post1
 # (2) #107: where a name nobody has tried stands in the learned order is the caller's word
 # (mythos_core.handover).
 # (3) #108: mythos_core.sector_words gains format 2 and banking-2.json; version 1 is unchanged.
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@7547cf8bb122214548548efa3d5152d90f46618d
+# What the pin since 7547cf8 (Mythos-Core#106 to #108) adds:
+#
+# Mythos-Core#109 to #111 -- 8f08a2c, the core's main.
+# (1) #111: mythos_core.scan_permissions decides what one scan may do, by one rule, and is the
+# signed set that takes it to the engine. assurance/scan_permissions asks it and keeps no rule
+# of its own.
+# (2) #109: mythos_core.claims_file reads a draft and holds a page against it. What the
+# claimsfile app reads is unchanged.
+# (3) #110: mythos_core.standing_authorization, and testing_receipt written so that both share
+# its parts. This service imports neither.
+# (4) Nothing under failsafe/, http/ or stopline/ changed, and pinguard.py and
+# templates/pin_bootstrap.py are as they were, so tests/pin_bootstrap.py is unchanged.
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@8f08a2cf6012f8c037b87da9607b783b431dc566
