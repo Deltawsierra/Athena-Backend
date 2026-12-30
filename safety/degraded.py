@@ -322,6 +322,8 @@ ROUTES = {
     "deployment-incident-record-text": {"GET": _R},
     "deployment-dependents": {"GET": _R, "POST": _E},
     "deployment-dependents-text": {"GET": _R},
+    "deployment-incident-keys": {"GET": _R},
+    "deployment-money-ways": {"GET": _R, "POST": _E},
     "deployment-repair-objects": {"GET": _R, "POST": _E},
     "deployment-data-destinations": {"GET": _R, "POST": _E},
     "deployment-outages": {"GET": _R, "POST": _E},

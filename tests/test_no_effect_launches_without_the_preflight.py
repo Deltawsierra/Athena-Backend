@@ -206,6 +206,7 @@ EFFECTS = {
     ("deployment-connection-looks", "POST"): _RECORD,
     ("deployment-incident-records", "POST"): _RECORD,
     ("deployment-dependents", "POST"): _RECORD,
+    ("deployment-money-ways", "POST"): _RECORD,
     ("deployment-repair-objects", "POST"): _RECORD,
     ("deployment-data-destinations", "POST"): _RECORD,
     ("deployment-outages", "POST"): _RECORD,

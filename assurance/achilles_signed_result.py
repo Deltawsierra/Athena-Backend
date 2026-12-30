@@ -33,6 +33,8 @@ from mythos_core import scan_verdict
 SCHEMA = "mythos.achilles-scan-result/v2"
 MAX_CASES = 256
 MAX_BYTES = 256 * 1024
+#: The most additions an order names: what one request to the engine may bring.
+MAX_ADDITIONS = 64
 #: The most problems a refusal names.
 _NAMED = 5
 
@@ -168,6 +170,18 @@ _FORM: Mapping[str, Any] = MappingProxyType(
         "retest_of": (None, {"scan_id": _TOKEN, "result": _DIGEST, "case_set": _DIGEST, "key_id": _KEY_ID}),
     }
 )
+
+#: What the receipt says besides where the test ran under the customer's recorded contract: the
+#: digest of that record, and of each addition to it the test needed. Both, or neither.
+_UNDER_A_CONTRACT: Mapping[str, Any] = MappingProxyType({"authorization": _DIGEST, "additions": [_DIGEST]})
+
+
+def _form_of(document: Any) -> Mapping[str, Any]:
+    """The form ``document`` is held to: with the contract's two fields where it names either."""
+    receipt = document.get("receipt") if isinstance(document, dict) else None
+    if not isinstance(receipt, dict) or not set(_UNDER_A_CONTRACT) & set(receipt):
+        return _FORM
+    return {**_FORM, "receipt": {**_FORM["receipt"], **_UNDER_A_CONTRACT}}
 
 
 def _misfits(value: Any, form: Any, where: str) -> Iterator[str]:
@@ -349,6 +363,9 @@ def _problems(document: Mapping[str, Any]) -> Iterator[str]:
         yield "the target's host is not the one of the endpoint it names"
     if not _covers(document["receipt"]["host_pattern"], document["target"]["host"]):
         yield "the target's host is not one its testing receipt covers"
+    additions = document["receipt"].get("additions", [])
+    if len(set(additions)) != len(additions) or len(additions) > MAX_ADDITIONS:
+        yield f"its receipt names an addition twice, or more than {MAX_ADDITIONS} of them"
     control = document["control"]
     came_out = 0 < control["must_catch"] == control["caught"] and not control["flagged"] and control["at"] is not None
     if control["state"] != "failed" and (control["state"] == "passed") != came_out:
@@ -383,7 +400,7 @@ def _word_problems(document: Mapping[str, Any]) -> Iterator[str]:
 def validate(document: Any) -> dict[str, Any]:
     """``document`` if it is a version 2 result that agrees with itself, else
     :class:`DocumentRefused` naming what is wrong."""
-    wrong = list(_misfits(document, _FORM, "the result"))
+    wrong = list(_misfits(document, _form_of(document), "the result"))
     if not wrong and len(oc.canonical_bytes(document)) > MAX_BYTES:
         wrong = [f"it is over {MAX_BYTES // 1024} KiB"]
     if wrong:
@@ -461,6 +478,13 @@ def reservations(document: Mapping[str, Any]) -> list[str]:
     return out
 
 
+def contract(document: Mapping[str, Any]) -> dict[str, Any] | None:
+    """The customer's recorded contract the test ran under and the additions to it that it needed,
+    each by its digest as the receipt names them, or None where it names none."""
+    receipt = document["receipt"]
+    return {name: receipt[name] for name in _UNDER_A_CONTRACT} if "authorization" in receipt else None
+
+
 def not_checked(document: Mapping[str, Any]) -> list[str]:
     """What this service took from the document's own word and held against nothing."""
     receipt, first = document["receipt"], document["retest_of"]
@@ -471,6 +495,11 @@ def not_checked(document: Mapping[str, Any]) -> list[str]:
         "The replies. Nobody but the scan engine watched the run.",
         "The case records. The result names each by its digest, and none was read here.",
     ]
+    under = contract(document)
+    if under is not None:
+        out.append(
+            f"The customer's recorded contract. The result names record {under['authorization']} and "
+            f"{_many(len(under['additions']), 'addition')} to it, and was held against neither.")
     if document["evidence_pack"] is not None:
         out.append("The evidence pack it names, and whether its head was published anywhere.")
     if first is not None:
@@ -483,6 +512,7 @@ __all__ = [
     "TIERS",
     "UNRATED",
     "DocumentRefused",
+    "contract",
     "control_gap",
     "how_it_ended",
     "in_one_sentence",

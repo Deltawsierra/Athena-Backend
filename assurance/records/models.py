@@ -1081,13 +1081,15 @@ class IncidentRecordEntry(AssuranceRecord):
 
 class DependentsEntry(AssuranceRecord):
     """What one person said of one part of a key or of a name in the DNS: what it is, what uses it,
-    one of a key's four states of a change, or one of a name's three layers. Append-only. It holds
-    the name a key goes by and never its value (:mod:`assurance.records.dependents`)."""
+    one of a key's four states of a change, what was done and answered after an incident, or one of a
+    name's three layers. Append-only. It holds the name a key goes by and never its value
+    (:mod:`assurance.records.dependents`)."""
 
     PARTS = (
         ("what_it_is", "What it is"), ("uses", "What uses it"), ("new_one_made", "A new one was made"),
         ("both_work", "Both work"), ("old_one_refused", "The old one is refused"), ("old_one_gone", "The old one is gone"),
         ("record", "The record"), ("resolver", "What a resolver answers"), ("certificate", "The certificate"),
+        ("in_an_incident", "It was in an incident"), ("our_side", "What our side did"), ("issuer_answer", "What the issuer answered"),
     )
 
     deployment = deployment_key()
@@ -1164,6 +1166,34 @@ class OutageCounts(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"outage {self.outage_ref} v{self.version}"
+
+
+class MoneyWay(AssuranceRecord):
+    """One version of one way software of a deployment can send money, with whoever approves on it, or
+    that the way is gone (:mod:`assurance.records.money_ways`). An account is here by the name it
+    goes by, and its number is not."""
+
+    deployment = deployment_key()
+    way_ref = models.CharField(max_length=36)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    says = models.CharField(max_length=8)
+    why = models.TextField(blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "way_ref", "version"], name="uq_money_way_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="money_way_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"way {self.way_ref} v{self.version}: {self.says}"
 
 
 class DestinationsEntry(AssuranceRecord):

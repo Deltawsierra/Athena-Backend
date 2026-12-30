@@ -321,7 +321,11 @@ permission and limits.
 The engine is told with every request whether the gateway blocks (`"mode"`: `ENFORCING`, or
 `SHADOW` while it only watches) and what the request stands before (`"stands_before"`:
 `sign_in`, `what_to_stop`, or `null`). An engine that does not know the two fields ignores
-them. While the gateway watches, an engine that knows them allows a request and says
+them. It is also told the site (`"host"`), by a name from `DJANGO_ALLOWED_HOSTS`: the one the
+request came under, or the first in the list where it came under a name of the inner network.
+Where the list names no site, nothing is sent. Every refusal of the gateway carries one header,
+`X-Refused-By: athena-gateway`, or the one an engine names with its answer under `mark`, so that
+a test of the application is not misled by it. The header opens nothing and is read nowhere. While the gateway watches, an engine that knows them allows a request and says
 `would_block` beside it, and the log then says "would have blocked", never allowed.
 
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
@@ -2077,6 +2081,26 @@ network, host, identity and application, each `looked at` or `not looked at` wit
 `stage_look`, signed by a collector's key. Every claim and measured run carries `comes_from`:
 a lab test, a test of the product itself, a test at the customer, or `not shown`
 (`assurance/claim_place.py`). It is never a higher word than the record gives.
+
+## A key that is ended, and every way to a bank
+
+Two lists of one system, held by people's entries. An administrator writes, every role reads, each change keeps
+who, when, why and what it was before. No stop reads either.
+
+- `GET .../incident-keys/`: the keys of an incident, each with who issued it, what our side did with it, and what
+  its **issuer** answered when it was tried: refused, still accepted, not tried or not known. Only a refusal by the issuer
+  ends a key, with when it was and who or what tried it. One still accepted stands on top, with since when. This service
+  tries no key. They are recorded through `POST .../dependents/`. The name of a key is kept, and no key, no part
+  of one and no digest of one (`assurance/records/issuer_answers.py`).
+- `GET` and `POST .../money-ways/`: each way software can send money (who writes the order, what carries it, which account
+  pays, who takes it) and whether anybody approves **outside** that software. An approval the same software can grant,
+  change or answer for is inside, however it is called. On top are the ways that pay the most and that nobody
+  outside approves. An entry says how old it is. The list holds what was entered and is no proof that there is no
+  other way (`assurance/records/money_ways.py`). The money finder (`.../economics/money-places/`) says of each part whose
+  records speak of payments which of these ways name it.
+
+A signed scan result may name the customer's recorded contract in its receipt (`authorization` and `additions`). It is
+shown under `contract` and was held against nothing here.
 
 ## What a scan may do
 

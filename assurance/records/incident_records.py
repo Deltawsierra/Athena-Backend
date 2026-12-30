@@ -336,10 +336,12 @@ def _beside(deployment, subject: dict, *, names: bool) -> dict:
     """What the lists that were here before say of the same incident, each in its own words."""
     from assurance.models import Finding
 
-    from . import recovery_reads
+    from . import incident_keys, recovery_reads
 
     steps = attribution.read(deployment, subject, names=names)["steps"]
     out = {"title": "not known", "stages": None, "recovery": None,
+           # Whether the keys it was about are ended, which only a refusal by their issuer says.
+           "keys": incident_keys.counts(deployment, subject),
            "who_was_behind_it": [{"step": one["step"], "reads": one["reads"], "value": one["value"]} for one in steps]}
     if subject["subject_kind"] == attribution.OWN_INCIDENT:
         for ours in own_incidents.serve(deployment, [subject["subject_ref"]]):
@@ -399,6 +401,7 @@ def text(read: dict) -> str:
     lines += ["", "How long each step of the response took", ""]
     lines += [f"  {one['is']}: {one['reads']}" + (f" ({one['because']})" if one["because"] else "") for one in times["stages"]]
     lines += [f"  From the first signal to the other side refusing: {times['open_window']['reads']}", "", f"  {times['exposure']['says']}"]
+    lines += ["", "The keys in it", "", f"  {beside['keys']['says']}"]
     if beside["stages"] is not None:
         lines += ["", "How far it went, as said of an incident in our own products", ""]
         lines += [f"  {one['is']}: {one['reads']}" for one in beside["stages"]]

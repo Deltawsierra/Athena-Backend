@@ -178,7 +178,7 @@ from assurance.records.models import (
     SupplierSheet,
 )
 from assurance.records.models import (
-    AssessmentAgreement, AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, CrossoverRun, DependentsEntry, DestinationsEntry, HandoffPackage, IncidentRecordEntry, OutageCounts,
+    AssessmentAgreement, AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, CrossoverRun, DependentsEntry, DestinationsEntry, HandoffPackage, IncidentRecordEntry, MoneyWay, OutageCounts,
     OwnIncidentEntry, RepairObjects, TraceStoreAccess, WorkflowPackage, WorkflowPackageDecision,
 )
 from assurance.repair_states import VerificationIsAppendOnly
@@ -254,6 +254,7 @@ APPEND_ONLY = {
     RepairObjects: AssuranceRecordRewriteRefused,
     OutageCounts: AssuranceRecordRewriteRefused,
     TraceStoreAccess: AssuranceRecordRewriteRefused,
+    MoneyWay: AssuranceRecordRewriteRefused,
     WorkflowPackage: AssuranceRecordRewriteRefused,
     WorkflowPackageDecision: AssuranceRecordRewriteRefused,
     AssessmentAgreement: AssuranceRecordRewriteRefused,
@@ -1009,6 +1010,11 @@ def _outage_counts(w, n):
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
 
 
+def _money_way(w, n):
+    return MoneyWay(
+        **_said_by(w), way_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, says="there", document={}, content_digest="sha256:0")
+
+
 def _trace_store_access(w, n):
     return TraceStoreAccess(**_said_by(w), store=f"store-{n}", version=1, document={}, content_digest="sha256:0")
 
@@ -1168,6 +1174,7 @@ RECORDS = {
     RepairObjects: (_repair_objects, "objects_named", [{"n": 99}]),
     OutageCounts: (_outage_counts, "document", {"n": 99}),
     TraceStoreAccess: (_trace_store_access, "document", {"n": 99}),
+    MoneyWay: (_money_way, "document", {"n": 99}),
     WorkflowPackage: (_workflow_package, "document", {"n": 99}),
     WorkflowPackageDecision: (_workflow_package_decision, "document", {"n": 99}),
     AssessmentAgreement: (_assessment_agreement, "document", {"n": 99}),

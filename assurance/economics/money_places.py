@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from assurance.graph_refs import in_graph
 from assurance.models import Asset, DeclaredComponent, Finding, Provider
+from assurance.records import money_ways
 from assurance.records.models import MeasuredRun
 
 from .engine import money_places as words
@@ -251,7 +252,10 @@ def find(deployment) -> dict:
         notes.append(f"{broken} recorded decisions no longer verify and were not read.")
     hidden = 0
     out = []
+    named = money_ways.parts_named(deployment)
     for place in places + asked:
+        # The ways on the list of ways money can be sent that name this part; none is said for a place with no part.
+        place["ways"] = None if place["part"] is None else named.get(place["part"], [])
         row = decided.get(place["place"])
         same = row is not None and row.said["record_digest"] == place["record_digest"]
         place["standing"] = row.said["choice"] if same else WAITS
