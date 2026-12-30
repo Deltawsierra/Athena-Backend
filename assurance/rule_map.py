@@ -10,7 +10,10 @@ delivered.** Two variables, read from the environment, switch it on together:
 
 **What a map says, and what it never says.** A row names a part of a rule, what it asks,
 the records of ours that could be evidence for it, what those records do not show, and
-what the customer does. A row with no record says so (``nothing_of_ours``). The form
+what the customer does. A map of the second form (:data:`SCHEMA`) also says of each rule what
+kind of text it is (:data:`KINDS`) and whom it binds, and of each part its own title and the
+day it was read at its source, or that it was not. A map of the first form (:data:`SCHEMA_1`)
+still loads, and is served as not saying these. A row with no record says so (``nothing_of_ours``). The form
 refuses a row that hands out a verdict (:data:`VERDICT_WORDS`), and a row that names a
 record and not what it leaves out. Until a lawyer is named in ``counsel``,
 with the digest of the content they read, every answer carries :data:`DRAFT_NOTICE`. One
@@ -43,12 +46,14 @@ from datetime import date
 
 from mythos_core import strict
 
-SCHEMA = "mythos.rule-map/v1"
+SCHEMA = "mythos.rule-map/v2"
+SCHEMA_1 = "mythos.rule-map/v1"
 FILE_ENV = "ATHENA_RULE_MAP_FILE"
 DIGEST_ENV = "ATHENA_RULE_MAP_SHA256"
 
 MAX_FILE_BYTES = 1024 * 1024
-MAX_RULES = 6
+#: Five regulators need twelve rules today: one text of each kind, and for each reader it binds.
+MAX_RULES = 16
 MAX_ROWS = 200
 MAX_LISTED = 40
 MAX_TEXT = 2000
@@ -57,10 +62,18 @@ MAX_TEXT = 2000
 MAX_DAYS_BETWEEN_READINGS = 31
 
 DRAFT_NOTICE = (
-    "DRAFT. No lawyer has read this. It names records that could be evidence for a part of "
+    "Draft. No lawyer has read it. It names records that could be evidence for a part of "
     "a rule. It does not say that anyone meets a rule."
 )
 NOTHING_OF_OURS = "Nothing of ours."
+
+#: What a rule's text is, and how that is written.
+KINDS = {
+    "law": "Law: a statute",
+    "rule": "Rule: a regulation with the force of law",
+    "guidance": "Guidance: no regulation, and it binds only as said here",
+}
+NOT_SAID = "This map does not say what kind of text this is, or whom it binds."
 
 OUT_OF_DATE = "out_of_date"
 NOT_CHECKED = "not_checked"
@@ -171,8 +184,12 @@ def _reading(value: dict, where: str) -> None:
 _READING = ("read_on", "read_by", "version", "text_digest", "read_again_by", "coming")
 
 
-def _rule(value, where: str) -> str:
-    _object(value, where, ("id", "name", "addresses", "in_force_since", *_READING))
+def _rule(value, where: str, *, second: bool) -> str:
+    _object(value, where, ("id", "name", "addresses", "in_force_since", *(("kind", "binds") if second else ()), *_READING))
+    if second:
+        if value["kind"] not in tuple(KINDS):
+            _refuse(f"{where}.kind", f"is one of {', '.join(KINDS)}")
+        _own_words(value["binds"], f"{where}.binds")
     _text(value["name"], f"{where}.name", most=200)
     _text(value["in_force_since"], f"{where}.in_force_since", most=300)
     for i, address in enumerate(_list(value["addresses"], f"{where}.addresses", MAX_LISTED, least=1)):
@@ -181,8 +198,13 @@ def _rule(value, where: str) -> str:
     return _matching(value["id"], f"{where}.id", _ID, "lower-case words joined by hyphens")
 
 
-def _row(value, where: str, rules: set[str]) -> tuple[str, str]:
-    _object(value, where, ("rule", "number", "asks", "nothing_of_ours", "records", "not_shown", "customer_does"))
+def _row(value, where: str, rules: set[str], *, second: bool) -> tuple[str, str]:
+    _object(value, where, ("rule", "number", "asks", "nothing_of_ours", "records", "not_shown", "customer_does",
+                           *(("title", "read_on") if second else ())))
+    if second:
+        _text(value["title"], f"{where}.title", most=300)
+        if value["read_on"] is not None:
+            _date(value["read_on"], f"{where}.read_on")
     if value["rule"] not in rules:
         _refuse(f"{where}.rule", "names a rule of this map")
     _text(value["number"], f"{where}.number", most=120)
@@ -225,8 +247,9 @@ def parse(raw: bytes) -> dict:
         raise RuleMapUnreadable("malformed", "the file", f"is not JSON with one reading ({exc.code})") from None
     _object(document, "the file", ("schema", "map_version", "supersedes", "written_on", "written_against", "counsel",
                                    "rules", "rows", "periods", "readings"))
-    if document["schema"] != SCHEMA:
-        _refuse("schema", f"is {SCHEMA}", "another_form")
+    if document["schema"] not in (SCHEMA, SCHEMA_1):
+        _refuse("schema", f"is {SCHEMA} or {SCHEMA_1}", "another_form")
+    second = document["schema"] == SCHEMA
     if type(document["map_version"]) is not int or document["map_version"] < 1:
         _refuse("map_version", "is a whole number from 1")
     if document["supersedes"] is not None:
@@ -238,11 +261,11 @@ def parse(raw: bytes) -> dict:
         _text(name, "written_against", most=100)
         _matching(commit, f"written_against.{name}", _COMMIT, "a commit of 40 hex digits")
 
-    ids = [_rule(rule, f"rules[{i}]") for i, rule in enumerate(_list(document["rules"], "rules", MAX_RULES, least=1))]
+    ids = [_rule(rule, f"rules[{i}]", second=second) for i, rule in enumerate(_list(document["rules"], "rules", MAX_RULES, least=1))]
     if len(set(ids)) != len(ids):
         _refuse("rules", "names each rule once")
     rows = _list(document["rows"], "rows", MAX_ROWS, least=1)
-    numbers = [_row(row, f"rows[{i}]", set(ids)) for i, row in enumerate(rows)]
+    numbers = [_row(row, f"rows[{i}]", set(ids), second=second) for i, row in enumerate(rows)]
     if len(set(numbers)) != len(numbers):
         _refuse("rows", "gives each part of a rule one row")
     if set(ids) != {rule for rule, _number in numbers}:
@@ -322,6 +345,16 @@ def notice(states: list[str], document: dict) -> str:
     return DRAFT_NOTICE
 
 
+def _read_at_source(row: dict, document: dict) -> str | None:
+    """Whether somebody opened this part at its source for this map; ``None`` where the map's
+    form has no place for it."""
+    if "read_on" not in row:
+        return None
+    if row["read_on"] is None:
+        return f"Not checked at its source on {document['written_on']}."
+    return f"Read at its source on {row['read_on']}."
+
+
 def served(document: dict, digest: str, today: date) -> dict:
     """The map as an administrator reads it. Where a record stands in our source is kept
     out: it is for whoever checks the map, not for whoever reads it."""
@@ -334,7 +367,8 @@ def served(document: dict, digest: str, today: date) -> dict:
         rows = [row for row in document["rows"] if row["rule"] == rule["id"]]
         nothing = sum(row["nothing_of_ours"] for row in rows)
         rules.append({
-            "id": rule["id"], "name": rule["name"], "addresses": rule["addresses"], "version": rule["version"],
+            "id": rule["id"], "name": rule["name"], "kind": rule.get("kind"),
+            "kind_says": KINDS.get(rule.get("kind"), NOT_SAID), "binds": rule.get("binds"), "addresses": rule["addresses"], "version": rule["version"],
             "in_force_since": rule["in_force_since"], "made_from_reading_of": rule["read_on"],
             "last_read_on": last["read_on"], "read_again_by": last["read_again_by"], "coming": last["coming"],
             "state": state, "why": why, "rows": len(rows), "rows_with_nothing_of_ours": nothing,
@@ -354,7 +388,8 @@ def served(document: dict, digest: str, today: date) -> dict:
         "rules": rules,
         "rows": [
             {
-                "rule": row["rule"], "number": row["number"], "asks": row["asks"],
+                "rule": row["rule"], "number": row["number"], "title": row.get("title"),
+                "read_at_source": _read_at_source(row, document), "asks": row["asks"],
                 "nothing_of_ours": row["nothing_of_ours"],
                 "records": [{"what": one["what"], "how_to_get_it": one["how_to_get_it"]} for one in row["records"]],
                 "not_shown": row["not_shown"], "customer_does": row["customer_does"], "state": states[row["rule"]],

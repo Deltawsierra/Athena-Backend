@@ -36,7 +36,7 @@ DIGEST = "sha256:" + "0" * 64
 
 def _rule(rule_id, name, **more):
     return {
-        "id": rule_id, "name": name, "addresses": [f"https://rules.example/{rule_id}"],
+        "id": rule_id, "name": name, "kind": "rule", "binds": "Whoever keeps a door.", "addresses": [f"https://rules.example/{rule_id}"],
         "in_force_since": "1 January 2030", "read_on": "2031-03-01", "read_by": "a person", "version": "Edition 4",
         "text_digest": "sha256:" + "a" * 64, "read_again_by": "2031-03-31", "coming": [], **more,
     }
@@ -48,7 +48,7 @@ def _row(rule, number, *, ours=True, **more):
         "source": {"repository": "Made-Up", "file": "doors/private_place.py", "line": 7, "holds": "class Door"},
     }
     return {
-        "rule": rule, "number": number, "asks": "Keep a list of the doors opened.", "nothing_of_ours": not ours,
+        "rule": rule, "number": number, "title": "Doors opened", "read_on": "2031-03-01", "asks": "Keep a list of the doors opened.", "nothing_of_ours": not ours,
         "records": [record] if ours else [], "not_shown": ["Doors opened by hand."] if ours else [],
         "customer_does": "Counts its own doors.", **more,
     }
@@ -211,6 +211,41 @@ def test_a_rule_we_hold_no_evidence_for_says_so():
     assert window["no_evidence"] in text and text.count(rule_map.NOTHING_OF_OURS) == 2
 
 
+def test_each_rule_says_what_kind_of_text_it_is_and_whom_it_binds():
+    served = _served(_map(rows=[_row("door-rule", "D 1"), _row("window-rule", "W 1", ours=False, read_on=None)],
+                          rules=[_rule("door-rule", "The Door Rule", kind="guidance", binds="Nobody by itself."),
+                                 _rule("window-rule", "The Window Rule")]))
+    text = " ".join(_pages(served))
+    for said in ("Guidance: no regulation", "Nobody by itself.", "Rule: a regulation with the force of law", "Doors opened",
+                 "Read at its source on 2031-03-01.", "Not checked at its source on 2031-03-01."):
+        assert said in text, said
+    row = rule_map_export.json_document(served)["rows"][0]
+    assert (row["rule_kind"], row["rule_binds"]) == ("guidance", "Nobody by itself.")
+
+
+def test_a_map_of_the_first_form_still_loads_and_is_said_not_to_name_these():
+    document = _map(schema=rule_map.SCHEMA_1)
+    for rule in document["rules"]:
+        del rule["kind"], rule["binds"]
+    for row in document["rows"]:
+        del row["title"], row["read_on"]
+    served = _served(document)
+    assert served["rules"][0]["kind"] is None and served["rows"][0]["read_at_source"] is None
+    assert rule_map.NOT_SAID in " ".join(_pages(served))
+
+
+def test_a_map_of_five_regulators_fits_with_every_rule_named_on_every_page():
+    names = [f"regulator-{n}" for n in range(12)]
+    served = _served(_map(rules=[_rule(name, f"The Rule of {name}") for name in names], periods=[],
+                          rows=[_row(name, f"{name} {i}") for name in names for i in range(8)]))
+    for page in _pages(served):
+        assert rule_map.DRAFT_NOTICE in page and all(f"The Rule of {name}: Edition 4." in page for name in names)
+    with pytest.raises(rule_map.RuleMapUnreadable) as refused:
+        too_many = [f"r{n}" for n in range(rule_map.MAX_RULES + 1)]
+        rule_map.parse(_raw(_map(rules=[_rule(r, r) for r in too_many], rows=[_row(r, r) for r in too_many], periods=[])))
+    assert refused.value.where == "rules"
+
+
 def test_the_download_is_named_a_draft(admin, switch_on):
     switch_on(_map())
     assert 'filename="DRAFT-evidence-beside-the-rules-v1.pdf"' in admin.get(EXPORT)["Content-Disposition"]
@@ -342,6 +377,10 @@ def test_a_row_that_hands_out_a_verdict_is_refused_and_a_quotation_is_not(word):
     (lambda d: d["rows"][1].update(nothing_of_ours=False), "rows[1].nothing_of_ours"),
     (lambda d: d["rows"][0].pop("not_shown"), "rows[0]"),
     (lambda d: d["rows"][0].update(score=3), "rows[0]"),
+    (lambda d: d["rules"][0].update(kind="advice"), "rules[0].kind"),
+    (lambda d: d["rules"][0].pop("binds"), "rules[0]"),
+    (lambda d: d["rules"][0].update(binds="Whoever complies."), "rules[0].binds"),
+    (lambda d: d["rows"][0].pop("read_on"), "rows[0]"),
     (lambda d: d["rows"].pop(), "rows"),
     (lambda d: d["rows"].append(d["rows"][0]), "rows"),
     (lambda d: d["rules"][0].update(read_again_by="2031-04-30"), "rules[0].read_again_by"),
