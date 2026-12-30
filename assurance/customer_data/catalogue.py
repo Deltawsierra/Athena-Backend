@@ -81,7 +81,7 @@ CATALOGUE: tuple[Kind, ...] = (
         "FinancialExposureReceipt FinancialNormalizationPolicy FinancialScenario FinancialSource "
         "FinancialValidityCard Finding FindingBeginning FixPromise FixedList FrequencyEvidence GuidedAnswer GuidedConfirmation GuidedRound HandoffPackage HeardSpan IdentityEvidence IncidentRecordEntry LatentCondition LearningDecision LegalReviewOwed LossEntry LossForecast MeasuredRun MeasuredTime MoneyPlaceDecision "
         "OtherNames OutageCounts OutsideReport OwnIncidentEntry OwnedList PairedRun PartVersion PeopleCount PeriodConfirmation PeriodStatement PolicyWording PortfolioResult PostureBinding PriceStated RecoveryAct RecoveryEntry RemediationOption RepairList RepairObjects RepairPlan RepairTry ResultFooting RetestOwner RetestRequirement ScenarioBuild ScenarioOccurrence "
-        "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding TraceStoreAccess Unknown ValueFromTest WatchersExpected WorkflowChainOutcome",
+        "SecretsFound ServedRouteNote SimulationCharts SimulationResult StatedConfirmation SupplierSheet TailReading ToleranceLine ToolContract ToolContractBinding TraceStoreAccess Unknown ValueFromTest WatchersExpected WorkflowChainOutcome WorkflowPackage WorkflowPackageDecision",
         "deployment",
     ),
     *_of_a_system(

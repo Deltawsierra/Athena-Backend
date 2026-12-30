@@ -53,24 +53,26 @@ def now(deployment, history: list[aw.Held], at: datetime) -> dict:
     """What holds for ``deployment`` at ``at``, its first lines, and whether the gate's mode fits."""
     held, why = aw.in_force(history, at), None
     if held is None:
-        line, late = aw.NONE_LINE, aw.newest_at(history, at)
+        lines, late = [aw.NONE_LINE, aw.NONE_MEANS], aw.newest_at(history, at)
         why = "none was ever recorded" if not history else (
             "the newest one has ended" if late is not None else "the one on record has not begun")
     elif held.contract is None:
-        line, why = aw.UNREADABLE_LINE, "it is not as it was recorded"
+        lines, why = [aw.UNREADABLE_LINE], "it is not as it was recorded"
     elif held.engagement != str(deployment.engagement_id):
-        held, line, why = None, aw.NONE_LINE, "the one on record is of another engagement than this system stands under now"
+        held, lines, why = None, [aw.NONE_LINE, aw.NONE_MEANS], "the one on record is of another engagement than this system stands under now"
     else:
-        line = aw.LINES[held.contract]
+        lines = [aw.LINES[held.contract]]
     contract = None if held is None else held.contract
     gate = _newest_mode(deployment, None if contract is None else held.starts)
     apart = None if contract is None or gate is None else gate["mode"] not in aw.MODES[contract]
-    warning = aw.differs(held, gate["mode"]) if apart else None
+    warning = aw.differs(held, gate["mode"], gate["from"]) if apart else None
     return {
         "contract": contract, "version": None if contract is None else held.version,
         "digest": None if contract is None else held.digest, "holds_from": None if contract is None else held.starts,
         "until": None if contract is None else held.until, "none_because": why,
-        "differs": apart, "warning": warning, "gate": gate, "lines": [*([warning] if warning else []), line],
+        "differs": apart, "warning": warning, "gate": gate,
+        # Whose word the mode is stands with it: in the warning, or in the line that says the mode.
+        "lines": [warning, *lines] if warning else [*lines, aw.newest_says(gate and gate["mode"], gate["from"] if gate else aw.NOBODY)],
         "is_no_permission": aw.NO_PERMISSION,
     }
 

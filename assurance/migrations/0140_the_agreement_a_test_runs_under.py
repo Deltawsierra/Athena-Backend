@@ -9,7 +9,7 @@ from django.db import migrations, models
 class Migration(migrations.Migration):
 
     dependencies = [
-        ("assurance", "0138_who_can_read_a_trace_store"),
+        ("assurance", "0139_one_package_for_one_workflow"),
     ]
 
     operations = [

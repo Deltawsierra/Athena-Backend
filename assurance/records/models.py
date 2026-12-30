@@ -1220,6 +1220,59 @@ class TraceStoreAccess(AssuranceRecord):
         return f"who can read {self.store} v{self.version}"
 
 
+class WorkflowPackage(AssuranceRecord):
+    """What was on record of one workflow of the customer's at one moment, put together for somebody
+    outside, with a recommendation (:mod:`assurance.records.workflow_packages`). It is kept as it was
+    made: the records behind it move on, and it does not."""
+
+    deployment = deployment_key()
+    workflow_key = models.CharField(max_length=64)
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71, unique=True)
+    #: The moment everything in it was read.
+    read_at = models.DateTimeField()
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+
+    class Meta:
+        ordering = ["-id"]
+        indexes = [
+            models.Index(fields=["deployment", "workflow_key"], name="workflow_package_key"),
+            models.Index(fields=["deployment", "read_at"], name="workflow_package_read_at"),
+        ]
+
+    def __str__(self) -> str:
+        return f"package on {self.workflow_key} {self.uuid}"
+
+
+class WorkflowPackageDecision(AssuranceRecord):
+    """One version of what a named person of the customer decided on one package, which it names by
+    its digest: another package has decisions of its own."""
+
+    deployment = deployment_key()
+    package_digest = models.CharField(max_length=71)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    why = models.TextField(blank=True, default="")
+    #: ``{"decision", "reason", "limits", "until"}``.
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["deployment", "package_digest", "version"], name="uq_workflow_package_decision_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="workflow_package_decision_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"decision on {self.package_digest} v{self.version}"
+
+
 class AssessmentAgreement(AssuranceRecord):
     """One version of the agreement a system is tested under: watch only, enforce, or both in turn
     (:mod:`assurance.records.agreements`). ``document`` is what was agreed, by whom on the customer's

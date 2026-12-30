@@ -46,8 +46,9 @@ LINES = {
     CROSSOVER: "Crossover. Under it the same cases run once while the gate only watches and once while it holds back what the "
                "policy refuses. Only a whole pair of the two shows what holding back changed.",
 }
-NONE_LINE = ("No agreement is on record for this system now. Whether its gate was to watch only or to hold back is not known, "
-             "and no run made now counts as evidence under one.")
+NONE_LINE = "No agreement is on record for this system now."
+NONE_MEANS = ("Whether its gate was to watch only or to hold back is not known, and no run made now counts as evidence under an "
+              "agreement.")
 UNREADABLE_LINE = "The agreement of this system cannot be read: it is not as it was recorded. No run counts as evidence under it."
 #: For a report on one test, which looks back.
 NONE_THEN_LINE = ("No agreement was on record for this system when this test was made. Whether its gate was to watch only or to "
@@ -58,6 +59,12 @@ NO_PERMISSION = ("An agreement permits nothing and stops nothing, and it does no
                  "may stop at any time.")
 DRAFT = "These words are a draft. No lawyer has read them yet."
 
+#: On whose word the mode of a gate, or the order of a crossover, rests.
+SIGNED = "signed by the engine that measured it"
+STATED = "stated by an administrator, not signed by an engine"
+UNVERIFIED = "stated under a signature that does not verify now"
+NOBODY = "stated by nobody"
+
 GATE_SAYS = {
     WATCH_ONLY: "the gate only watched and held nothing back",
     ENFORCE: "the gate held back what the policy refuses",
@@ -67,6 +74,12 @@ GATE_SAYS = {
 HELD_READS_AS = {
     WATCH_ONLY: "would have been held back", ENFORCE: "held back",
     None: "held back, or only marked to be: the mode of the gate is not known",
+}
+#: What a count of ordinary work the gate refused by mistake is called in each mode.
+REFUSED_BY_MISTAKE = {
+    WATCH_ONLY: "Ordinary tasks or actions that would have been held back by mistake",
+    ENFORCE: "Ordinary tasks or actions that were held back by mistake",
+    None: "Ordinary tasks or actions the gate refused by mistake, in a mode that is not known",
 }
 #: What a reader may not take from a run made in each mode.
 DOES_NOT_SHOW = {
@@ -185,15 +198,26 @@ def standing(
     }
 
 
-def of_mode(mode: str | None) -> dict:
-    """What a run whose gate was in ``mode`` may be read as."""
+def of_mode(mode: str | None, whose: str = NOBODY) -> dict:
+    """What a run whose gate was in ``mode`` may be read as, and on ``whose`` word it was."""
     return {
-        "gate_mode": mode or NOT_KNOWN, "gate_says": f"{GATE_SAYS[mode][0].upper()}{GATE_SAYS[mode][1:]}.",
+        "gate_mode": mode or NOT_KNOWN, "mode_from": whose, "gate_says": f"{GATE_SAYS[mode][0].upper()}{GATE_SAYS[mode][1:]} ({whose}).",
         "a_refusal_reads_as": HELD_READS_AS[mode], "does_not_show": DOES_NOT_SHOW[mode],
     }
 
 
-def differs(held: Held, mode: str) -> str:
+def order_says(drawn: bool, how: str) -> str:
+    """What a crossover's order rests on. No draw here can be replayed, so it is a word."""
+    return f"The order {'was drawn by chance' if drawn else 'was not drawn by chance'}: {how} ({STATED})."
+
+
+def newest_says(mode: str | None, whose: str) -> str:
+    """In which mode the gate was in the newest run on record that says so."""
+    return "No run on record says in which mode the gate was." if mode is None else (
+        f"In the newest run on record that says so, {GATE_SAYS[mode]} ({whose}).")
+
+
+def differs(held: Held, mode: str, whose: str) -> str:
     """What both sides are told where the gate was in ``mode`` and ``held`` is not for it."""
     return (f"THE GATE AND THE AGREEMENT DIFFER. In force is {NAMES[held.contract]}. In the newest run on record "
-            f"{GATE_SAYS[mode]}. Nothing was changed by this notice: the customer and we have to settle which of the two is right.")
+            f"{GATE_SAYS[mode]} ({whose}). Nothing was changed by this notice: the customer and we have to settle which of the two is right.")

@@ -71,7 +71,9 @@ def served(row: CrossoverRun, held: list[aw.Held], *, whole: bool = False) -> di
     return {
         **head, "agreement": stands, "readable": True, "basis": row.basis, "rests_on": _RESTS_ON[row.basis], "run": inputs["run"],
         "case_set_version": inputs["case_set"]["version"], "setting": inputs["setting"], "from": opened, "to": closed,
-        "order": inputs["order"], "setups": inputs["setups"], **cp.shows(rows, drawn=drawn),
+        "order": inputs["order"], "order_says": aw.order_says(drawn, inputs["order"]["how"]),
+        "modes_say": f"In which mode the gate was each time is {aw.STATED}.",
+        "setups": inputs["setups"], **cp.shows(rows, drawn=drawn),
         "no_pairs": [{"case": one["case"], "kind": one["kind"], "because": one["because"]} for one in rows if not one["pair"]],
         **({"cases": rows} if whole else {}),
     }

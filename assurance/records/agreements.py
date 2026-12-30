@@ -81,24 +81,22 @@ def history(deployment) -> list[aw.Held]:
 
 def _on_whose_word(mode: str | None, read: dict) -> str:
     if mode is None:
-        return "nobody stated it"
-    if read["signature"] == "verifies":
-        return "signed by the engine that measured it"
-    return "an administrator's word, and signed by nobody" if read["signature"] == "none" else "a signature that does not verify now"
+        return aw.NOBODY
+    return {"verifies": aw.SIGNED, "none": aw.STATED}.get(read["signature"], aw.UNVERIFIED)
 
 
 def of_run(held: list[aw.Held], inputs: dict, read: dict) -> dict:
     """What a measured run is worth under the agreements ``held``: ``read`` is how it reads now
     (:func:`assurance.records.runs.reading`)."""
     if not read["readable"]:
-        return {**aw.of_mode(None), "mode_from": "the run cannot be read", **aw.standing(held, (), None, None)}
+        return {**aw.of_mode(None), **aw.standing(held, (), None, None)}
     mode = inputs.get("gate_mode")
     opened, closed = ri.window(inputs)
     stands = aw.standing(held, () if mode is None else (mode,), opened, closed, named=inputs["header"].get("contract"))
     if stands["counts"] and read["signature"] == "does_not_verify":
         stands = {**stands, "counts": False, "code": aw.NOT_COUNTED,
                   "says": "It does not count as evidence under an agreement: the signature its mode rests on does not verify now."}
-    return {**aw.of_mode(mode), "mode_from": _on_whose_word(mode, read), **stands}
+    return {**aw.of_mode(mode, _on_whose_word(mode, read)), **stands}
 
 
 def served(row: AssessmentAgreement, held: aw.Held, now: datetime, newest: aw.Held | None) -> dict:

@@ -39,6 +39,7 @@ from assurance.models import (
     SEVERITY_CRITICAL, AssuranceClaim, EffectReconciliationReceipt, Finding, FindingStatusChange, RemediationEvent, RepairVerification,
     RetestRequirement, WorkflowChainOutcome,
 )
+from assurance.one_moment import in_whole_batches
 
 from . import agreements, outcomes, runs
 from .agreement_words import NOT_COUNTED
@@ -219,7 +220,7 @@ class _Period:
         if not recorded:
             return []
         # A few at a time: each row holds the whole signed document of its effect.
-        stand = sum(self._was_seen(row) for row in rows.iterator(chunk_size=50))
+        stand = sum(self._was_seen(row) for row in in_whole_batches(rows, 50))
         return [_row("committed: the effect was seen and signed", stand, None, "actions", max(0, recorded - stand),
                      "effects signed as seen in the period; one whose signature does not verify now could not be told")]
 
@@ -243,7 +244,7 @@ class _Period:
         # One that no answer settled is settled by its effect, where that was seen and signed.
         silent = {dispatch for dispatch in doubted if set().union(*told[dispatch].values()) == {"unknown"}}
         effects = WorkflowChainOutcome.objects.filter(deployment_id=self.deployment.pk, effect_dispatch_id__in=silent)
-        doubted -= {row.effect_dispatch_id for row in effects.iterator(chunk_size=50) if self._was_seen(row)}
+        doubted -= {row.effect_dispatch_id for row in in_whole_batches(effects, 50) if self._was_seen(row)}
         return [_row("still in doubt", len(doubted), len(told), "actions asked after", len(said) - len(told),
                      "actions asked after in the period, by every signed answer since; answers that contradict each other leave the "
                      "action in doubt, and one with no answer whose signature verifies now could not be told")]
@@ -432,11 +433,11 @@ def _of_runs(found: list[tuple[MeasuredRun, dict]], held: list) -> tuple[dict[st
                 if counts is None:
                     continue
                 count, of, unknown, unit = counts
-                refused = f"; a refusal in it reads as {under['a_refusal_reads_as']}" if key in OF_A_REFUSAL else ""
+                refused = f"; a refusal in it reads as {under['a_refusal_reads_as']} ({under['mode_from']})" if key in OF_A_REFUSAL else ""
                 rows.setdefault(key, []).append({
                     **_row(f"{run.family}{': ' + part if part else ''}", count, of, unit, unknown, f"{read['rests_on']}{refused}"),
                     "source": RUN, "run": str(run.uuid), "family": run.family, "basis": read["basis"], "figure": figure,
-                    "agreement": under,
+                    "basis_says": read["rests_on"], "agreement": under,
                     **({"reads": f"see the amounts of {part}"} if key == "operational_cost" else {})})
     return rows, unreadable
 

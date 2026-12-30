@@ -1301,6 +1301,18 @@ NOT_STOPS = {
         "POST": "makes findings of what the recorded lists of who can read a store show, and refreshes the decision with "
         "them; it takes nobody's access away and pauses nothing",
     },
+    "deployment-workflow-packages": {
+        "GET": _READ,
+        "POST": "puts together what is on record of one workflow for somebody outside: read within a bound "
+        "of time, from one snapshot only where no stop waits for one, and written by one insert; it starts and stops nothing, and no stop reads it",
+    },
+    "deployment-workflow-package": {"GET": _READ},
+    "deployment-workflow-package-file": {"GET": _READ},
+    "deployment-workflow-package-page": {"GET": _READ},
+    "deployment-workflow-package-decisions": {
+        "POST": "records what a person of the customer decided on one package: an append-only record written by one insert; "
+        "it moves no release decision and lets nothing run",
+    },
     "deployment-advisory-updates": {"GET": _READ},
     "deployment-result-parts": {
         "GET": _READ,

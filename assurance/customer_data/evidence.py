@@ -81,6 +81,9 @@ To check it, with Python 3.9 or later and nothing else:
 
 The number is the SHA-256 of manifest.json. Keep it somewhere else than this file.
 A column that ends in _id is a link: the manifest says to which kind of record.
+In which mode a gate was (gate_mode in assurance.MeasuredRun, both ways in assurance.CrossoverRun) and
+that an order was drawn is stated by an administrator, not signed by an engine, unless the run has an
+envelope: then it is what that envelope signs.
 Times are in UTC. Of an account there is its number and its name, and nothing else.
 """
 
