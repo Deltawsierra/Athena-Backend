@@ -505,3 +505,6 @@ _wire_handovers(globals())
 # What one scan may do, signed for the engine (assurance/scan_permissions/signing.py).
 SCAN_PERMISSIONS_SIGNING_KEY = os.environ.get("SCAN_PERMISSIONS_SIGNING_KEY", "")
 SCAN_PERMISSIONS_CUSTOMER = os.environ.get("SCAN_PERMISSIONS_CUSTOMER", "")
+
+# The public halves of the keys that sign a contract record (assurance/contracts). Empty: no record can be entered.
+CONTRACT_KEYS = os.environ.get("CONTRACT_KEYS", "")
