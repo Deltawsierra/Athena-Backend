@@ -16,6 +16,9 @@ these names and every signed run is refused until one is.
 A signature is read again on every read: a run whose key is trusted no longer reads as
 ``reported``, and says that its signature does not verify now. A run made in a lab reads
 ``simulated`` whoever signed it, and is never this deployment's own figure.
+
+Each run says in which mode the gate was, and whether it counts under the agreement that was in
+force when it was made (:mod:`.agreements`). One that does not count is kept and shown.
 """
 
 from __future__ import annotations
@@ -30,6 +33,7 @@ from mythos_core.status import OBSERVED, REPORTED, SIMULATED
 from assurance import claim_place, observed_outcomes
 from assurance.incident_scope import person_ref
 
+from . import agreements
 from . import evidence as ev
 from . import fixed_lists as fl
 from . import run_inputs as ri
@@ -205,12 +209,14 @@ def reading(row: MeasuredRun, deployment, keyring) -> dict:
     return {"readable": True, "basis": basis, "signature": signature, "rests_on": said}
 
 
-def served(row: MeasuredRun, read: dict, corrected_by: str | None) -> dict:
+def served(row: MeasuredRun, read: dict, corrected_by: str | None, agreement: dict) -> dict:
     shown = read["readable"]
     return {
         "uuid": str(row.uuid), "run": row.inputs["run"] if shown else None, "family": row.family,
         "setting": row.inputs["setting"] if shown else None,
         "comes_from": claim_place.of_run(row.inputs["setting"] if shown else None, read["basis"]), "ended": row.inputs["ended"] if shown else None,
+        # In which mode the gate was, what that may be read as, and whether the run counts.
+        "agreement": agreement,
         **read, "signed_by": row.signer or None, "key_id": row.key_id or None,
         "window_start": row.window_start, "window_end": row.window_end, "criteria": row.criteria_digest or None,
         "inputs_digest": row.inputs_digest, "document_digest": row.document_digest,
@@ -226,7 +232,9 @@ def serve(deployment, rows: list[MeasuredRun]) -> list[dict]:
         MeasuredRun.objects.filter(deployment_id=deployment.pk, supersedes__in=[row.inputs_digest for row in rows])
         .values_list("supersedes", "inputs_digest")
     )
-    return [served(row, reading(row, deployment, keyring), corrected.get(row.inputs_digest)) for row in rows]
+    held, read = agreements.history(deployment) if rows else [], [reading(row, deployment, keyring) for row in rows]
+    return [served(row, one, corrected.get(row.inputs_digest), agreements.of_run(held, row.inputs, one))
+            for row, one in zip(rows, read, strict=True)]
 
 
 def page(deployment, *, family: str | None, offset: int, page_size: int) -> dict:

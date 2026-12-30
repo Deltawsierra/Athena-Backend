@@ -1285,6 +1285,18 @@ NOT_STOPS = {
         "append-only record written by one insert; it takes nobody's access away, and the release decision does not read it",
     },
     "deployment-trace-store-rows": {"GET": _READ},
+    "deployment-agreement": {
+        "GET": _READ,
+        "POST": "records under which agreement a system is tested: an append-only record written by one insert; it permits "
+        "nothing, turns no gate's mode, and a customer may stop at any time whatever it says",
+    },
+    "deployment-crossovers": {
+        "GET": _READ,
+        "POST": "records the same cases run while a gate only watched and while it held back: an append-only record written "
+        "by one insert; it runs no case and turns no gate's mode",
+    },
+    "deployment-crossover": {"GET": _READ},
+    "systems-without-an-agreement": {"GET": _READ},
     "deployment-trace-store-findings": {
         "POST": "makes findings of what the recorded lists of who can read a store show, and refreshes the decision with "
         "them; it takes nobody's access away and pauses nothing",
@@ -1302,6 +1314,7 @@ NOT_STOPS = {
         "it moves no release decision and lets nothing run",
     },
     "deployment-advisory-updates": {"GET": _READ},
+    "sector-words": _get(),
     "deployment-result-parts": {
         "GET": _READ,
         "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",

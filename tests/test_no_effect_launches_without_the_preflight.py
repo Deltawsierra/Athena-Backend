@@ -211,6 +211,8 @@ EFFECTS = {
     ("deployment-outages", "POST"): _RECORD,
     ("deployment-outage-orders", "POST"): _RECORD,
     ("deployment-trace-stores", "POST"): _RECORD,
+    ("deployment-agreement", "POST"): _RECORD,
+    ("deployment-crossovers", "POST"): _RECORD,
     ("deployment-trace-store-findings", "POST"): _RECORD,
     ("deployment-workflow-packages", "POST"): _RECORD,
     ("deployment-workflow-package-decisions", "POST"): _RECORD,

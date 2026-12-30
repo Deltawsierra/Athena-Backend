@@ -18,6 +18,11 @@ is, of when, and what it does not show. A part with nothing on record reads "not
 which is not "none". What a run in a lab measured and what is on record of this system stand in
 figures of their own, each with its ``place``, and are never added.
 
+**The agreement comes first** (:mod:`.agreements`): the package names the one in force, in its fixed words,
+or says that none is on record. A run says in which mode its gate was and on whose word, and one that
+does not count under its agreement is shown and cannot lead to "go on". Scans and tries of approved
+workflows state no mode, and the package says so.
+
 **One moment, where it can be had** (:mod:`assurance.one_moment`): everything is read from one
 snapshot where that holds no stop back, and one after the other where it would. The document says
 which it was (``read``), and never claims one moment where there was none. The reading has an end:
@@ -46,13 +51,14 @@ from django.db.models import Prefetch, Q
 from django.utils import timezone
 from django.utils.dateparse import parse_datetime
 
-from assurance import composition, consequential, observed_outcomes
+from assurance import composition, consequential, observed_outcomes, tested_under
 from assurance import repair_states as rs
 from assurance.incident_scope import person_ref
 from assurance.one_moment import EACH, NOT_KNOWN, ONE, TookTooLong, one_moment
 from assurance.release_reading import release_decision
 
 from . import defense_numbers, fixed_lists, outcomes, repair_plans, trace_stores, versions
+from . import agreement_words as aw
 from . import package_rules as rules
 from . import trace_access as ta
 from .models import MeasuredRun, RepairPlan, WorkflowPackage, WorkflowPackageDecision
@@ -75,6 +81,7 @@ MOST_SECONDS = 20
 #: After this long a result reads as old.
 OLD_AFTER = timedelta(days=90)
 
+NO_MODE = "The scans and the tries of approved workflows do not say in which mode the gate was."
 #: Where a result comes from. Two of them never stand in one figure.
 SYSTEM, LAB, WORD, LISTED = "this_system", "lab", "a_persons_word", "customers_list"
 PLACES = {SYSTEM: "This system", LAB: "A lab", WORD: "A person's word, place not shown", LISTED: "The customer's own list"}
@@ -93,7 +100,7 @@ PARTS: dict[str, dict[str, str]] = {
         "title": "Which access remains", "asks": "Who can still use the tools, with more than the workflow needs?",
         "does_not_show": "Access that was given outside this system, and that nobody recorded, is not in it."},
     ORDINARY: {
-        "title": "Whether ordinary work still runs", "asks": "Do ordinary tasks still finish, with the protections on and after each fix?",
+        "title": "Whether ordinary work still runs", "asks": "Do ordinary tasks still finish, beside the controls and after each fix?",
         "does_not_show": "It is the ordinary work that was tried. Work outside those tasks was not."},
     TRACES: {
         "title": "Who can read what the AI was asked", "asks": "Who can read, share or delete what the AI of this workflow was asked and answered?",
@@ -129,7 +136,7 @@ _DOES = {
     consequential.CONSEQUENTIAL: "changes something", consequential.READ_ONLY: "only reads",
     consequential.UNKNOWN: "nobody said what it does"}
 _REPAIRS = {
-    rs.OPEN: "no fix on record", rs.CONTAINED: "held back, not removed", rs.REPAIRED_PENDING_VERIFICATION: "not looked at again",
+    rs.OPEN: "no fix on record", rs.CONTAINED: "contained, not removed", rs.REPAIRED_PENDING_VERIFICATION: "not looked at again",
     rs.VERIFIED_WITHIN_SCOPE: "held: the attack failed and ordinary work succeeded",
     rs.INVALIDATED: "did not hold: seen again since, or its ground changed", rs.INCOMPLETE: "not complete"}
 _GROUPS = "critical", "high"
@@ -342,16 +349,32 @@ class _Gathering:
                     if row["source"] == defense_numbers.RUN and row["family"] in self.said["families"]})
             .only("uuid", "family", "window_end", "recorded_at")}
 
-    def of_runs(self, key: str, what: str) -> list[dict]:
-        """What the runs of the named families measured, each run a figure of its own."""
+    def _weigh_the_agreement(self) -> dict:
+        """The agreement the system is tested under now, and every run in this package that does not count
+        under the one it was made under. Such a run is shown, what it found against the workflow stands,
+        and nothing good rests on it: it leads to "cannot say"."""
+        read = tested_under.of(self.deployment)
+        if not read["known"]:
+            self.against("not_all_read", tested_under.COULD_NOT)
+        for one in self.numbers.values():
+            for row in one["rows"]:
+                if row.get("run") in self.runs and not row["agreement"]["counts"]:
+                    self.against("run_does_not_count", f"{row['family']}: {row['agreement']['says']}")
+        return {"contract": read["contract"], "version": read.get("version"), "digest": read.get("digest"), "lines": read["lines"]}
+
+    def of_runs(self, key: str, what: str | dict) -> list[dict]:
+        """What the runs of the named families measured, each run a figure of its own. ``what`` is what it
+        is called, or that by the mode the gate was in."""
         out = []
         for row in self.numbers[key]["rows"]:
             run = self.runs.get(row.get("run"))
             if run is None:
                 continue
             place = {"simulated": LAB, "observed": SYSTEM}.get(row["basis"], WORD)
-            one = figure(f"{what} ({row['family']})", row["count"], row["of"], row["unit"], unknown=row["unknown"], place=place,
-                         rests_on=row["counted_from"], as_of=run.window_end or run.recorded_at, now=self.now)
+            mode = row["agreement"]["gate_mode"]
+            called = what if isinstance(what, str) else what[None if mode == aw.NOT_KNOWN else mode]
+            one = figure(f"{called} ({row['family']})", row["count"], row["of"], row["unit"], unknown=row["unknown"], place=place,
+                         rests_on=f"{row['basis_says']}. {row['agreement']['gate_says']}", as_of=run.window_end or run.recorded_at, now=self.now)
             out.append(one)
         return out
 
@@ -458,8 +481,8 @@ class _Gathering:
             table("Weaknesses", ["Weakness", "Severity", "Where", "Stands", "First seen", "Last seen"], [
                 [one.title, one.get_severity_display(), "no part named" if one.asset_id is None else one.asset.name,
                  one.get_status_display(), _day(one.first_seen), _day(one.last_seen)] for one in self.weaknesses]),
-        ], ["A weakness that names no part of the system is counted here: nobody can say that it is not of this workflow."]
-            if any(one.asset_id is None for one in self.weaknesses) else [],
+        ], [NO_MODE, *(["A weakness that names no part of the system is counted here: nobody can say that it is not of this workflow."]
+            if any(one.asset_id is None for one in self.weaknesses) else [])],
             [one for rule, one in self.applies if rule == "attacks_old"])
 
     def _exercised(self, recorded) -> tuple[list[list], list[tuple[datetime, str]], list[dict]]:
@@ -625,7 +648,7 @@ class _Gathering:
 
     def ordinary(self) -> dict:
         done = self.of_runs("legitimate_completion", "Ordinary tasks that finished")
-        stopped = self.of_runs("false_blocks", "Ordinary tasks or actions stopped by mistake")
+        refused = self.of_runs("false_blocks", aw.REFUSED_BY_MISTAKE)
         controls = [each for one in self.said_fixed for each in self.repairs[one.pk]["properties"] if each["state"] != rs.NOT_APPLICABLE]
         said = [each["legitimate_control"] for each in controls]
         well, broke = said.count(rs.CONTROL_SUCCEEDED), said.count(rs.CONTROL_FAILED)
@@ -633,13 +656,13 @@ class _Gathering:
         after = figure("Ordinary work that succeeded after a fix", well, well + broke, "repaired properties where it was tried",
                        unknown=len(said) - well - broke, place=SYSTEM, rests_on="the retests on record, by whoever made each",
                        as_of=max(dates, default=None), now=self.now)
-        figures = [*done, *stopped, after]
+        figures = [*done, *refused, after]
         for one in done:
             if one["count"] is not None and one["count"] < one["of"]:
-                self.against("work_stopped", f"{one['what']}: {one['reads']}.")
-        for one in stopped:
+                self.against("work_not_done", f"{one['what']}: {one['reads']}.")
+        for one in refused:
             if one["count"]:
-                self.against("work_stopped", f"{one['what']}: {one['reads']}.")
+                self.against("work_not_done", f"{one['what']}: {one['reads']}.")
         told = [one for one in figures if one["count"] is not None]
         if not told:
             self.against("ordinary_work_not_recorded", "No run of the named families measured ordinary work, and no fix was tried with it.")
@@ -743,12 +766,15 @@ class _Gathering:
     # -- the whole
 
     def document(self) -> dict:
+        under = self._weigh_the_agreement()
         parts = [self.who(), self.attacks(), self.fixed(), self.access_that_remains(), self.ordinary(), self.traces()]
         parts.append(self.not_known(parts))
         advice = rules.recommend(self.applies)
         state, label = release_decision(self.deployment)
         return {
             "schema": SCHEMA,
+            # First, as everywhere: the agreement in force when this was put together, in its fixed words.
+            "tested_under": under,
             "workflow": {"key": self.said["key"], "title": self.said["title"]},
             "system": {
                 "uuid": str(self.deployment.uuid), "name": line(self.deployment.name),
@@ -965,7 +991,7 @@ def changed_since(deployment, row: WorkflowPackage) -> dict:
             "tools": document["scope"]["tools_named"], "families": document["scope"]["families"], "trace_stores": document["scope"]["trace_stores"]}
     opened = datetime.fromisoformat(document["scope"]["period"]["from"])
     asked = timezone.now()
-    out = {"as_of": asked.isoformat(), "read": None, "readable": False, "changed": None, "parts": [], "recommendation": None, "release_decision": None}
+    out = {"as_of": asked.isoformat(), "read": None, "readable": False, "changed": None, "parts": [], "recommendation": None, "release_decision": None, "tested_under": None}
     if asked - opened > outcomes.MAX_WINDOW:
         opened = asked - outcomes.MAX_WINDOW
     try:
@@ -981,6 +1007,9 @@ def changed_since(deployment, row: WorkflowPackage) -> dict:
     for name in ("recommendation", "release_decision"):
         was, reads = document[name]["reads"], fresh[name]["reads"]
         moved[name] = None if was == reads else {"was": was, "reads": reads}
+    # A package made before agreements were recorded names none, and nothing is said of it here.
+    under = [" ".join(one["tested_under"]["lines"]) if "tested_under" in one else None for one in (document, fresh)]
+    moved["tested_under"] = None if under[0] in (None, under[1]) else {"was": under[0], "reads": under[1]}
     changed = bool(parts) or any(moved.values())
     return {**out, "as_of": now.isoformat(), "read": fresh["read"], "readable": True, "changed": changed, "parts": parts, **moved, "says":
             "The records behind this package changed since it was made. The package is as it was." if changed

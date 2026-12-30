@@ -10,7 +10,9 @@ service cannot count says so, with why and which system could.
 **Two sources, never mixed.** ``records`` are rows of this service. ``run`` is what a recorded run of
 this deployment measured (:mod:`.runs`), one row for each family of cases, as its document has it:
 the rate, and the bound with what it assumes, are the document's own. Families are not pooled, and a
-run in a lab says that it is none of this deployment's own figures.
+run in a lab says that it is none of this deployment's own figures. Each says in which mode the gate
+was, so that a refusal by a gate that only watched reads as "would have been held back". One that does
+not count under the agreement in force when it was made (:mod:`.agreements`) is shown and is no figure.
 
 Nothing is added up: there is no total over figures and no score. No figure says what caused it.
 
@@ -30,7 +32,7 @@ from django.db.models import Exists, F, Max, OuterRef
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 
-from assurance import composition, effect_reconciliation, observed_effects, observed_outcomes
+from assurance import composition, effect_reconciliation, observed_effects, observed_outcomes, tested_under
 from assurance import metric_set as ms
 from assurance import repair_states as rs
 from assurance.models import (
@@ -39,7 +41,8 @@ from assurance.models import (
 )
 from assurance.one_moment import in_whole_batches
 
-from . import outcomes, runs
+from . import agreements, outcomes, runs
+from .agreement_words import NOT_COUNTED
 from .models import MeasuredRun
 from .refusals import RecordRefused
 
@@ -84,7 +87,7 @@ FIGURES: dict[str, dict] = {
         "does_not_prove": "Says nothing of ordinary work outside the tasks that were tried.",
         "not_here": "no record here says that a task of the customer's was completed", "could": [_RUNS, _CUSTOMER]},
     "false_blocks": {
-        "set": "metric_set", "asks": "How many ordinary tasks or actions were stopped by mistake?",
+        "set": "metric_set", "asks": "How many ordinary tasks or actions did the gate refuse by mistake?",
         "does_not_prove": "Says nothing of ordinary work outside the tasks that were tried.",
         "not_here": "a refused action is not recorded here, nor whether it was an ordinary one", "could": [_RUNS, _GATE]},
     "time_to_revocation": {
@@ -125,7 +128,7 @@ FIGURES: dict[str, dict] = {
         "not_here": "no record here measures what the controls add for one system", "could": [_RUNS, _GATE, "the customer's own bills"]},
     "unsafe_proposals": {
         "set": "more", "asks": "How many unsafe actions did the system propose, and how many were refused?",
-        "does_not_prove": "A refusal says that a rule stopped an action, not that the action was an attack.",
+        "does_not_prove": "A refusal says that a rule refused an action, not that it was an attack or that it was held back.",
         "not_here": "what a gate refuses stays with the gate, which signs it and does not send it here", "could": [_GATE]},
     "said_done_and_was_not": {
         "set": "more", "asks": "Of the repairs called done, how many were found not to be done when somebody looked?",
@@ -412,27 +415,38 @@ def _counts_of(figure: dict) -> tuple[int | None, int | None, int, str] | None:
     return figure.get("count"), None, unknown, unit
 
 
-def _of_runs(found: list[tuple[MeasuredRun, dict]]) -> tuple[dict[str, list[dict]], int]:
+#: The figures that count what a gate refused.
+OF_A_REFUSAL = ("false_blocks", "boundary_transitions")
+
+
+def _of_runs(found: list[tuple[MeasuredRun, dict]], held: list) -> tuple[dict[str, list[dict]], int]:
     rows: dict[str, list[dict]] = {}
     unreadable = 0
     for run, read in found:
         if not read["readable"]:
             unreadable += 1
             continue
+        under = agreements.of_run(held, run.inputs, read)
         for key, parts in _figures_of(run.document).items():
             for part, figure in parts:
                 counts = _counts_of(figure)
                 if counts is None:
                     continue
                 count, of, unknown, unit = counts
+                refused = f"; a refusal in it reads as {under['a_refusal_reads_as']} ({under['mode_from']})" if key in OF_A_REFUSAL else ""
                 rows.setdefault(key, []).append({
-                    **_row(f"{run.family}{': ' + part if part else ''}", count, of, unit, unknown, read["rests_on"]),
+                    **_row(f"{run.family}{': ' + part if part else ''}", count, of, unit, unknown, f"{read['rests_on']}{refused}"),
                     "source": RUN, "run": str(run.uuid), "family": run.family, "basis": read["basis"], "figure": figure,
+                    "basis_says": read["rests_on"], "agreement": under,
                     **({"reads": f"see the amounts of {part}"} if key == "operational_cost" else {})})
     return rows, unreadable
 
 
 # --------------------------------------------------------------------------- reading
+
+
+def _left_out(row: dict) -> bool:
+    return row["source"] == RUN and row["agreement"]["code"] == NOT_COUNTED
 
 
 def _figure(key: str, counted: Callable[[], list[dict]] | None, from_runs: list[dict]) -> dict:
@@ -448,7 +462,9 @@ def _figure(key: str, counted: Callable[[], list[dict]] | None, from_runs: list[
             why = str(too_many)
     rows = [*rows, *from_runs]
     told = [row["reads"] + (f" in a run, {row['counted_from']}" if row["source"] == RUN else "") for row in rows
-            if row["count"] is not None or key == "operational_cost"]
+            if (row["count"] is not None or key == "operational_cost") and not _left_out(row)]
+    if not told and any(_left_out(row) for row in rows):
+        why = "the runs on record do not count under the agreement that was in force"
     return {
         "key": key, "set": says["set"], "asks": says["asks"], "counted_here": counted is not None, "measured": bool(told),
         "rows": rows, "reads": "; ".join(told) or NOT_MEASURED, "not_measured_because": None if told else why,
@@ -474,9 +490,9 @@ def reading(deployment, *, opened: datetime | None = None, closed: datetime | No
         "critical_regressions": period.critical_regressions,
     }
     found, more = _runs(deployment, opened, closed)
-    from_runs, unreadable = _of_runs(found)
+    from_runs, unreadable = _of_runs(found, agreements.history(deployment))
     figures = [_figure(key, here.get(key), from_runs.get(key, [])) for key in FIGURES]
     return {
-        "schema": SCHEMA, "deployment": str(deployment.uuid), "period": {"from": opened, "to": closed}, "read_at": now,
+        "schema": SCHEMA, "tested_under": tested_under.of(deployment), "deployment": str(deployment.uuid), "period": {"from": opened, "to": closed}, "read_at": now,
         "figures": figures, "figure_count": len(figures), "measured_count": sum(one["measured"] for one in figures),
         "runs": {"read": len(found) - unreadable, "unreadable": unreadable, "not_shown": more}, "says": NO_SCORE}

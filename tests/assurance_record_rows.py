@@ -19,12 +19,14 @@ from assurance.models import Asset, Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
-    attribution, connections, copy_cells, copy_tables, dependents, destinations, devices, equipment, failure_cards, handoffs, incident_records, lists,
+    agreements, attribution, connections, copy_cells, copy_tables, crossover_pairs, crossovers, dependents, destinations, devices, equipment, failure_cards, handoffs, incident_records, lists,
     outages, outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_objects, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets, trace_access, trace_stores,
     suppliers, workflow_packages,
 )
 from assurance.records.models import (
+    AssessmentAgreement,
     AssuranceRecord,
+    CrossoverRun,
     AttributionEntry,
     AttributionYes,
     CollectedRecord,
@@ -65,6 +67,7 @@ from assurance.records.models import (
 from assurance.retest_closure import record_closure_evidence
 from assurance.watching import expected
 from assurance.watching.models import WatchersExpected
+from pentest.models import Engagement
 
 #: Words for a list, since the code holds none yet. As long as a list may be, so that a
 #: row written is as large as one can be.
@@ -410,6 +413,25 @@ class Rows:
             "package": self.packed.content_digest, "decision": "refuse", "reason": "Not before the holidays.",
             "supersedes": head, "why": "Read again."}, by=self.by)
 
+    def assessment_agreement(self) -> AssessmentAgreement:
+        n = next(_numbers)
+        head = AssessmentAgreement.objects.filter(deployment=self.deployment).order_by("-version").first()
+        return agreements.record(self.deployment, {
+            "contract": "A", "from": "2026-12-01T00:00:00.000000Z", "until": None, "why": f"agreed again, {n}",
+            "supersedes": None if head is None else head.content_digest, "agreed": {"name": f"p-{n}", "role": "head of operations"},
+            "measured": [f"measure {k} {'x' * 180}" for k in range(20)], "text_digest": "sha256:" + "c" * 64}, by=self.by)
+
+    def crossover_run(self) -> CrossoverRun:
+        def side(name, hour):
+            return {"setup": "s", "at": f"2026-12-01T{hour}:00:00.000000Z", crossover_pairs.GATE_DID[name]: True, "harm": False}
+
+        return crossovers.record(self.deployment, {"inputs": {
+            "schema": crossover_pairs.SCHEMA, "deployment": str(self.deployment.uuid), "run": f"both-{next(_numbers)}",
+            "case_set": {"name": "orders", "version": "1"}, "setting": "lab", "order": {"drawn": True, "how": "a coin"},
+            "setups": {"s": {"version": "sha256:" + "1" * 64, "policy": "p1", "model": "m1"}}, "cases": [
+                {"id": f"c{k}", "kind": "attack", "drawn_first": "watch_only", "watch_only": side("watch_only", "09"),
+                 "enforce": side("enforce", "10")} for k in range(crossover_pairs.MAX_CASES)]}}, by=self.by)
+
     def watchers_expected(self) -> WatchersExpected:
         n = next(_numbers)
         return expected.say(self.deployment, {"watchers": [
@@ -418,6 +440,9 @@ class Rows:
     def writer(self, table):
         if table is LineExamination and self.examined is None:
             self.examined = self.outside_report()  # made here, so that writing an examination writes that alone
+        if table is AssessmentAgreement and self.deployment.engagement_id is None:
+            self.deployment.engagement = Engagement.objects.create(name="spring test", status="running")
+            self.deployment.save(update_fields=["engagement"])
         if table is RepairPlanAct and self.planned is None:
             self.repair_plan()
         if table is RecoveryAct and self.runbook is None:
@@ -445,7 +470,8 @@ class Rows:
             ConnectionList: self.connection_list, ConnectionLook: self.connection_look,
             IncidentRecordEntry: self.incident_record_entry, DependentsEntry: self.dependents_entry,
             RepairObjects: self.repair_objects, OutageCounts: self.outage_counts,
-            TraceStoreAccess: self.trace_store_access,
+            TraceStoreAccess: self.trace_store_access, AssessmentAgreement: self.assessment_agreement,
+            CrossoverRun: self.crossover_run,
             WatchersExpected: self.watchers_expected, DestinationsEntry: self.destinations_entry,
             WorkflowPackage: self.workflow_package, WorkflowPackageDecision: self.workflow_package_decision,
         }[table]

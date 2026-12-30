@@ -16,11 +16,13 @@ from datetime import datetime
 
 from django.db import transaction
 
+from assurance import tested_under
 from assurance.incident_scope import person_ref
 
 from . import acceptance as ac
 from . import fixed_lists as fl
 from . import runs
+from .agreement_words import NOT_COUNTED
 from .lists import as_fixed, head_versions
 from .models import FixedList, ListAnswer, MeasuredRun
 from .refusals import RecordRefused, only
@@ -107,6 +109,13 @@ def _until(deployment, row: FixedList) -> datetime | None:
     return min((since for _by, since in agreements(later).values()), default=None)
 
 
+def _tested_under(deployment) -> dict:
+    """The agreement in force now, in its fixed words. That a customer agreed to these criteria is
+    another matter, and is said nowhere."""
+    read = tested_under.of(deployment)
+    return {name: read[name] for name in ("known", "contract", "differs", "warning", "lines")}
+
+
 def reading(deployment, row: FixedList) -> dict:
     """What the runs on record say of each criterion of ``row``."""
     agreed = agreements([row]).get(row.pk)
@@ -119,12 +128,13 @@ def reading(deployment, row: FixedList) -> dict:
         ac.Run(
             ref=one["uuid"], name=one["run"], family=one["family"], basis=one["basis"], ended=one["ended"],
             document=one["document"], opened=one["window_start"], recorded=one["recorded_at"],
-            corrected_by=one["corrected_by"],
+            corrected_by=one["corrected_by"], gate_mode=one["agreement"]["gate_mode"],
+            not_under_agreement=one["agreement"]["says"] if one["agreement"]["code"] == NOT_COUNTED else None,
         )
         for one in runs.serve(deployment, named)
     ]
     return {
-        "agreement": _agreement(row, agreed),
+        "agreement": _agreement(row, agreed), "tested_under": _tested_under(deployment),
         **ac.read(
             as_fixed(row, deployment), judged, in_force=None if agreed is None else agreed[1], until=_until(deployment, row)),
     }

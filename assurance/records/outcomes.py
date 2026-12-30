@@ -315,7 +315,8 @@ def record_pairs(deployment, body: object, *, by) -> PairedRun:
 
 def served_pairs(row: PairedRun) -> dict:
     """What ``row`` shows, made from its inputs now; ``readable`` false where they are not as
-    they were recorded."""
+    they were recorded. It states no mode of a gate, so it counts under no agreement
+    (:mod:`.agreement_words`)."""
     head = {
         "uuid": str(row.uuid), "case_set": row.case_set, "inputs_digest": row.inputs_digest,
         "recorded_at": row.recorded_at, "recorded_by": row.recorded_by_ref,
@@ -328,7 +329,8 @@ def served_pairs(row: PairedRun) -> dict:
     if not whole:
         return {**head, "readable": False, "rests_on": "this run cannot be read: it is not as it was recorded"}
     return {
-        **head, "readable": True, "basis": row.basis, "rests_on": _RESTS_ON[row.basis], "run": inputs["run"],
+        **head, "gate_mode": "not known", "counts_under_an_agreement": False, "readable": True, "basis": row.basis,
+        "rests_on": _RESTS_ON[row.basis], "run": inputs["run"],
         "case_set_version": inputs["case_set"]["version"], "before": inputs["before"], "after": inputs["after"],
         "change": inputs["change"], "other_differences": inputs["other_differences"],
         **om.before_and_after(inputs["cases"]),

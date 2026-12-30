@@ -1997,6 +1997,29 @@ records it, and is served to an admin alone while that yes is in force. A packag
 under a yes to its digest by somebody who did not put it together. Nothing is sent from here
 (`assurance/records/attribution.py`, `handoffs.py`).
 
+### Which agreement a test runs under
+
+An assessment runs under one of three agreements: **A, watch only** (the gate says what it would have
+decided and holds nothing back), **B, enforce** (it holds back what the policy refuses), or a
+**crossover** (the same cases once each way, in pairs).
+
+- `POST .../agreement/` (an admin): the next version: which of the three, from when until when, who agreed
+  on the customer's side, what is measured, and the digest of the text, which stays outside. It holds from
+  the later of when it begins and when it was recorded, so it reaches back over no run.
+- `GET .../agreement/`: what holds now, in fixed words, every version, and a warning where the newest run
+  says that the gate was in another mode. No agreement on record is said to be none.
+- A measured run may carry `gate_mode` (`watch_only` or `enforce`), inside what an engine signs. A run in a
+  mode the agreement is not for, or in none that is stated, is kept and shown and does not count under it.
+- `POST` and `GET .../crossovers/`, `GET .../crossovers/<uuid>/`: the pairs. A case is a pair only on the same
+  version, policy and model and in the order that was drawn. Harm and lost good work always stand together.
+- `GET /api/assurance/agreements/` (an admin): the systems with no agreement in force.
+
+Reports, the evidence file of a customer, the package on one workflow, the defense numbers and the release
+decision's page begin with it. A run that does not count keeps a package from saying "go on". A mode or a drawn
+order that no engine signed says so beside it: "stated by an administrator, not signed by an engine".
+An agreement permits nothing, stops nothing and turns no gate's mode. The fixed words are a draft that no
+lawyer has read. No engine states `gate_mode` yet.
+
 ### Who can read what the AI was asked
 
 - `POST .../trace-stores/` (an admin): who can get into one store that keeps what the AI was asked and
@@ -2054,6 +2077,12 @@ network, host, identity and application, each `looked at` or `not looked at` wit
 `stage_look`, signed by a collector's key. Every claim and measured run carries `comes_from`:
 a lab test, a test of the product itself, a test at the customer, or `not shown`
 (`assurance/claim_place.py`). It is never a higher word than the record gives.
+
+## A bank's own words
+
+`GET /api/assurance/sector-words/` (administrators) serves the newest version of the words of a trade
+that the shared core ships (`?version=N` for an older one): each word, its meaning and where it was
+read, and the trade's publications with who read each one and what is missing. They are our own draft and no publisher's definition.
 
 ## Legal staleness and the legal-obligations routes
 
@@ -3568,7 +3597,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned 63e299b, imported 63e299b from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned 7547cf8, imported 7547cf8 from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.

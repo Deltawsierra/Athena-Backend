@@ -63,7 +63,7 @@ def test_each_rule_is_led_to_by_its_own_record(world):
     packed.run(deployment, "refund-tasks-2", "deployment", "own-3", deployment.owner, legitimate_completion=(58, 60, 0))
     given = why(advice(world, families=["refund-attacks-2", "refund-tasks-2"]))
     assert "1 of 40 campaigns; 2 could not be told. A lab." in given["attack_got_through"]
-    assert given["attack_result_unknown"] and "58 of 60 tasks" in given["work_stopped"]
+    assert given["attack_result_unknown"] and "58 of 60 tasks" in given["work_not_done"]
     Deployment.objects.filter(pk=deployment.pk).update(environment="staging")
     assert "Staging" in why(advice(world))["not_production"]
 

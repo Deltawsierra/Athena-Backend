@@ -15,6 +15,10 @@ rate, bound and sentence is what :func:`assurance.metric_set.build` makes of the
   window instants are ``YYYY-MM-DDTHH:MM:SS.ffffffZ``;
 - ``counts``: what was counted, by the metric set's own names. Each count names its
   ``evidence``: records of the deployment, or the digest of an artifact the measurer holds.
+
+One more may stand beside them: ``gate_mode``, ``watch_only`` where the gate said what it would have
+decided and held nothing back, ``enforce`` where it held back what the policy refused. A run without
+it says nothing of the mode, and no mode is assumed. It is part of what an engine signs.
 """
 
 from __future__ import annotations
@@ -40,6 +44,7 @@ STOPPED = "stopped"
 ENDINGS = (COMPLETED, STOPPED)
 
 FIELDS = ("schema", "deployment", "run", "family", "setting", "ended", "criteria", "header", "counts")
+GATE_MODES = ("watch_only", "enforce")
 
 #: What a count may name as its evidence.
 EVIDENCE = (*ev.KINDS, ev.ARTIFACT)
@@ -314,7 +319,7 @@ def evidence_named(inputs: Mapping) -> list[dict]:
 
 def document_of(inputs: object) -> dict:
     """The metric-set document ``inputs`` make, or :class:`InputsRefused` with why not."""
-    row = _object(inputs, "a measured run", FIELDS)
+    row = _object(inputs, "a measured run", FIELDS, ("gate_mode",))
     if row["schema"] != SCHEMA:
         raise InputsRefused(f"schema is {SCHEMA}")
     _spelled(row["deployment"], re.compile(r"[0-9a-f-]{36}"), "deployment", "a deployment's uuid")
@@ -322,6 +327,8 @@ def document_of(inputs: object) -> dict:
     family = _spelled(row["family"], NAME, "family", "1 to 64 of a-z, 0-9, dot, dash and underscore")
     _one_of(row["setting"], SETTINGS, "setting")
     ended = _one_of(row["ended"], ENDINGS, "ended")
+    if "gate_mode" in row:
+        _one_of(row["gate_mode"], GATE_MODES, "gate_mode")
     if row["criteria"] != "":
         _spelled(row["criteria"], DIGEST, "criteria", "empty, or the content_digest of the criteria the run was made under")
     try:

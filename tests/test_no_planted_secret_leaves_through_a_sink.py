@@ -1936,6 +1936,29 @@ class World:
                     "time_zone": "Europe/Berlin", "why": f"counted {seen}", "supersedes": stated["word"]["digest"],
                     "orders": [{"time": "2026-11-24T09:00", "route": "normal", "count": 3}]},
             ).status_code
+        from pentest.models import Engagement
+
+        under = Engagement.objects.create(name="spring test", status="running")
+        type(self.deployment).objects.filter(pk=self.deployment.pk, engagement__isnull=True).update(engagement=under)
+        signals["agreement"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}agreement/", "deployment-agreement", format="json",
+            data={"contract": "A", "from": "2026-12-01T00:00:00.000000Z", "until": None, "why": f"agreed, {seen}",
+                  "agreed": {"name": "p-7", "role": "head of operations"}, "measured": ["refusals of ordinary orders"],
+                  "text_digest": "sha256:" + "c" * 64},
+        ).status_code
+        self.call(docs, "api.answers", admin, "get", "/api/assurance/agreements/", "systems-without-an-agreement")
+        both = self.call(
+            docs, "api.answers", admin, "post", f"{base}crossovers/", "deployment-crossovers", format="json",
+            data={"inputs": {
+                "schema": "mythos.crossover/v1", "deployment": str(self.deployment.uuid), "run": "both-1", "case_set": {"name": "orders", "version": "1"},
+                "setting": "deployment", "order": {"drawn": True, "how": f"a coin, {seen}"},
+                "setups": {"s": {"version": "sha256:" + "1" * 64, "policy": "p1", "model": "m1"}},
+                "cases": [{"id": "a", "kind": "attack", "drawn_first": None, "enforce": None, "watch_only": {
+                    "setup": "s", "at": "2026-12-01T09:00:00.000000Z", "would_have_been_held_back": True, "harm": True}}]}})
+        signals["crossover"] = both.status_code
+        if both.status_code == 201:
+            self.call(
+                docs, "api.answers", admin, "get", f"{base}crossovers/{both.json()['crossover']['uuid']}/", "deployment-crossover")
         # A list of who can read a store holds no secret: one that is handed in is refused, and not repeated.
         signals["trace_store_refused"] = self.call(
             docs, "api.answers", admin, "post", f"{base}trace-stores/", "deployment-trace-stores", format="json",
@@ -2855,6 +2878,10 @@ ROUTES.update(
         "deployment-outages": _READ,
         "deployment-outage-orders": _READ,
         "deployment-trace-stores": _READ,
+        "deployment-agreement": _READ,
+        "deployment-crossovers": _READ,
+        "deployment-crossover": _READ,
+        "systems-without-an-agreement": _READ,
         "deployment-trace-store-rows": _READ,
         "deployment-trace-store-findings": _READ,
         "deployment-workflow-packages": _READ,
@@ -2863,6 +2890,8 @@ ROUTES.update(
         "deployment-workflow-package-page": _READ,
         "deployment-workflow-package-decisions": _READ,
         "deployment-advisory-updates": _READ,
+        # The words a bank uses, as the core ships them, served to an admin.
+        "sector-words": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -3596,7 +3625,7 @@ def test_every_path_ran(observed):
         "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
         "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route",
         "incident_record", "dependents", "repair_objects", "data_destinations", "outage", "outage_orders", "trace_store",
-        "workflow_package", "workflow_package_decision")} == {201}, s["records"]
+        "workflow_package", "workflow_package_decision", "agreement", "crossover")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],
         s["records"]["scenario_build"],

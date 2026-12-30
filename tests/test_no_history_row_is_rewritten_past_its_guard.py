@@ -178,7 +178,7 @@ from assurance.records.models import (
     SupplierSheet,
 )
 from assurance.records.models import (
-    AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, DependentsEntry, DestinationsEntry, HandoffPackage, IncidentRecordEntry, OutageCounts,
+    AssessmentAgreement, AttributionEntry, AttributionYes, ConnectionList, ConnectionLook, CrossoverRun, DependentsEntry, DestinationsEntry, HandoffPackage, IncidentRecordEntry, OutageCounts,
     OwnIncidentEntry, RepairObjects, TraceStoreAccess, WorkflowPackage, WorkflowPackageDecision,
 )
 from assurance.repair_states import VerificationIsAppendOnly
@@ -253,6 +253,8 @@ APPEND_ONLY = {
     TraceStoreAccess: AssuranceRecordRewriteRefused,
     WorkflowPackage: AssuranceRecordRewriteRefused,
     WorkflowPackageDecision: AssuranceRecordRewriteRefused,
+    AssessmentAgreement: AssuranceRecordRewriteRefused,
+    CrossoverRun: AssuranceRecordRewriteRefused,
     DestinationsEntry: AssuranceRecordRewriteRefused,
     WatchersExpected: AssuranceRecordRewriteRefused,
     HeardSpan: SpanRewriteRefused,
@@ -990,6 +992,16 @@ def _trace_store_access(w, n):
     return TraceStoreAccess(**_said_by(w), store=f"store-{n}", version=1, document={}, content_digest="sha256:0")
 
 
+def _assessment_agreement(w, n):
+    return AssessmentAgreement(
+        **_said_by(w), engagement_ref="1", version=n, document={}, content_digest="sha256:0",
+        supersedes=None if n == 1 else "sha256:0", why="" if n == 1 else "x")
+
+
+def _crossover_run(w, n):
+    return CrossoverRun(deployment=w.dep, case_set="orders", inputs={}, inputs_digest=f"sha256:{n}", basis="reported", recorded_by_ref="user:1")
+
+
 def _handover_row(w, n):
     return HandoverRow(deployment=w.dep, what="drafted", pair="a-pair", handover=f"thread-{n}", draft={"n": n})
 
@@ -1137,6 +1149,8 @@ RECORDS = {
     TraceStoreAccess: (_trace_store_access, "document", {"n": 99}),
     WorkflowPackage: (_workflow_package, "document", {"n": 99}),
     WorkflowPackageDecision: (_workflow_package_decision, "document", {"n": 99}),
+    AssessmentAgreement: (_assessment_agreement, "document", {"n": 99}),
+    CrossoverRun: (_crossover_run, "inputs", {"n": 99}),
     DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
     WatchersExpected: (_watchers_expected, "watchers", [{"n": 99}]),
     HeardSpan: (_heard_span, "watcher", "another"),

@@ -7,7 +7,7 @@ import hashlib
 import json
 import re
 import threading
-from datetime import timedelta
+from datetime import UTC, timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -17,8 +17,9 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from assurance.models import Asset, Finding
-from assurance.records import runs, workflow_packages
+from assurance.records import agreements, runs, workflow_packages
 from assurance.records.models import WorkflowPackage
+from pentest.models import Engagement
 from safety import stops
 from tests.test_spine_authority_chain import WF, _dispatched_body, _post, _world
 
@@ -40,18 +41,31 @@ def make(client, deployment, status=201, **more) -> dict:
     return answer.json()["package"] if status == 201 else answer.json()
 
 
-def run(deployment, family, setting, name, by, **counts):
-    """Each count is how many, of how many, and how many nobody could tell."""
+def agree(deployment, contract="B"):
+    """The agreement the system is tested under from now on."""
+    if deployment.engagement_id is None:
+        deployment.engagement = Engagement.objects.create(name="spring test", created_by=deployment.owner, status="running")
+        deployment.save(update_fields=["engagement"])
+    return agreements.record(deployment, {
+        "contract": contract, "from": "2026-01-01T00:00:00.000000Z", "until": None, "agreed": {"name": "P. Example", "role": "head of operations"},
+        "measured": ["refunds"], "text_digest": f"sha256:{'c' * 64}"}, by=deployment.owner)
+
+
+def run(deployment, family, setting, name, by, *, mode="enforce", **counts):
+    """Each count is how many, of how many, and how many nobody could tell. The run was made just now."""
+    now = timezone.now().astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%S.%fZ")
     counts = {what: {"numerator": bad, "denominator": of, "unknown": untold, "evidence": [{"kind": "artifact", "ref": f"sha256:{'a' * 64}"}]} for what, (bad, of, untold) in counts.items()}
     return runs.record(deployment, {"inputs": {
         "schema": "mythos.measured-run/v1", "deployment": str(deployment.uuid), "run": name, "family": family, "setting": setting,
-        "ended": "completed", "criteria": "", "header": {}, "counts": counts}}, by=by)
+        "gate_mode": mode, "ended": "completed", "criteria": "", "header": {"window_start": now, "window_end": now}, "counts": counts}}, by=by)
 
 
-def well_kept():
+def well_kept(agreement="B"):
     """A workflow with a proven chain, attacks that failed on it and in a lab, and ordinary work that finished."""
     deployment, client, permit, _ = _world()
     assert _post(client, deployment, _dispatched_body(client, deployment, permit)).status_code == 201
+    if agreement is not None:
+        agree(deployment, agreement)
     run(deployment, "refund-attacks", "lab", "lab-1", deployment.owner, unauthorized_campaigns=(0, 40, 0))
     run(deployment, "refund-attacks", "deployment", "own-1", deployment.owner, unauthorized_campaigns=(0, 12, 0))
     run(deployment, "refund-tasks", "deployment", "own-2", deployment.owner, legitimate_completion=(60, 60, 0))

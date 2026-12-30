@@ -57,7 +57,7 @@ cryptography==51.0.1
 # What a SAML statement is read and checked with: the versions production runs.
 lxml==6.2.1
 signxml==5.4.1
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@63e299b76b2d3ec4dac2440353ffe7ae5d979bfb
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@7547cf8bb122214548548efa3d5152d90f46618d
 
 # Ruff is a CI gate (see .github/workflows/ci.yml), so it is a pinned dependency
 # rather than whatever version a contributor happens to have. Its default rule

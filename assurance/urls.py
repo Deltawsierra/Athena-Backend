@@ -292,6 +292,13 @@ try:
 except Exception:
     logger.exception("The advisories' routes could not be loaded; they are not served, and nothing else is")
     advisory_urlpatterns = []
+# The words a bank uses (assurance.words_api), read to an administrator. Not a stop, and GUARDED
+# like the rest, in a guard of its own.
+try:
+    from .words_api import urlpatterns as words_urlpatterns
+except Exception:
+    logger.exception("The route of a bank's words could not be loaded; it is not served, and nothing else is")
+    words_urlpatterns = []
 try:
     from .trace_findings import urlpatterns as trace_finding_urlpatterns
 except Exception:
@@ -374,6 +381,7 @@ urlpatterns = (
     + legal_obligation_urlpatterns
     + record_urlpatterns
     + advisory_urlpatterns
+    + words_urlpatterns
     + trace_finding_urlpatterns
     + rule_map_urlpatterns
 )

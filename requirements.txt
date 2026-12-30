@@ -654,4 +654,13 @@ zopfli==0.2.3.post1
 # here are byte for byte what they were at 3131592, so tests/pin_bootstrap.py is unchanged.
 # The core's new vector file (handover-v1.json) is not carried here. The pin guard stays ON
 # (DEPENDENCY_PIN_GUARD is set nowhere).
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@63e299b76b2d3ec4dac2440353ffe7ae5d979bfb
+# What the pin since 63e299b (Mythos-Core#105) adds:
+#
+# Mythos-Core#106 to #108 -- 7547cf8, the core's main.
+# (1) #106: a pause can name one kind of work (mythos_core.failsafe: commands, sign, wire,
+# governor, flows, flow_holds), and mythos_core.fallback_throughput reads what a fallback
+# gets done against what is needed. This service imports both packages.
+# (2) #107: where a name nobody has tried stands in the learned order is the caller's word
+# (mythos_core.handover).
+# (3) #108: mythos_core.sector_words gains format 2 and banking-2.json; version 1 is unchanged.
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@7547cf8bb122214548548efa3d5152d90f46618d

@@ -50,9 +50,10 @@ RULES: dict[str, tuple[str, str, str]] = {
     "ordinary_work_old": (CANNOT_SAY, ORDINARY, "What is recorded of ordinary work is old."),
     "retest_owed": (CANNOT_SAY, UNKNOWN, "A test of a part of the workflow, or of the whole system, is owed again."),
     "question_open": (CANNOT_SAY, UNKNOWN, "A question of high weight is open."),
+    "run_does_not_count": (CANNOT_SAY, UNKNOWN, "A test run of a named family does not count under the agreement it was made under, or was made under none."),
     "not_all_read": (CANNOT_SAY, UNKNOWN, "A record could not be read, or there were more than are read at once."),
     "lesser_weakness_open": (WITH_LIMITS, ATTACKS, "A weakness of medium or low severity is still open."),
-    "contained_only": (WITH_LIMITS, ATTACKS, "A weakness is held back and not removed."),
+    "contained_only": (WITH_LIMITS, ATTACKS, "A weakness is contained and not removed."),
     "risk_accepted": (WITH_LIMITS, ATTACKS, "A person accepted a risk until a day."),
     "lab_only": (WITH_LIMITS, ATTACKS, "Attacks were tried in a lab and not on this system."),
     "word_only": (WITH_LIMITS, ATTACKS, "What was tried rests on a person's word, and nothing that is signed or was scanned."),
@@ -62,13 +63,13 @@ RULES: dict[str, tuple[str, str, str]] = {
     "lesser_fix_not_looked_at_again": (WITH_LIMITS, FIXED, "A fix of a lesser weakness was not fully looked at again."),
     "wide_access": (WITH_LIMITS, ACCESS, "An identity that uses the tools was approved by nobody, or can do far more than the workflow needs."),
     "repair_access_open": (WITH_LIMITS, ACCESS, "Access given for a repair is not recorded as taken back."),
-    "work_stopped": (WITH_LIMITS, ORDINARY, "Some ordinary work did not finish, or was stopped by mistake."),
+    "work_not_done": (WITH_LIMITS, ORDINARY, "Some ordinary work did not finish, or the gate refused some by mistake."),
 }
 
 #: What a limit asks for: beside the sentence that shows why.
 LIMITS = {
     "lesser_weakness_open": "Watch these weaknesses until each is fixed and looked at again.",
-    "contained_only": "Keep the control that holds the weakness back, and do not count it as fixed.",
+    "contained_only": "Keep the control that contains the weakness, and do not count it as fixed.",
     "risk_accepted": "Go on no longer than the day the risk was accepted until.",
     "lab_only": "Have the attacks tried on this system as well.",
     "word_only": "Have the tests made in a way that leaves a signed record.",
@@ -78,7 +79,7 @@ LIMITS = {
     "lesser_fix_not_looked_at_again": "Look at these fixes again.",
     "wide_access": "Take away from these identities what the workflow does not need.",
     "repair_access_open": "Take the access back, and record it.",
-    "work_stopped": "Keep a way to finish this work by hand.",
+    "work_not_done": "Keep a way to finish this work by hand.",
 }
 
 IS_NOT = (

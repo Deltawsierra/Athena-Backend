@@ -156,13 +156,19 @@ _FORM = (
 def _since(since: Mapping) -> str:
     how = f', {since["read"]["says"]}' if since["read"] else ""
     out = [f'<section><h2>What has changed since</h2><p>{_e(since["says"])} <span class="soft">Read again on {_e(_moment(since["as_of"]) + how)}.</span></p>']
-    for name, title in (("recommendation", "The recommendation"), ("release_decision", "The release decision")):
-        moved = since[name]
+    for name, title in (("recommendation", "The recommendation"), ("release_decision", "The release decision"), ("tested_under", "What it says of the agreement")):
+        moved = since.get(name)
         if moved:
             out.append(f'<p>{title} was "{_e(moved["was"])}" and would now read "{_e(moved["reads"])}".</p>')
     for one in since["parts"]:
         out.append(f'<h3>{_e(one["title"])}</h3>{_list(one["says"])}')
     return "".join(out) + "</section>"
+
+
+def _tested_under(document: Mapping) -> str:
+    """The agreement, line by line. A package made before agreements were recorded has none to show."""
+    lines = document.get("tested_under", {}).get("lines", [])
+    return f'<div class="said">{"".join(f"<p>{_e(one)}</p>" for one in lines)}</div>' if lines else ""
 
 
 def render(served: Mapping) -> str:
@@ -178,7 +184,7 @@ def render(served: Mapping) -> str:
     out = [
         '<!doctype html><html lang="en-US"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">'
         f'<meta http-equiv="Content-Security-Policy" content="{_e(POLICY)}"><title>{_e(title)}: assurance package</title>'
-        f'<style>{_STYLE.replace("FOOT", foot)}</style></head><body><header><p class="kind">Assurance package on one workflow</p><h1>{_e(title)}</h1>'
+        f'<style>{_STYLE.replace("FOOT", foot)}</style></head><body><header><p class="kind">Assurance package on one workflow</p><h1>{_e(title)}</h1>{_tested_under(document)}'
         f'<p class="soft">{_e(document["system"]["name"])}, {_e(document["system"]["environment"])}</p><dl class="facts">'
         f'<dt>Period</dt><dd>{_e(_day(period["from"]))} to {_e(_day(period["to"]))}</dd>'
         f'<dt>Read at</dt><dd>{_e(_moment(document["read_at"]))}, {_e(document["read"]["says"])}</dd>'
