@@ -2055,6 +2055,12 @@ network, host, identity and application, each `looked at` or `not looked at` wit
 a lab test, a test of the product itself, a test at the customer, or `not shown`
 (`assurance/claim_place.py`). It is never a higher word than the record gives.
 
+## A bank's own words
+
+`GET /api/assurance/sector-words/` (administrators) serves the words of a trade that the shared core
+ships, as they stand: each word, its meaning where we give one, and the trade's publications with
+whether anybody opened each one. They are our own draft and no publisher's definition.
+
 ## Legal staleness and the legal-obligations routes
 
 A claim carries two axes: its technical `status`, and its `legal_status` against

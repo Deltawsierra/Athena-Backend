@@ -335,6 +335,7 @@ ROUTES = {
     "deployment-workflow-package-page": {"GET": _R},
     "deployment-workflow-package-decisions": {"POST": _E},
     "deployment-advisory-updates": {"GET": _R},
+    "sector-words": {"GET": _R},
     "deployment-result-parts": {"GET": _R, "POST": _E},
     "deployment-result-footings": {"POST": _E},
     "deployment-retest-owners": {"POST": _E},
