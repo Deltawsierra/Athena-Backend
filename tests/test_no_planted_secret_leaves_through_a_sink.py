@@ -2863,6 +2863,8 @@ ROUTES.update(
         "deployment-workflow-package-page": _READ,
         "deployment-workflow-package-decisions": _READ,
         "deployment-advisory-updates": _READ,
+        # The words a bank uses, as the core ships them, served to an admin.
+        "sector-words": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,

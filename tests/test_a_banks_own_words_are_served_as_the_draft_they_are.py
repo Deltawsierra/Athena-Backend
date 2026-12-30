@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from dataclasses import replace
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -14,29 +15,54 @@ pytestmark = pytest.mark.django_db
 URL = "/api/assurance/sector-words/"
 
 
-def _get(role="admin"):
+def _get(role="admin", query=""):
     client = APIClient()
+    users = get_user_model().objects
     client.force_authenticate(
-        user=get_user_model().objects.create_user(
-            username=role, password="x", role=role
+        user=users.create_user(
+            username=f"{role}{users.count()}", password="x", role=role
         )
     )
-    return client.get(URL)
+    return client.get(URL + query)
 
 
 def test_an_administrator_reads_what_the_core_ships_with_its_digest():
     answer = _get()
     assert answer.status_code == 200
-    body, (held,) = answer.json(), core.shipped()
+    body = answer.json()
+    held = core.shipped()[-1]
     assert body["what_this_is"] == core.WHAT_THIS_IS and body["words_are"] == ["ours"]
     (served,) = body["files"]
     assert served["sha256"] == core.SHIPPED[served["file"]]
+    assert "our_paper" not in served and held.our_paper not in answer.content.decode()
     assert [(w["term"], w["meaning"], w["says"]) for w in served["words"]] == [
         (w.term, w.meaning, w.says) for w in held.words
     ]
     assert [(p["id"], p["read_as"], p["not_held"]) for p in served["publications"]] == [
         (p.id, p.read_as, list(p.not_held)) for p in held.publications
     ]
+
+
+def test_the_newest_version_is_served_and_an_older_one_only_when_asked_for(monkeypatch):
+    held = core.shipped()[-1]
+    pins = {"a.json": "1" * 64, "b.json": "2" * 64}
+    versions = {"a.json": 1, "b.json": 2}
+    monkeypatch.setattr(core, "SHIPPED", pins)
+    monkeypatch.setattr(
+        core,
+        "shipped",
+        lambda pins: tuple(replace(held, version=versions[name]) for name in pins),
+    )
+    assert [one["version"] for one in _get().json()["files"]] == [2]
+    older = _get(query="?version=1").json()
+    assert [one["file"] for one in older["files"]] == ["a.json"] and older[
+        "versions"
+    ] == [1, 2]
+
+
+def test_a_version_no_file_holds_is_said():
+    answer = _get(query="?version=99")
+    assert answer.status_code == 404 and answer.json()["code"] == "no_such_version"
 
 
 @pytest.mark.parametrize("role", ["analyst", "viewer"])
