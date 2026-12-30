@@ -29,8 +29,8 @@ BOX = "learning"
 LEAST_CUSTOMERS = 3
 NO_CONTRACT = "No contract recorded"
 LEARNED_BEFORE = (
-    "Nothing new is learned from this customer. What was learned before stays until an operator ends it at the engine, "
-    "at once and for everybody it serves: POST /api/memory/learning/freeze."
+    "What was learned from this customer's tests before stays until an operator ends it at the engine, at once and for "
+    "every customer it serves: POST /api/memory/learning/freeze."
 )
 
 
