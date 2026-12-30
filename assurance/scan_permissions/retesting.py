@@ -71,7 +71,7 @@ def _set_of(user, data) -> signing.ScanPermissionSet | str:
     try:
         with reading():
             kind = read(starting.kind_of(data.get("test_type")))
-        holds = signing.what_holds(scan, own=own, host=signing.host_of(url))
+        holds = signing.what_holds(scan, own=own, host=signing.host_of(url), learning=True)
         default = default_of(rule.SIGN_IN)
     except (DatabaseError, LookupError, TypeError, ValueError, AttributeError):
         raise ChangeRefused(409, "permissions_not_read", starting.UNREAD) from None
@@ -89,10 +89,12 @@ def _set_of(user, data) -> signing.ScanPermissionSet | str:
         if not answer.on:
             raise _refuse(409, "permission_off", f"{rule.PERMISSIONS[name].title}: {rule.said(answer)}.")
     try:
-        cannot = signing.why_not(CyberEngineClient.from_settings())
+        told = signing.engine_says(CyberEngineClient.from_settings())
     except RuntimeError:
-        cannot = "No engine is set up"
-    cannot = cannot or signing.not_named(url)
+        told = signing.Told("No engine is set up")
+    if not told.learning:
+        del holds[signing.LEARNING]
+    cannot = told.why or signing.not_named(url)
     if cannot is not None:
         if not own:
             return cannot

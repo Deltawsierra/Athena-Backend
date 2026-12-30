@@ -1,6 +1,7 @@
 """The routes of :mod:`assurance.contracts`, under ``/api/assurance/`` in a guard of their own.
 
-- ``GET  contracts/``: every record with what it covers now, and what was taken back (administrators, analysts).
+- ``GET  contracts/``: every record with what it covers now, what was taken back, and whom Athena learns from
+  (administrators, analysts).
 - ``POST contracts/``: ``{"record": <the signed envelope>}`` enters one (administrators). 201, or the reason.
 - ``POST contracts/take-back/``: ``{"customer", "everything" | "boxes", "operations", "hosts", "way", "words"}``: what
   a customer takes back, by whoever of our people heard it (administrators, analysts). In force with the answer, which
@@ -23,7 +24,7 @@ from rest_framework.views import APIView
 from accounts.permissions import IsAdminOrAnalyst
 from assurance.scan_permissions.showing import _by, _names
 
-from . import register, standing, words
+from . import learning, register, standing, words
 from .models import ContractRecord
 
 logger = logging.getLogger(__name__)
@@ -126,6 +127,18 @@ def page(user) -> dict:
     }
 
 
+def _told_of_learning() -> dict:
+    """Whom Athena learns from, and why the engine is not told, where it is not."""
+    from assurance.scan_permissions import signing
+
+    told = signing.engine_says()
+    if told.why is None and told.learning:
+        engine = None
+    else:
+        engine = f"The engine is not told, so it goes on learning from every test. {told.why or signing.NO_LEARNING}."
+    return {"says": learning.says(), "engine": engine}
+
+
 def _still_running(customer: str) -> list[dict]:
     """The tests that run against a host any record of ``customer`` names."""
     from mythos_core.testing_receipt import host_in_scope
@@ -174,7 +187,7 @@ class _View(APIView):
 
 class ContractsView(_View):
     def get(self, request):
-        return Response(page(request.user))
+        return Response({**page(request.user), "learning": _told_of_learning()})
 
     def post(self, request):
         if not request.user.is_admin:
@@ -197,7 +210,12 @@ class CustomerTakesBackView(_View):
         except (DatabaseError, LookupError, TypeError, ValueError):
             logger.exception("what runs for a customer who took something back could not be read")
             running, shown = None, None
-        return Response({"taken_back": _taken(row, _names([row.recorded_by_ref])), "still_running": running, "page": shown}, status=201)
+        # The engine is not asked here: a Stop of the console may go with this answer.
+        lost = row.document["everything"] or learning.BOX in row.document["boxes"]
+        return Response({
+            "taken_back": _taken(row, _names([row.recorded_by_ref])), "still_running": running, "page": shown,
+            "learned_before": learning.LEARNED_BEFORE if lost else None,
+        }, status=201)
 
 
 class EngagementsView(_View):

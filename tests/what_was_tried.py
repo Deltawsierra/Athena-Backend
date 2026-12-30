@@ -16,8 +16,11 @@ from mythos_core import handover as ho
 from mythos_core import outcome as oc
 
 from assurance import observed_outcomes
+from assurance.contracts import register
+from assurance.contracts.models import ContractRecord
 from assurance.handovers import lessons, ours, pairs, pieces, results
 from assurance.handovers.models import KeptResult, Row
+from tests.contracts_made_up import KEYS, contract
 from tests.the_other_side import CASE, HOST, SCANS, System, scan_result, whole_answer
 
 SPOT = {"kind": "permission_not_checked", "place": "tool_call"}
@@ -90,6 +93,12 @@ class Customers:
     def allow(self, *names):
         for name in names:
             lessons.allow(self.of[name].deployment, f"MSA-{name}", 10**6)
+            self.contract(self.of[name].tenant)
+
+    def contract(self, customer, said="patterns_only"):
+        """The customer's recorded contract, once."""
+        if not ContractRecord.objects.filter(kind=ContractRecord.AGREED, customer=customer).exists():
+            register.enter(SimpleNamespace(pk=10**6), contract(hosts=[HOST], customer=customer, learning=said))
 
     def _row(self, system, draft, theirs=False):
         document = ho.say_yes(draft, role="analyst", by=7, at=timezone.now())
@@ -117,6 +126,7 @@ def tried(clock, settings, tmp_path, monkeypatch, db):
     is held by ``tests/test_a_handover_goes_the_whole_loop.py``."""
     monkeypatch.setenv(observed_outcomes.KEYRING_ENV, str(tmp_path / "keyring.json"))
     monkeypatch.setattr(ours, "plan_differs", lambda *asked: None)
+    settings.CONTRACT_KEYS = KEYS
     settings.HANDOVER_PAIRS_FILE = str(tmp_path / "pairs.json")
     made = Customers(tmp_path, clock)
     made.trust()

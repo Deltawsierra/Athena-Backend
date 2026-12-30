@@ -57,6 +57,8 @@ class Start:
     #: What it signs in with, and whether its engine takes a signed set.
     sign_in: sign_in.SignIn | None = None
     signs: bool = False
+    #: Whether that engine takes with it whether the results may be learned from.
+    says_learning: bool = False
 
     def keep(self, scan, user) -> None:
         """Written in the transaction that writes the scan's row: a scan with no record of its start is
@@ -162,10 +164,10 @@ def check(user, data, *, address: object, assistant: bool = False, client=None, 
                 f"Not started. {rule.PERMISSIONS[rule.SIGN_IN].title}: {rule.said(signs_in).lower()}, and a test account was typed.",
             )
     # Asked of the engine right before it is sent there.
-    cannot = signing.why_not(client) if client is not None else signing.NOT_UNDERSTOOD
-    cannot = cannot or signing.not_named(target)
+    told = signing.engine_says(client) if client is not None else signing.Told(signing.NOT_UNDERSTOOD)
+    cannot = told.why or signing.not_named(target)
     for name in () if assistant else _uses(asked, defaults, typed, covers):
         why = cannot or (sign_in.why_not() if name == rule.SIGN_IN else None)
         if why is not None:
             raise ChangeRefused(409, "engine_cannot", f"Not started. {rule.PERMISSIONS[name].title}: {why}.")
-    return Start(kind, answer, own, typed, cannot is None)
+    return Start(kind, answer, own, typed, cannot is None, told.learning)

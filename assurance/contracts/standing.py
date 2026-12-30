@@ -111,13 +111,16 @@ def _authentic(verdict) -> bool:
     return verdict is not None and verdict.authentic
 
 
-def records(*, host: str | None = None, at: datetime | None = None) -> list[Standing]:
-    """Every record of what was agreed, or those that name ``host``, the newest first. Raises where the table cannot
-    be read."""
+def records(
+    *, host: str | None = None, at: datetime | None = None, recorded_before: datetime | None = None
+) -> list[Standing]:
+    """Every record of what was agreed, or those that name ``host``, the newest first; with ``recorded_before``, by
+    what was on record then. Raises where the table cannot be read."""
     from mythos_core.testing_receipt import host_in_scope
 
     at, by_customer = at or timezone.now(), {}
-    for row in ContractRecord.objects.order_by("-id"):
+    rows = ContractRecord.objects.order_by("-id")
+    for row in rows if recorded_before is None else rows.filter(recorded_at__lt=recorded_before):
         by_customer.setdefault(row.customer, []).append(row)
     out = []
     for rows in by_customer.values():

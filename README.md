@@ -1348,12 +1348,12 @@ was, and whether that was borne out. `assurance/handovers/lessons.py` counts the
   (`GET /api/handovers/deployments/<uuid>/proposed/?kind=&place=`), with the shipped order beside it. The
   same ones are proposed either way, and none is started. No gate, limit, severity, release or stop
   reads it, and nothing of it reaches what was learned inside one customer.
-- **Off until contracts allow it.** A customer's tries count for others only after an administrator
-  wrote down that its contract allows it, and which contract. No yes is assumed. A lesson takes three
+- **Off until contracts allow it.** A customer's tries count for others only while its recorded contract in
+  force holds the box for learning, and after an administrator wrote its yes down. No yes is assumed. A lesson takes three
   such customers and five tries, and of one customer no more tries count than of all the others
   together.
 - **Counts in steps, and by the month.** A yes and a try count from the first day of the next month. A yes
-  that is taken back, and a customer that is removed, are out at the next reading, and until the month
+  that is taken back, a contract that stops allowing it, and a customer that is removed, are out at the next reading, and until the month
   ends nothing is learned for anybody, so that nobody can subtract. What stays open is said at the
   top of `lessons.py`.
 - **An administrator can hold** one lesson or all of them, with a reason (`/api/handovers/learned/`).
@@ -2158,6 +2158,13 @@ that ended, or one whose signatures no longer verify: off, and in words. Where t
   and no reason, is in force with the answer, and reaches a running scan at the engine's next question. It ends no scan: the
   answer names those that run, and Stop is as it was. Only a later record that names it by digest gives it back.
 - `GET .../contracts/engagements/`: what the records say of each engagement. Its own checks stay.
+
+**Learning asks the contract** (`assurance/contracts/learning.py`). The engine counts what worked in a scan and where, under the one
+customer name this service's key has there, so it serves every customer tested from here. With the launch's signed set the engine is
+told whether that scan may teach: only where the contract in force holds `learning`, and with several customers on record only once
+three hold it. With no contract recorded at all it learns as before, and the page says so. An engine whose `/health` does not
+list `permissions.learning` is not told and goes on learning; the page says that too. What was learned before stays until an
+operator ends it at the engine (`POST /api/memory/learning/freeze`).
 
 Set it up once: each person makes a key with `python manage.py contract_record --new FILE`. `CONTRACT_KEYS` is JSON,
 `{"readers": {"<person>": ["<hex>"]}, "checkers": {...}}`; nobody stands in both, and a key stays listed after its person leaves.

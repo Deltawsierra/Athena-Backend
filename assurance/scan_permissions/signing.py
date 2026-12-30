@@ -1,7 +1,9 @@
 """What the engine is told a launch may do: the signed set of each scan and each retest.
 
 A set names the engine's four permissions (:data:`~.rule.SHIPS`), as :mod:`.asking` answers them at that moment,
-for one launch, one host and one customer of the engine. The core makes and signs it
+for one launch, one host and one customer of the engine. To an engine that says it understands it, the set also says
+whether the scan's results may be learned from (:data:`LEARNING`), by the recorded contracts
+(:mod:`assurance.contracts.learning`); an older one is not told, and the page says so. The core makes and signs it
 (:mod:`mythos_core.scan_permissions`), with a key made for this alone (``SCAN_PERMISSIONS_SIGNING_KEY``;
 ``manage.py scan_permissions_key`` makes one). Each set is kept as it was signed.
 
@@ -23,7 +25,7 @@ import logging
 import re
 import threading
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 from urllib.parse import urlsplit
 
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -45,7 +47,9 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 PRODUCT = "athena"
-UNDERSTOOD = "permissions"
+UNDERSTOOD, UNDERSTOOD_LEARNING = "permissions", "permissions.learning"
+#: The name beside the four. It is no permission of the page's: the customer's contract alone says it.
+LEARNING = "learning"
 _KEY = re.compile(r"[0-9a-fA-F]{64}")
 #: How long the page takes the engine's last answer. A launch asks anew.
 ANSWER_HOLDS_SECONDS = 30.0
@@ -57,6 +61,14 @@ KEY_REFUSED = "The key this installation signs with cannot be used. An operator 
 NOT_UNDERSTOOD = "The engine does not take signed permissions yet. It needs its current version, set up with this installation's key"
 NOT_NAMED = "A signed set cannot name the address of this target (an IPv6 address, or a name with an underscore)"
 NOT_ANSWERED = "The engine did not say whether it takes signed permissions"
+NO_LEARNING = "It needs a newer version, that takes this with a launch"
+
+
+class Told(NamedTuple):
+    """What the engine can be told: ``why`` nothing, or None; and whether it takes :data:`LEARNING`."""
+
+    why: str | None
+    learning: bool = False
 
 
 class NoKey(Exception):
@@ -100,53 +112,71 @@ def not_named(url: str) -> str | None:
     return None
 
 
-_said: tuple[float, str | None] | None = None
+_said: tuple[float, Told] | None = None
 _asking = threading.Lock()
 
 
 def why_not(client=None) -> str | None:
-    """Why the engine cannot be told what a scan may do, or None where it can. ``client`` asks it now;
-    without one an answer up to :data:`ANSWER_HOLDS_SECONDS` old will do. Never raises."""
+    """Why the engine cannot be told what a scan may do, or None where it can (:func:`engine_says`)."""
+    return engine_says(client).why
+
+
+def engine_says(client=None) -> Told:
+    """What the engine can be told. ``client`` asks it now; without one an answer up to
+    :data:`ANSWER_HOLDS_SECONDS` old will do. Never raises."""
     global _said
     try:
         _key()
     except NoKey as none:
-        return str(none)
+        return Told(str(none))
     if client is not None:
         return _asked(client)
     held = _said
     if held is not None and time.monotonic() < held[0]:
         return held[1]
     if not _asking.acquire(blocking=False):  # one page asks for all; the others say what was known
-        return held[1] if held is not None else NOT_ANSWERED
+        return held[1] if held is not None else Told(NOT_ANSWERED)
     try:
         from ai_engine.services.cyberengine_client import CyberEngineClient
 
         try:
-            why = _asked(CyberEngineClient.from_settings())
+            told = _asked(CyberEngineClient.from_settings())
         except RuntimeError:
-            why = "No engine is set up"
-        _said = (time.monotonic() + ANSWER_HOLDS_SECONDS, why)
-        return why
+            told = Told("No engine is set up")
+        _said = (time.monotonic() + ANSWER_HOLDS_SECONDS, told)
+        return told
     finally:
         _asking.release()
 
 
-def _asked(client) -> str | None:
+def _asked(client) -> Told:
     from ai_engine.services.cyberengine_client import EngineError
 
     try:
-        return None if UNDERSTOOD in client.understands() else NOT_UNDERSTOOD
+        understood = client.understands()
     except EngineError as exc:
         logger.warning("the engine did not say what it understands (%s)", exc.kind)
-        return NOT_ANSWERED
+        return Told(NOT_ANSWERED)
+    return Told(None, UNDERSTOOD_LEARNING in understood) if UNDERSTOOD in understood else Told(NOT_UNDERSTOOD)
 
 
-def what_holds(scan, *, own=None, host=None) -> dict[str, Decision]:
+def _learned_from(host) -> Decision:
+    """Whether the results of a scan of ``host`` may be learned from: the contract's yes or no, and as shipped where no
+    contract is recorded here."""
+    from assurance.contracts import learning
+
+    answer = learning.of_a_scan(host)
+    if not answer.on:
+        return rule.Decision(False, rule.ORDER)
+    return rule.Decision(True, rule.DEFAULT if answer.says == learning.NO_CONTRACT else rule.CUSTOMER)
+
+
+def what_holds(scan, *, own=None, host=None, learning: bool = False) -> dict[str, Decision]:
     """The four as they stand now, for ``host`` or the scan's own. ``own``: a yes given for this one retest, by
-    permission. Raises where one cannot be read."""
+    permission. With ``learning`` also whether the results may be learned from. Raises where one cannot be read."""
     with reading():
-        return {name: read(name, scan=scan if own is None or name == rule.RETEST else None, own=(own or {}).get(name), host=host)
+        also = {LEARNING: _learned_from(host or host_of(scan.target_url))} if learning else {}
+        return also | {name: read(name, scan=scan if own is None or name == rule.RETEST else None, own=(own or {}).get(name), host=host)
                 for name in rule.SHIPS}
 
 
@@ -197,7 +227,7 @@ def turned_off(row: ScanPermissionSet) -> dict[str, Decision]:
     if row.retest:
         own = {name: True for name, one in row.permissions.items() if one["level"] == rule.SCAN and one["on"]}
         own.pop(rule.RETEST, None)
-    now = what_holds(scan, own=own, host=row.target_host)
+    now = what_holds(scan, own=own, host=row.target_host, learning=LEARNING in row.permissions)
     return {name: now[name] for name, was in row.permissions.items() if was["on"] and not now[name].on}
 
 
