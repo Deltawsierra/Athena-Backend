@@ -61,7 +61,7 @@ class Permission:
     at_start: bool = False
 
 
-REACHES, LEAVES = "Reaches the customer's system", "Leaves the house"
+REACHES, LEAVES = "Reaches the customer's system", "Goes outside"
 PENETRATION, VULNERABILITY = "start_penetration_tests", "start_vulnerability_scans"
 EMAIL, TICKETS = "email_report", "open_tickets"
 
