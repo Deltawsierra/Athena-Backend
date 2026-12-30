@@ -32,7 +32,7 @@ def __getattr__(name: str):
     if name in ("decide", "Decision"):
         from mythos_core import scan_permissions as core
 
-        return getattr(core, name)
+        return core.decide if name == "decide" else core.Decision
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
