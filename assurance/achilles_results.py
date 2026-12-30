@@ -954,6 +954,7 @@ def _version_1_reading(said: Said, scan_verdict) -> dict:
         "says": f"{seen} of the {len(said.results)} results it lists show a failure. It does not say what was left out."
         if seen
         else "It lists no failure, and that is not a result: it does not say what was left out.",
+        "contract": None,
         "reservations": held_back,
         "not_checked": [
             _KEY_NOT_CHECKED,
@@ -985,6 +986,7 @@ def reading(row: AchillesScanResult, keyring) -> dict:
             "word": scan_verdict.AUDIT_INCOMPLETE,
             "also": [],
             "says": f"What this result says is not relied on. {problem}",
+            "contract": None,
             "reservations": [],
             "not_checked": ["Anything the result says."],
         }
@@ -996,6 +998,7 @@ def reading(row: AchillesScanResult, keyring) -> dict:
         "word": document["verdict"]["word"],
         "also": document["verdict"]["also"],
         "says": signed_result.in_one_sentence(document),
+        "contract": signed_result.contract(document),
         "reservations": signed_result.reservations(document),
         "not_checked": [_KEY_NOT_CHECKED, *signed_result.not_checked(document)],
     }

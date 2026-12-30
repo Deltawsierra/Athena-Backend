@@ -890,6 +890,13 @@ def _of_our_own_or_who_did_it(what):
             "time_zone": "Europe/Berlin", "why": "The orders were counted.",
             "orders": [{"time": "2026-11-24T09:00", "route": "normal", "count": 3}]}),
         "readers": ("trace-stores/", _A_STORE),
+        "way": ("money-ways/", {"says": "there", "document": {
+            "name": "payroll", "writes_the_order": {"software": "Ledger", "asset": None},
+            "carried_by": {"what": "a file", "connection": None}, "pays_from": "the payroll account", "taken_by": "House Bank",
+            "pays_at_most": {"in_one_order": None, "in_one_day": None},
+            "approval": {"there_is": "no", "whose": None, "stands_in": None, "software_can": None, "asked_from": None, "up_to": None,
+                         "held_back": None},
+            "source": {"kind": "person", "says": "the treasurer", "seen_at": "2026-12-01T00:00:00Z", "rests_on": []}}}),
         "pack": ("workflow-packages/", {"key": "refunds", "title": "Refunds", "from": (timezone.now() - timedelta(days=9)).isoformat()}),
         "decided": ("workflow-packages/{package}/decisions/", {"decision": "refuse", "reason": "Not yet."}),
         "agreement": ("agreement/", {
@@ -2271,6 +2278,10 @@ CANNOT_MOVE = {
     ("DependentsView", "post", "post"): (
         "records a person's word on what uses a key in its own append-only table; the decision reads none",
         lambda: _of_our_own_or_who_did_it("key"),
+    ),
+    ("MoneyWaysView", "post", "post"): (
+        "records a way software can send money in its own append-only table; the decision reads none",
+        lambda: _of_our_own_or_who_did_it("way"),
     ),
     ("RepairObjectsView", "post", "post"): (
         "records the exact objects of a repair in its own append-only table; the decision reads none",

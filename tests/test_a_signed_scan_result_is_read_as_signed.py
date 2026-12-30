@@ -934,3 +934,34 @@ def test_no_module_that_serves_a_stop_names_the_reader():
                 elif isinstance(node, ast.ImportFrom):
                     named = [node.module or "", *(alias.name for alias in node.names)]
                 assert not {"achilles_signed_result", "scan_verdict"} & {n.rsplit(".", 1)[-1] for n in named}, path
+
+
+# ------------------------------------------------------- under the customer's recorded contract
+def test_a_receipt_may_name_the_customers_recorded_contract(client, trusted):
+    dep, digest, added = _deployment(), "sha256:" + "a" * 64, ["sha256:" + "b" * 64]
+    document = _document("engine-held", dep)
+    _taken(client, dep, _signed(document))
+    assert _listed(client, dep)["contract"] is None, "a result without one is read as before"
+
+    other = _deployment()
+    document = _document("engine-held", other)
+    document["receipt"] |= {"authorization": digest, "additions": added}
+    _taken(client, other, _signed(document))
+    row = _listed(client, other)
+    assert row["contract"] == {"authorization": digest, "additions": added}
+    assert any(digest in said and "1 addition" in said for said in row["not_checked"])
+
+
+@pytest.mark.parametrize("wrong", [
+    {"authorization": "sha256:" + "a" * 64},
+    {"additions": []},
+    {"authorization": "a contract", "additions": []},
+    {"authorization": "sha256:" + "a" * 64, "additions": "none"},
+    {"authorization": "sha256:" + "a" * 64, "additions": ["sha256:" + "b" * 64] * 2},
+    {"authorization": "sha256:" + "a" * 64, "additions": [], "more": 1},
+])
+def test_a_contract_that_is_not_one_is_refused(wrong):
+    document = deepcopy(_file("engine-held")["result"])
+    document["receipt"] |= wrong
+    with pytest.raises(v2.DocumentRefused):
+        v2.validate(document)

@@ -8,11 +8,11 @@ import time
 import uuid
 from array import array
 from bisect import bisect_left, bisect_right
-from urllib.parse import quote_plus, unquote_plus, urlencode
+from urllib.parse import quote_plus, unquote_plus, urlencode, urlsplit
 
 import requests
 from django.conf import settings
-from django.core.exceptions import RequestDataTooBig
+from django.core.exceptions import RequestDataTooBig, SuspiciousOperation
 from django.http import JsonResponse, UnreadablePostError
 from urllib3.exceptions import HTTPError as Urllib3Error
 
@@ -1332,6 +1332,58 @@ ENFORCING = gateway_record.ENFORCING
 _BLOCKED = "blocked"
 _THROTTLED = "throttled"
 
+#: What every refusal of this gateway carries, so that whoever tests the application behind it
+#: can tell a request turned away here from an answer of the application. An engine names it
+#: with each refusal under ``mark``; without one, this is it. It is on an answer and never on a
+#: request, this gateway reads it nowhere, and it opens nothing.
+REFUSED_BY = ("X-Refused-By", "athena-gateway")
+_MARK_NAME = re.compile(r"X-Refused-[A-Za-z-]{1,40}")
+_MARK_VALUE = re.compile(r"[A-Za-z0-9._-]{1,60}")
+
+
+def _mark_of(decision):
+    """The header and its value that the engine names for a refusal, or :data:`REFUSED_BY` where
+    it names none, or one that is not a mark of this kind."""
+    mark = decision.get("mark") if isinstance(decision, dict) else None
+    if not isinstance(mark, dict):
+        return REFUSED_BY
+    name, value = mark.get("header"), mark.get("value")
+    if not isinstance(name, str) or not isinstance(value, str):
+        return REFUSED_BY
+    return (name, value) if _MARK_NAME.fullmatch(name) and _MARK_VALUE.fullmatch(value) else REFUSED_BY
+
+
+def _refusal(response, decision=None):
+    """``response``, a refusal of this gateway's own, with its mark."""
+    name, value = _mark_of(decision)
+    response[name] = value
+    return response
+
+
+def _is_a_sites_name(name):
+    """Whether ``name`` is one site's own: no pattern, no address, and none of the names a
+    service has only inside its own network."""
+    return "." in name and not name.startswith(".") and "*" not in name and not re.fullmatch(r"[0-9.]+|.*:.*", name)
+
+
+def site_of(request):
+    """The name of the site ``request`` was for, as this gateway was told it, or None.
+
+    What a lesson of a scan holds for is one site. So the engine is told a name that stands in the
+    list of names this service answers to: the one the request came under, or the first of them
+    where it came under another that belongs to no site. Where the list names no site there is
+    nothing to tell, and the engine goes by the path alone."""
+    known = [str(name).strip().rstrip(".").lower() for name in settings.ALLOWED_HOSTS]
+    known = [name for name in known if _is_a_sites_name(name)]
+    if not known:
+        return None
+    try:
+        asked = urlsplit(f"//{request.get_host()}").hostname or ""
+    except (SuspiciousOperation, ValueError):
+        asked = ""
+    asked = asked.rstrip(".").lower()
+    return asked if asked in known else known[0]
+
 
 def _action(decision):
     return str(decision.get("action", "allow")).strip().lower()
@@ -1524,7 +1576,7 @@ class DefenderMiddleware:
         if not decision:
             self._say_in_part(ctx, unexpected)
             if self._waits(request):
-                return unanswered.hold(request, decision)
+                return _refusal(unanswered.hold(request, decision))
             why = unanswered.count(request, decision)
             return unanswered.mark(request, self.get_response(request), why)
 
@@ -1547,13 +1599,13 @@ class DefenderMiddleware:
                     _watching_because(standing) if watching else "its answer lets this one through",
                 )
                 return self.get_response(request)
-            return JsonResponse(
+            return _refusal(JsonResponse(
                 {
                     "detail": "Request blocked by AI Defender",
                     "reason": decision.get("reason"),
                 },
                 status=403,
-            )
+            ), decision)
 
         if held == _THROTTLED:
             if watching:
@@ -1566,7 +1618,7 @@ class DefenderMiddleware:
             # a rate-limit signal into a self-inflicted denial of service.
             response = JsonResponse({"detail": "Rate limited"}, status=429)
             response["Retry-After"] = str(int(decision.get("block_seconds") or 1))
-            return response
+            return _refusal(response, decision)
 
         return self.get_response(request)
 
@@ -1608,8 +1660,9 @@ class DefenderMiddleware:
             if _action(decision) == "throttle":
                 response = JsonResponse({"detail": "Rate limited"}, status=429)
                 response["Retry-After"] = str(int(decision.get("block_seconds") or 1))
-                return response
-            return JsonResponse({"detail": "Request blocked by AI Defender", "reason": reason}, status=403)
+                return _refusal(response, decision)
+            return _refusal(
+                JsonResponse({"detail": "Request blocked by AI Defender", "reason": reason}, status=403), decision)
         if not listed:
             self._record_failure("the engine does not answer by the list of what may be blocked: nothing is blocked")
         elif _would_be(decision) or decision.get("alert"):
@@ -1647,6 +1700,7 @@ class DefenderMiddleware:
         if query_doubtful:
             body_problem = _joined(body_problem, f"query string {DOUBTFUL_VALUE}")
 
+        site = site_of(request)
         ctx = {
             "ip": meta.get("ip_address") or client_ip(request),
             "path": meta.get("path") or request.path,
@@ -1663,6 +1717,8 @@ class DefenderMiddleware:
             # this gateway's word, and does not go by a list of its paths of its own.
             "stands_before": stands_before(request),
             **_lengths(request, body, before or whole_cut, read),
+            # The site, where this gateway knows it. An engine that does not know the field ignores it.
+            **({"host": site} if site else {}),
         }
 
         if body_problem:

@@ -19,7 +19,7 @@ from assurance.models import Asset, Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
-    agreements, attribution, connections, copy_cells, copy_tables, crossover_pairs, crossovers, dependents, destinations, devices, equipment, failure_cards, handoffs, incident_records, lists,
+    agreements, attribution, connections, copy_cells, copy_tables, crossover_pairs, crossovers, dependents, destinations, devices, equipment, failure_cards, handoffs, incident_records, lists, money_ways,
     outages, outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_objects, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets, trace_access, trace_stores,
     suppliers, workflow_packages,
 )
@@ -35,6 +35,7 @@ from assurance.records.models import (
     DependentsEntry,
     DestinationsEntry,
     IncidentRecordEntry,
+    MoneyWay,
     OutageCounts,
     RepairObjects,
     TraceStoreAccess,
@@ -389,6 +390,16 @@ class Rows:
                 {"id": f"c{k}", "process": f"desk-{k}", "unit": "order", "method": "paper", "done": k, "from": at(-3), "to": at(-2),
                  "basis": "observed"} for k in range(outages.MAX_COUNTS)]}}, by=self.by)
 
+    def money_way(self) -> MoneyWay:
+        n, no_one = next(_numbers), {"grant": "no", "change": "no", "answer_for": "no"}
+        return money_ways.record(self.deployment, {"says": "there", "document": {
+            "name": f"payroll {n}", "writes_the_order": {"software": "Ledger", "asset": None},
+            "carried_by": {"what": "x " * 100, "connection": None}, "pays_from": "the payroll account", "taken_by": "House Bank",
+            "pays_at_most": {"in_one_order": None, "in_one_day": {"amount": f"{n}.00", "currency": "EUR"}},
+            "approval": {"there_is": "yes", "whose": "the treasurer", "stands_in": {"software": "the bank's portal", "asset": None},
+                         "software_can": no_one, "asked_from": "every_order", "up_to": None, "held_back": None},
+            "source": {"kind": "evidence", "says": "x " * 200, "seen_at": at(-1), "rests_on": self.evidence}}}, by=self.by)
+
     def trace_store_access(self) -> TraceStoreAccess:
         n = next(_numbers)
         head = TraceStoreAccess.objects.filter(deployment=self.deployment, store="traces").order_by("-version").first()
@@ -470,6 +481,7 @@ class Rows:
             ConnectionList: self.connection_list, ConnectionLook: self.connection_look,
             IncidentRecordEntry: self.incident_record_entry, DependentsEntry: self.dependents_entry,
             RepairObjects: self.repair_objects, OutageCounts: self.outage_counts,
+            MoneyWay: self.money_way,
             TraceStoreAccess: self.trace_store_access, AssessmentAgreement: self.assessment_agreement,
             CrossoverRun: self.crossover_run,
             WatchersExpected: self.watchers_expected, DestinationsEntry: self.destinations_entry,

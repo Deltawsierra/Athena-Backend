@@ -4,7 +4,7 @@ holds, who looks after a failure, what a device is set to, and what a tool of th
 customer's own said, how a repair was planned and tried, what was looked at, how an incident
 is brought back to service, what a result rests on, an incident in our own products, who was behind
 one, which connections lead in, an incident in three judgments, what still uses a key, which
-objects a repair is of, what got done by hand in an outage, who can read what an AI was asked, under
+objects a repair is of, by which ways software can send money, what got done by hand in an outage, who can read what an AI was asked, under
 which agreement a test runs, and one package of all of it on one workflow, for somebody outside.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
@@ -62,6 +62,11 @@ which agreement a test runs, and one package of all of it on one workflow, for s
   judgments, four verdicts on each action, and how long each step of the response took.
 - :mod:`~assurance.records.dependents`: what still uses a key or a name in the DNS, and how far
   its change has come.
+- :mod:`~assurance.records.issuer_answers`: what was done with a key after an incident and what its issuer
+  answered when it was tried, which alone ends it (pure); :mod:`~assurance.records.incident_keys` lists the
+  keys of an incident by it, and :mod:`~assurance.records.no_key_kept` refuses a text that holds a key.
+- :mod:`~assurance.records.money_ways`: the ways software can send money, and where nobody outside that
+  software approves, by the rules of :mod:`~assurance.records.money_way_words` (pure).
 - :mod:`~assurance.records.repair_objects`: the exact objects a repair is of, joined with its
   decision, its yes, its states before and after, and its retest.
 - :mod:`~assurance.records.destinations`: which outside systems a system's records may be sent

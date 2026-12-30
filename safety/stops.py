@@ -1256,10 +1256,17 @@ NOT_STOPS = {
     "deployment-incident-record-text": {"GET": _READ},
     "deployment-dependents": {
         "GET": _READ,
-        "POST": "records a person's word on what uses a key or a name, or on how far its change has come: an append-only "
+        "POST": "records a person's word on what uses a key or a name, on how far its change has come, or on what its issuer "
+        "answered: an append-only "
         "record written by one insert; it turns no key off, and a revoke neither reads it nor waits for it",
     },
     "deployment-dependents-text": {"GET": _READ},
+    "deployment-incident-keys": {"GET": _READ},
+    "deployment-money-ways": {
+        "GET": _READ,
+        "POST": "records one way software can send money, and who approves on it: an append-only record written by one "
+        "insert; it sends, holds and approves no payment, and no stop reads it",
+    },
     "deployment-repair-objects": {
         "GET": _READ,
         "POST": "records which exact objects a repair is of: an append-only record written by one insert; it changes none",

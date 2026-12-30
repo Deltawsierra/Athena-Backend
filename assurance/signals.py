@@ -195,6 +195,7 @@ RECORD_TABLES = {
     "0138_who_can_read_a_trace_store": ("TraceStoreAccess",),
     "0139_one_package_for_one_workflow": ("WorkflowPackage", "WorkflowPackageDecision"),
     "0140_the_agreement_a_test_runs_under": ("AssessmentAgreement", "CrossoverRun"),
+    "0142_ways_money_can_be_sent": ("MoneyWay",),
 }
 #: The same for the loss figures': an accepted line, a stated loss and its confirmation, and
 #: what a frequency rests on were written by people, and no run brings them back.

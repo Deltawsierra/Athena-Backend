@@ -137,6 +137,14 @@ unserved and nothing else.
 - ``POST deployments/<uuid>/dependents/``: record a person's word on one part of one (201).
 - ``GET  deployments/<uuid>/dependents/<subject uuid>/text/``: one as a page of plain text.
 
+- ``GET  deployments/<uuid>/incident-keys/``: the keys that were in an incident, each with who issued
+  it, what our side did with it and whether its issuer still takes it, those still accepted first.
+  ``?finding=`` or ``?own_incident=`` narrows it to one. They are recorded through ``dependents/``.
+
+- ``GET  deployments/<uuid>/money-ways/``: the ways software can send money, and whether anybody outside
+  that software approves; on top the ones that pay the most and that nobody outside approves.
+- ``POST deployments/<uuid>/money-ways/``: record the next version of one, or that it is gone (201).
+
 - ``GET  deployments/<uuid>/repair-objects/``: the exact objects a repair is of, in one record with
   the decision, the yes, the state before and after, and the retest. ``?finding=`` reads one.
 - ``POST deployments/<uuid>/repair-objects/``: record the next version of the objects of one (201).
@@ -209,8 +217,8 @@ from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
 from . import (
-    agreement_page, agreements, attribution, collected, connections, copy_tables, crossovers, defense_numbers, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_records,
-    lists, outage_orders, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
+    agreement_page, agreements, attribution, collected, connections, copy_tables, crossovers, defense_numbers, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_keys, incident_records,
+    lists, money_ways, outage_orders, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
     repair_plans, repair_tries, result_parts, runs, sheets, stages, trace_access, trace_stores, workflow_packages,
 )
 from . import outside_formats as of
@@ -872,6 +880,28 @@ class DependentsTextView(RecordsView):
         return _plain(dependents.text(read))
 
 
+class IncidentKeysView(_OfAnIncident):
+    #: One key holds every answer ever recorded of it, so a page of them is short.
+    KEYS = 10
+
+    def get(self, request, uuid):
+        deployment = self.deployment(uuid)
+        return Response(incident_keys.page(
+            deployment, self.subject(deployment), offset=self.offset(), page_size=self.KEYS))
+
+
+class MoneyWaysView(RecordsView):
+    def get(self, request, uuid):
+        return Response(money_ways.page(self.deployment(uuid), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = money_ways.record(deployment, self.body(), by=by)
+        there, gone = money_ways.serve(deployment, only_ref=row.way_ref)
+        return Response(
+            {"recorded": True, "entry": str(row.uuid), "way": [*there, *gone][0]}, status=status.HTTP_201_CREATED)
+
+
 class RepairObjectsView(RecordsView):
     #: One repair holds its plan and its newest try, so a page of them is short.
     REPAIRS = 5
@@ -1180,6 +1210,8 @@ urlpatterns = [
     path(
         "deployments/<uuid:uuid>/dependents/<uuid:subject>/text/", DependentsTextView.as_view(),
         name="deployment-dependents-text"),
+    path("deployments/<uuid:uuid>/incident-keys/", IncidentKeysView.as_view(), name="deployment-incident-keys"),
+    path("deployments/<uuid:uuid>/money-ways/", MoneyWaysView.as_view(), name="deployment-money-ways"),
     path("deployments/<uuid:uuid>/repair-objects/", RepairObjectsView.as_view(), name="deployment-repair-objects"),
     path("deployments/<uuid:uuid>/data-destinations/", DestinationsView.as_view(), name="deployment-data-destinations"),
     path("deployments/<uuid:uuid>/outages/", OutagesView.as_view(), name="deployment-outages"),

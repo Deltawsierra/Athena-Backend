@@ -284,6 +284,37 @@ def test_a_refusal_is_honoured_whatever_the_engine_calls_it(factory, middleware,
     assert result.status_code == 403, f"action {action!r} was let through"
 
 
+@pytest.mark.parametrize(("mark", "header", "value"), [
+    (None, "X-Refused-By", "athena-gateway"),
+    ({"header": "X-Refused-By", "value": "athena-gateway-2"}, "X-Refused-By", "athena-gateway-2"),
+    ({"header": "Set-Cookie", "value": "a=b"}, "X-Refused-By", "athena-gateway"),
+    ({"header": "X-Refused-By", "value": "a\r\nSet-Cookie: b"}, "X-Refused-By", "athena-gateway"),
+])
+@pytest.mark.parametrize("decision", [
+    {"action": "block", "allow": False}, {"action": "throttle", "allow": True, "block_seconds": 5}])
+def test_a_refusal_of_our_own_is_marked_as_one(factory, middleware, decision, mark, header, value):
+    """An older engine names no mark, and one that is no mark of this kind is not passed on."""
+    answer = decision if mark is None else {**decision, "mark": mark}
+    with mock.patch("audit.middleware.outbound.post", engine_says(answer)):
+        refused = middleware(DEFENDER_MONITOR_ONLY=False)(factory.get("/api/thing"))
+        watched = middleware(DEFENDER_MONITOR_ONLY=True)(factory.get("/api/thing"))
+    assert refused.status_code in (403, 429) and refused[header] == value and "Set-Cookie" not in refused
+    assert watched.status_code == 200 and header not in watched, "an answer of the application carries no mark"
+
+
+@pytest.mark.parametrize(("known", "asked", "told"), [
+    (["shop.example", "desk.example", "backend"], "desk.example:8443", "desk.example"),
+    (["shop.example", "desk.example", "backend"], "backend", "shop.example"),
+    (["shop.example"], "elsewhere.example", "shop.example"),
+    (["*"], "elsewhere.example", None),
+    ([".example", "127.0.0.1"], "a.example", None),
+])
+def test_the_engine_is_told_the_site_by_a_name_this_gateway_knows(factory, middleware, known, asked, told):
+    with mock.patch("audit.middleware.outbound.post", engine_says()) as post:
+        middleware(ALLOWED_HOSTS=known)(factory.get("/api/thing", HTTP_HOST=asked))
+    assert post.call_args.kwargs["json"].get("host") == told
+
+
 def test_a_block_is_recorded_rather_than_discarded_in_monitor_mode(
     factory, middleware, caplog
 ):

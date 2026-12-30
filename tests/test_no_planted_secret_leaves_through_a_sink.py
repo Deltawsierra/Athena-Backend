@@ -1911,11 +1911,30 @@ class World:
             docs, "api.answers", admin, "post", f"{base}incident-records/", "deployment-incident-records", format="json",
             data={**about, "part": "times", "document": {"already_queued": {"count": 1, "source": f"seen {seen}"}}},
         ).status_code
-        signals["dependents"] = self.call(
+        one_key = self.call(
             docs, "api.answers", admin, "post", f"{base}dependents/", "deployment-dependents", format="json",
             data={"part": "what_it_is", "says": "opened", "document": {
                 "kind": "key", "name": f"reports key {seen}", "used_at": "a supplier", "made_at": None, "made_from": None}},
+        )
+        signals["dependents"] = one_key.status_code
+        # The same key in the incident, and one way money can be sent.
+        signals["incident_key"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}dependents/", "deployment-dependents", format="json",
+            data={"subject": one_key.json()["subject"]["ref"], "part": "in_an_incident", "says": "named", "document": {
+                "issued_by": f"a registry, {seen}", "incidents": [{"kind": "finding", "ref": incident}], "others_may_have_it_since": None}},
         ).status_code
+        self.call(docs, "api.answers", admin, "get", f"{base}incident-keys/", "deployment-incident-keys")
+        signals["money_way"] = self.call(
+            docs, "api.answers", admin, "post", f"{base}money-ways/", "deployment-money-ways", format="json",
+            data={"says": "there", "document": {
+                "name": f"payroll {seen}", "writes_the_order": {"software": "Ledger", "asset": None},
+                "carried_by": {"what": f"a file {seen}", "connection": None}, "pays_from": "the payroll account",
+                "taken_by": "House Bank", "pays_at_most": {"in_one_order": None, "in_one_day": None},
+                "approval": {"there_is": "no", "whose": None, "stands_in": None, "software_can": None, "asked_from": None,
+                             "up_to": None, "held_back": None},
+                "source": {"kind": "person", "says": f"seen {seen}", "seen_at": timezone.now().isoformat(), "rests_on": []}}},
+        ).status_code
+        self.call(docs, "api.answers", admin, "get", f"{base}money-ways/", "deployment-money-ways")
         signals["repair_objects"] = self.call(
             docs, "api.answers", admin, "post", f"{base}repair-objects/", "deployment-repair-objects", format="json",
             data={"finding": incident, "objects": [{
@@ -2885,6 +2904,8 @@ ROUTES.update(
         "deployment-incident-record-text": _READ,
         "deployment-dependents": _READ,
         "deployment-dependents-text": _READ,
+        "deployment-incident-keys": _READ,
+        "deployment-money-ways": _READ,
         "deployment-repair-objects": _READ,
         "deployment-data-destinations": _READ,
         "deployment-outages": _READ,
@@ -3643,7 +3664,7 @@ def test_every_path_ran(observed):
     assert {s["records"][name] for name in (
         "recovery_entry", "recovery_act", "part_version", "result_footing", "retest_owner", "own_incident", "attribution",
         "handoff", "attribution_yes", "connection_list", "connection_look", "gateway_route",
-        "incident_record", "dependents", "repair_objects", "data_destinations", "outage", "outage_orders", "trace_store",
+        "incident_record", "dependents", "incident_key", "money_way", "repair_objects", "data_destinations", "outage", "outage_orders", "trace_store",
         "workflow_package", "workflow_package_decision", "agreement", "crossover")} == {201}, s["records"]
     assert (
         s["records"]["scenario_build_refused"],

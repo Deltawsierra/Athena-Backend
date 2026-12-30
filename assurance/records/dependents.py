@@ -12,18 +12,19 @@ a name, what uses it and what each of three layers says.
   that something may be missing from it;
 - **a key's four states**, each said by itself and none following from another: ``new_one_made``,
   ``both_work``, ``old_one_refused``, ``old_one_gone``;
+- **after an incident**, who issued a key, what our side did with it and what its issuer answered
+  when it was tried: three parts of their own (:mod:`assurance.records.issuer_answers`);
 - **a name's three layers**: ``record``, what the zone's own server holds; ``resolver``, what a
   resolver answers; ``certificate``, what is shown to who connects. A resolver may go on giving an
   old answer, so one read before the record was last looked at reads "not known".
 
 **Revoked.** A key reads as revoked only where somebody tried the old one, after it was turned off,
 and it was refused. The issuer's "done" is no such try. Until then it reads "not known", and it does
-so again when a use is seen later than the try. ``old_one_gone`` needs that refusal first. A key
+so again when a use is seen later than the try. Where it was tried later and still accepted, it reads "no". ``old_one_gone`` needs that refusal first. A key
 that was made from another is a key of its own: turning the first one off says nothing about it.
 
 **Never a value.** It holds the name a key goes by. A text that looks like a key is refused, is not
-stored and is not said back. The check knows the common forms and long mixed strings; it can miss
-one, so a person still reads what they post.
+stored and is not said back (:mod:`assurance.records.no_key_kept`).
 
 It is a list to look at, and no gate: a key that has to go is turned off at once, whatever is
 written here. Nothing here turns anything off, and no stop, pause, revoke or withdrawal reads this,
@@ -39,11 +40,12 @@ from datetime import datetime
 from django.db.models import Max
 from django.utils import timezone
 
+from . import issuer_answers as issuer
 from . import versions
 from .models import DependentsEntry
+from .no_key_kept import text_of
 from .own_incidents import _exactly, _moment, _one_of, _sentence
 from .refusals import RecordRefused, only
-from .repair_plans import _text as plain_text
 
 SCHEMA = "mythos.dependents-entry/v1"
 KEY, NAME = "key", "dns_name"
@@ -57,19 +59,23 @@ LAYERS = {
     "record": "What the zone's own server holds", "resolver": "What a resolver answers",
     "certificate": "The certificate shown to who connects",
 }
+#: What the issuer's answers come to, beside the newest word on each part.
+STANDS = "stands"
 REFUSED, GONE = "old_one_refused", "old_one_gone"
-OF_KIND = {KEY: tuple(STATES), NAME: tuple(LAYERS)}
+OF_KIND = {KEY: (*STATES, *issuer.PARTS), NAME: tuple(LAYERS)}
 YES, NO, NOT_KNOWN = "yes", "no", "not_known"
 AS_MEANT, NOT_AS_MEANT = "as_meant", "not_as_meant"
 WHOLE, NOT_WHOLE = "whole", "not_whole"
 WORDS = {
     IT: ("opened",), USES: (WHOLE, NOT_WHOLE, NOT_KNOWN), **dict.fromkeys(STATES, (YES, NO, NOT_KNOWN)),
     **dict.fromkeys(LAYERS, (AS_MEANT, NOT_AS_MEANT, NOT_KNOWN)),
+    **issuer.WORDS,
 }
 READS = {YES: "yes", NO: "no", NOT_KNOWN: "not known", AS_MEANT: "as meant", NOT_AS_MEANT: "not as meant"}
 MOVED, NOT_MOVED = "moved", "not_moved"
 NOBODY = "nobody has said so"
 UNREADABLE = "the word on record cannot be read: it is not as it was recorded"
+STILL_TAKEN = "it was still accepted when it was tried at"
 USED_SINCE = "something was seen to use it after the old one was tried"
 NOT_REFUSED = "nobody has tried the old one since it was turned off and been refused"
 BEFORE_THE_RECORD = "it was read before the record was last looked at, and may be an old answer"
@@ -78,12 +84,6 @@ NO_GATE = ("This is a list to look at before a key or a name is changed. It hold
            "once is turned off at once.")
 MADE_FROM_IT = "Each of these is a key of its own. Turning this one off says nothing about them."
 MAX_USES = 100
-#: The forms keys commonly have, and a long run of capitals, small letters and digits together.
-_A_VALUE = re.compile(
-    r"-----BEGIN|(?<![A-Za-z0-9])(?:[spr]k[-_]|gh[opsur]_|github_pat_|glpat-|xox[abeprs]-|hf_|npm_|AKIA|ASIA|AIza|eyJ)"
-    r"(?=[A-Za-z_-]*[0-9])[A-Za-z0-9_-]{12,}"
-    r"|(?<![A-Za-z0-9])(?=[A-Za-z0-9+_=-]*[a-z])(?=[A-Za-z0-9+_=-]*[A-Z])(?=[A-Za-z0-9+_=-]*[0-9])[A-Za-z0-9+_=]{20,}"
-    r"|(?<![A-Za-z0-9])[0-9a-fA-F]{32,}")
 _BODY = frozenset({"subject", "part", "says", "document", "why", "supersedes"})
 _REF = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
@@ -91,16 +91,6 @@ _REF = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 def digest(row: DependentsEntry) -> str:
     return versions.digest_of(SCHEMA, row.deployment, row, {
         "subject": row.subject_ref, "part": row.part, "says": row.says, "document": row.document})
-
-
-def text_of(value: object, what: str, most: int = 1000) -> str:
-    """A text that holds no key's value, as far as its form shows."""
-    said = plain_text(value, what, most)
-    if _A_VALUE.search(said):
-        raise RecordRefused(
-            "looks_like_a_key", f"{what} looks as if it holds a key. Give the name it goes by. Nothing was stored, and what "
-            "was sent is not said back. If it was a real key, treat it as seen by others")
-    return said
 
 
 # --------------------------------------------------------------------------- recording
@@ -194,6 +184,21 @@ def _state(deployment, ref: str, part: str, given: object, now: datetime) -> dic
     return {"seen_at": seen, "seen_in": text_of(given["seen_in"], "seen_in", 300)}
 
 
+def _after_an_incident(deployment, ref: str, part: str, says: str, given: object, now: datetime) -> dict:
+    """What is said of a key after an incident, with nothing in it but what :mod:`.issuer_answers` takes."""
+    from .attribution import subject_of
+
+    def moment(value: object, what: str) -> str | None:
+        return _moment(value, what, now)
+
+    if part == issuer.INCIDENT:
+        return issuer.in_an_incident(given, lambda one: subject_of(deployment, one), moment)
+    if part == issuer.OUR_SIDE:
+        return issuer.our_side(given, moment)
+    before = [row for row in _rows(deployment, [ref]).get(ref, []) if row.part == issuer.ANSWER]
+    return issuer.answer(says, given, lambda value, what: _known(value, what, now), before)
+
+
 def _layer(given: object, now: datetime) -> dict:
     given = _exactly(given, "what a layer says", ("saw", "seen_at", "seen_from", "holds_until"))
     until = given["holds_until"]
@@ -226,7 +231,7 @@ def record(deployment, body: object, *, by) -> DependentsEntry:
         if part not in (IT, USES, *OF_KIND[before.document["kind"]]):
             raise RecordRefused("part_unknown", f"that is no part of {KINDS[before.document['kind']]}")
     given = body.get("document")
-    if says in (NO, NOT_KNOWN):
+    if says in (NO, NOT_KNOWN, issuer.NOT_TRIED):
         if given is not None:
             raise RecordRefused("field_unrecognised", f"a word that {part} is {says} says why, and holds nothing else")
         if not why:
@@ -236,6 +241,8 @@ def record(deployment, body: object, *, by) -> DependentsEntry:
         document = _what_it_is(deployment, given, ref, None if before is None else before.document, now)
     elif part == USES:
         document = _uses(given, now)
+    elif part in issuer.PARTS:
+        document = _after_an_incident(deployment, ref, part, says, given, now)
     elif part in STATES:
         document = _state(deployment, ref, part, given, now)
     else:
@@ -256,8 +263,18 @@ def _rows(deployment, refs: list[str]) -> dict[str, list[DependentsEntry]]:
     return rows
 
 
-def _newest(deployment, refs: list[str]) -> dict[str, dict[str, DependentsEntry]]:
-    return {ref: {row.part: row for row in rows} for ref, rows in _rows(deployment, refs).items()}
+def _newest(deployment, refs: list[str]) -> dict[str, dict]:
+    return {ref: _by_part(rows) for ref, rows in _rows(deployment, refs).items()}
+
+
+def _by_part(rows: list[DependentsEntry]) -> dict:
+    """The newest word on each part, and what the issuer's answers come to, which is no one word."""
+    newest: dict = {row.part: row for row in rows}
+    uses = [one["last_seen"] for one in _held(newest.get(USES)).get("uses", []) if one["last_seen"] is not None]
+    return {**newest, STANDS: issuer.read(
+        [row for row in rows if row.part == issuer.ANSWER], intact=lambda row: versions.intact(row, digest),
+        since=_held(newest.get(issuer.INCIDENT)).get("others_may_have_it_since"), used_at=max(uses, key=_at, default=None),
+        acted_at=_held(newest.get(issuer.OUR_SIDE)).get("at"))}
 
 
 def _word(row: DependentsEntry | None) -> dict | None:
@@ -275,6 +292,11 @@ def _used_after(rows: dict, moment: str) -> bool:
     return any(one["last_seen"] is not None and _at(one["last_seen"]) > _at(moment) for one in _held(rows.get(USES)).get("uses", []))
 
 
+def _taken_after(rows: dict, moment: str) -> bool:
+    stands = rows[STANDS]
+    return stands["says"] == issuer.ACCEPTED and _at(stands["tried_at"]) >= _at(moment)
+
+
 def _state_read(part: str, row: DependentsEntry | None, rows: dict) -> dict:
     """One of a key's four states as it reads now."""
     reads, because, held = "not known", NOBODY, _held(row)
@@ -282,6 +304,8 @@ def _state_read(part: str, row: DependentsEntry | None, rows: dict) -> dict:
         because = UNREADABLE
     elif row is not None and row.says == YES and part == REFUSED and _used_after(rows, held["tried_at"]):
         because = USED_SINCE
+    elif row is not None and row.says == YES and part == REFUSED and _taken_after(rows, held["tried_at"]):
+        reads, because = READS[NO], f"{STILL_TAKEN} {rows[STANDS]['tried_at']}"
     elif row is not None and row.says == YES and part == GONE and _state_read(REFUSED, rows.get(REFUSED), rows)["reads"] != "yes":
         because = NOT_REFUSED
     elif row is not None:
@@ -322,8 +346,19 @@ def _uses_read(row: DependentsEntry | None) -> dict:
         "says": says, "word": _word(row)}
 
 
+def _history(rows: list[DependentsEntry]) -> list[dict]:
+    """Every word, the newest first. Of what was done and answered after an incident each also has
+    what it said, and what the word before it on the same part was."""
+    out, before = [], {}
+    for row in rows:
+        more = {"was": before.get(row.part), "said": _held(row)} if row.part in issuer.PARTS else {}
+        out.append({"part": row.part, **_word(row), **more})
+        before[row.part] = row.says
+    return out[::-1]
+
+
 def _read(ref: str, rows: list[DependentsEntry], titles: dict[str, str], from_it: list[str], made_for: list[str], now: datetime) -> dict:
-    newest = {row.part: row for row in rows}
+    newest = _by_part(rows)
     it = _held(newest[IT])
     # A kind never changes, so it is known even where the newest word cannot be read.
     kind = newest[IT].document.get("kind")
@@ -332,7 +367,7 @@ def _read(ref: str, rows: list[DependentsEntry], titles: dict[str, str], from_it
         "used_at": it.get("used_at", "not known"), "made_at": it.get("made_at"), "word": _word(newest[IT]),
         "uses": _uses_read(newest.get(USES)), "says": NO_GATE,
         # Every word ever said, the newest first: when it was made, replaced and refused, and by whose word.
-        "history": [{"part": row.part, **_word(row)} for row in reversed(rows)],
+        "history": _history(rows),
     }
     if kind == NAME:
         layers = [_layer_read(part, newest.get(part), newest, now) for part in LAYERS]
@@ -344,8 +379,21 @@ def _read(ref: str, rows: list[DependentsEntry], titles: dict[str, str], from_it
     def named(one: str | None) -> dict | None:
         return None if one is None else {"ref": one, "name": titles.get(one, "not known")}
 
+    ours, where = newest.get(issuer.OUR_SIDE), _held(newest.get(issuer.INCIDENT))
+    did, readable = _held(ours), ours is not None and versions.intact(ours, digest)
     return {
-        **out, "made_from": named(it.get("made_from")), "replaced_by": named(new), "replaces": [named(one) for one in made_for],
+        **out,
+        # After an incident: each has its own word, and none follows from another.
+        "in_an_incident": {"issued_by": where.get("issued_by"), "incidents": where.get("incidents", []),
+                           "others_may_have_it_since": where.get("others_may_have_it_since"),
+                           "word": _word(newest.get(issuer.INCIDENT))},
+        "our_side": {"reads": "not known" if not readable else
+                     {issuer.DONE: "done", issuer.NO: "nothing was done", issuer.NOT_KNOWN: "not known"}[ours.says],
+                     "did": did.get("did"), "is": issuer.DID.get(did.get("did")), "where": did.get("where"), "at": did.get("at"),
+                     "because": NOBODY if ours is None else ours.why or None if readable else UNREADABLE, "says": issuer.NOT_OUR_SIDE, "word": _word(ours)},
+        "issuer": {**newest[STANDS], "line": issuer.line(it.get("name", "not known"), newest[STANDS]),
+                   "word": _word(newest.get(issuer.ANSWER))},
+        "made_from": named(it.get("made_from")), "replaced_by": named(new), "replaces": [named(one) for one in made_for],
         "states": states, "not_known": [part for part, one in reads.items() if one["reads"] == "not known"],
         "revoked": {"reads": reads[REFUSED]["reads"], "because": reads[REFUSED]["because"] if reads[REFUSED]["reads"] != "yes" else
                     f"the old one was tried at {reads[REFUSED]['rests_on']['tried_at']} from {reads[REFUSED]['rests_on']['tried_from']}, and refused"},
@@ -402,6 +450,10 @@ def text(read: dict) -> str:
             lines.append(f"    Seen from {one['rests_on']['seen_from']} at {one['rests_on']['seen_at']}: {one['rests_on']['saw']}")
     if read["kind"] == KEY:
         lines += ["", f"Revoked: {read['revoked']['reads']}. {_sentence(read['revoked']['because'] or '')}".rstrip()]
+        if read["in_an_incident"]["issued_by"] or read["issuer"]["word"]:
+            lines += ["", f"Issued by: {read['in_an_incident']['issued_by'] or 'not known'}",
+                      f"What our side did: {read['our_side']['is'] or read['our_side']['reads']}. {read['our_side']['says']}",
+                      f"What the issuer says: {read['issuer']['line']}"]
         if read["made_from_it"]["keys"]:
             lines += ["", f"Keys made from it: {', '.join(one['name'] for one in read['made_from_it']['keys'])}.",
                       f"  {read['made_from_it']['says']}"]
