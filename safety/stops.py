@@ -1315,6 +1315,20 @@ NOT_STOPS = {
     },
     "deployment-advisory-updates": {"GET": _READ},
     "sector-words": _get(),
+    "scan-permissions": _get(),
+    "scan-permissions-history": _get(),
+    "scan-permissions-default": {
+        "PUT": "sets what holds for every scan: one added row. Off keeps a new scan from starting and ends none that "
+        "runs; no stop reads it or waits for it",
+    },
+    "scan-permissions-scan": _get(),
+    "scan-permissions-scan-setting": {
+        "PUT": "sets what one scan may do: one added row. It ends no scan, and no stop reads it or waits for it",
+    },
+    "scan-permissions-system-setting": {
+        "PUT": "sets whether one system opens tickets by itself: records one added row and writes its switch; switching them "
+        "off at once is deployment-dispatch-policy PUT, which is a stop",
+    },
     "deployment-result-parts": {
         "GET": _READ,
         "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",

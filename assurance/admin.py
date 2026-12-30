@@ -351,6 +351,18 @@ class DispatchPolicyAdmin(admin.ModelAdmin):
     search_fields = ("deployment__name",)
     readonly_fields = ("created_at", "updated_at")
 
+    def save_model(self, request, obj, form, change):
+        """The switch first, off or on, and who switched it kept beside it (assurance.scan_permissions)."""
+        before = DispatchPolicy.objects.filter(pk=obj.pk).values_list("enabled", "follows_default").first() if change else None
+        was = None if before is None or before[1] else before[0]
+        if "enabled" in form.changed_data and obj.enabled:
+            obj.follows_default = False
+        super().save_model(request, obj, form, change)
+        from .scan_permissions.changing import note_the_switch
+
+        note_the_switch(request.user, obj.deployment, was=was, on=None if obj.follows_default else obj.enabled,
+                        why="Changed in the admin pages")
+
 
 @admin.register(DecisionDispatchDue)
 class DecisionDispatchDueAdmin(admin.ModelAdmin):

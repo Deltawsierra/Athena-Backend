@@ -729,18 +729,28 @@ def _credential_binding_state(binding) -> dict:
     }
 
 
-def _dispatch_policy_state(policy) -> dict:
+def _dispatch_policy_state(policy, deployment, *, ask: bool = True) -> dict:
     """The JSON view of a deployment's dispatch policy. ``None`` → the honest
-    default: no policy, so auto-dispatch is off."""
+    default: no policy. Whether tickets open by themselves is a permission
+    (``assurance.scan_permissions``) and stands in ``automatic_tickets`` as it holds now;
+    ``enabled`` is the system's own setting of it. ``ask`` is false in the answer of a switch to
+    off, which is a stop and reads no permission."""
+    from .scan_permissions import asking, rule
+
+    answer = asking.ask(rule.TICKETS, deployment=deployment) if ask else rule.Decision(False, rule.SYSTEM)
+    automatic = {"on": answer.on, "said": answer.said, "level": answer.level}
     if policy is None:
         return {
+            "automatic_tickets": automatic,
             "configured": False,
             "enabled": False,
             "min_severity": None,
             "on_blocking_decision": False,
-            "detail": "no dispatch policy configured; auto-dispatch is off for this deployment",
+            "detail": "no dispatch policy configured; tickets open by themselves for high findings, as for every system"
+            if answer.on else "no dispatch policy configured; auto-dispatch is off for this deployment",
         }
     return {
+        "automatic_tickets": automatic,
         "configured": True,
         "enabled": policy.enabled,
         "min_severity": policy.min_severity,
@@ -1488,18 +1498,20 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         policy = DispatchPolicy.objects.filter(deployment=deployment).first()
 
         if request.method == "GET":
-            return Response(_dispatch_policy_state(policy))
+            return Response(_dispatch_policy_state(policy, deployment))
 
         _require_admin(request)
-        if policy is None:
-            policy = DispatchPolicy(deployment=deployment, created_by=request.user)
+        fresh = policy is None
+        if fresh:
+            policy = DispatchPolicy(deployment=deployment, created_by=request.user, follows_default=True)
+        was = None if policy.follows_default else policy.enabled
 
         data = request.data
         if "enabled" in data:
             ok, value = _parse_bool_field(data.get("enabled"))
             if not ok:
                 return Response({"detail": "enabled must be a boolean."}, status=400)
-            policy.enabled = value
+            policy.enabled, policy.follows_default = value, False
         if "on_blocking_decision" in data:
             ok, value = _parse_bool_field(data.get("on_blocking_decision"))
             if not ok:
@@ -1516,8 +1528,22 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
                 )
             policy.min_severity = sev
 
+        # Switching them off is a stop: it is this one row, stored here, and it asks no permission
+        # and waits for none. Switching them on is held to a lock (assurance.scan_permissions).
+        switched_on = policy.enabled and was is not True
+        if switched_on:
+            from .scan_permissions.changing import refused_to_switch_on
+
+            refused = refused_to_switch_on(request.user)
+            if refused is not None:
+                return Response({"code": refused.code, "detail": refused.reason}, status=refused.status)
         policy.save()
-        return Response(_dispatch_policy_state(policy))
+        # Who did it is kept beside it, once it is done.
+        from .scan_permissions.changing import note_the_switch
+
+        now = None if policy.follows_default else policy.enabled
+        note_the_switch(request.user, deployment, was=was, on=now, why="Set on the system's own page")
+        return Response(_dispatch_policy_state(policy, deployment, ask=now is not False))
 
     @action(detail=True, methods=["get"], url_path="dispatch-attempts")
     def dispatch_attempts(self, request, uuid=None):

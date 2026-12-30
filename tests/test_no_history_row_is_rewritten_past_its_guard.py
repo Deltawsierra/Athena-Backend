@@ -182,6 +182,9 @@ from assurance.records.models import (
     OwnIncidentEntry, RepairObjects, TraceStoreAccess, WorkflowPackage, WorkflowPackageDecision,
 )
 from assurance.repair_states import VerificationIsAppendOnly
+from assurance.scan_permissions.models import (
+    ScanPermissionDefault, ScanPermissionRewriteRefused, ScanPermissionSetting, ScanPermissionUse,
+)
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
 from safety.models import GatewayModeChange, GatewayModeRewriteRefused
@@ -255,6 +258,9 @@ APPEND_ONLY = {
     WorkflowPackageDecision: AssuranceRecordRewriteRefused,
     AssessmentAgreement: AssuranceRecordRewriteRefused,
     CrossoverRun: AssuranceRecordRewriteRefused,
+    ScanPermissionDefault: ScanPermissionRewriteRefused,
+    ScanPermissionSetting: ScanPermissionRewriteRefused,
+    ScanPermissionUse: ScanPermissionRewriteRefused,
     DestinationsEntry: AssuranceRecordRewriteRefused,
     WatchersExpected: AssuranceRecordRewriteRefused,
     HeardSpan: SpanRewriteRefused,
@@ -983,6 +989,21 @@ def _own_span(w, n):
     return OwnSpan(what="ran", heard_from=NOW, heard_until=NOW, slot=n)
 
 
+def _scan_permission_default(w, n):
+    return ScanPermissionDefault(
+        permission="email_report", version=n, on=False, who_may="admins", was_on=False, was_locked=False,
+        was_who_may="admins", changed_by_ref="user:1")
+
+
+def _scan_permission_setting(w, n):
+    return ScanPermissionSetting(
+        subject="scan", subject_ref=uuid.UUID(int=n), permission="email_report", version=1, on=False, changed_by_ref="user:1")
+
+
+def _scan_permission_use(w, n):
+    return ScanPermissionUse(scan_ref=uuid.UUID(int=n), permission="email_report", on=False, level="default")
+
+
 def _outage_counts(w, n):
     return OutageCounts(
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
@@ -1151,6 +1172,9 @@ RECORDS = {
     WorkflowPackageDecision: (_workflow_package_decision, "document", {"n": 99}),
     AssessmentAgreement: (_assessment_agreement, "document", {"n": 99}),
     CrossoverRun: (_crossover_run, "inputs", {"n": 99}),
+    ScanPermissionDefault: (_scan_permission_default, "on", True),
+    ScanPermissionSetting: (_scan_permission_setting, "on", True),
+    ScanPermissionUse: (_scan_permission_use, "on", True),
     DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
     WatchersExpected: (_watchers_expected, "watchers", [{"n": 99}]),
     HeardSpan: (_heard_span, "watcher", "another"),
@@ -1515,9 +1539,9 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     gone[PromiseLook] = world.rows[PromiseLook].pk
     # A role grant is an account's, and an advisory copy the installation's. An order that
     # removed a customer is of no deployment, and outlives them all. The gateway's rows are
-    # of the installation too.
+    # of the installation too. What a scan may do names a scan or a system by its number alone.
     of_no_deployment = {
-        OwnSpan,
+        OwnSpan, ScanPermissionDefault, ScanPermissionSetting, ScanPermissionUse,
         RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
         OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
         OutsideRecord, OutsideSighting, OutsideContents, Incident, IncidentAct, IncidentLoss, IncidentMark, IncidentReport,

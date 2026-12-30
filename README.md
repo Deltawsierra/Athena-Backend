@@ -2078,6 +2078,23 @@ network, host, identity and application, each `looked at` or `not looked at` wit
 a lab test, a test of the product itself, a test at the customer, or `not shown`
 (`assurance/claim_place.py`). It is never a higher word than the record gives.
 
+## What a scan may do
+
+Four permissions, each on or off for all scans, and each changeable for one scan: start penetration tests, start
+vulnerability scans, email the report, open tickets by itself (`assurance/scan_permissions/`). One rule decides
+(`rule.py`): a Stop, what the installation can do, what the customer signed and a lock can only say no; then the scan's
+own setting goes before the system's and the default. What this service does not ask yet, the engine's own answer and a
+signed order, is named and never read as a yes. The engagement is asked as before, and it is not signed.
+
+It is asked again right before a launch goes out, an email is sent and a ticket is opened. What was turned on while a
+scan ran does not count for that scan. What cannot be read is off: a start is refused, and no stop asks or waits.
+Rows are only added: who, when, from what to what, and why. An address typed for a scan is its yes to the email, and a
+system's own switch for automatic tickets goes on as it was.
+
+- `GET /api/assurance/scan-permissions/`: the defaults, and which scans and systems differ; `.../history/`: every change.
+- `PUT .../defaults/<id>/` (an admin): the next default, a lock, or who may turn it on for one scan.
+- `GET .../scans/<uuid>/`, `PUT .../scans/<uuid>/<id>/`: one scan; `PUT .../systems/<uuid>/<id>/`: one system's tickets.
+
 ## A bank's own words
 
 `GET /api/assurance/sector-words/` (administrators) serves the newest version of the words of a trade

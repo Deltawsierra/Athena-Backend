@@ -1149,6 +1149,14 @@ class World:
         signals["status"] = self.call(
             docs, "api.answers", admin, "get", f"/api/pentest/scans/{scan_id}/", "pentest:detail_pentest_scan"
         ).json().get("status")
+        # What that scan may do, read and changed: fixed sentences, and the target as it is shown.
+        may = "/api/assurance/scan-permissions/"
+        self.call(docs, "api.answers", admin, "get", f"{may}scans/{scan_id}/", "scan-permissions-scan")
+        for path, route in (
+            (f"scans/{scan_id}/open_tickets/", "scan-permissions-scan-setting"),
+            ("defaults/open_tickets/", "scan-permissions-default"),
+        ):
+            self.call(docs, "api.answers", admin, "put", may + path, route, format="json", data={"on": False, "version": 0})
         pdf = self.call(docs, "exports", admin, "get", f"/api/pentest/scans/{scan_id}/pdf/", "pentest:download_scan_pdf")
         signals["pdf"] = pdf.status_code
         signals["email"] = self.call(
@@ -1959,6 +1967,10 @@ class World:
         if both.status_code == 201:
             self.call(
                 docs, "api.answers", admin, "get", f"{base}crossovers/{both.json()['crossover']['uuid']}/", "deployment-crossover")
+        # A change of a system's tickets that cannot be read is refused, and what was sent is not repeated.
+        self.call(
+            docs, "api.answers", admin, "put", f"/api/assurance/scan-permissions/systems/{base.split('/')[-2]}/open_tickets/",
+            "scan-permissions-system-setting", format="json", data={"on": f"seen {seen}"})
         # A list of who can read a store holds no secret: one that is handed in is refused, and not repeated.
         signals["trace_store_refused"] = self.call(
             docs, "api.answers", admin, "post", f"{base}trace-stores/", "deployment-trace-stores", format="json",
@@ -2892,6 +2904,13 @@ ROUTES.update(
         "deployment-advisory-updates": _READ,
         # The words a bank uses, as the core ships them, served to an admin.
         "sector-words": _READ,
+        # What a scan may do: fixed sentences, a scan's target as shown, and the reason a person typed.
+        "scan-permissions": _READ,
+        "scan-permissions-history": _READ,
+        "scan-permissions-default": _READ,
+        "scan-permissions-scan": _READ,
+        "scan-permissions-scan-setting": _READ,
+        "scan-permissions-system-setting": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,

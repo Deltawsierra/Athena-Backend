@@ -88,10 +88,9 @@ def auto_dispatch_finding(sender, instance, created, update_fields=None, **kwarg
     Inert by default and gated at every layer: it only ever *schedules* the
     dispatch (on commit, so it never lengthens the finding's transaction and is
     discarded in the rolled-back test transactions), and the scheduled work is a
-    no-op unless the deployment has an admin-enabled
-    :class:`~assurance.models.DispatchPolicy` the finding qualifies for AND at least
-    one connector binding. With no policy — the default for every deployment —
-    nothing happens. The dispatch itself is idempotent (a finding is never pushed to
+    no-op unless automatic tickets are on for it (``assurance.scan_permissions``), the finding
+    qualifies AND the deployment has at least one connector binding. As delivered they are
+    off, and nothing happens. The dispatch itself is idempotent (a finding is never pushed to
     the same connector twice) and resilient (a connector error is recorded, never
     raised). Disable entirely with ``ASSURANCE_AUTO_DISPATCH_ENABLED = False``."""
     if not getattr(settings, "ASSURANCE_AUTO_DISPATCH_ENABLED", True):
@@ -225,12 +224,17 @@ READING_TABLES = {
 }
 #: The same for what was heard: without it nobody can say when nobody was watching.
 HEARD_TABLES = {"0137_who_was_watching": ("HeardSpan", "OwnSpan")}
+#: The same for what a scan may do: without it nobody can say who allowed what, and why.
+PERMISSION_TABLES = {
+    "0141_what_a_scan_may_do": ("ScanPermissionDefault", "ScanPermissionSetting", "ScanPermissionUse"),
+}
 
 
 @receiver(pre_migrate, dispatch_uid="assurance_refuse_a_reverse_that_drops_an_assurance_record")
 def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEFAULT_DB_ALIAS, **kwargs):
     """Refuse a ``migrate`` whose plan unapplies a migration of :data:`RECORD_TABLES`,
-    :data:`LOSS_TABLES`, :data:`ORDER_TABLES`, :data:`READING_TABLES` or :data:`HEARD_TABLES` while a row of its
+    :data:`LOSS_TABLES`, :data:`ORDER_TABLES`, :data:`READING_TABLES`, :data:`HEARD_TABLES` or
+    :data:`PERMISSION_TABLES` while a row of its
     tables is recorded
     -- BEFORE it unapplies anything, for the reason above. The records are append-only: a row dropped cannot be
     written again from here. With none recorded the reverse is allowed."""
@@ -242,7 +246,7 @@ def refuse_a_reverse_that_drops_an_assurance_record(sender, plan=None, using=DEF
     for migration, backwards in plan:
         if not backwards or migration.app_label != "assurance":
             continue
-        guarded = {**RECORD_TABLES, **LOSS_TABLES, **ORDER_TABLES, **READING_TABLES, **HEARD_TABLES}
+        guarded = {**RECORD_TABLES, **LOSS_TABLES, **ORDER_TABLES, **READING_TABLES, **HEARD_TABLES, **PERMISSION_TABLES}
         for name in guarded.get(migration.name, ()):
             recorded = apps.get_model("assurance", name).objects.using(using).count()
             if recorded:
