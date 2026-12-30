@@ -1,20 +1,26 @@
 """The routes of :mod:`assurance.scan_permissions`, under ``/api/assurance/`` in a guard of their own.
 
-- ``GET  scan-permissions/``: the defaults, who may change what, and which scans and systems differ.
+- ``GET  scan-permissions/``: the defaults, who may change what, and which scans, systems and customers
+  differ. ``?customer=<uuid>`` adds how each stands for one customer, asked now: the console asks it right
+  before the assistant is given anything.
 - ``GET  scan-permissions/history/``: every change, the newest first. ``?permission=``, ``?scan=`` and
   ``?offset=`` narrow it.
 - ``PUT  scan-permissions/defaults/<id>/``: the next default (administrators). ``end_own`` with an off
-  sets the scans that have it on back to normal.
+  sets the scans, or the customers, that have it on back to normal.
 - ``GET  scan-permissions/scans/<uuid>/``: the panel of one scan the person may see.
 - ``PUT  scan-permissions/scans/<uuid>/<id>/``: its own setting; ``on`` null is "Back to normal".
 - ``PUT  scan-permissions/systems/<uuid>/<id>/``: a system's own setting of automatic tickets
   (administrators).
+- ``PUT  scan-permissions/customers/<uuid>/<id>/``: a customer's own setting of what the assistant may
+  read, by the uuid the console knows the customer by.
 
 A refusal has a ``code`` and one sentence, and nothing is stored. None of these is a stop, and no stop
 reads what they write (``safety.stops.NOT_STOPS``).
 """
 
 from __future__ import annotations
+
+from uuid import UUID
 
 from django.core.exceptions import ValidationError
 from django.shortcuts import get_object_or_404
@@ -27,6 +33,7 @@ from assurance.records.refusals import RecordRefused
 
 from . import changing, rule, showing
 from .changing import ChangeRefused
+from .models import ScanPermissionSetting as Setting
 
 MAX_OFFSET = 100_000
 
@@ -63,7 +70,16 @@ class _View(APIView):
 
 class DefaultsView(_View):
     def get(self, request):
-        return Response(showing.overview(request.user))
+        asked = request.query_params.get("customer")
+        if asked is None:
+            return Response(showing.overview(request.user))
+        try:
+            customer = UUID(asked)
+        except ValueError:
+            raise ChangeRefused(400, "malformed", "customer is a customer's uuid.") from None
+        return Response(
+            {**showing.overview(request.user), "customer": showing.standing_of_customer(request.user, customer)}
+        )
 
 
 class DefaultView(_View):
@@ -73,13 +89,15 @@ class DefaultView(_View):
         try:
             changing.change_default(request.user, permission, body)
         except ChangeRefused as refused:
-            # Off already: then the scans that have it on are all there is to end.
+            # Off already: then those that have it on are all there is to end.
             if not (ending and refused.code == "nothing_changed"):
                 raise
         ended = 0
         if ending:
-            differ = showing.scans_that_differ(request.user, permission, rule.Default(False))
-            ended = changing.end_settings_of_scans(request.user, permission, [one["uuid"] for one in differ])
+            subject = Setting.CUSTOMER if rule.PERMISSIONS[permission].of_a_customer else Setting.SCAN
+            find = showing.customers_that_differ if subject == Setting.CUSTOMER else showing.scans_that_differ
+            differ = find(request.user, permission, rule.Default(False))
+            ended = changing.end_settings(request.user, subject, permission, [one["uuid"] for one in differ])
         return Response({**showing.overview(request.user), "ended": ended})
 
 
@@ -124,6 +142,15 @@ class SystemSettingView(_View):
         return Response(showing.overview(request.user))
 
 
+class CustomerSettingView(_View):
+    def put(self, request, uuid, permission):
+        body = self.body("version", "on", "why")
+        changing.change_setting_of_customer(request.user, uuid, permission, body)
+        return Response(
+            {**showing.overview(request.user), "customer": showing.standing_of_customer(request.user, uuid)}
+        )
+
+
 urlpatterns = [
     path("scan-permissions/", DefaultsView.as_view(), name="scan-permissions"),
     path("scan-permissions/history/", HistoryView.as_view(), name="scan-permissions-history"),
@@ -138,5 +165,10 @@ urlpatterns = [
         "scan-permissions/systems/<uuid:uuid>/<slug:permission>/",
         SystemSettingView.as_view(),
         name="scan-permissions-system-setting",
+    ),
+    path(
+        "scan-permissions/customers/<uuid:uuid>/<slug:permission>/",
+        CustomerSettingView.as_view(),
+        name="scan-permissions-customer-setting",
     ),
 ]

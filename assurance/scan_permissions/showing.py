@@ -1,7 +1,8 @@
-"""The page of defaults, the panel of one scan and the history, as they are served.
+"""The page of defaults, the panel of one scan, how one customer stands and the history, as they are served.
 
 Everybody signed in reads the defaults. Of single scans and systems a person is shown those they may
-see, and a count says so of those alone. Names of people are looked up when it is read: the rows hold
+see, and a count says so of those alone. A customer is named by the console's uuid alone, to whoever may
+start or stop scans. Names of people are looked up when it is read: the rows hold
 the account and no name. It changes nothing.
 """
 
@@ -14,6 +15,7 @@ from django.db.models import Q
 
 from . import rule
 from .asking import (
+    customer_of,
     default_of,
     kinds_of,
     newest_setting,
@@ -30,7 +32,7 @@ from .models import ScanPermissionDefault, ScanPermissionSetting, ScanPermission
 PAGE = 50
 #: How many of the scans or systems that differ one answer names; the count is of all.
 NAMED = 50
-SCOPE_SAID = "These hold for every scan of this installation that has no setting of its own."
+SCOPE_SAID = "These hold for every scan and every customer of this installation that has no setting of its own."
 
 
 def _names(refs) -> dict[str, str]:
@@ -70,10 +72,44 @@ def systems_that_differ(user, permission: str, default: rule.Default) -> list[di
     return out
 
 
+def customers_that_differ(user, permission: str, default: rule.Default) -> list[dict]:
+    """The customers whose own setting is not the default."""
+    if not rule.PERMISSIONS[permission].of_a_customer or not is_starter(user):
+        return []
+    rows = settings_in_force(ScanPermissionSetting.CUSTOMER, permission).exclude(on=default.on)
+    return [
+        {"uuid": str(row.subject_ref), "on": row.on, "version": row.version, "since": row.changed_at}
+        for row in rows.order_by("-pk")
+    ]
+
+
+def standing_of_customer(user, customer) -> dict:
+    """What holds for one customer now, for each permission a customer can have a setting of its own of."""
+    stands = {}
+    for one in rule.PERMISSIONS.values():
+        if not one.of_a_customer:
+            continue
+        default, own = default_of(one.id), customer_of(customer, one.id)
+        row = newest_setting(ScanPermissionSetting.CUSTOMER, customer, one.id)
+        answer = rule.decide(default, customer=own)
+        stands[one.id] = {
+            "on": answer.on,
+            "said": answer.said,
+            "level": answer.level,
+            "own": own,
+            "version": 0 if row is None else row.version,
+            "may_turn_on": refused_on(user, one.id, default) is None,
+            "may_turn_off": is_starter(user),
+        }
+    return {"uuid": str(customer), "permissions": stands}
+
+
 def scans_that_differ(user, permission: str, default: rule.Default) -> list[dict]:
     """The scans whose own setting is not the default and can still matter."""
     from pentest.views import scans_visible_to
 
+    if not rule.PERMISSIONS[permission].of_a_scan:
+        return []
     own = dict(
         settings_in_force(ScanPermissionSetting.SCAN, permission).exclude(on=default.on).values_list("subject_ref", "on")
     )
@@ -100,6 +136,7 @@ def overview(user) -> dict:
     for one in rule.PERMISSIONS.values():
         row, default = newest[one.id], default_of(one.id)
         scans, systems = scans_that_differ(user, one.id, default), systems_that_differ(user, one.id, default)
+        customers = customers_that_differ(user, one.id, default)
         out.append(
             {
                 "id": one.id,
@@ -108,6 +145,8 @@ def overview(user) -> dict:
                 "group": one.group,
                 "asks": one.asks,
                 "at_start": one.at_start,
+                "of_a_scan": one.of_a_scan,
+                "of_a_customer": one.of_a_customer,
                 "on": default.on,
                 "locked": default.locked,
                 "who_may": default.who_may,
@@ -124,6 +163,7 @@ def overview(user) -> dict:
                 },
                 "scans": {"count": len(scans), "named": scans[:NAMED]},
                 "systems": {"count": len(systems), "named": systems[:NAMED]},
+                "customers": {"count": len(customers), "named": customers[:NAMED]},
                 "may_turn_on_for_one_scan": rule.may_turn_on(default, admin=admin, starter=starter),
             }
         )
@@ -166,7 +206,7 @@ def panel(user, scan) -> dict:
     }
     names = _names([row.changed_by_ref for row in (*rows.values(), *locks.values()) if row])
     for one in rule.PERMISSIONS.values():
-        if one.at_start and (one.id not in kinds or not known):
+        if not one.of_a_scan or (one.at_start and (one.id not in kinds or not known)):
             continue
         default, own = default_of(one.id, scan), own_of(scan, one.id)
         normal = normal_of(scan, one.id, default)
@@ -214,7 +254,7 @@ def panel(user, scan) -> dict:
 
 
 def history(user, *, permission: str | None = None, scan=None, offset: int = 0) -> dict:
-    """Every change, the newest first: of the defaults, and of the scans and systems the person may see."""
+    """Every change, the newest first: of the defaults, and of the scans, systems and customers the person may see."""
     from assurance.models import Deployment
     from pentest.views import scans_visible_to
 
@@ -226,6 +266,7 @@ def history(user, *, permission: str | None = None, scan=None, offset: int = 0) 
         settings = settings.filter(
             Q(subject=ScanPermissionSetting.SCAN, subject_ref__in=scans_visible_to(user).values("uuid"))
             | Q(subject=ScanPermissionSetting.SYSTEM, subject_ref__in=systems.values("uuid"))
+            | (Q(subject=ScanPermissionSetting.CUSTOMER) if is_starter(user) else Q(pk__in=[]))
         )
     defaults = ScanPermissionDefault.objects.none() if scan is not None else ScanPermissionDefault.objects.all()
     if permission is not None:

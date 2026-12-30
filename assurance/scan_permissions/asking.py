@@ -112,6 +112,12 @@ def system_of(deployment, permission: str, scan=None) -> bool | None:
     return first.order_by("version").first().was_on
 
 
+def customer_of(customer, permission: str) -> bool | None:
+    """The setting a customer has of its own, by the uuid the console knows the customer by."""
+    row = newest_setting(ScanPermissionSetting.CUSTOMER, customer, permission)
+    return None if row is None else row.on
+
+
 def normal_of(scan, permission: str, default: Default) -> bool:
     """What holds for ``scan`` where it has no setting of its own: the default, and for tickets also a
     system it is of that has them on."""
@@ -128,8 +134,10 @@ def stopped(scan) -> bool:
     return scan.status == scan.STATUS_STOPPED or (runs(scan) and scan.stop_requested_at is not None)
 
 
-def ask(permission: str, *, scan=None, deployment=None, installation: bool | None = None) -> Decision:
-    """Whether ``scan`` may do it now. Never raises."""
+def ask(
+    permission: str, *, scan=None, deployment=None, customer=None, installation: bool | None = None
+) -> Decision:
+    """Whether ``scan`` may do it now, or whether it may be done for ``customer``. Never raises."""
     try:
         with reading():
             return rule.decide(
@@ -138,6 +146,7 @@ def ask(permission: str, *, scan=None, deployment=None, installation: bool | Non
                 installation=installation,
                 scan=None if scan is None else own_of(scan, permission),
                 system=None if deployment is None else system_of(deployment, permission, scan),
+                customer=None if customer is None else customer_of(customer, permission),
             )
     except _UNREAD:
         logger.exception("the permission %s could not be read", permission)

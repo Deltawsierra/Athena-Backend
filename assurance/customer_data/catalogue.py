@@ -132,12 +132,12 @@ CATALOGUE: tuple[Kind, ...] = (
     *(
         Kind(
             f"assurance.{name}", said, KEEP, searched=True,
-            why="It says who allowed a scan what, when and why, and names a scan or a system by its number alone. The "
-            "reason is what a person typed.",
+            why="It says who allowed a scan what, when and why, and names a scan, a system or a customer by its "
+            "number alone. The reason is what a person typed.",
         )
         for name, said in (
             ("ScanPermissionDefault", "what every scan may do"),
-            ("ScanPermissionSetting", "what one scan or one system may do"),
+            ("ScanPermissionSetting", "what one scan, one system or one customer may do"),
             ("ScanPermissionUse", "what a scan was answered when it asked"),
         )
     ),

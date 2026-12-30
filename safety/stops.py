@@ -1336,6 +1336,10 @@ NOT_STOPS = {
         "PUT": "sets whether one system opens tickets by itself: records one added row and writes its switch; switching them "
         "off at once is deployment-dispatch-policy PUT, which is a stop",
     },
+    "scan-permissions-customer-setting": {
+        "PUT": "sets whether the chat assistant may read one customer's alerts: one added row. It ends no scan, and no "
+        "stop reads it or waits for it",
+    },
     "deployment-result-parts": {
         "GET": _READ,
         "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",

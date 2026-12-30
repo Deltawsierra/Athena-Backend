@@ -2105,19 +2105,24 @@ shown under `contract` and was held against nothing here.
 ## What a scan may do
 
 Four permissions, each on or off for all scans, and each changeable for one scan: start penetration tests, start
-vulnerability scans, email the report, open tickets by itself (`assurance/scan_permissions/`). One rule decides
+vulnerability scans, email the report, open tickets by itself (`assurance/scan_permissions/`). Two more say what the
+console's chat assistant may be told, and are off until an administrator turns them on: the alerts, where one customer
+can differ, and the names of sites with their counts. The console asks them before each question. One rule decides
 (`rule.py`): a Stop, what the installation can do, what the customer signed and a lock can only say no; then the scan's
-own setting goes before the system's and the default. What this service does not ask yet, the engine's own answer and a
-signed order, is named and never read as a yes. The engagement is asked as before, and it is not signed.
+own setting goes before the system's or the customer's, and the default. What this service does not ask yet is named and
+never read as a yes: the engine's own answer, and the customer's contract, for there is no register of contracts. The
+engagement is asked as before, and it is not signed.
 
 It is asked again right before a launch goes out, an email is sent and a ticket is opened. What was turned on while a
 scan ran does not count for that scan. What cannot be read is off: a start is refused, and no stop asks or waits.
 Rows are only added: who, when, from what to what, and why. An address typed for a scan is its yes to the email, and a
 system's own switch for automatic tickets goes on as it was.
 
-- `GET /api/assurance/scan-permissions/`: the defaults, and which scans and systems differ; `.../history/`: every change.
+- `GET /api/assurance/scan-permissions/`: the defaults, and which scans, systems and customers differ (`?customer=<uuid>`:
+  how one customer stands now); `.../history/`: every change.
 - `PUT .../defaults/<id>/` (an admin): the next default, a lock, or who may turn it on for one scan.
-- `GET .../scans/<uuid>/`, `PUT .../scans/<uuid>/<id>/`: one scan; `PUT .../systems/<uuid>/<id>/`: one system's tickets.
+- `GET .../scans/<uuid>/`, `PUT .../scans/<uuid>/<id>/`: one scan; `PUT .../systems/<uuid>/<id>/`: one system's tickets;
+  `PUT .../customers/<uuid>/<id>/`: one customer's alerts, by the uuid the console knows the customer by.
 
 ## A bank's own words
 
