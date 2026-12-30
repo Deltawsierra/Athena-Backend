@@ -675,4 +675,13 @@ zopfli==0.2.3.post1
 # its parts. This service imports neither.
 # (4) Nothing under failsafe/, http/ or stopline/ changed, and pinguard.py and
 # templates/pin_bootstrap.py are as they were, so tests/pin_bootstrap.py is unchanged.
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@8f08a2cf6012f8c037b87da9607b783b431dc566
+# What the pin since 8f08a2c (Mythos-Core#109 to #111) adds:
+#
+# Mythos-Core#112 -- 5e0bafb, the core's main.
+# (1) mythos_core.standards_tags reads the second maps of both published lists, which decide on
+# every kind of finding either engine sends. assurance/standards.py asks it; the first maps stay.
+# (2) The second draft of the rule map is in the core's repository and not in its package: a
+# person puts the file on the installation (assurance/rule_map.py).
+# (3) Nothing under failsafe/, http/ or stopline/ changed, and pinguard.py and
+# templates/pin_bootstrap.py are as they were, so tests/pin_bootstrap.py is unchanged.
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@5e0bafbb8b8f11b1fc3dceb4e797798615ea16fe

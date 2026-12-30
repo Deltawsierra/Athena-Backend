@@ -1984,7 +1984,10 @@ the check can miss one. It is a list and no gate: nothing here turns a key off, 
   `until`) or `refuse`, with a `reason`, on the `package` digest that was read. A newer package has no decision
   until somebody makes one.
 - Every finding carries `standards`: where its type falls in OWASP's Top 10 for Agentic Applications and in
-  NIST's draft Cyber AI Profile, with the edition, or "not mapped" (`assurance/standards.py`).
+  NIST's draft Cyber AI Profile, with the edition, and that nobody checked it. Without an item it reads
+  "fits none" (the list has none for it) or "not mapped yet" (a person has to choose), with the reason
+  (`assurance/standards.py`). It is worked out when a finding is read, for old findings too, and the mailed
+  scan report names it beside each finding.
 
 ### Who was behind it, and what is handed over
 
@@ -2305,7 +2308,7 @@ nothing for says "Nothing of ours", and a rule we hold nothing at all for says t
 never says that anyone meets a rule, and the reader refuses a map whose rows do.
 
 **It is switched off as delivered, and this repository holds no map.** A map is one JSON
-file (`mythos.rule-map/v1`) a person puts on the installation. Two variables switch it on,
+file (`mythos.rule-map/v2`, and `v1` still loads) a person puts on the installation. Two variables switch it on,
 and either one alone shows nothing and says which is missing:
 
 - `ATHENA_RULE_MAP_FILE`: the file's path. A plain file on a local disk, read once.
@@ -2319,12 +2322,13 @@ Administrators only:
 
 - `GET /api/assurance/rule-map/`: the map, and each rule's state today.
 - `GET /api/assurance/rule-map/export/?output=pdf|json`: the same as a document. Every PDF
-  page and every JSON row carries the notice and the rule's version. The file's name begins
+  page and every JSON row carries the notice and the rule's version, and each rule says what
+  kind of text it is (law, rule or guidance) and whom it binds. The file's name begins
   with `DRAFT-`. One export is made at a time in a process; another asked for meanwhile is
   answered 503 with `Retry-After`.
 
 Until a lawyer is named in the file, with the digest of the content they read, every answer
-says "DRAFT. No lawyer has read this." One changed letter makes it a draft again.
+says "Draft. No lawyer has read it." One changed letter makes it a draft again.
 
 A rule's state is worked out on each read from the file and today's date in UTC. Nothing
 here asks a publisher:
@@ -3700,7 +3704,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned 8f08a2c, imported 8f08a2c from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned 5e0bafb, imported 5e0bafb from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.

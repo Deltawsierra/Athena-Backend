@@ -304,7 +304,7 @@ def test_the_repair_is_an_additive_field_and_every_field_served_before_is_served
     finding = _finding(retest_required=False)
     before = _get(finding)
     assert SERVED_BEFORE <= set(before) and set(before) - SERVED_BEFORE == {"repair", "exploited", "standards"}
-    assert {one["reads"] for one in before["standards"]["lists"]} <= {"mapped", "not mapped"}  # assurance.standards
+    assert {one["reads"] for one in before["standards"]["lists"]} <= {"mapped", "fits none", "not mapped yet"}  # assurance.standards
     assert before["exploited"] is None  # no catalogue of exploited holes on record
     assert before["repair"] == {
         "state": rs.OPEN, "basis": "mapped", "verified": False, "properties": [], "retest": None,

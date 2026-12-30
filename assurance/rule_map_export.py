@@ -2,8 +2,8 @@
 
 Every PDF page carries the notice at its head, and at its foot each rule's version, when it
 was last read and its state, the map's version and digest, and the page's number. In the
-JSON every row carries the notice, its rule's version and its rule's state, so a row
-copied out of the file keeps them. There is no spreadsheet: a copied cell keeps nothing.
+JSON every row carries the notice, its rule's version and state, what kind of text the rule is
+and whom it binds, so a row copied out of the file keeps them. There is no spreadsheet: a copied cell keeps nothing.
 
 The rows of a rule that is out of date are left out, and the sentence that says why stands
 in their place.
@@ -44,7 +44,8 @@ def json_document(served: dict) -> dict:
 
     def carried(row: dict) -> dict:
         rule = rules[row["rule"]]
-        return {"notice": served["notice"], "rule_name": rule["name"], "rule_version": rule["version"], **row}
+        return {"notice": served["notice"], "rule_name": rule["name"], "rule_version": rule["version"],
+                "rule_kind": rule["kind"], "rule_binds": rule["binds"], **row}
 
     def kept(rows: list[dict]) -> list[dict]:
         return [carried(row) for row in rows if rules[row["rule"]]["state"] != OUT_OF_DATE]
@@ -100,16 +101,18 @@ def render_pdf(served: dict) -> bytes:
     width, height = A4
     side = 18 * mm
     head = textwrap.wrap(_drawn(served["notice"]), 104)
-    foot = [line for text in page_foot(served) for line in textwrap.wrap(_drawn(text), 128)]
+    # The foot names every rule on every page, so a long map gets smaller letters and not less said.
+    size, step, wide = (7, 8.5, 128) if len(served["rules"]) <= 6 else (5.5, 6.6, 168)
+    foot = [line for text in page_foot(served) for line in textwrap.wrap(_drawn(text), wide)]
 
     def every_page(canvas, doc):
         canvas.saveState()
         canvas.setFont("Helvetica-Bold", 9)
         for i, line in enumerate(head):
             canvas.drawString(side, height - 10 * mm - i * 11, line)
-        canvas.setFont("Helvetica", 7)
+        canvas.setFont("Helvetica", size)
         for i, line in enumerate(reversed([*foot, f"Page {doc.page}"])):
-            canvas.drawString(side, 8 * mm + i * 8.5, line)
+            canvas.drawString(side, 8 * mm + i * step, line)
         canvas.restoreState()
 
     styles = getSampleStyleSheet()
@@ -121,6 +124,9 @@ def render_pdf(served: dict) -> bytes:
 
     for rule in served["rules"]:
         flow.append(Paragraph(_e(rule["name"]), heading))
+        line("What it is:", rule["kind_says"] + ("" if rule["kind"] is None else "."))
+        if rule["binds"] is not None:
+            line("Whom it binds:", rule["binds"])
         line("Version:", rule["version"])
         line("In force since:", rule["in_force_since"])
         line("Read at:", ", ".join(rule["addresses"]))
@@ -134,7 +140,9 @@ def render_pdf(served: dict) -> bytes:
         if rule["no_evidence"]:
             flow.append(Paragraph(f"<b>{_e(rule['no_evidence'])}</b>", normal))
         for row in (one for one in served["rows"] if one["rule"] == rule["id"]):
-            flow.append(Paragraph(_e(row["number"]), small))
+            flow.append(Paragraph(_e(row["number"] if row["title"] is None else f"{row['number']}: {row['title']}"), small))
+            if row["read_at_source"] is not None:
+                flow.append(Paragraph(f"<i>{_e(row['read_at_source'])}</i>", normal))
             line("What it asks:", row["asks"])
             if row["nothing_of_ours"]:
                 line("Our records:", NOTHING_OF_OURS)
@@ -154,6 +162,6 @@ def render_pdf(served: dict) -> bytes:
     SimpleDocTemplate(
         buffer, invariant=1, pageCompression=0, pagesize=A4, title=f"{TITLE}. {served['notice']}",
         leftMargin=side, rightMargin=side, topMargin=14 * mm + len(head) * 11,
-        bottomMargin=12 * mm + (len(foot) + 1) * 8.5,
+        bottomMargin=12 * mm + (len(foot) + 1) * step,
     ).build(flow, onFirstPage=every_page, onLaterPages=every_page)
     return buffer.getvalue()
