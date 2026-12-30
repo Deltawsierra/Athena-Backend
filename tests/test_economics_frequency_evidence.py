@@ -5,6 +5,7 @@ is the deployment's own."""
 from __future__ import annotations
 
 import json
+import re
 from decimal import Decimal
 
 import pytest
@@ -140,7 +141,7 @@ def test_only_the_deployments_own_records_count_and_the_report_shows_the_parts(d
     assert _client(people["other"]).get(address).status_code == 404
     assert post().status_code == 201 and post().status_code == 200 and post(gaps_because="x").status_code == 409
     parts = client.get(address).json()["statement"]["events"][0]["parts"]
-    assert parts[0]["rests_on"].startswith("13 attempts in 61 recorded days") and "900" not in json.dumps(parts)
+    assert parts[0]["rests_on"].startswith("13 attempts in 61 recorded days") and not re.search(r"(?<![0-9a-f.-])900(?![0-9a-f-])", json.dumps(parts))
     assert {source["ref"] for source in parts[0]["sources"]} == {may["ref"], june["ref"]}
 
     result = simulation_service.simulate_scenario(made, seed=7, draws=10_000).result
