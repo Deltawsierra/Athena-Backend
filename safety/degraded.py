@@ -348,6 +348,7 @@ ROUTES = {
     "scan-permissions-scan": {"GET": _R},
     "scan-permissions-scan-setting": {"PUT": _E},
     "scan-permissions-system-setting": {"PUT": _E},
+    "scan-permissions-customer-setting": {"PUT": _E},
     "deployment-result-parts": {"GET": _R, "POST": _E},
     "deployment-result-footings": {"POST": _E},
     "deployment-retest-owners": {"POST": _E},

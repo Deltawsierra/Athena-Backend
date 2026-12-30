@@ -5,6 +5,8 @@
 - On in a scan, where that is more than the default gives: an administrator, or whoever may start scans
   where an administrator opened it; never under a lock, and never in a scan that runs.
 - A system's own setting of automatic tickets: an administrator, as before.
+- A customer's own setting of what the assistant may read: off, whoever may start or stop scans; on, as in
+  a scan.
 
 Turning on and unlocking need a reason. A change names the version it was made on (``version``); where
 another was written meanwhile it is refused as ``changed_meanwhile`` and nothing is stored. An off that
@@ -24,13 +26,13 @@ from assurance.records.repair_plans import _text as text_of
 from safety.limit import waiting_at_most
 
 from . import rule
-from .asking import default_of, newest_setting, normal_of, own_of, reading, runs, system_of
+from .asking import customer_of, default_of, newest_setting, normal_of, own_of, reading, runs, system_of
 from .models import INSTALLATION, ScanPermissionDefault, ScanPermissionSetting
 
 logger = logging.getLogger(__name__)
 
 MAX_WHY = 500
-#: How many scans one "End these too" sets back.
+#: How many scans, or customers, one "End these too" sets back.
 ENDED_AT_ONCE = 200
 
 
@@ -128,12 +130,17 @@ def change_default(user, name: str, body: dict) -> ScanPermissionDefault:
 
 
 def refused_on(user, permission: str, default: rule.Default) -> ChangeRefused | None:
-    """Why ``user`` may not turn it on for one scan, or None."""
+    """Why ``user`` may not turn it on for one scan, or one customer, or None."""
+    one = "customer" if rule.PERMISSIONS[permission].of_a_customer else "scan"
     if default.locked:
-        return ChangeRefused(409, "locked", "It is locked off for every scan. An administrator can unlock it.")
+        return ChangeRefused(409, "locked", f"It is locked off for every {one}. An administrator can unlock it.")
     if not rule.may_turn_on(default, admin=is_admin(user), starter=is_starter(user)):
-        return ChangeRefused(403, "administrators_only", "Only an administrator turns this on for one scan.")
+        return ChangeRefused(403, "administrators_only", f"Only an administrator turns this on for one {one}.")
     return None
+
+
+def not_of_a_scan(one: rule.Permission) -> ChangeRefused:
+    return ChangeRefused(409, "not_per_scan", f"{one.title}: no scan asks this, so no scan has a setting of it.")
 
 
 def change_setting_of_scan(user, scan, name: str, body: dict) -> ScanPermissionSetting:
@@ -141,6 +148,8 @@ def change_setting_of_scan(user, scan, name: str, body: dict) -> ScanPermissionS
     one = permission_of(name)
     if not is_starter(user):
         raise ChangeRefused(403, "not_yours", "Only people who may start or stop scans change what a scan may do.")
+    if not one.of_a_scan:
+        raise not_of_a_scan(one)
     if one.at_start:
         raise ChangeRefused(
             409, "asked_at_the_start", "This was asked when the scan started. It does not end a scan: Stop does."
@@ -217,6 +226,40 @@ def change_setting_of_system(user, deployment, name: str, body: dict) -> ScanPer
     return row
 
 
+def change_setting_of_customer(user, customer, name: str, body: dict) -> ScanPermissionSetting:
+    """Store the next setting one customer has of its own. The customer is asked nothing: this is our side's."""
+    one = permission_of(name)
+    if not one.of_a_customer:
+        raise ChangeRefused(409, "not_per_customer", f"{one.title}: this is not set for one customer.")
+    if not is_starter(user):
+        raise ChangeRefused(403, "not_yours", "Only people who may start or stop scans change this for a customer.")
+    on = body.get("on")
+    if "on" not in body or not (on is None or isinstance(on, bool)):
+        raise ChangeRefused(400, "malformed", "on is true, false, or null to go back to normal.")
+    default = default_of(one.id)
+    row = newest_setting(ScanPermissionSetting.CUSTOMER, customer, one.id)
+    was, version = customer_of(customer, one.id), 0 if row is None else row.version
+    _held_to(body.get("version"), version, off=on is False)
+    if on == was and row is not None:
+        raise ChangeRefused(409, "nothing_changed", "That is how it stands already.")
+    before, after = (default.on if own is None else own for own in (was, on))
+    refusal = refused_on(user, one.id, default) if after else None
+    if refusal is not None:
+        raise refusal
+    row = ScanPermissionSetting(
+        subject=ScanPermissionSetting.CUSTOMER,
+        subject_ref=customer,
+        permission=one.id,
+        version=version + 1,
+        on=on,
+        was_on=was,
+        why=_why(body.get("why"), needed=after and not before),
+        changed_by_ref=person_ref(user.pk),
+    )
+    _insert(row)
+    return row
+
+
 #: How long the note of a switch waits for a lock. The switch is made by then and waits for nothing.
 NOTED_WITHIN = 0.5
 
@@ -255,17 +298,17 @@ def refused_to_switch_on(user) -> ChangeRefused | None:
 
 
 def settings_in_force(subject: str, permission: str):
-    """The newest row of each scan, or each system, that has a setting of its own."""
+    """The newest row of each scan, system or customer that has a setting of its own."""
     later = ScanPermissionSetting.objects.filter(
         subject=subject, subject_ref=OuterRef("subject_ref"), permission=permission, version__gt=OuterRef("version")
     )
     return ScanPermissionSetting.objects.filter(~Exists(later), subject=subject, permission=permission, on__isnull=False)
 
 
-def end_settings_of_scans(user, name: str, refs: list) -> int:
-    """Set these scans back to a normal that is off. One changed meanwhile is left as it is."""
+def end_settings(user, subject: str, name: str, refs: list) -> int:
+    """Set these scans, or customers, back to a normal that is off. One changed meanwhile is left as it is."""
     ended = 0
-    for row in settings_in_force(ScanPermissionSetting.SCAN, name).filter(on=True, subject_ref__in=refs[:ENDED_AT_ONCE]):
+    for row in settings_in_force(subject, name).filter(on=True, subject_ref__in=refs[:ENDED_AT_ONCE]):
         after = ScanPermissionSetting(
             subject=row.subject,
             subject_ref=row.subject_ref,

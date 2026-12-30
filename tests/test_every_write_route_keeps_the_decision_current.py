@@ -2311,6 +2311,10 @@ CANNOT_MOVE = {
         "says whether one system opens tickets by itself: its switch and an append-only row, and the decision reads neither",
         lambda: _permission("systems/{}/open_tickets"),
     ),
+    ("CustomerSettingView", "put", "put"): (
+        "says whether the assistant may read one customer's alerts, in an append-only row the decision reads none of",
+        lambda: _permission("customers/{}/assistant_reads_alerts"),
+    ),
     ("TraceStoresView", "post", "post"): (
         "records who can read what an AI was asked in its own append-only table; the decision reads none of it, only the "
         "findings an admin asks to have made of it",

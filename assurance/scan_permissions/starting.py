@@ -20,7 +20,7 @@ from assurance.incident_scope import person_ref
 
 from . import rule
 from .asking import default_of, reading
-from .changing import ChangeRefused, _flag, _why, permission_of, refused_on
+from .changing import ChangeRefused, _flag, _why, not_of_a_scan, permission_of, refused_on
 from .models import ScanPermissionSetting, ScanPermissionUse
 from .rule import Decision
 
@@ -70,6 +70,8 @@ def _asked(raw: object, kind: str) -> dict[str, tuple[bool, object]]:
     asked = {}
     for name, value in raw.items():
         one = permission_of(name)
+        if not one.of_a_scan:
+            raise not_of_a_scan(one)
         if one.at_start and one.id != kind:
             raise ChangeRefused(400, "another_kind", f"{one.title} does not apply to this scan.")
         on, why = (value.get("on"), value.get("why")) if isinstance(value, dict) else (value, None)

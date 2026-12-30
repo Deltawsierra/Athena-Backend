@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import itertools
 from datetime import timedelta
+from uuid import uuid4
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -145,6 +146,10 @@ def test_the_rule_is_what_its_formula_says_in_every_case():
         # A ceiling nobody asked is said, never passed over.
         assert got.not_asked == tuple(n for n, asked in (("installation", installation), ("order", order)) if asked is None)
         assert got.said
+        # A customer's own setting chooses where a system's does: below every ceiling, above the default.
+        assert scan is not None or got.on == rule.decide(
+            rule.Default(on, locked), stopped=stopped, installation=installation, order=order, customer=system
+        ).on
     assert rule.decide(None, scan=True) == rule.Decision(False, rule.UNREADABLE, ("installation", "order"))
 
 
@@ -155,7 +160,10 @@ def test_with_nothing_stored_the_shipped_defaults_hold_and_everybody_signed_in_r
         rule.VULNERABILITY: (True, False),
         rule.EMAIL: (False, False),
         rule.TICKETS: (False, False),
+        rule.ALERTS: (False, False),
+        rule.TOLD: (False, False),
     }
+    assert "no register of contracts" in " ".join(served["not_asked"])
     assert "not signed" in " ".join(served["not_asked"]) and served["you"] == {
         "may_change_defaults": False,
         "may_turn_off_in_a_scan": False,
@@ -302,7 +310,8 @@ def test_a_system_with_automatic_tickets_on_keeps_them_and_a_scan_can_differ(wor
         return len(wire.calls)
 
     assert opened("a") == 1
-    served = world.ask(world.boss, "get", "assurance/scan-permissions/").json()["permissions"][-1]
+    served = world.ask(world.boss, "get", "assurance/scan-permissions/").json()["permissions"]
+    served = next(one for one in served if one["id"] == rule.TICKETS)
     assert [(one["name"], one["on"]) for one in served["systems"]["named"]] == [("till", True)] and not served["on"]
     assert world.set(scan, rule.TICKETS, False).status_code == 200
     assert opened("b", scan=scan) == 0 and "Tickets were not opened by themselves. Off for this scan." in asking.lines_of_scan(
@@ -394,6 +403,46 @@ def test_the_switch_of_a_system_goes_off_while_the_permissions_cannot_be_read_an
     assert DispatchPolicy.objects.get().enabled is False
     assert world.ask(world.boss, "put", path, {"enabled": True}).status_code == 409
     assert DispatchPolicy.objects.get().enabled is False
+
+
+def test_what_the_assistant_may_read_can_differ_for_one_customer_and_is_no_scans_to_say(world):
+    mine, other = uuid4(), uuid4()
+
+    def put(on, who=None, customer=mine, name=rule.ALERTS, **body):
+        path = f"assurance/scan-permissions/customers/{customer}/{name}/"
+        return world.ask(who or world.boss, "put", path, {"on": on, **body})
+
+    def stands(customer=mine):
+        served = world.ask(world.viewer, "get", f"assurance/scan-permissions/?customer={customer}")
+        return served.json()["customer"]["permissions"][rule.ALERTS]["on"]
+
+    assert put(True, version=0).json()["code"] == "why_missing"
+    assert put(True, world.analyst, version=0, why="Mine").status_code == 403
+    assert put(True, name=rule.TOLD, version=0, why="x").json()["code"] == "not_per_customer"
+    assert put(True, version=0, why="They asked").status_code == 200
+    assert (stands(), stands(other)) == (True, False)
+    named = lambda who: next(  # noqa: E731
+        one["customers"]["named"]
+        for one in world.ask(who, "get", "assurance/scan-permissions/").json()["permissions"]
+        if one["id"] == rule.ALERTS
+    )
+    assert [one["uuid"] for one in named(world.boss)] == [str(mine)] and named(world.viewer) == []
+    # Off is free, and a lock beats a customer's own yes.
+    assert put(False, world.viewer).status_code == 403 and put(False, world.analyst).status_code == 200 and not stands()
+    assert put(True, version=2, why="Again").status_code == 200 and stands()
+    assert world.default(rule.ALERTS, locked=True).status_code == 200 and not stands()
+    assert put(True, customer=other, version=0, why="x").json()["code"] == "locked"
+    world.default(rule.ALERTS, locked=False, why="Allowed again")
+    assert stands() and world.default(rule.ALERTS, on=False, end_own=True).json()["ended"] == 1 and not stands()
+    changes = world.ask(world.boss, "get", "assurance/scan-permissions/history/").json()["changes"]
+    assert [one["ref"] for one in changes if one["of"] == "customer"] == [str(mine)] * 4
+    # No scan asks either of the two, so none has a setting of it.
+    scan = world.scan()
+    assert not {rule.ALERTS, rule.TOLD} & {one["id"] for one in world.panel(scan)["permissions"]}
+    assert world.set(scan, rule.TOLD, False).json()["code"] == "not_per_scan"
+    assert world.start(permissions={rule.ALERTS: False}).json()["reason"] == "not_per_scan" and not world.launched
+    world.unreadable()
+    assert asking.ask(rule.ALERTS, customer=mine) == rule.decide(None)
 
 
 @override_settings(ASSURANCE_AUTO_DISPATCH_ENABLED=False)

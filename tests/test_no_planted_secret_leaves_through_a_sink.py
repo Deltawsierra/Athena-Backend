@@ -1155,6 +1155,7 @@ class World:
         for path, route in (
             (f"scans/{scan_id}/open_tickets/", "scan-permissions-scan-setting"),
             ("defaults/open_tickets/", "scan-permissions-default"),
+            (f"customers/{scan_id}/assistant_reads_alerts/", "scan-permissions-customer-setting"),
         ):
             self.call(docs, "api.answers", admin, "put", may + path, route, format="json", data={"on": False, "version": 0})
         pdf = self.call(docs, "exports", admin, "get", f"/api/pentest/scans/{scan_id}/pdf/", "pentest:download_scan_pdf")
@@ -2932,6 +2933,7 @@ ROUTES.update(
         "scan-permissions-scan": _READ,
         "scan-permissions-scan-setting": _READ,
         "scan-permissions-system-setting": _READ,
+        "scan-permissions-customer-setting": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,

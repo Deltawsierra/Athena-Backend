@@ -82,11 +82,12 @@ class ScanPermissionDefault(ScanPermissionRow):
 
 
 class ScanPermissionSetting(ScanPermissionRow):
-    """One change of the setting a single scan, or a single system, has of its own. ``on`` is null
-    where it went back to normal."""
+    """One change of the setting a single scan, system or customer has of its own. ``on`` is null
+    where it went back to normal. A customer is the console's own record of one, by its uuid: this
+    service holds no name for it."""
 
-    SCAN, SYSTEM = "scan", "system"
-    SUBJECTS = ((SCAN, "Scan"), (SYSTEM, "System"))
+    SCAN, SYSTEM, CUSTOMER = "scan", "system", "customer"
+    SUBJECTS = ((SCAN, "Scan"), (SYSTEM, "System"), (CUSTOMER, "Customer"))
 
     subject = models.CharField(max_length=8, choices=SUBJECTS)
     subject_ref = models.UUIDField()
