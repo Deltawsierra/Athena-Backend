@@ -24,7 +24,7 @@ from django.db import DatabaseError
 from assurance.incident_scope import person_ref
 
 from . import rule, sign_in, signing
-from .asking import default_of, reading
+from .asking import contract, default_of, reading
 from .changing import ChangeRefused, _flag, _why, not_of_a_scan, permission_of, refused_on
 from .models import ScanPermissionSetting, ScanPermissionUse
 
@@ -57,6 +57,8 @@ class Start:
     #: What it signs in with, and whether its engine takes a signed set.
     sign_in: sign_in.SignIn | None = None
     signs: bool = False
+    #: Whether that engine takes with it whether the results may be learned from.
+    says_learning: bool = False
 
     def keep(self, scan, user) -> None:
         """Written in the transaction that writes the scan's row: a scan with no record of its start is
@@ -93,14 +95,14 @@ def asked_of(raw: object, kind: str) -> dict[str, tuple[bool, object]]:
     return asked
 
 
-def _uses(asked: dict, defaults: dict, typed) -> list[str]:
+def _uses(asked: dict, defaults: dict, typed, covers: dict) -> list[str]:
     """What of the engine's this launch would use: the sign-in typed for it, and what is on."""
     on = {name: asked[name][0] if name in asked else defaults[name].on for name in rule.IN_THE_RUN}
     if on[rule.SIGN_IN] and rule.SIGN_IN in asked and typed is None:
         raise ChangeRefused(400, "sign_in_missing", "Not started. Type the test account the scan signs in with, or leave the sign-in off.")
     return [
         name for name in rule.SHIPS
-        if name in rule.IN_THE_RUN and (typed is not None if name == rule.SIGN_IN else on[name] and rule.contract(name) is not False)
+        if name in rule.IN_THE_RUN and (typed is not None if name == rule.SIGN_IN else on[name] and covers[name])
     ]
 
 
@@ -117,13 +119,24 @@ def check(user, data, *, address: object, assistant: bool = False, client=None, 
             }
     except (DatabaseError, LookupError, TypeError, ValueError, AttributeError):
         raise ChangeRefused(409, "permissions_not_read", UNREAD) from None
+    host = signing.host_of(target) if isinstance(target, str) else ""
+    # What the recorded contract says of what needs one, where this launch could use it.
+    said = {}
+    try:
+        with reading():
+            for name in () if assistant else rule.IN_THE_RUN:
+                if rule.PERMISSIONS[name].needs_contract and (asked[name][0] if name in asked else defaults[name].on):
+                    said[name] = contract(name, host)
+    except (DatabaseError, LookupError, TypeError, ValueError, AttributeError):
+        raise ChangeRefused(409, "permissions_not_read", UNREAD) from None
+    covers = {name: name not in said or said[name].on for name in rule.IN_THE_RUN}
     own = {}
     for name, (on, why) in asked.items():
         if assistant and name in rule.IN_THE_RUN:
             raise ChangeRefused(400, "another_kind", f"{rule.PERMISSIONS[name].title} does not apply to this scan.")
         default, title = defaults[name], rule.PERMISSIONS[name].title
-        if on and rule.contract(name) is False:
-            raise ChangeRefused(409, "not_covered", f"Not started. {title}: {rule.said(rule.Decision(False, rule.ORDER))}.")
+        if on and name in said and not said[name].on:
+            raise ChangeRefused(409, "not_covered", f"Not started. {title}: {said[name].says}.")
         # An off for tickets is kept even where the default is off: a system may have them on.
         if on == default.on and (on or name != rule.TICKETS):
             continue
@@ -151,10 +164,10 @@ def check(user, data, *, address: object, assistant: bool = False, client=None, 
                 f"Not started. {rule.PERMISSIONS[rule.SIGN_IN].title}: {rule.said(signs_in).lower()}, and a test account was typed.",
             )
     # Asked of the engine right before it is sent there.
-    cannot = signing.why_not(client) if client is not None else signing.NOT_UNDERSTOOD
-    cannot = cannot or signing.not_named(target)
-    for name in () if assistant else _uses(asked, defaults, typed):
+    told = signing.engine_says(client) if client is not None else signing.Told(signing.NOT_UNDERSTOOD)
+    cannot = told.why or signing.not_named(target)
+    for name in () if assistant else _uses(asked, defaults, typed, covers):
         why = cannot or (sign_in.why_not() if name == rule.SIGN_IN else None)
         if why is not None:
             raise ChangeRefused(409, "engine_cannot", f"Not started. {rule.PERMISSIONS[name].title}: {why}.")
-    return Start(kind, answer, own, typed, cannot is None)
+    return Start(kind, answer, own, typed, cannot is None, told.learning)

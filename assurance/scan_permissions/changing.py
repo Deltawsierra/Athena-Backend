@@ -98,8 +98,11 @@ def _insert(row) -> None:
 def cannot(permission: str) -> str | None:
     """Why it can be turned on for nobody here: only the contract could allow it, or the engine or this
     installation is not set up for it."""
-    if rule.contract(permission) is False:
-        return rule.said(rule.Decision(False, rule.ORDER))
+    if rule.PERMISSIONS[permission].needs_contract:
+        from assurance.contracts import standing
+
+        if not standing.counted(permission)[1]:
+            return "No recorded contract in force allows it"
     if permission not in rule.SHIPS:
         return None
     from .signing import why_not

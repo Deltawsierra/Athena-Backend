@@ -6,8 +6,10 @@ same names, each once, with and without it. No gate, block, limit, severity, rel
 this, nothing here starts a check or a repair, nobody waits for it, and nothing of it reaches what this
 service or its engine learned inside one customer.
 
-**Whose tries.** Of a customer whose contract allows it, as an administrator wrote down
-(:class:`assurance.handovers.models.Allowed`), and whose signatures hold today. No yes is assumed for
+**Whose tries.** Of a customer whose recorded contract in force holds the box for learning
+(:func:`assurance.contracts.learning.teaching`), whose yes an administrator wrote down
+(:class:`assurance.handovers.models.Allowed`), and whose signatures hold today. With no contract recorded no
+try of a customer counts for others. No yes is assumed for
 anybody. A customer is the name the pairs' file gives it (``tenant``), so two systems of one count as one. It
 takes ``ho.LEAST_CUSTOMERS`` of them and ``ho.LEAST_TRIES`` tries, and of one customer at most as many tries
 count as of all the others together, the latest ones.
@@ -20,7 +22,8 @@ small in four ways:
   so it gives away nothing more.
 * **By the month.** A yes and a try count from the first day of the next month, together with whatever
   else came in the month. No reading changes on the day one customer's answer came.
-* **Silence after a leaving.** A yes that is taken back, and a customer who is removed, are out at the next
+* **Silence after a leaving.** A yes that is taken back, a contract that no longer allows it, and a customer who
+  is removed, are out at the next
   reading, and until the month ends there is no lesson at all, for anybody. So there is no reading just
   without them to hold against the one before.
 * **Nobody is named,** and no route says how many customers gave their yes.
@@ -33,6 +36,7 @@ because nothing here tells when it happened."""
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
@@ -40,6 +44,7 @@ from datetime import UTC, datetime, timedelta
 from fractions import Fraction
 from typing import TypeVar
 
+from django.db import DatabaseError, transaction
 from django.utils import timezone
 
 from . import core as ho
@@ -57,6 +62,7 @@ LEAST_COMPARED = 20
 _SILENT = (
     "nothing is learned for now, because something that counted does not count any more. The order is the shipped one")
 _Any = TypeVar("_Any")
+logger = logging.getLogger(__name__)
 
 
 def _now() -> datetime:
@@ -152,6 +158,7 @@ def _told(lesson: ho.Lesson) -> ho.Lesson:
 
 def read() -> Learned:
     """What counts now. Where that cannot be told, nothing does, and it says why."""
+    from assurance.contracts import learning
     from assurance.customer_data.models import CustomerRemovalStep
 
     now = _now()
@@ -163,8 +170,15 @@ def read() -> Learned:
         return Learned(month, notes=notes, why=why)
     if CustomerRemovalStep.objects.filter(kind="began", recorded_at__gte=month).exists():
         return Learned(month, notes=notes, why=_SILENT, until=silent)
-    counted, taken_back = _who_counts(month)
-    if taken_back:
+    yes, taken_back = _who_counts(month)
+    try:
+        with transaction.atomic():
+            stood, stands = learning.teaching(at=month, recorded_before=month), learning.teaching(at=now)
+    except DatabaseError:
+        logger.exception("the recorded contracts could not be read for the lessons")
+        return Learned(month, notes=notes, why="the recorded contracts could not be read, so nothing is learned now")
+    counted = {of: pk for of, pk in yes.items() if of[1].casefold() in stood}
+    if taken_back or any(customer.casefold() not in stands for _system, customer in counted):
         return Learned(month, notes=notes, why=_SILENT, until=silent)
     here = {(pair.deployment, pair.tenant): None for pair in found.by_number.values()}
     if any(one not in here for one in counted):
@@ -172,7 +186,9 @@ def read() -> Learned:
             "a system whose tries counted is in no pair of that customer any more: put its line back, or take the "
             "customer's yes back")
         return Learned(month, notes=notes, why=_SILENT, detail=detail)
-    return Learned(month, tuple(_tries(found, set(counted))), notes)
+    detail = "" if len(counted) == len(yes) else (
+        "a yes on record does not count, because no recorded contract of that customer allowed learning when the month began")
+    return Learned(month, tuple(_tries(found, set(counted))), notes, detail=detail)
 
 
 def _who_counts(month: datetime) -> tuple[dict[tuple[str, str], int], bool]:

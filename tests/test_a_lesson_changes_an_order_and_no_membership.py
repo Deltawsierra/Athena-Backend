@@ -70,6 +70,7 @@ def test_a_second_customer_reads_nothing_of_the_first(tried, clock, django_user_
     assert allow(ada, northwind, "All tries, as agreed with Jo") == 422  # a reference, and no text
     assert (allow(ada, northwind, "MSA-2026-014"), allow(contoso.client, contoso, "MSA-1")) == (201, 403)
     tried.allow("contoso", "fabrikam")
+    tried.contract(northwind.tenant)
     clock.days = 35
     for path in ("learned/", "proposed/"):
         assert contoso.client.get(f"{northwind.root}{path}").status_code == 404

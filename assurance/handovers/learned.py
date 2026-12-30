@@ -121,8 +121,8 @@ class SystemLearnedView(HandoversView):
             "own": [
                 {"kind": kind, "place": place, "name": name, "tries": len(came), "borne_out": came.count(True)}
                 for (kind, place, name), came in sorted(found.items())],
-            "says": "These tries are of this system alone. They count for others only while its customer's contract "
-            "allows it, and then only together with those of at least two more customers.",
+            "says": "These tries are of this system alone. They count for others only while its customer's recorded "
+            "contract allows learning, and then only together with those of at least two more customers.",
         }
 
 

@@ -1,11 +1,15 @@
 """A lesson takes three customers whose contract allows it, and none of them outweighs the others."""
 
 from datetime import timedelta
+from types import SimpleNamespace
 
 import pytest
+from django.db import DatabaseError, connection
 from django.utils import timezone
 from mythos_core import handover as ho
 
+from assurance.contracts import learning, register
+from assurance.contracts.models import ContractRecord
 from assurance.handovers import lessons
 from assurance.handovers.models import Piece
 from tests.what_was_tried import HELD, SPOT, THROUGH, clock, tried
@@ -48,3 +52,31 @@ def test_one_customer_with_500_tries_does_not_outweigh_four_with_5():
     assert (both.tries, both.customers) == (20, 5) and both.worked / both.tries <= 0.6
     few = [*tries("a", 1, True), *tries("b", 1, True), *tries("large", 500, True)]
     assert lessons.Learned(now, tuple(few)).lessons() == ()
+
+
+def test_a_yes_counts_only_while_the_recorded_contract_holds_the_box_for_learning(tried, clock):
+    tried.add("northwind", "contoso", "fabrikam", "tailspin")
+    for name in tried.of:
+        tried.tries(name, THROUGH, HELD)
+    tried.contract("fabrikam-test", "learn_nothing")
+    tried.allow("northwind", "contoso", "fabrikam")
+    lessons.allow(tried.of["tailspin"].deployment, "MSA-tailspin", 1)  # a yes, and no contract recorded
+    clock.days = 35
+    held = lessons.read()
+    assert (len(held.tries), held.lessons()) == (4, ()) and "a yes on record does not count" in held.detail
+    tried.contract("tailspin-test")
+    assert len(lessons.read().lessons()) == 1
+    # Taken back in this month: out at the next reading, and silent for everybody until the month ends.
+    back = register.take_back(SimpleNamespace(pk=1), {"customer": "Northwind-test", "boxes": ["learning"]})
+    ContractRecord.objects.model._base_manager.filter(pk=back.pk).update(recorded_at=lessons._now())
+    silent = lessons.read()
+    assert silent.lessons() == () and silent.until is not None
+
+
+def test_contracts_that_cannot_be_read_teach_nothing(tried):
+    assert learning.LEAST_CUSTOMERS == ho.LEAST_CUSTOMERS
+    with connection.cursor() as cursor:
+        cursor.execute("DROP TABLE assurance_contractrecord")
+    with pytest.raises(DatabaseError):
+        learning.teaching()
+    assert "could not be read" in lessons.read().why

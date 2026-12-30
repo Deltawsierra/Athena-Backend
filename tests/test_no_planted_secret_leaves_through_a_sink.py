@@ -1172,6 +1172,18 @@ class World:
             (f"customers/{scan_id}/assistant_reads_alerts/", "scan-permissions-customer-setting"),
         ):
             self.call(docs, "api.answers", admin, "put", may + path, route, format="json", data={"on": False, "version": 0})
+        # The register of contracts and the list of weakened guards: fixed sentences, and what was typed there.
+        kept = "/api/assurance/"
+        for path, route in (("contracts/", "contracts"), ("contracts/engagements/", "contracts-engagements"),
+                            ("weakened-guards/", "weakened-guards")):
+            self.call(docs, "api.answers", admin, "get", kept + path, route)
+        for path, route, data in (
+            ("contracts/", "contracts", {"record": {}}),
+            ("contracts/take-back/", "contracts-take-back", {"customer": "northwind", "everything": True}),
+            ("weakened-guards/", "weakened-guards", {"change": scan_id, "act": "kill_switch_let_go"}),
+            ("weakened-guards/seen/", "weakened-guards-seen", {"id": "told:1"}),
+        ):
+            self.call(docs, "api.answers", admin, "post", kept + path, route, format="json", data=data)
         pdf = self.call(docs, "exports", admin, "get", f"/api/pentest/scans/{scan_id}/pdf/", "pentest:download_scan_pdf")
         signals["pdf"] = pdf.status_code
         signals["email"] = self.call(
@@ -2964,6 +2976,11 @@ ROUTES.update(
         "scan-permissions-scan-setting": _READ,
         "scan-permissions-system-setting": _READ,
         "scan-permissions-customer-setting": _READ,
+        "contracts": _READ,
+        "contracts-take-back": _READ,
+        "contracts-engagements": _READ,
+        "weakened-guards": _READ,
+        "weakened-guards-seen": _READ,
         # The claims files: a version and the state it reads in, served to an admin.
         "claims-file-current": _READ,
         "claims-file-version": _READ,
@@ -3462,6 +3479,7 @@ COMMANDS: dict[str, str] = {
     # places before it is recorded (tests/test_an_ai_stack_is_told_from_what_is_on_record.py).
     "import_secrets_found": "commands: records "  # pragma: allowlist secret
     "which kinds of secret a file holds and where; prints a uuid and counts, or why not",
+    "contract_record": "commands: prints the public half of a new key and whether a record was signed; it reads no database",
     "scan_permissions_key": "commands: prints the public half of the key that signs what a scan may do",
     "note_who_was_watching": "commands: writes who was heard; prints counts and whether this service answered",
     "settle_legal_reviews": "commands: flags the legal reviews a supersession still owes; prints counts",
@@ -3542,6 +3560,8 @@ _WRITES = re.compile(
 
 #: Every module that writes a file, and the sink it is.
 FILE_WRITERS: dict[str, str] = {
+    "assurance/management/commands/contract_record.py": "files: a new key, and a record of a contract with its signatures, where the "
+    "person names a file; never a key this service holds",
     "assurance/management/commands/scan_permissions_key.py": "files: a new signing key, where the operator names a file, read by "
     "its owner alone; never the key this service holds",
     "pentest/models.py": "files: the scan's PDF report (upload_to pentest_reports/, under MEDIA_ROOT), "

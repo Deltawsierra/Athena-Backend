@@ -54,6 +54,7 @@ RETRY_AFTER_SECONDS = 5
 _OUTSIDE = {
     "health": "a probe: held, it would take this service away from its users",
     "readiness": "a probe: held, it would take this service away from its users",
+    "contracts-take-back": "what a customer takes back is in force at once, and waits for nothing",
     "gateway-routes": "where these choices are made and taken back",
 }
 

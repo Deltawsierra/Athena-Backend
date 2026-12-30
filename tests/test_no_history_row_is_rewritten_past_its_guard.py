@@ -185,6 +185,8 @@ from assurance.repair_states import VerificationIsAppendOnly
 from assurance.scan_permissions.models import (
     ScanPermissionDefault, ScanPermissionRewriteRefused, ScanPermissionSet, ScanPermissionSetting, ScanPermissionUse,
 )
+from assurance.contracts.models import ContractRecord, ContractRewriteRefused
+from assurance.weakened.models import WeakenedGuardSeen, WeakenedGuardTold, WeakenedRewriteRefused
 from claimsfile.models import ClaimsFileRewriteRefused, ClaimsFileVersion
 from safety import stops
 from safety.models import GatewayModeChange, GatewayModeRewriteRefused
@@ -263,6 +265,9 @@ APPEND_ONLY = {
     ScanPermissionSetting: ScanPermissionRewriteRefused,
     ScanPermissionUse: ScanPermissionRewriteRefused,
     ScanPermissionSet: ScanPermissionRewriteRefused,
+    ContractRecord: ContractRewriteRefused,
+    WeakenedGuardTold: WeakenedRewriteRefused,
+    WeakenedGuardSeen: WeakenedRewriteRefused,
     DestinationsEntry: AssuranceRecordRewriteRefused,
     WatchersExpected: AssuranceRecordRewriteRefused,
     HeardSpan: SpanRewriteRefused,
@@ -1014,6 +1019,18 @@ def _scan_permission_set(w, n):
         signed_at=timezone.now())
 
 
+def _contract_record(w, n):
+    return ContractRecord(kind="taken_back", customer="northwind", digest=f"sha256:{n:064x}", document={}, recorded_by_ref="user:1")
+
+
+def _weakened_told(w, n):
+    return WeakenedGuardTold(change=uuid.UUID(int=n), act="detector_off", by_ref="user:1")
+
+
+def _weakened_seen(w, n):
+    return WeakenedGuardSeen(entry=f"told:{n}", by_ref="user:2")
+
+
 def _outage_counts(w, n):
     return OutageCounts(
         **_said_by(w), outage_ref=f"00000000-0000-4000-8000-{n:012d}", version=1, document={}, content_digest="sha256:0")
@@ -1192,6 +1209,9 @@ RECORDS = {
     ScanPermissionSetting: (_scan_permission_setting, "on", True),
     ScanPermissionUse: (_scan_permission_use, "on", True),
     ScanPermissionSet: (_scan_permission_set, "retest", True),
+    ContractRecord: (_contract_record, "words", "another"),
+    WeakenedGuardTold: (_weakened_told, "detail", "another"),
+    WeakenedGuardSeen: (_weakened_seen, "entry", "told:0"),
     DestinationsEntry: (_destinations_entry, "destinations", [{"n": 99}]),
     WatchersExpected: (_watchers_expected, "watchers", [{"n": 99}]),
     HeardSpan: (_heard_span, "watcher", "another"),
@@ -1559,7 +1579,7 @@ def test_the_deployments_cascade_still_takes_its_history_and_only_its_own(world)
     # of the installation too. What a scan may do names a scan or a system by its number alone.
     of_no_deployment = {
         OwnSpan, ScanPermissionDefault, ScanPermissionSet, ScanPermissionSetting, ScanPermissionUse,
-        RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
+        ContractRecord, WeakenedGuardTold, WeakenedGuardSeen, RoleGrant, AdvisoryCopy, CustomerRemovalOrder, CustomerRemovalStep, GatewayModeChange, *GATEWAY_ROWS,
         OutsideLicenceReview, OutsideSourceSwitch, OutsideRound, OutsideRoundEnd, OutsideRoundLine,
         OutsideRecord, OutsideSighting, OutsideContents, Incident, IncidentAct, IncidentLoss, IncidentMark, IncidentReport,
         WatchDraft, WatchEntry, LessonNote}

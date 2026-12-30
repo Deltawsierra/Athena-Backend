@@ -146,6 +146,21 @@ CATALOGUE: tuple[Kind, ...] = (
         why="It is the signed proof of what one test was allowed. It names the host that was tested and no customer.",
     ),
     Kind(
+        "assurance.ContractRecord", "what a customer's signed contract allows, and what it took back", KEEP, searched=True,
+        why="It is the signed proof of what was agreed, and of what was taken back. It has to be there after the customer is "
+        "gone, to show that its systems were tested with its consent.",
+    ),
+    *(
+        Kind(
+            f"assurance.{name}", said, KEEP, searched=True,
+            why="It says who weakened one of this service's own guards and who looked. It names our people and no customer.",
+        )
+        for name, said in (
+            ("WeakenedGuardTold", "guards somebody weakened from a console"),
+            ("WeakenedGuardSeen", "who looked at a weakened guard"),
+        )
+    ),
+    Kind(
         "assurance.ScanSignIn", "sign-ins of scans whose start is not known yet", KEEP,
         why="It is encrypted and names a scan by its number. It goes by itself with the scan's first answer, and at the "
         "latest with the end of its testing window.",
