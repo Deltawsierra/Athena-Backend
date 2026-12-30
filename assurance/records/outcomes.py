@@ -29,6 +29,7 @@ from mythos_core import outcome as oc
 from assurance import ingest
 from assurance.incident_scope import person_ref
 from assurance.models import Finding
+from assurance.one_moment import in_whole_batches
 
 from . import evidence as ev
 from . import outcome_measures as om
@@ -151,8 +152,9 @@ def _looks(deployment, before: datetime) -> list[om.Look]:
         scans.filter(created_at__lt=before, status="completed").select_related("engagement").order_by("-created_at")
     )
     looks = []
-    # One at a time: a scan's whole answer is read for what it ran and what it reported.
-    for scan in newest[:MAX_LOOKS].iterator(chunk_size=1):
+    # One at a time: a scan's whole answer is read for what it ran and what it reported. No read is
+    # open meanwhile: on SQLite outside WAL, a stop's commit would wait for it.
+    for scan in in_whole_batches(newest[:MAX_LOOKS], 1):
         if not _of_this(deployment, scan):
             continue
         answer = scan.engine_response

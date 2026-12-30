@@ -1963,6 +1963,22 @@ the check can miss one. It is a list and no gate: nothing here turns a key off, 
   with no row was not counted, and is never read as none. Nothing says that the outage caused the
   difference, and `limits` says what was not taken off: a holiday nobody named, growth, orders that came
   later (`assurance/records/outage_orders.py`).
+- `GET` and `POST .../workflow-packages/`: one package on one workflow, such as refunds, for an auditor, a bank or
+  a board. An admin names it: `key`, `title`, `workflows` (approved ones), `tools`, `families` of test runs,
+  `trace_stores`, `from` and, where wanted, `to`. It holds seven parts: who can do what, what was tried, what was
+  fixed, which access remains, whether ordinary work still runs, who can read what the AI was asked ("not handed in"
+  without the customer's list), and what is not known. Each figure says how many of how many, whose word it is and of
+  when, and a lab's figures stand apart. A tool the approval names, and a weakness that names no part of the system,
+  are in it whether or not the customer named them. It says whether all of it was read from one
+  snapshot, or one after the other between two times: a snapshot is taken only where no stop waits for it, on SQLite
+  in WAL alone. Reading it has an end (20 seconds), and a package never changes.
+- `GET .../workflow-packages/<package>/`: one as it was made, with what changed since; `.../file/` is the JSON to
+  check, with its digest and not signed; `.../page/` is the page to print, on US Letter, with no script.
+- The recommendation (go on, go on with limits, do not go on yet, cannot say) follows from written rules, all of them
+  served (`assurance/records/package_rules.py`). The release decision stands beside it and is not moved.
+- `POST .../workflow-packages/<package>/decisions/` (an admin): `accept`, `accept_with_limits` (with `limits` and
+  `until`) or `refuse`, with a `reason`, on the `package` digest that was read. A newer package has no decision
+  until somebody makes one.
 - Every finding carries `standards`: where its type falls in OWASP's Top 10 for Agentic Applications and in
   NIST's draft Cyber AI Profile, with the edition, or "not mapped" (`assurance/standards.py`).
 

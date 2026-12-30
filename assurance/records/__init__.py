@@ -4,7 +4,8 @@ holds, who looks after a failure, what a device is set to, and what a tool of th
 customer's own said, how a repair was planned and tried, what was looked at, how an incident
 is brought back to service, what a result rests on, an incident in our own products, who was behind
 one, which connections lead in, an incident in three judgments, what still uses a key, which
-objects a repair is of, what got done by hand in an outage, and who can read what an AI was asked.
+objects a repair is of, what got done by hand in an outage, who can read what an AI was asked, and
+one package of all of it on one workflow, for somebody outside.
 
 - :mod:`~assurance.records.models`: the tables, and the guard that keeps them append-only.
   :mod:`assurance.models` imports it, so they are this app's.
@@ -74,6 +75,10 @@ objects a repair is of, what got done by hand in an outage, and who can read wha
 - :mod:`~assurance.records.admission`: whether evidence is fresh and about this very act.
 - :mod:`~assurance.records.versions`: how the next version of a word is written.
 - :mod:`~assurance.records.refusals`: how a record is refused.
+- :mod:`~assurance.records.workflow_packages`: what is on record of one workflow, kept as it was
+  made, and what the customer decided on it. It says whether it was read from one snapshot.
+- :mod:`~assurance.records.package_rules`: the written rules its recommendation follows. Pure.
+- :mod:`~assurance.records.package_page`: such a package as a page to read and print. Pure.
 - :mod:`~assurance.records.api`: the routes, loaded behind a guard of their own
   (:mod:`assurance.urls`).
 

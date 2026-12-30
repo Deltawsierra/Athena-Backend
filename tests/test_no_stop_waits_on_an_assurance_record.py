@@ -31,7 +31,7 @@ from django.test.utils import CaptureQueriesContext
 
 from accounts.models import CustomUser
 from assurance.models import AssuranceClaim, Deployment
-from assurance.records.models import AssuranceRecord
+from assurance.records.models import AssuranceRecord, WorkflowPackage
 from safety import stops
 from tests import assurance_record_rows as given
 from tests.test_a_claim_is_withdrawn_when_what_it_ran_on_changes import _claim, _ready_with_footings, _take_down
@@ -46,10 +46,10 @@ TABLES = sorted(given.tables(), key=lambda table: table.__name__)
 FENCED = tuple(f"assurance.records.{name}" for name in (
     "acceptance", "admission", "api", "attribution", "collected", "connections", "copies", "copy_cells", "copy_tables", "defense_numbers", "dependents", "destinations", "devices", "equipment", "evidence",
     "failure_cards", "fixed_lists", "gate", "handoffs", "incident_records", "lists", "outage_orders", "outages", "outcome_measures", "outcomes", "outside_formats",
-    "outside_reports", "outside_traces", "own_incidents", "paired_inputs", "people", "receipts", "refusals",
+    "outside_reports", "outside_traces", "own_incidents", "package_page", "package_rules", "paired_inputs", "people", "receipts", "refusals",
     "recoveries", "recovery_reads", "repair_objects", "repair_plans", "repair_tries", "result_parts", "run_inputs", "runs", "sheets", "stages", "suppliers",
     "trace_access", "trace_stores", "trace_words",
-    "versions"))
+    "versions", "workflow_packages"))
 STOPS_TIMED = 6
 
 
@@ -122,7 +122,13 @@ def test_a_row_is_checked_with_no_transaction_open_and_written_by_one_insert(tab
 
     with connection.execute_wrapper(seen):
         write()
-    assert [verb for is_open, verb, _sql in statements if is_open] == ["INSERT"]
+    inside = [verb for is_open, verb, _sql in statements if is_open]
+    if table is WorkflowPackage:
+        # This database is in WAL, where a reader holds no writer back: only there does it read in a transaction of its
+        # own (assurance.one_moment), which ends before the insert. tests/test_a_package_holds_no_stop_back.py has the rest.
+        assert set(inside[:-1]) <= {"SELECT", "SAVEPOINT", "RELEASE"}, inside
+        inside = inside[-1:]
+    assert inside == ["INSERT"]
     assert any(not is_open and verb == "SELECT" for is_open, verb, _sql in statements)
     assert not any("FOR UPDATE" in sql.upper() for _open, _verb, sql in statements)
 

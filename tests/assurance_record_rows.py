@@ -15,13 +15,13 @@ from mythos_core import outcome as oc
 
 from assurance import observed_outcomes
 from accounts.models import CustomUser
-from assurance.models import Evidence, Finding
+from assurance.models import Asset, Evidence, Finding
 from assurance.records import collected, copies
 from assurance.records import fixed_lists as fl
 from assurance.records import (
     attribution, connections, copy_cells, copy_tables, dependents, destinations, devices, equipment, failure_cards, handoffs, incident_records, lists,
     outages, outcomes, outside_formats, outside_reports, own_incidents, paired_inputs, people, recoveries, recovery_reads, repair_objects, repair_plans, repair_tries, result_parts, run_inputs, runs, sheets, trace_access, trace_stores,
-    suppliers,
+    suppliers, workflow_packages,
 )
 from assurance.records.models import (
     AssuranceRecord,
@@ -36,6 +36,8 @@ from assurance.records.models import (
     OutageCounts,
     RepairObjects,
     TraceStoreAccess,
+    WorkflowPackage,
+    WorkflowPackageDecision,
     CopyTable,
     DeviceReport,
     DeviceSheet,
@@ -134,6 +136,7 @@ class Rows:
         self.incident, self.last_count = str(finding.uuid), None
         self.device = self.device_sheet()
         self.examined = self.planned = self.runbook = self.owed = self.ours = self.said = self.ways = self.key = self.uses = None
+        self.tool = self.packed = None
 
     def fixed_list(self) -> FixedList:
         return lists.fix(
@@ -392,6 +395,21 @@ class Rows:
                 {"kind": "service_key", "id": f"key {k} {'x ' * 90}", "read": True, "delete": False, "ends_on": "never"}
                 for k in range(trace_access.MAX_ROWS)]}, by=self.by)
 
+    def workflow_package(self) -> WorkflowPackage:
+        """The next package. Its reading is a test of its own: what is measured here is the writing."""
+        n = next(_numbers)
+        self.packed = workflow_packages.record(self.deployment, {
+            "key": f"refunds-{n}", "title": "Refunds", "tools": [str(self.tool.uuid)],
+            "from": (timezone.now() - timedelta(days=30)).isoformat()}, by=self.by)
+        return self.packed
+
+    def workflow_package_decision(self) -> WorkflowPackageDecision:
+        said, self.packed = WorkflowPackageDecision.objects.first(), self.packed
+        head = said.content_digest if said is not None and said.package_digest == self.packed.content_digest else None
+        return workflow_packages.decide(self.deployment, self.packed, {
+            "package": self.packed.content_digest, "decision": "refuse", "reason": "Not before the holidays.",
+            "supersedes": head, "why": "Read again."}, by=self.by)
+
     def watchers_expected(self) -> WatchersExpected:
         n = next(_numbers)
         return expected.say(self.deployment, {"watchers": [
@@ -406,6 +424,10 @@ class Rows:
             self.recovery_entry()
         if table is ConnectionLook and self.ways is None:
             self.connection_list()
+        if table in (WorkflowPackage, WorkflowPackageDecision) and self.tool is None:
+            self.tool = Asset.objects.create(deployment=self.deployment, kind="tool", name="refund", identifier="refund")
+        if table is WorkflowPackageDecision and self.packed is None:
+            self.workflow_package()
         if table is RetestOwner and self.owed is None:
             self.owed = str(self.result_footing().uuid)
             self.part_version()  # the part moved, so the retest is owed
@@ -425,6 +447,7 @@ class Rows:
             RepairObjects: self.repair_objects, OutageCounts: self.outage_counts,
             TraceStoreAccess: self.trace_store_access,
             WatchersExpected: self.watchers_expected, DestinationsEntry: self.destinations_entry,
+            WorkflowPackage: self.workflow_package, WorkflowPackageDecision: self.workflow_package_decision,
         }[table]
 
 
@@ -533,8 +556,9 @@ def copies_table(copies, fields, *, build="helpdesk 4.2", collected_on="2026-01-
 
 
 def words(monkeypatch) -> None:
-    """:data:`TEMPLATE` as the checklist's words, and the collector's key as one this service
-    trusts, for one test."""
+    """:data:`TEMPLATE` as the checklist's words, the collector's key as one this service
+    trusts, and as many packages in a minute as a test writes, for one test."""
+    monkeypatch.setattr(workflow_packages, "MOST_A_MINUTE", 10**6)
     monkeypatch.setitem(fl.TEMPLATES, fl.CHECKLIST, TEMPLATE)
     monkeypatch.setattr(observed_outcomes, "load_keyring", keys)
     monkeypatch.setattr(observed_outcomes, "trusted_keyring", keys)

@@ -186,6 +186,8 @@ NAMED = {
     "instance first (current_decision)",
     ("assurance/views.py", "DeploymentViewSet.recompute"): "the instance recompute_decision just brought level",
     ("assurance/models.py", "<module>"): "DECISION_OWNED_FIELDS, the names a save never writes",
+    ("assurance/records/workflow_packages.py", "<module>"): "a field of what a customer posts when they decide on a package, "
+    "and no column",
     ("assurance/watching/last_hours.py", "last_hours"): "a sort that puts first what is paused in the row or in the head of "
     "its log; the state it shows is current_decision's",
     ("assurance/watching/waits.py", "<module>"): "the name of the page a person goes to, and no column",
