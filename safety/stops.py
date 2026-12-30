@@ -1314,6 +1314,7 @@ NOT_STOPS = {
         "it moves no release decision and lets nothing run",
     },
     "deployment-advisory-updates": {"GET": _READ},
+    "sector-words": _get(),
     "deployment-result-parts": {
         "GET": _READ,
         "POST": "records which version of a part is in use: an append-only record written by one insert; it changes no part",
