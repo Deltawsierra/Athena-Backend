@@ -63,6 +63,9 @@ NOT_HERE = (
     "the value of a device's setting that its sheet marks secret now: it reads null, also where it was recorded before",
 )
 
+#: How many systems the read-me names one by one.
+SYSTEMS_NAMED = 100
+
 README = """This is everything this service held about one customer when it was made.
 
 records/   one file for each kind of record, one record on each line, as JSON;
@@ -231,9 +234,21 @@ def take_out(customer: Customer, path: str | os.PathLike) -> dict:
     return {**manifest, "digest": hashlib.sha256(raw).hexdigest()}
 
 
+def _first_lines(customer: Customer) -> str:
+    """Under which agreement each system is tested now, for the head of the read-me."""
+    from assurance.tested_under import lines_of_many
+
+    systems = rows_of(BY_LABEL["assurance.Deployment"], customer).order_by("pk")
+    lines = lines_of_many(systems[:SYSTEMS_NAMED])
+    more = systems.count() - len(lines)
+    if more > 0:
+        lines.append(f"{more} more systems are not named here: records/assurance.AssessmentAgreement.jsonl holds every agreement.")
+    return "".join(f"{line}\n" for line in ["Under which agreement each system was tested when this was made:", *lines, ""])
+
+
 def _fill(out: _Zip, customer: Customer) -> dict:
     began, papers, unread = timezone.now(), [], []
-    out.add("READ_ME.txt", [README.encode()])
+    out.add("READ_ME.txt", [_first_lines(customer).encode(), README.encode()])
     out.add("check_evidence.py", [CHECKER.read_bytes()])
     for kind in tables():
         out.table(kind, f"records/{kind.label}.jsonl", rows_of(kind, customer))

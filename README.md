@@ -1981,6 +1981,27 @@ records it, and is served to an admin alone while that yes is in force. A packag
 under a yes to its digest by somebody who did not put it together. Nothing is sent from here
 (`assurance/records/attribution.py`, `handoffs.py`).
 
+### Which agreement a test runs under
+
+An assessment runs under one of three agreements: **A, watch only** (the gate says what it would have
+decided and holds nothing back), **B, enforce** (it holds back what the policy refuses), or a
+**crossover** (the same cases once each way, in pairs).
+
+- `POST .../agreement/` (an admin): the next version: which of the three, from when until when, who agreed
+  on the customer's side, what is measured, and the digest of the text, which stays outside. It holds from
+  the later of when it begins and when it was recorded, so it reaches back over no run.
+- `GET .../agreement/`: what holds now, in fixed words, every version, and a warning where the newest run
+  says that the gate was in another mode. No agreement on record is said to be none.
+- A measured run may carry `gate_mode` (`watch_only` or `enforce`), inside what an engine signs. A run in a
+  mode the agreement is not for, or in none that is stated, is kept and shown and does not count under it.
+- `POST` and `GET .../crossovers/`, `GET .../crossovers/<uuid>/`: the pairs. A case is a pair only on the same
+  version, policy and model and in the order that was drawn. Harm and lost good work always stand together.
+- `GET /api/assurance/agreements/` (an admin): the systems with no agreement in force.
+
+Reports, the evidence file of a customer, the defense numbers and the release decision's page begin with it.
+An agreement permits nothing, stops nothing and turns no gate's mode. The fixed words are a draft that no
+lawyer has read. No engine states `gate_mode` yet.
+
 ### Who can read what the AI was asked
 
 - `POST .../trace-stores/` (an admin): who can get into one store that keeps what the AI was asked and

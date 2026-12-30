@@ -1218,3 +1218,57 @@ class TraceStoreAccess(AssuranceRecord):
 
     def __str__(self) -> str:
         return f"who can read {self.store} v{self.version}"
+
+
+class AssessmentAgreement(AssuranceRecord):
+    """One version of the agreement a system is tested under: watch only, enforce, or both in turn
+    (:mod:`assurance.records.agreements`). ``document`` is what was agreed, by whom on the customer's
+    side, and the digest of its text, which lies outside. The engagement is named as text, and no
+    key leads to it. It permits nothing and stops nothing."""
+
+    deployment = deployment_key()
+    engagement_ref = models.CharField(max_length=64)
+    version = models.PositiveIntegerField()
+    supersedes = models.CharField(max_length=71, null=True, blank=True)
+    why = models.TextField(blank=True, default="")
+    document = models.JSONField()
+    content_digest = models.CharField(max_length=71)
+    by_ref = models.CharField(max_length=40)
+    by_name = models.CharField(max_length=150)
+    at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "version"], name="uq_assessment_agreement_version"),
+            models.CheckConstraint(condition=_VERSIONED, name="assessment_agreement_replaced_with_a_reason"),
+        ]
+
+    def __str__(self) -> str:
+        return f"agreement v{self.version}"
+
+
+class CrossoverRun(AssuranceRecord):
+    """One list of cases, each run once while the gate only watched and once while it held back
+    (``inputs``, ``mythos.crossover/v1``). Which of them are pairs and what they show is made from
+    the inputs on every read and never stored, so no figure is typed. ``basis`` is ``simulated`` for
+    a run in a lab and ``reported`` for any other: nobody signs one."""
+
+    BASES = (("reported", "Reported"), ("simulated", "Simulated"))
+
+    deployment = deployment_key()
+    case_set = models.CharField(max_length=64)
+    inputs = models.JSONField()
+    inputs_digest = models.CharField(max_length=71)
+    basis = models.CharField(max_length=16, choices=BASES)
+    recorded_at = models.DateTimeField(default=timezone.now)
+    recorded_by_ref = models.CharField(max_length=40)
+
+    class Meta:
+        ordering = ["-id"]
+        constraints = [
+            models.UniqueConstraint(fields=["deployment", "inputs_digest"], name="uq_crossover_run_inputs"),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.case_set} both ways"

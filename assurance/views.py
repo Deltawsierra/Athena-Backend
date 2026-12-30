@@ -3138,9 +3138,14 @@ class DeploymentViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, viewse
         #
         # Beside it, and no part of it: what the other side of a pair got through and is not
         # closed. It is read after the decision, and it moves nothing.
+        #
+        # First in the answer, and no part of the decision either: the agreement it is tested under.
+        from . import tested_under
         from .handovers import beside
 
-        return Response({**decision_support(deployment), "got_through_elsewhere": beside.of(deployment)})
+        read = decision_support(deployment)
+        return Response({
+            "tested_under": tested_under.of(deployment), **read, "got_through_elsewhere": beside.of(deployment)})
 
     # ---- The histories behind the current-state reads (field guide G10) ----------
     #

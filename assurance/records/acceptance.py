@@ -182,6 +182,10 @@ class Run:
     opened: datetime | None
     recorded: datetime
     corrected_by: str | None = None
+    #: In which mode the gate was, and why the run does not count under the agreement that was in
+    #: force, or None: an agreement decides what a run is evidence of before a criterion does.
+    gate_mode: str = NOT_KNOWN
+    not_under_agreement: str | None = None
 
 
 def _slowest(item: Mapping, row: Mapping) -> tuple[str, str]:
@@ -272,7 +276,7 @@ def judge(item: Mapping, run: Run) -> dict:
             reads, why = NOT_KNOWN, f"{why}: the run is {run.basis}, and the criterion asks for {item['evidence']}"
         elif reads == MET and run.ended != "completed":
             reads, why = NOT_KNOWN, f"{why}: a stop ended the run before it reached every case"
-    return {"run": run.ref, "name": run.name, "basis": run.basis, "reads": reads, "because": why}
+    return {"run": run.ref, "name": run.name, "basis": run.basis, "gate_mode": run.gate_mode, "reads": reads, "because": why}
 
 
 # ------------------------------------------------------------------------ the gate
@@ -292,7 +296,7 @@ def _not_judged(run: Run, families: set, in_force: datetime | None, until: datet
         return "it was opened or recorded before these criteria were in force"
     if until is not None and run.opened >= until:
         return "a later version of these criteria was in force when it opened"
-    return None
+    return run.not_under_agreement
 
 
 def _read_item(item: Mapping, runs: Sequence[Run], more: bool) -> dict:

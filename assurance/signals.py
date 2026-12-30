@@ -194,6 +194,7 @@ RECORD_TABLES = {
     "0135_how_much_was_read_and_where_data_goes": ("DestinationsEntry",),
     "0136_who_should_be_heard": ("WatchersExpected",),
     "0138_who_can_read_a_trace_store": ("TraceStoreAccess",),
+    "0139_the_agreement_a_test_runs_under": ("AssessmentAgreement", "CrossoverRun"),
 }
 #: The same for the loss figures': an accepted line, a stated loss and its confirmation, and
 #: what a frequency rests on were written by people, and no run brings them back.

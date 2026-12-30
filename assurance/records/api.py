@@ -156,6 +156,16 @@ unserved and nothing else.
 - ``GET  deployments/<uuid>/trace-stores/<name>/``: the rows handed in for one. ``?question=``,
   ``?version=`` and ``?offset=`` narrow them.
 
+- ``GET  deployments/<uuid>/agreement/``: which agreement the system is tested under now, its fixed
+  words, whether the gate's mode fits it, and every version, the newest first.
+- ``POST deployments/<uuid>/agreement/``: record its next version (201).
+- ``GET  deployments/<uuid>/crossovers/``: the same cases run once while the gate only watched and once
+  while it held back, the last recorded first, each with what its pairs show.
+- ``POST deployments/<uuid>/crossovers/``: record one (201).
+- ``GET  deployments/<uuid>/crossovers/<run uuid>/``: one, case by case.
+- ``GET  agreements/``: the systems with no agreement in force, and those whose gate and agreement
+  differ. For an administrator, since it is over every customer.
+
 A deployment the caller cannot see is 404 whether or not it exists, and so is a list of
 another deployment. Every role reads; only an admin writes. A body is strict JSON of at
 most :data:`MAX_BODY_BYTES`. A write that met a busy database is held (``safety.degraded``,
@@ -185,13 +195,13 @@ from assurance.views import _is_admin, _is_privileged
 
 from . import fixed_lists as fl
 from . import (
-    attribution, collected, connections, copy_tables, defense_numbers, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_records,
+    agreement_page, agreements, attribution, collected, connections, copy_tables, crossovers, defense_numbers, dependents, destinations, equipment, failure_cards, gate, handoffs, incident_records,
     lists, outage_orders, outages, outcomes, outside_reports, own_incidents, people, receipts, recoveries, recovery_reads, repair_objects,
     repair_plans, repair_tries, result_parts, runs, sheets, stages, trace_access, trace_stores,
 )
 from . import outside_formats as of
 from .models import (
-    CopyTable, DependentsEntry, FixedList, HandoffPackage, OutsideReport, OwnIncidentEntry, RepairPlan, SupplierSheet,
+    CopyTable, CrossoverRun, DependentsEntry, FixedList, HandoffPackage, OutsideReport, OwnIncidentEntry, RepairPlan, SupplierSheet,
 )
 from .refusals import RecordRefused
 
@@ -935,6 +945,48 @@ class TraceStoreRowsView(RecordsView):
             page_size=self.ROWS))
 
 
+class AgreementView(RecordsView):
+    def get(self, request, uuid):
+        return Response(agreement_page.page(
+            self.deployment(uuid), for_admin=_is_admin(request.user), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = agreements.record(deployment, self.body(), by=by)
+        return Response(
+            {"recorded": True, "version": row.version, "digest": row.content_digest,
+             "agreement": agreement_page.page(deployment, for_admin=True, offset=0, page_size=PAGE_SIZE)},
+            status=status.HTTP_201_CREATED)
+
+
+class CrossoversView(RecordsView):
+    def get(self, request, uuid):
+        return Response(crossovers.page(self.deployment(uuid), offset=self.offset(), page_size=PAGE_SIZE))
+
+    def post(self, request, uuid):
+        deployment, by = self.deployment(uuid), self.writer()
+        row = crossovers.record(deployment, self.body(), by=by)
+        return Response({"recorded": True, "crossover": crossovers.served(row, agreements.history(deployment))},
+                        status=status.HTTP_201_CREATED)
+
+
+class CrossoverView(RecordsView):
+    def get(self, request, uuid, crossover):
+        deployment = self.deployment(uuid)
+        row = get_object_or_404(CrossoverRun.objects.filter(deployment_id=deployment.pk), uuid=crossover)
+        return Response(crossovers.served(row, agreements.history(deployment), whole=True))
+
+
+class AgreementsView(RecordsView):
+    #: How many systems are looked at for one page.
+    SYSTEMS = 100
+
+    def get(self, request):
+        if not _is_admin(request.user):
+            raise PermissionDenied("The list over every customer's systems requires an admin role.")
+        return Response(agreement_page.without_one(offset=self.offset(), page_size=self.SYSTEMS))
+
+
 class ResultPartsView(RecordsView):
     def get(self, request, uuid):
         return Response(result_parts.read(self.deployment(uuid)))
@@ -1051,4 +1103,8 @@ urlpatterns = [
     path("deployments/<uuid:uuid>/outages/<uuid:outage>/orders/", OutageOrdersView.as_view(), name="deployment-outage-orders"),
     path("deployments/<uuid:uuid>/trace-stores/", TraceStoresView.as_view(), name="deployment-trace-stores"),
     path("deployments/<uuid:uuid>/trace-stores/<str:store>/", TraceStoreRowsView.as_view(), name="deployment-trace-store-rows"),
+    path("deployments/<uuid:uuid>/agreement/", AgreementView.as_view(), name="deployment-agreement"),
+    path("deployments/<uuid:uuid>/crossovers/", CrossoversView.as_view(), name="deployment-crossovers"),
+    path("deployments/<uuid:uuid>/crossovers/<uuid:crossover>/", CrossoverView.as_view(), name="deployment-crossover"),
+    path("agreements/", AgreementsView.as_view(), name="systems-without-an-agreement"),
 ]
