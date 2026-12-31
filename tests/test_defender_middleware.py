@@ -315,6 +315,19 @@ def test_the_engine_is_told_the_site_by_a_name_this_gateway_knows(factory, middl
     assert post.call_args.kwargs["json"].get("host") == told
 
 
+@pytest.mark.parametrize(("sent", "told"), [
+    ("ab" * 16, "ab" * 16), (None, None), ("", None), ("short", None), ("a" * 129, None), ("ab cd\u00e9 " * 4, None)])
+def test_the_engine_is_told_a_scans_marker_and_it_opens_nothing(factory, middleware, sent, told):
+    """The engine proves with its mark, to the scan alone, that a request was refused here."""
+    asked = factory.get("/api/thing", **({} if sent is None else {"HTTP_X_SCAN_MARKER": sent}))
+    proof = "athena-gateway." + "A" * 43
+    says = {"action": "block", "allow": False, "mark": {"header": "X-Refused-By", "value": proof}}
+    with mock.patch("audit.middleware.outbound.post", engine_says(says)) as post:
+        refused = middleware(DEFENDER_MONITOR_ONLY=False)(asked)
+    assert post.call_args.kwargs["json"].get("scan_marker") == told
+    assert refused.status_code == 403 and refused["X-Refused-By"] == proof, "passed on whole"
+
+
 def test_a_block_is_recorded_rather_than_discarded_in_monitor_mode(
     factory, middleware, caplog
 ):

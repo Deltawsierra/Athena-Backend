@@ -325,7 +325,9 @@ them. It is also told the site (`"host"`), by a name from `DJANGO_ALLOWED_HOSTS`
 request came under, or the first in the list where it came under a name of the inner network.
 Where the list names no site, nothing is sent. Every refusal of the gateway carries one header,
 `X-Refused-By: athena-gateway`, or the one an engine names with its answer under `mark`, so that
-a test of the application is not misled by it. The header opens nothing and is read nowhere. While the gateway watches, an engine that knows them allows a request and says
+a test of the application is not misled by it. The header opens nothing and is read nowhere. A request's
+`X-Scan-Marker` is passed on as `scan_marker`, so that the engine can prove with the mark, to that scan alone, that
+the request was refused here; a request with one is judged as any other. While the gateway watches, an engine that knows them allows a request and says
 `would_block` beside it, and the log then says "would have blocked", never allowed.
 
 Every other request waits for the engine at most `DEFENDER_TIMEOUT_SECONDS` in
