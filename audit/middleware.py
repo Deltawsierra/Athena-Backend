@@ -1353,6 +1353,18 @@ def _mark_of(decision):
     return (name, value) if _MARK_NAME.fullmatch(name) and _MARK_VALUE.fullmatch(value) else REFUSED_BY
 
 
+#: What a scan's own requests carry, and what the engine is told it by. An engine that refuses such
+#: a request proves with the mark, to that scan alone, that it was refused here. It is no proof of
+#: who asks, and it opens nothing: this gateway judges a request with one as any other.
+_SCAN_MARKER = re.compile(r"[A-Za-z0-9._-]{8,128}")
+
+
+def _scan_marker_of(request):
+    """The marker ``request`` carries, where it is one by its form, or None."""
+    marker = request.META.get("HTTP_X_SCAN_MARKER", "")
+    return marker if _SCAN_MARKER.fullmatch(marker) else None
+
+
 def _refusal(response, decision=None):
     """``response``, a refusal of this gateway's own, with its mark."""
     name, value = _mark_of(decision)
@@ -1701,6 +1713,7 @@ class DefenderMiddleware:
             body_problem = _joined(body_problem, f"query string {DOUBTFUL_VALUE}")
 
         site = site_of(request)
+        marker = _scan_marker_of(request)
         ctx = {
             "ip": meta.get("ip_address") or client_ip(request),
             "path": meta.get("path") or request.path,
@@ -1719,6 +1732,7 @@ class DefenderMiddleware:
             **_lengths(request, body, before or whole_cut, read),
             # The site, where this gateway knows it. An engine that does not know the field ignores it.
             **({"host": site} if site else {}),
+            **({"scan_marker": marker} if marker else {}),
         }
 
         if body_problem:
