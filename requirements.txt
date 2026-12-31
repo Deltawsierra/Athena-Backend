@@ -684,4 +684,12 @@ zopfli==0.2.3.post1
 # person puts the file on the installation (assurance/rule_map.py).
 # (3) Nothing under failsafe/, http/ or stopline/ changed, and pinguard.py and
 # templates/pin_bootstrap.py are as they were, so tests/pin_bootstrap.py is unchanged.
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@5e0bafbb8b8f11b1fc3dceb4e797798615ea16fe
+# What the pin since 5e0bafb (Mythos-Core#112) adds:
+#
+# Mythos-Core#113 and #114 -- a39b07d, the core's main.
+# (1) #114: mythos_core.http.safe_http asks for the stop once more when the connection stands,
+# before a byte is sent. What this service imports from that package is unchanged.
+# (2) #113: two sentences in the core's documents. Nothing in the package.
+# (3) pinguard.py and templates/pin_bootstrap.py are as they were, so tests/pin_bootstrap.py is
+# unchanged.
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@a39b07da0fa66f2c36fbb0f027e3cf6c13a7b623
