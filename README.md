@@ -1333,6 +1333,9 @@ said yes to it in plain words (`assurance/handovers/`).
   effective access derived again), and a second try of the other side that did not get through, with
   a signed result, under the plan that is on record here. It is worked out at each reading and never
   stored. **It closes no finding, and "nothing got through" lowers none.**
+- **Where the two say the opposite,** `two_views` holds the newest word of each side and what would settle it:
+  a repair that held here and gave way there, a way in that one side found and the other did not. Words that
+  only follow each other, or lie closer than the two clocks may be apart, are none. It changes no state.
 - **Beside the release decision** `decision-support/` says in `got_through_elsewhere` what got through and is
   not closed. It holds nothing back.
 - **Stops:** before anything goes out, is fetched or is taken on, the engine, the signed stops, the
