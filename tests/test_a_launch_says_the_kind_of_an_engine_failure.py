@@ -37,7 +37,8 @@ pytestmark = pytest.mark.django_db
 HOST = "engine-7.internal.example"
 BASE = f"http://{HOST}:8443"
 BODY = "Traceback: /srv/engine/private/keys.py line 40, upstream 10.9.8.7"
-LEAKED = (HOST, "8443", "Traceback", "/srv/engine", "10.9.8.7")
+#: The port as an address or a library writes it: its bare digits stand in one random id of a few thousand.
+LEAKED = (HOST, ":8443", "=8443", "Traceback", "/srv/engine", "10.9.8.7")
 RUN = "run-5150"
 
 
