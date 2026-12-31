@@ -193,6 +193,8 @@ def _summary(standing: threads.Standing, may: bool, names: dict[int, str]) -> di
         #: What closed still needs. Null while the other side has nothing of the thread.
         "missing": [{"code": code, "says": ho.MISSING[code]} for code in state.closing.missing]
         if state.counted or thread.lost else None,
+        #: Both sides' newest words, where they say the opposite of each other, and what would settle it.
+        "two_views": None if thread.lost else threads.two_views(state.counted),
         "same_system": standing.system, "whole": not thread.lost,
         "last_at": _z(max(row.at for row in thread.rows if row.pair)),
         #: Of this side's own newest document: who said yes to it, and when the other side fetched it.

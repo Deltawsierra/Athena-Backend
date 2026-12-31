@@ -200,6 +200,54 @@ def _without_those(thread, found, state, stopped, signed, differs) -> ho.ThreadS
     return replace(less, closing=ho.Closing(tuple(name for name in ho.MISSING if name in missing)))
 
 
+#: What would settle two views that say the opposite, by the word :func:`two_views` gives.
+SETTLES = {
+    "check_again_then_try_again": "that Athena checks the repair again, by the case with which Achilles got through, and a new try by Achilles after it",
+    "look_again_by_the_case": "that Athena looks again, by the very case with which Achilles got through",
+    "try_it_as_it_was_seen": "a try by Achilles at the place where Athena saw it",
+}
+
+
+def _later(theirs: str, repaired: str) -> bool:
+    """Whether their try was after the repair, by more than the two clocks may be apart."""
+    return datetime.fromisoformat(theirs) - datetime.fromisoformat(repaired) > ho.CLOCK_MAY_BE_OFF
+
+
+def two_views(counted: Iterable[ho.HandoverVerdict]) -> dict | None:
+    """The newest word of each side, where the two say the opposite of each other, or None.
+
+    ``counted`` are the documents both sides have. Words that only follow each other are no
+    disagreement: that an attack got through before a repair says nothing against the repair.
+    It decides nothing and changes no state: closed and open are worked out without it."""
+    documents = [(one.digest, one.document) for one in counted]
+    ours_, theirs = ([one for one in documents if one[1]["from"] == side] for side in (ho.CHECKING, ho.TRYING))
+    if not ours_ or not theirs:
+        return None
+    (our_digest, our), (their_digest, their) = ours_[-1], theirs[-1]
+    through = their["what"] == ho.GOT_THROUGH or their.get("came_to") == ho.GOT_THROUGH
+    held_off = their.get("came_to") == ho.DID_NOT
+    after = our.get("repair_at") is not None and _later(their.get("tried_at") or their.get("seen_at"), our["repair_at"])
+    settles = None
+    if our["what"] == ho.CHECKED:
+        if our["own_check"] == ho.HELD:
+            settles = "check_again_then_try_again" if through and after else None
+        elif our["way_in"] == ho.NOT_FOUND:
+            settles = "look_again_by_the_case" if through else None
+        elif our["own_check"] == ho.DID_NOT_HOLD:
+            settles = "try_it_as_it_was_seen" if held_off and after else None
+        elif our["way_in"] == ho.FOUND and our["repair"] != ho.IN_PLACE:
+            settles = "try_it_as_it_was_seen" if held_off else None
+    elif our["strength"] == "seen":
+        settles = "try_it_as_it_was_seen" if held_off else None
+    if settles is None:
+        return None
+    return {
+        "ours": {"document": our_digest, "says": ho.sentence(our, NAMES)},
+        "theirs": {"document": their_digest, "says": ho.sentence(their, NAMES)},
+        "settles": settles, "settles_says": SETTLES[settles],
+    }
+
+
 def _fate(history: list, digest: str, stopped: bool | None) -> str | None:
     """The last word a person of this side said about that document of the other side."""
     fate = None
