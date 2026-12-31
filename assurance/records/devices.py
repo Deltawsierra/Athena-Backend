@@ -30,6 +30,8 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
+from assurance.days import latest as not_over_yet
+
 from .fixed_lists import NAME
 from .suppliers import SheetRefused, a_day, an_object, digest_of, line
 
@@ -253,6 +255,6 @@ def read(sheet: Sheet, reports: Iterable[Report], *, now: datetime, more: bool =
     return {
         "readable": True, "because": because, "basis": BASIS, "settings": settings, "alarm": alarm,
         "different": different, "not_known": unknown, "closed": closed, "owner": said["owner"],
-        "review_by": said["review_by"], "overdue": not closed and said["review_by"] < now.date().isoformat(),
+        "review_by": said["review_by"], "overdue": not closed and said["review_by"] < not_over_yet(now).isoformat(),
         "older_reports_not_read": more,
     }

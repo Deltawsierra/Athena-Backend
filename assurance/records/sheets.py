@@ -7,8 +7,8 @@ from __future__ import annotations
 
 from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Subquery
-from django.utils import timezone
 
+from assurance import days
 from assurance.incident_scope import person_ref
 
 from . import suppliers as su
@@ -41,7 +41,7 @@ def record(deployment, body: object, *, by) -> SupplierSheet:
         supplier, copies = su.line(body["supplier"], "the supplier", 120), su.copies_of(body["copies"])
     except su.SheetRefused as exc:
         raise RecordRefused("sheet_refused", str(exc)) from None
-    if any(day > timezone.now().date().isoformat() for day in su.days(copies)):
+    if any(day > days.furthest().isoformat() for day in su.days(copies)):
         raise RecordRefused("day_not_come", "a sheet says what was read and tried, so none of its days is still to come")
     head = SupplierSheet.objects.filter(deployment_id=deployment.pk, key=key).order_by("-version").first()
     if head is None and not copies:

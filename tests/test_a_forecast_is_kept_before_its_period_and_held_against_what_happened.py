@@ -1,13 +1,10 @@
 """A forecast is fixed before its period begins, waits for the ledger to be complete, and is
 held against the confirmed losses of its own scenario; made-up periods never mix with real ones."""
 
-from datetime import UTC, datetime
 from decimal import Decimal
-from unittest import mock
 
 import pytest
 from django.contrib.auth import get_user_model
-from django.utils import timezone
 from rest_framework.test import APIClient
 
 from assurance.economics import forecasts, report, simulation_service
@@ -19,13 +16,10 @@ from assurance.economics.models import (
     SimulationResult,
 )
 from assurance.models import Deployment
+from tests.on_a_day import on_a_day
 from tests.test_economics_report import stored
 
 pytestmark = pytest.mark.django_db
-
-
-def _on(day):
-    return mock.patch.object(timezone, "now", lambda: datetime.fromisoformat(f"{day}T12:00:00").replace(tzinfo=UTC))
 
 
 @pytest.fixture
@@ -33,14 +27,14 @@ def world():
     """Two analysts, and a scenario version of theirs that is approved and simulated."""
     users = get_user_model().objects
     # They held their role before anything here is asked for, whatever today is: a second person has to.
-    with _on("2026-05-01"):
+    with on_a_day("2026-05-01"):
         ann, ben, amy = (users.create_user(username=name, password="p", role="analyst") for name in ("ann", "ben", "amy"))
     apis = []
     for person in (ann, ben):
         apis.append(APIClient())
         apis[-1].force_authenticate(person)
     system = Deployment.objects.create(name="made up", owner=ann)
-    with _on("2026-06-01"):
+    with on_a_day("2026-06-01"):
         scenario = stored(system, amy)
         assert simulation_service.simulate_scenario(scenario, seed=7, draws=10_000).result is not None
         ScenarioReview.objects.create(scenario=scenario, reviewer=ben, verdict="approved")
@@ -62,10 +56,12 @@ def _complete(ann, ben, url, forecast, **said):
 
 def test_a_forecast_is_fixed_before_its_period_and_waits_for_the_ledger(world):
     ann, ben, _, scenario, url = world
-    with _on("2026-12-31"):
-        for begun in ("2026-12-01", "2026-01-01"):
+    # At noon of December 31, in UTC, January 1 has begun in Kiribati.
+    for today, begun in (("2026-12-30", "2026-12-01"), ("2026-12-30", "2026-01-01"), ("2026-12-31", "2027-01-01")):
+        with on_a_day(today):
             refused = _fix(ann, url, scenario, begun)
-            assert (refused.status_code, refused.json()["code"]) == (400, "forecast_period_has_begun")
+        assert (refused.status_code, refused.json()["code"]) == (400, "forecast_period_has_begun")
+    with on_a_day("2026-12-30"):
         first = _fix(ann, url, scenario, "2027-01-01")
         assert first.status_code == 201, first.json()
         second = _fix(ann, url, scenario, "2027-01-01").json()
@@ -89,12 +85,12 @@ def test_a_forecast_is_fixed_before_its_period_and_waits_for_the_ledger(world):
     loss = {"kind": "notification", "what": "letters", "happened_on": "2027-03-04", "state": "open", "recovered": "none",
             "costs": [{"for": "letters", "currency": "USD", "exact": "150000",
                        "source": {"kind": "invoice", "said": "17"}}], "scenario": str(scenario.uuid)}
-    with _on("2027-06-01"):
+    with on_a_day("2027-06-01"):
         assert "not over" in state(first["uuid"])["check"]["missing"][0]
         early = ann.post(f"{url}forecasts/{first['uuid']}/complete/", {"why": "x"}, format="json")
         assert early.json()["code"] == "forecast_period_not_over"
         entered = ann.post(f"{url}losses/", loss, format="json").json()["uuid"]
-    with _on("2028-02-01"):
+    with on_a_day("2028-02-01"):
         assert "nobody has stated that the period is complete" in state(first["uuid"])["check"]["missing"][0]
         _complete(ann, ben, url, first["uuid"])
         assert state(first["uuid"])["check"]["missing"] == ["1 entry: not confirmed by a second person"]
@@ -153,7 +149,7 @@ def test_another_customers_forecast_is_not_found_and_their_losses_do_not_count(w
     viewer = get_user_model().objects.create_user(username="cy", password="p", role="viewer")
     theirs = Deployment.objects.create(name="another", owner=viewer)
     other = f"/api/assurance/deployments/{theirs.uuid}/economics/"
-    with _on("2026-12-31"):
+    with on_a_day("2026-12-30"):
         made = _fix(ann, url, scenario, "2027-01-01").json()["uuid"]
         assert _fix(ann, other, scenario, "2027-01-01").status_code == 404
     assert ann.post(f"{other}forecasts/{made}/complete/", {"why": "x"}, format="json").status_code == 404

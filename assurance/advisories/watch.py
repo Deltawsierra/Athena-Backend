@@ -39,6 +39,7 @@ from urllib.parse import urlsplit
 
 from django.db import IntegrityError, transaction
 
+from assurance import days
 from assurance.incident_scope import person_ref
 from assurance.records import evidence
 from assurance.records.refusals import RecordRefused, only
@@ -282,7 +283,7 @@ def promise(deployment: Any, body: object, *, by: Any, now: datetime) -> FixProm
         look_again_on=_needed(body, "look_again_on"),
         recorded_by_ref=person_ref(by.pk),
     )
-    if row.said_on > today(now):
+    if row.said_on > days.furthest(now):
         raise RecordRefused("day_ahead", "said_on is after today")
     if row.look_again_on < row.said_on or (row.promised_for is not None and row.promised_for < row.said_on):
         raise RecordRefused("days_out_of_order", "promised_for and look_again_on are not before the day it was said")
@@ -339,7 +340,7 @@ def look(deployment: Any, of: FixPromise, body: object, *, by: Any, now: datetim
         look_again_on=_day(body, "look_again_on"),
         recorded_by_ref=person_ref(by.pk),
     )
-    if row.looked_on > today(now) or row.looked_on < of.said_on:
+    if row.looked_on > days.furthest(now) or row.looked_on < of.said_on:
         raise RecordRefused("day_out_of_reach", "looked_on is from the day of the promise to today")
     if (row.new_date is not None) != (found == PromiseLook.MOVED):
         raise RecordRefused("new_date_not_taken", "new_date is the date a promise was moved to, and goes with moved alone")

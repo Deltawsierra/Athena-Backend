@@ -83,3 +83,8 @@ numpy==2.3.3
 # for (mythos_core.served_connections.WRITTEN_FOR). The tests start the same server. It does not
 # run on Windows.
 gunicorn==26.2.0 ; sys_platform != "win32"
+
+# The table of time zones, at the version requirements.txt names. Python takes the machine's own table
+# first and this one where there is none: on Windows, and in a slim container. The tests read this one,
+# so an old pin is seen whatever the machine carries (tests/test_a_clock_is_read_with_its_zone.py).
+tzdata==2026.6

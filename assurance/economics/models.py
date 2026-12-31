@@ -53,6 +53,7 @@ from django.db import models, transaction
 from django.db.models import F, Max, Q
 from django.utils import timezone
 
+from .. import days
 from ..append_only import HistoryForeignKey, HistoryQuerySet
 from . import row_mac as _row_mac
 from .engine import cost_index, figure_normalization, formulas, fx, governance, insurance_terms, money, parameters
@@ -5193,7 +5194,7 @@ class LossEntry(_Marked):
     def check_new(self) -> None:
         from .losses import in_force_on
 
-        self.said = _read_stated(engine_stated.loss, self.said, timezone.now().date())
+        self.said = _read_stated(engine_stated.loss, self.said, timezone.now().date(), days.furthest())
         self._own_scenario()
         self._own_earlier("corrects")
         self.result_in_force = in_force_on(self.scenario_id, self.said["happened_on"])
@@ -5616,7 +5617,7 @@ class MeasuredTime(_Marked):
         return {"said": self.said, "author": self.author_username}
 
     def check_new(self) -> None:
-        self.said = _read_stated(engine_stated.measured_time, self.said, timezone.now().date())
+        self.said = _read_stated(engine_stated.measured_time, self.said, days.furthest())
         self.author_username = _signed_in(self.author).username
         _refuse(None if self.author_username else "requester_not_named", SeparationOfDutiesRefused)
         self._mark()

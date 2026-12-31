@@ -177,7 +177,7 @@ def _amounts(value, path: str, named: str, words=None, sources=SOURCES) -> list[
     return [_amount(entry, f"{path}[{at}]", named, words, sources) for at, entry in enumerate(value)]
 
 
-def loss(body, today: date) -> dict:
+def loss(body, today: date, begun: date | None = None) -> dict:
     """The stored document of one real loss, or of one near miss."""
     _fields(body, "the loss", {"kind", "what", "happened_on", "state"}, {"near_miss", "period", "costs", "recovered", "planned", *AFTERWARDS})
     near = body.get("near_miss", False)
@@ -191,14 +191,16 @@ def loss(body, today: date) -> dict:
         "state": _one_of(body["state"], (OPEN, FINAL), "state"),
         "near_miss": near,
     }
-    if date.fromisoformat(held["happened_on"]) > today:
+    # ``begun``: the newest day that has begun anywhere. A day is that of the place it happened in; a moment is in UTC.
+    begun = begun or today
+    if date.fromisoformat(held["happened_on"]) > begun:
         raise StatedRefused("stated_malformed", "happened_on is not in the future")
     if body.get("period") is not None:
         period = _fields(body["period"], "period", {"from", "to"})
         held["period"] = {end: day(period[end], f"period.{end}") for end in ("from", "to")}
         if held["period"]["from"] > held["period"]["to"]:
             raise StatedRefused("stated_malformed", "the period ends after it begins")
-    held.update(_afterwards(body, held, today))
+    held.update(_afterwards(body, held, today, begun))
     if near:
         if {"costs", "recovered", "cost_by_year", "planned"} & set(body):
             raise StatedRefused("stated_malformed", "a near miss cost nought and got nothing back: it states no amounts")
@@ -218,14 +220,14 @@ def loss(body, today: date) -> dict:
     return held
 
 
-def _afterwards(body: Mapping, held: Mapping, today: date) -> dict:
+def _afterwards(body: Mapping, held: Mapping, today: date, begun: date) -> dict:
     """What may be known of an incident later: the day it was found, how it was classified and by
     which role, its report's number, and the moments it can be timed by. Only what is stated is
     there, so an entry without them reads as it always did."""
     found: dict = {}
     if body.get("found_on") is not None:
         found["found_on"] = day(body["found_on"], "found_on")
-        if not held["happened_on"] <= found["found_on"] <= today.isoformat():
+        if not held["happened_on"] <= found["found_on"] <= begun.isoformat():
             raise StatedRefused("stated_malformed", "found_on is a day from happened_on to today")
     if body.get("classified") is not None:
         said = _fields(body["classified"], "classified", {"major", "by"})
