@@ -71,8 +71,8 @@ REPO = Path(__file__).resolve().parent.parent
 VECTORS = Path(__file__).resolve().parent / "vectors" / "acceptance-reopen-v1.json"
 #: Byte for byte Mythos-Core's tests/vectors/acceptance-reopen-v1.json at the pin.
 VECTOR_SHA256 = "5f94793c8369d2a6c06d5362b7fea23ea411fcf89fa969fb290b2e376a6a9955"
-#: The core's main on 30 Dec 2026: the merge of #112, which carries #84 to #112 (#85 among them).
-PIN = "5e0bafbb8b8f11b1fc3dceb4e797798615ea16fe"
+#: The core's main on 31 Dec 2026: the merge of #114, which carries #84 to #114 (#85 among them).
+PIN = "a39b07da0fa66f2c36fbb0f027e3cf6c13a7b623"
 RECEIPT_VECTORS = Path(__file__).resolve().parent / "vectors" / "recovery-receipt-v1.json"
 #: The words no recovery receipt says, and so nothing here.
 REASSURANCE = {"clean", "resolved", "secure", "safe"}
