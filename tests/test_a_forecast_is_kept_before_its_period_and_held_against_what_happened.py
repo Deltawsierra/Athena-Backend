@@ -32,7 +32,9 @@ def _on(day):
 def world():
     """Two analysts, and a scenario version of theirs that is approved and simulated."""
     users = get_user_model().objects
-    ann, ben, amy = (users.create_user(username=name, password="p", role="analyst") for name in ("ann", "ben", "amy"))
+    # They held their role before anything here is asked for, whatever today is: a second person has to.
+    with _on("2026-05-01"):
+        ann, ben, amy = (users.create_user(username=name, password="p", role="analyst") for name in ("ann", "ben", "amy"))
     apis = []
     for person in (ann, ben):
         apis.append(APIClient())
