@@ -54,7 +54,7 @@ def test_a_waiting_entry_is_shown_counts_for_nothing_and_is_confirmed_as_read():
 
 def test_a_statement_about_a_period_waits_in_the_forecasts_read(world):  # noqa: F811
     ann, ben, _, scenario, url = world
-    with on_a_day("2026-12-31"):
+    with on_a_day("2026-12-30"):
         forecast = _fix(ann, url, scenario, "2027-01-01", origin="made_up").json()
         assert ann.post(f"{url}forecasts/{forecast['uuid']}/complete/", {
             "why": "made up for the check", "events": 0}, format="json").status_code == 201

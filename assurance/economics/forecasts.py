@@ -36,6 +36,8 @@ from functools import cached_property
 
 from django.utils import timezone
 
+from assurance import days
+
 from . import losses, tail_service
 from .engine import forecast_check as arithmetic
 from .engine.money import decimal_text
@@ -100,7 +102,7 @@ def fix_forecast(deployment, scenario, said: dict, author, *, time_budget: float
 
     said = _read_stated(engine_stated.forecast_period, said)
     today = timezone.now().astimezone(UTC).date().isoformat()
-    if said["origin"] == REAL and said["period"]["from"] <= today:
+    if said["origin"] == REAL and said["period"]["from"] <= days.furthest().isoformat():
         raise _stated_refused("forecast_period_has_begun", f"it begins on {said['period']['from']}")
     standing = losses.in_force_on(scenario.pk, today)
     if standing["simulation"] is None:
@@ -334,8 +336,8 @@ def _entries(n: int) -> str:
     return f"{n} entry" if n == 1 else f"{n} entries"
 
 
-def _hold(check: _Check, held: _Ledger, today: str) -> None:
-    if check.origin == REAL and today <= check.period["to"]:
+def _hold(check: _Check, held: _Ledger) -> None:
+    if check.origin == REAL and days.latest().isoformat() <= check.period["to"]:
         check.missing.append(f"the period is not over: its last day is {check.period['to']}")
         return
     word, second = held.word(check)
@@ -356,7 +358,6 @@ def _checked(deployment, scenario_id=None) -> tuple[list[_Check], list[LossForec
     """Every forecast that verifies, in the order they were fixed, with what came of it; and
     those that do not verify."""
     held = _Ledger(deployment)
-    today = timezone.now().astimezone(UTC).date().isoformat()
     rows = LossForecast.objects.filter(deployment=deployment).order_by("id")
     if scenario_id is not None:
         rows = rows.filter(scenario_id__in=held.scenario(scenario_id))
@@ -377,7 +378,7 @@ def _checked(deployment, scenario_id=None) -> tuple[list[_Check], list[LossForec
             before.append(check.period)
             if not check.figures["complete"]:
                 check.apart = "a part of the loss was unknown when it was fixed, so its marks are not of the whole loss"
-        _hold(check, held, today)
+        _hold(check, held)
         found.append(check)
     return found, [row for _, row in broken]
 

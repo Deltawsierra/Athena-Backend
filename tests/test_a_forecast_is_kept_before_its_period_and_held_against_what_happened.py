@@ -56,10 +56,12 @@ def _complete(ann, ben, url, forecast, **said):
 
 def test_a_forecast_is_fixed_before_its_period_and_waits_for_the_ledger(world):
     ann, ben, _, scenario, url = world
-    with on_a_day("2026-12-31"):
-        for begun in ("2026-12-01", "2026-01-01"):
+    # At noon of December 31, in UTC, January 1 has begun in Kiribati.
+    for today, begun in (("2026-12-30", "2026-12-01"), ("2026-12-30", "2026-01-01"), ("2026-12-31", "2027-01-01")):
+        with on_a_day(today):
             refused = _fix(ann, url, scenario, begun)
-            assert (refused.status_code, refused.json()["code"]) == (400, "forecast_period_has_begun")
+        assert (refused.status_code, refused.json()["code"]) == (400, "forecast_period_has_begun")
+    with on_a_day("2026-12-30"):
         first = _fix(ann, url, scenario, "2027-01-01")
         assert first.status_code == 201, first.json()
         second = _fix(ann, url, scenario, "2027-01-01").json()
@@ -147,7 +149,7 @@ def test_another_customers_forecast_is_not_found_and_their_losses_do_not_count(w
     viewer = get_user_model().objects.create_user(username="cy", password="p", role="viewer")
     theirs = Deployment.objects.create(name="another", owner=viewer)
     other = f"/api/assurance/deployments/{theirs.uuid}/economics/"
-    with on_a_day("2026-12-31"):
+    with on_a_day("2026-12-30"):
         made = _fix(ann, url, scenario, "2027-01-01").json()["uuid"]
         assert _fix(ann, other, scenario, "2027-01-01").status_code == 404
     assert ann.post(f"{other}forecasts/{made}/complete/", {"why": "x"}, format="json").status_code == 404

@@ -33,8 +33,8 @@ import re
 from datetime import date
 
 from django.db import IntegrityError, transaction
-from django.utils import timezone
 
+from assurance import days
 from assurance.incident_scope import person_ref
 
 from . import evidence as ev
@@ -215,7 +215,7 @@ def read(deployment) -> dict:
     owed, with who does it and by when."""
     from assurance.models import RetestRequirement
 
-    now, owners, today = in_use(deployment), _owners(deployment), timezone.now().date()
+    now, owners, today = in_use(deployment), _owners(deployment), days.latest()
     rows = _newest_of_each_test(deployment)
     results = [_served(row, now) for row in rows[:MOST]]
     owed = [
@@ -256,7 +256,7 @@ def record_owner(deployment, body: object, *, by) -> RetestOwner:
         due = date.fromisoformat(due) if isinstance(due, str) and _DAY.fullmatch(due) else None
     except ValueError:
         due = None
-    if due is None or due < timezone.now().date():
+    if due is None or due < days.latest():
         raise RecordRefused("day_malformed", "due_on is a day, YYYY-MM-DD, that has not passed")
     last = RetestOwner.objects.filter(
         deployment_id=deployment.pk, owed=owed["owed"], owed_ref=owed["ref"]).order_by("-version").first()
