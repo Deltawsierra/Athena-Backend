@@ -63,3 +63,10 @@ def test_the_table_of_time_zones_knows_who_stopped_changing_the_clock_in_2026(zo
     with resources.files("tzdata").joinpath("zoneinfo", *zone.split("/")).open("rb") as table:
         tz = ZoneInfo.from_file(table, key=zone)
     assert {datetime(2027, month, 15, tzinfo=tz).utcoffset().total_seconds() / 3600 for month in (1, 7)} == {hours}
+
+
+def test_both_lists_of_packages_name_the_same_table():
+    pins = {
+        next(line for line in (ROOT / name).read_text(encoding="utf-8").splitlines() if line.startswith("tzdata=="))
+        for name in ("requirements.txt", "requirements-dev.txt")}
+    assert len(pins) == 1
