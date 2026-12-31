@@ -202,8 +202,8 @@ def _without_those(thread, found, state, stopped, signed, differs) -> ho.ThreadS
 
 #: What would settle two views that say the opposite, by the word :func:`two_views` gives.
 SETTLES = {
-    "check_again_then_try_again": "that Athena checks the repair again, by the case with which Achilles got through, and a new try by Achilles after it",
-    "look_again_by_the_case": "that Athena looks again, by the very case with which Achilles got through",
+    "check_again_then_try_again": "a new check of the repair by Athena, with the case that got through, and after it a new try by Achilles",
+    "look_again_by_the_case": "another look by Athena, with the very case that got through",
     "try_it_as_it_was_seen": "a try by Achilles at the place where Athena saw it",
 }
 
