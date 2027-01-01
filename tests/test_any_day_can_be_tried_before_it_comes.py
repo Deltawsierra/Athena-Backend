@@ -1,6 +1,7 @@
 """``tools/on_a_far_day.sh`` puts a command and everything it starts on another day, and leaves this machine's own
 day, its waits and the command's own ending alone."""
 
+import os
 import subprocess
 import sys
 from datetime import UTC, datetime
@@ -19,8 +20,12 @@ ASK = (
 )
 
 
-def _on(day, *command):
-    return subprocess.run([str(TOOL), day, *command], capture_output=True, text=True, timeout=120)
+# The runner's tests are not root's, and it lets them be. Elsewhere nobody is asked for a password.
+AS_ROOT = ["sudo", "-n"] if os.environ.get("GITHUB_ACTIONS") == "true" and sys.platform == "linux" and os.geteuid() != 0 else []
+
+
+def _on(day, *command, first=AS_ROOT):
+    return subprocess.run([*first, str(TOOL), day, *command], capture_output=True, text=True, timeout=120)
 
 
 @pytest.mark.parametrize("day", ["2028-02-29", "2038-01-20"])
@@ -32,6 +37,16 @@ def test_a_command_and_its_children_are_on_that_day_and_this_machine_is_not(day)
     assert answer.stdout.split() == [day, day, "True"]
     assert datetime.now(UTC).date().isoformat() != day
     assert _on(day, "false").returncode == 1, "the command's own ending is kept"
+
+
+def test_where_a_day_cannot_be_set_it_says_so_and_nothing_runs(tmp_path):
+    ran, without = tmp_path / "ran", tmp_path / "bin"
+    without.mkdir()
+    (without / "unshare").write_text("#!/bin/sh\necho 'unshare: unshare failed: Operation not permitted' >&2\nexit 1\n")
+    (without / "unshare").chmod(0o755)
+    answer = _on("2028-02-29", "touch", str(ran), first=["env", f"PATH={without}{os.pathsep}{os.environ['PATH']}"])
+    assert answer.returncode == 97 and "needs Linux, root and unshare" in answer.stderr
+    assert not ran.exists()
 
 
 @pytest.mark.parametrize("day", ["tomorrow", "2027-02-30", "2028-02-29; true", ""])

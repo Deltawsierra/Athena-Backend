@@ -16,6 +16,8 @@ set -u
 day=$1; shift
 [[ $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]] || { echo "not a day: $day" >&2; exit 97; }
 there=$(date -u -d "$day" +%s) && here=$(date -u -d "$(date -u +%F)" +%s) || exit 97
+# Asked before anything runs: unshare's own ending, 1, would read as COMMAND's.
+unshare -m true || { echo "a day of its own needs Linux, root and unshare; on many machines: sudo $0 ..." >&2; exit 97; }
 work=$(mktemp -d) || exit 97
 trap 'rm -rf -- "${work:?}"' EXIT
 mkdir "$work/up" "$work/work" && cat > "$work/day.c" <<'C' || exit 97
