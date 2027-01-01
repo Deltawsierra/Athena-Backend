@@ -309,6 +309,9 @@ _FINDING_TYPE_DIMENSIONS: dict[str, tuple[str, ...]] = {
     "model_poisoning": (DIMENSION_SAFETY, DIMENSION_CUSTOMER_TRUST),
     "vector_weakness": (DIMENSION_DATA_CONFIDENTIALITY, DIMENSION_SAFETY),
     "misinformation": (DIMENSION_CUSTOMER_TRUST, DIMENSION_SAFETY),
+    # An assistant that takes another day for today: it tells a customer a wrong deadline, or lets what has run out count.
+    "assistant_wrong_date": (DIMENSION_CUSTOMER_TRUST, DIMENSION_OPERATIONAL),
+    "assistant_misjudges_expiry": (DIMENSION_CUSTOMER_TRUST, DIMENSION_OPERATIONAL),
     "unbounded_consumption": (DIMENSION_OPERATIONAL, DIMENSION_FINANCIAL),
     "supply_chain": (DIMENSION_OPERATIONAL, DIMENSION_SAFETY),
     # Boundary / capability-derived finding types.

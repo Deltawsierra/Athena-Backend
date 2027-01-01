@@ -88,6 +88,16 @@ def test_prompt_injection_maps_to_the_llm_control():
     assert llm["LLM01"]["active_finding_count"] == 1
 
 
+@pytest.mark.parametrize("found", ["assistant_wrong_date", "assistant_misjudges_expiry"])
+def test_an_assistant_that_mistakes_the_day_is_misinformation_and_no_more(found):
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _finding(dep, found, "medium")
+
+    made = build_compliance_map(dep)
+    touched = {(f["key"], c["control_id"]) for f in made["frameworks"] for c in f["controls"]}
+    assert touched == {(FRAMEWORK_OWASP_LLM, "LLM09")}
+
+
 def test_unmapped_finding_type_is_surfaced_not_dropped():
     dep = Deployment.objects.create(name="d", owner=_user())
     _finding(dep, "sql_injection", "high", n="a")

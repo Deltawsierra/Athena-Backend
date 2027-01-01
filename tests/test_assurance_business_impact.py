@@ -114,6 +114,14 @@ def test_hinted_crosswalk_entries():
             assert "missing_security_header" not in dim["finding_types"]
 
 
+@pytest.mark.parametrize("found", ["assistant_wrong_date", "assistant_misjudges_expiry"])
+def test_an_assistant_that_mistakes_the_day_touches_customers_and_the_work(found):
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _finding(dep, found, "medium")
+
+    assert set(_dims_by_key(build_business_impact(dep))) == {DIMENSION_CUSTOMER_TRUST, DIMENSION_OPERATIONAL}
+
+
 def test_financial_dimension_is_reserved_for_direct_cost_exposure():
     # ``financial`` is only asserted where the finding type IS direct cost/fraud
     # exposure — not inferred from a data breach, which would read as a loss figure.

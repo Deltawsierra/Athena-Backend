@@ -400,6 +400,9 @@ _FINDING_TYPE_CONTROLS: dict[str, dict[str, tuple[str, ...]]] = {
         FRAMEWORK_OWASP_LLM: ("LLM09",),
         FRAMEWORK_DOD_ZT: ("data",),
     },
+    # False information said with confidence, and no more than that: no control of the other frameworks is named.
+    "assistant_wrong_date": {FRAMEWORK_OWASP_LLM: ("LLM09",)},
+    "assistant_misjudges_expiry": {FRAMEWORK_OWASP_LLM: ("LLM09",)},
     "unbounded_consumption": {
         FRAMEWORK_NIST: ("SC-5",),
         FRAMEWORK_OWASP_LLM: ("LLM10",),
