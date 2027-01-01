@@ -71,6 +71,7 @@ COSTLY = frozenset({
     "POST pentest:run_pentest_scan",
     "POST pentest:run_llm_pentest_scan",
     "GET pentest:download_scan_pdf",
+    "GET pentest:download_scan_sarif",
     "POST pentest:resend_scan_email",
     "POST detection:defender-text-scan",
     "POST detection:defender-file-scan",

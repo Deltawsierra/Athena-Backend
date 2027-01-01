@@ -1186,6 +1186,7 @@ class World:
             self.call(docs, "api.answers", admin, "post", kept + path, route, format="json", data=data)
         pdf = self.call(docs, "exports", admin, "get", f"/api/pentest/scans/{scan_id}/pdf/", "pentest:download_scan_pdf")
         signals["pdf"] = pdf.status_code
+        self.call(docs, "exports", admin, "get", f"/api/pentest/scans/{scan_id}/sarif/", "pentest:download_scan_sarif")
         signals["email"] = self.call(
             docs, "api.answers", admin, "post", f"/api/pentest/scans/{scan_id}/email/", "pentest:resend_scan_email",
             data={"recipient_email": "ciso@example.com"}, format="json",
@@ -2614,6 +2615,7 @@ ROUTES: dict[str, str] = {
     "detail_pentest_scan reads it, or that nothing was collected",
     "pentest:detail_pentest_scan": _READ,
     "pentest:download_scan_pdf": "exports",
+    "pentest:download_scan_sarif": "exports",
     "pentest:engagement_detail": _READ,
     "pentest:engagement_plan": _DOCS + "a plan for an engagement the caller sends; reads no scan",
     "pentest:engagements": _READ,
@@ -3226,7 +3228,7 @@ def _readable_urls(world):
                      "retest-requirement-detail": am.RetestRequirement}[name]
             options = [{"uuid": str(o.uuid)} for o in model.objects.all()[:2]]
         elif name.startswith("pentest:") and name in ("pentest:detail_pentest_scan", "pentest:pentest_scan_status",
-                                                       "pentest:download_scan_pdf"):
+                                                       "pentest:download_scan_pdf", "pentest:download_scan_sarif"):
             options = [{"scan_id": str(s.uuid)} for s in PentestScan.objects.all()]
         elif name == "pentest:engagement_detail":
             options = [{"engagement_id": e.pk} for e in Engagement.objects.all()]

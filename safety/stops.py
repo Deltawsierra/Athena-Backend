@@ -1595,6 +1595,7 @@ NOT_STOPS = {
         "engine by itself and waits for none of this"
     ),
     "pentest:download_scan_pdf": _get("renders a scan report as a PDF: a read that changes nothing"),
+    "pentest:download_scan_sarif": _get("writes a scan's findings as a SARIF log: a read that changes nothing"),
     "pentest:resend_scan_email": {"POST": "sends a scan report again by email: it stops nothing"},
     "pentest:pentest_scan_status": _get(),
     "pentest:allowed_pentest_checks": _get(),

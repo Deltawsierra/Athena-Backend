@@ -282,6 +282,8 @@ _FINDING_TYPE_DIMENSIONS: dict[str, tuple[str, ...]] = {
     "directory_traversal": (DIMENSION_DATA_CONFIDENTIALITY, DIMENSION_REGULATORY),
     "header_injection": (DIMENSION_OPERATIONAL, DIMENSION_CUSTOMER_TRUST),
     "missing_security_header": (DIMENSION_OPERATIONAL,),
+    # The header is present, but its value does not protect: it touches what the missing one does.
+    "weak_security_header": (DIMENSION_OPERATIONAL,),
     "misconfiguration": (DIMENSION_OPERATIONAL,),
     "security_misconfiguration": (DIMENSION_OPERATIONAL,),
     "insecure_cookie": (DIMENSION_CUSTOMER_TRUST, DIMENSION_DATA_CONFIDENTIALITY),

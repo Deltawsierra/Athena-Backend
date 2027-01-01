@@ -130,6 +130,7 @@ def test_no_title_is_a_raw_scanner_type(report):
 @pytest.mark.parametrize("type_,name", [
     ("prompt_injection", "Prompt Injection"), ("cors", "CORS"), ("sql_injection", "SQL Injection"),
     ("header_scanner", "Security Headers"), ("a_check_this_report_has_no_name_for", "A Check This Report Has No Name For"),
+    ("weak_security_header", "Security Header Present, but Its Value Does Not Protect"),
     ("", "Finding"), (None, "Finding"),
 ])
 def test_a_type_is_named_as_the_coverage_panel_names_its_check(report, type_, name):

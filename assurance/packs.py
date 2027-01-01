@@ -126,9 +126,9 @@ _PACKS: tuple[dict, ...] = (
         "frameworks": (FRAMEWORK_OWASP_LLM, FRAMEWORK_OWASP),
         "regulatory_regimes": ("NIST AI RMF",),
         "evidence_expectations": (
-            "No open prompt-injection or insecure-output-handling findings (OWASP LLM01/LLM05).",
-            "Bounded agency and least privilege on tools the model can call (OWASP LLM06).",
-            "Supply-chain and sensitive-information-disclosure risks assessed (OWASP LLM02/LLM03).",
+            "No open prompt-injection or insecure-output-handling findings (OWASP LLM01/LLM05 of 2025).",
+            "Bounded agency and least privilege on tools the model can call (OWASP LLM06 of 2025).",
+            "Supply-chain and sensitive-information-disclosure risks assessed (OWASP LLM02/LLM03 of 2025).",
             "A documented mapping of the system's risks to the NIST AI RMF functions.",
         ),
     },

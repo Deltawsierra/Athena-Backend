@@ -4,6 +4,9 @@ A key is known here by the name it goes by. A text that looks like a key, like a
 like the digest of one is refused, is not stored and is not said back. A digest is refused too: a
 short key can be found again from its digest by trying every one. The check knows the common forms
 and long mixed strings; it can miss one, so a person still reads what they post.
+
+A text that is not stored here and only leaves, as a finding's does, is not refused: each such value
+is taken out of it (:func:`taken_out`).
 """
 
 from __future__ import annotations
@@ -27,6 +30,16 @@ _A_VALUE = re.compile(
     rf"|(?<![A-Za-z0-9]){_FORMS}[A-Za-z0-9_-]{{0,40}}{_CUT}"
     rf"|{_CUT}(?=[A-Za-z]{{0,12}}[0-9])[A-Za-z0-9]{{2,12}}(?![A-Za-z0-9])"
     r"|(?<![A-Za-z0-9])(?:md5|sha-?[0-9]{1,3}):[0-9a-fA-F]{4,}")
+
+#: A private key with its block, to its end or to the end of the text.
+_A_BLOCK = re.compile(r"-----BEGIN[^\n]{0,80}-----.*?(?:-----END[^\n]{0,80}?-----|\Z)", re.DOTALL)
+TAKEN_OUT = "[redacted]"
+
+
+def taken_out(text: str) -> str:
+    """``text`` with :data:`TAKEN_OUT` in place of each value that looks like a key, as far as its
+    form shows."""
+    return _A_VALUE.sub(TAKEN_OUT, _A_BLOCK.sub(TAKEN_OUT, text))
 
 
 def text_of(value: object, what: str, most: int = 1000) -> str:
