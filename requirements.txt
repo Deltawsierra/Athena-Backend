@@ -692,4 +692,15 @@ zopfli==0.2.3.post1
 # (2) #113: two sentences in the core's documents. Nothing in the package.
 # (3) pinguard.py and templates/pin_bootstrap.py are as they were, so tests/pin_bootstrap.py is
 # unchanged.
-mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@a39b07da0fa66f2c36fbb0f027e3cf6c13a7b623
+# What the pin since a39b07d (Mythos-Core#113 and #114) adds:
+#
+# Mythos-Core#115 and #116 -- 825d0ac, the core's main.
+# (1) #116: mythos_core.standards_tags ships the OWASP list for LLM applications of 2026 with its
+# first map, and a third map of each of the two lists held before. assurance/standards.py and
+# assurance/compliance.py ask it; the earlier maps stay.
+# (2) #115: mythos_core.claims_file makes a key and signs a draft by hand, for the people who
+# sign. What the claimsfile app reads is unchanged. Two sentences of mythos_core.handover about a
+# missing testing receipt say the same without blaming anybody.
+# (3) Nothing under failsafe/, http/ or stopline/ changed, and pinguard.py and
+# templates/pin_bootstrap.py are as they were, so tests/pin_bootstrap.py is unchanged.
+mythos-core @ git+https://github.com/Deltawsierra/Mythos-Core@825d0ac0a39cec7459a62e60185c460512291f3e
