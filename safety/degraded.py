@@ -468,6 +468,7 @@ ROUTES = {
     "pentest:reconcile_pentest_scan": {"POST": _E},
     "pentest:collect_pentest_scan": {"POST": _E},
     "pentest:download_scan_pdf": {"GET": _R},
+    "pentest:download_scan_sarif": {"GET": _R},
     "pentest:resend_scan_email": {"POST": _E},
     "pentest:permit_a_retest": {"POST": _E},
     "pentest:engine_scan_permissions": {"GET": _R},

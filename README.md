@@ -1799,6 +1799,30 @@ measured", with why and which system could: never 0. What a recorded run measure
 for each family, with the run's own bound. Nothing is added up to one score
 (`assurance/records/defense_numbers.py`).
 
+### A scan's findings in the tools your developers use
+
+`GET /api/pentest/scans/<uuid>/sarif/` gives the findings of one scan as a SARIF 2.1.0 log
+(`pentest/sarif_log.py`), for the editors, trackers and code hosting sites that read one. Whoever
+may read the scan's report may read it, and the operator's allowance for costly work can name it
+(`GET pentest:download_scan_sarif`). A scan that is running, failed or unknown answers 409.
+
+| What is known | In the log |
+|---|---|
+| the scan had proof | `kind` `fail`, and `level` `error` (critical, high), `warning` (medium) or `note` (low) |
+| the scan saw a sign and had no proof | `kind` `review`, `level` `none` as the standard asks, and the level it would have in `levelIfConfirmed` |
+| an observation | `kind` `informational` |
+| a risk a person accepted, or a false positive | the same, with a `suppressions` entry that gives the reason; the run counts them |
+| a check that did not run | no result: a notification of the run, and `coverage` |
+
+Our own severity stands beside each in `properties`. A stopped scan has a log, with
+`executionSuccessful` `false` and the reason. A log with no results says how many checks ran.
+
+A finding is about a web address, so it has a logical location and never a file or a line. GitHub
+code scanning asks for a place in a file (its page on SARIF support, read on 1 January 2027), so do
+not expect it to show these. `partialFingerprints` holds `athenaFinding/v1`, the same for the
+same finding in every scan of one host. Passwords, keys and the values in addresses are withheld as
+far as their form shows, and the whole of a finding is in the scan's record.
+
 ### The results of tools you already use
 
 A report of a scanner or a test tool you already run can be brought in and read beside this
