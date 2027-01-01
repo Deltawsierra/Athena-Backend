@@ -2026,10 +2026,10 @@ the check can miss one. It is a list and no gate: nothing here turns a key off, 
   `until`) or `refuse`, with a `reason`, on the `package` digest that was read. A newer package has no decision
   until somebody makes one.
 - Every finding carries `standards`: where its type falls in OWASP's Top 10 for LLM Applications of 2026, in its
-  Top 10 for Agentic Applications and in NIST's draft Cyber AI Profile, with the edition, and that nobody checked it. Without an item it reads
-  "fits none" (the list has none for it) or "not mapped yet" (a person has to choose), with the reason
-  (`assurance/standards.py`). It is worked out when a finding is read, for old findings too, and the mailed
-  scan report names it beside each finding.
+  Top 10 for Agentic Applications and in NIST's draft Cyber AI Profile, with the edition, and that nobody checked it.
+  Without an item it reads "fits none" (the list has none for it) or "not mapped yet" (a person has to choose), with
+  the reason (`assurance/standards.py`). It is worked out when a finding is read, for old findings too, and the
+  mailed scan report names it beside each finding.
 - `GET .../deployments/<uuid>/compliance/` has the LLM list in both editions, `owasp_llm_2026` and
   `owasp_llm_2025`, since they count differently: LLM06 was excessive agency in 2025 and is unbounded consumption in
   2026. The edition of 2026 is read from Mythos-Core's map, which it names by digest, and lists the types without an
