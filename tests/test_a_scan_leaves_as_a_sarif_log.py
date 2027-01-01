@@ -207,9 +207,9 @@ def test_no_secret_leaves_and_a_finding_s_text_is_only_text():
         owner,
         [{"type": "leak](https://evil.example)", "severity": "high",
           "message": "See [here](https://evil.example/{0}) password=hunter2secret",
-          "details": "Key AKIAIOSFODNN7EXAMPLE, Authorization: Bearer zzTOPzz9 at https://app.example/a?sid=s3ss10n",
-          "payload": "-----BEGIN PRIVATE KEY-----\nMIIabc/def\n-----END PRIVATE KEY-----",
-          "evidence": {"url": "https://bob:pw4bob@app.example/a?sid=s3ss10n#frag9", "matched": ["only in the record"]}}],
+          "details": "Key AKIAIOSFODNN7EXAMPLE, Authorization: Bearer zzTOPzz9 at https://app.example/a?sid=s3ss10n",  # pragma: allowlist secret
+          "payload": "-----BEGIN PRIVATE KEY-----\nMIIabc/def\n-----END PRIVATE KEY-----",  # pragma: allowlist secret
+          "evidence": {"url": "https://bob:pw4bob@app.example/a?sid=s3ss10n#frag9", "matched": ["only in the record"]}}],  # pragma: allowlist secret
         target_url="https://bob:pw4bob@app.example/a?token=tok3nvalue",
         checks=[{"check": "leak", "state": "not_performed", "detail": "token=tok3nvalue was refused"}],
     )
