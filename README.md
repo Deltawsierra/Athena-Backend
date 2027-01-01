@@ -1808,18 +1808,19 @@ may read the scan's report may read it, and the operator's allowance for costly 
 
 | What is known | In the log |
 |---|---|
-| the scan had proof | `kind` `fail`, and `level` `error` (critical, high), `warning` (medium) or `note` (low) |
-| the scan saw a sign and had no proof | `kind` `review`, `level` `none` as the standard asks, and the level it would have in `levelIfConfirmed` |
+| the effect was seen in the answer | `kind` `fail`, and `level` `error` (critical, high), `warning` (medium) or `note` (low) |
+| the scan saw a sign and not the effect | `kind` `review`, `level` `none` as the standard asks, and the level it would have in `levelIfSeen` |
 | an observation | `kind` `informational` |
 | a risk a person accepted, or a false positive | the same, with a `suppressions` entry that gives the reason; the run counts them |
 | a check that did not run | no result: a notification of the run, and `coverage` |
 
-Our own severity stands beside each in `properties`. A stopped scan has a log, with
+`standing` says what the scan saw. Our own severity, and how well the register says the finding is
+known (`registerGrade`, such as "Partially verified"), stand beside it in `properties`. A stopped scan has a log, with
 `executionSuccessful` `false` and the reason. A log with no results says how many checks ran.
 
-A finding is about a web address, so it has a logical location and never a file or a line. GitHub
-code scanning asks for a place in a file (its page on SARIF support, read on 1 January 2027), so do
-not expect it to show these. `partialFingerprints` holds `athenaFinding/v1`, the same for the
+Some tools hide results of `kind` `review`, and GitHub's code scanning asks for a file and a line
+(its page on SARIF support, read on 1 January 2027), which a finding about a web address does not
+have: it has a logical location. `partialFingerprints` holds `athenaFinding/v1`, the same for the
 same finding in every scan of one host. Passwords, keys and the values in addresses are withheld as
 far as their form shows, and the whole of a finding is in the scan's record.
 

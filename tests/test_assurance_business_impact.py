@@ -92,6 +92,13 @@ def test_mapped_finding_types_are_counted_case_insensitively():
     assert result["summary"]["mapped_finding_types"] == 1
 
 
+def test_a_header_whose_value_does_not_protect_touches_the_work_alone():
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _finding(dep, "weak_security_header", "medium")
+
+    assert set(_dims_by_key(build_business_impact(dep))) == {DIMENSION_OPERATIONAL}
+
+
 def test_hinted_crosswalk_entries():
     # The crosswalk entries the roadmap named explicitly.
     dep = Deployment.objects.create(name="d", owner=_user())

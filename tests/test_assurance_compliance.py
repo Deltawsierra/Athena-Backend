@@ -152,6 +152,15 @@ def test_worst_severity_per_control_is_the_worst_active_finding():
     assert a03["finding_types"] == ["command_injection", "sql_injection", "xss"]
 
 
+def test_a_header_whose_value_does_not_protect_asks_what_a_missing_one_asks():
+    def asked(found):
+        dep = Deployment.objects.create(name=found, owner=_user(found))
+        _finding(dep, found, "medium")
+        return {(f["key"], c["control_id"]) for f in build_compliance_map(dep)["frameworks"] for c in f["controls"]}
+
+    assert asked("weak_security_header") == asked("missing_security_header") != set()
+
+
 def test_engine_control_mapping_ids_are_merged_in():
     dep = Deployment.objects.create(name="d", owner=_user())
     # A CORS finding maps to A05 statically; the engine also attached A01 and a CWE.

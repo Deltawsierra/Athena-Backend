@@ -287,6 +287,12 @@ _FINDING_TYPE_CONTROLS: dict[str, dict[str, tuple[str, ...]]] = {
         FRAMEWORK_OWASP: ("A05:2021",),
         FRAMEWORK_DOD_ZT: ("app_workload",),
     },
+    # The header is present, but its value does not protect: the same is asked as of one that is missing.
+    "weak_security_header": {
+        FRAMEWORK_NIST: ("CM-6", "SC-7"),
+        FRAMEWORK_OWASP: ("A05:2021",),
+        FRAMEWORK_DOD_ZT: ("app_workload",),
+    },
     "misconfiguration": {
         FRAMEWORK_NIST: ("CM-6",),
         FRAMEWORK_OWASP: ("A05:2021",),

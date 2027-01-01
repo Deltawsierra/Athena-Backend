@@ -20,7 +20,7 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from assurance.ingest import ingest_scan
-from assurance.models import Finding
+from assurance.models import EvidenceClass, Finding
 from pentest.models import Engagement, PentestScan
 
 pytestmark = pytest.mark.django_db
@@ -147,7 +147,7 @@ def test_the_schema_is_the_one_oasis_publishes_and_this_reader_refuses_by_it():
     assert _wrong({"version": "2.0.0", "runs": [{"tool": {"driver": {}, "more": 1}, "results": [{"kind": "bad"}]}]}, SCHEMA)
 
 
-def test_confirmed_suspected_accepted_and_false_stay_apart():
+def test_seen_suspected_accepted_and_false_stay_apart():
     owner = _user("admin")
     lapsed = {"type": "csrf", "severity": "medium", "message": "No token on the form"}
     carried = {"type": "cors", "severity": "medium", "message": "Any origin is allowed"}
@@ -167,7 +167,13 @@ def test_confirmed_suspected_accepted_and_false_stay_apart():
         "missing_header": ("informational", "none", "info"), "csrf": ("review", "none", "medium"),
         "cors": ("review", "none", "medium"), "open_port": ("review", "none", "low"),
     }
-    assert got["xss"]["properties"]["levelIfConfirmed"] == "error"  # its tier is a score, no proof
+    assert got["xss"]["properties"]["levelIfSeen"] == "error"  # its tier is a score, no proof
+    # What was seen is ours to say; how well it is known is the register's, and never "confirmed".
+    assert {got[name]["properties"]["standing"] for name in ("sql_injection", "xss")} == {"effect_seen_in_the_answer", "suspected"}
+    for name, grade in (("sql_injection", "Partially verified"), ("missing_header", "Configuration verified")):
+        row = Finding.objects.get(finding_type=name)
+        assert got[name]["properties"]["registerGrade"] == EvidenceClass(row.evidence_class).label == grade
+    assert "confirmed" not in json.dumps(run).lower()
     assert got["sql_injection"]["webRequest"] == {"method": "GET", "target": "https://app.example/search?q=•••"}
     assert {name for name, one in got.items() if one["suppressions"]} == {"cors", "open_port"}
     assert "accepted the risk until" in got["cors"]["suppressions"][0]["justification"]
@@ -191,6 +197,7 @@ def test_only_who_may_read_the_report_gets_the_log_and_no_decision_of_another_s_
     run = _run(other, _scan(other, [SIGN]))
     assert "suppressions" not in run["results"][0] and "decisions-not-read" in _said(run)
     assert not {"status", "findingId"} & run["results"][0]["properties"].keys()
+    assert run["results"][0]["properties"]["registerGrade"] == "not graded, or not yours to read"
     assert run["properties"]["findings"]["falsePositives"] is None
 
 
