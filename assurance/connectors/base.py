@@ -47,6 +47,8 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
+from ..standards import code_said
+
 # ---------------------------------------------------------------------------
 # The transport seam — the only thing that ever touches the network
 # ---------------------------------------------------------------------------
@@ -838,17 +840,18 @@ def finding_body(summary: dict) -> str:
         lines.append("")
         lines.append(f"Recommendation: {summary['recommendation']}")
     if summary["control_mapping"]:
-        def _fmt(values) -> str:
+        def _fmt(framework, values) -> str:
             # A control_mapping value is normally a list, but a scalar string must
             # not be iterated char-by-char ("A1" -> "A, 1") — normalize it first.
             if isinstance(values, (list, tuple, set)):
                 items = list(values)
             else:
                 items = [values]
-            return ", ".join(str(v) for v in items)
+            # A code of the OWASP LLM list is printed with its year, or that none was stated.
+            return ", ".join(code_said(framework, v) for v in items)
 
         mappings = ", ".join(
-            f"{framework}: {_fmt(values)}"
+            f"{framework}: {_fmt(framework, values)}"
             for framework, values in sorted(summary["control_mapping"].items())
         )
         lines.append("")

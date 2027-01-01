@@ -29,6 +29,7 @@ _KNOWN_FRAMEWORKS = {
     compliance.FRAMEWORK_NIST,
     compliance.FRAMEWORK_OWASP,
     compliance.FRAMEWORK_OWASP_LLM,
+    compliance.FRAMEWORK_OWASP_LLM_2026,
     compliance.FRAMEWORK_DOD_ZT,
 }
 
@@ -79,7 +80,10 @@ def test_apply_pack_filters_to_the_packs_frameworks():
     result = apply_pack(dep, "general-ai")
     keys = {fw["key"] for fw in result["frameworks"]}
     # general-ai emphasizes OWASP LLM + OWASP; NIST/DoD are filtered out of the view.
-    assert keys <= {compliance.FRAMEWORK_OWASP_LLM, compliance.FRAMEWORK_OWASP}
+    assert keys == {compliance.FRAMEWORK_OWASP_LLM_2026, compliance.FRAMEWORK_OWASP_LLM, compliance.FRAMEWORK_OWASP}
+    # Both years where the codes differ, and the list is counted once.
+    assert any("LLM03 of 2026, LLM06 of 2025" in line for line in result["pack"]["evidence_expectations"])
+    assert result["summary"]["controls_touched"] < sum(fw["summary"]["controls_touched"] for fw in result["frameworks"])
     assert compliance.FRAMEWORK_NIST not in keys
     assert result["summary"]["frameworks_emphasized"] == len(result["frameworks"])
 

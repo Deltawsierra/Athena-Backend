@@ -239,10 +239,14 @@ class EngineError(Exception):
     this service's words and never the engine's. A raise site gives its own where it can
     say more than the kind does; one that gives none is told by its kind, never by its
     message, so nothing is published by leaving it out.
+
+    ``ended_with`` and ``reason`` are of a run that was stopped: what it had then, and the
+    engine's reason as it gave it. None of any other failure.
     """
 
     def __init__(self, message: str, *, kind: str, status: int | None = None,
-                 run_id: str | None = None, told: str | None = None) -> None:
+                 run_id: str | None = None, told: str | None = None,
+                 ended_with: dict | None = None, reason: str | None = None) -> None:
         super().__init__(message)
         if kind not in ENGINE_FAILURE_KINDS:
             raise ValueError(f"unknown engine failure kind {kind!r}")
@@ -250,6 +254,8 @@ class EngineError(Exception):
         self.status = status
         self.run_id = run_id
         self._told = told
+        self.ended_with = ended_with
+        self.reason = reason
 
     @property
     def told(self) -> str:
@@ -1403,6 +1409,8 @@ class CyberEngineClient:
                 f"Scan failed on the engine{_named_type(status.get('error') or reason or result.get('error'))}. "
                 f"The engine's own log says why."
             ),
+            ended_with=result if state == RUN_ABORTED else None,
+            reason=reason if state == RUN_ABORTED and isinstance(reason, str) else None,
         )
 
     def collect_scan(self, run_id: str, *, collect_seconds: float | None = None) -> dict:

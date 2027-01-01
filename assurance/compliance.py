@@ -3,8 +3,8 @@
 A computed layer over findings that already exist. It runs no new scan and proves
 no control: it takes each finding a deployment already carries and maps it onto the
 control frameworks a customer's procurement and audit teams speak — NIST SP 800-53
-Rev 5, the OWASP Top 10 (2021), the OWASP Top 10 for LLM Applications (2025), and
-the DoD Zero Trust pillars — so a reader can see, honestly, where the evidence
+Rev 5, the OWASP Top 10 (2021), the OWASP Top 10 for LLM Applications (2026 and
+2025), and the DoD Zero Trust pillars — so a reader can see, honestly, where the evidence
 lands and where it does not.
 
 It is evidence of **gaps**, never a certificate of compliance. A control that a
@@ -31,7 +31,23 @@ It is honest in the same three ways the rest of the assurance layer is:
   ids, which name no curated framework here, are carried through in
   ``engine_references`` so an engine-attested reference is never lost.
 
-Computed on read (a pure function of ``deployment.findings.all()``), like
+**Two editions of one list.** The OWASP Top 10 for LLM Applications was reissued in
+2026 with the same codes on other items, so it stands here twice, each code under
+its edition. The edition of 2025 is mapped by our own table, as it always was. The
+edition of 2026 is read from Mythos-Core's map (:func:`assurance.standards.map_of`):
+nothing of it is mapped here. Its slice says which map that was (``map``), and names
+each of the deployment's finding types without an item in ``without_an_item``, with
+the reason. A type that map does not decide on reads "not known" there, never "fits
+none". The slice counts all of its items; the totals over all frameworks count a
+finding once for the LLM list (:func:`totals`), so a new edition adds no gap.
+
+**A receipt keeps the map it was made with.** :mod:`assurance.receipt` binds a digest
+of this payload, which now names its map by digest. Nothing compares a stored receipt
+with a new one: a receipt of before stays as it was made, and reads as of the map of
+its day.
+
+Computed on read (a pure function of ``deployment.findings.all()`` and the core's
+shipped files), like
 :func:`assurance.capability.assess_capabilities` and
 :func:`assurance.boundary.assess_boundary` — no new record, no migration, no
 timestamp in the payload. Prefetch ``findings`` on the caller side to keep it
@@ -64,7 +80,14 @@ The return shape of :func:`build_compliance_map`::
             "worst_severity": "high",            # worst active in the framework; None if none
           },
         },
-        ...  # owasp_2021, owasp_llm_2025, dod_zero_trust
+        ...  # owasp_2021, owasp_llm_2026, owasp_llm_2025, dod_zero_trust
+        # owasp_llm_2026 alone also carries:
+        #   "edition": "2026",
+        #   "map": {"version": 1, "sha256": "..."},   # None where it could not be read
+        #   "assigned": "assigned by a rule, not checked by a person",
+        #   "without_an_item": [{"finding_type", "reads", "why",
+        #                        "active_finding_count", "resolved_finding_count"}, ...],
+        # and in its summary "also_in_2025": {"controls_touched", "controls_with_active_findings"}
       ],
       "unmapped": [                        # finding_types mapping to no framework control
         {
@@ -81,6 +104,7 @@ The return shape of :func:`build_compliance_map`::
           "id": "CWE-89",
           "finding_count": 2,             # findings (any status) carrying this id
           "finding_types": ["sql_injection"],
+          "shown": "CWE-89",              # as a person reads it: an LLM code with its year
         },
         ...  # e.g. MITRE ATT&CK technique ids
       ],
@@ -90,16 +114,18 @@ The return shape of :func:`build_compliance_map`::
         "resolved_findings": 2,
         "mapped_finding_types": 4,        # distinct types touching >=1 framework control
         "unmapped_finding_types": 1,
-        "frameworks": 4,
-        "controls_touched": 11,           # distinct controls touched across all frameworks
+        "frameworks": 5,
+        "controls_touched": 11,           # across all frameworks, the LLM list counted once
         "controls_with_active_findings": 9,
         "worst_severity": "critical",     # worst active across every touched control; None if none
+        "editions": {"says": "...", "newest": "owasp_llm_2026", "earlier": "owasp_llm_2025"},
       },
     }
 """
 
 from __future__ import annotations
 
+from . import standards
 from .models import RESOLVED_FINDING_STATUSES, SEVERITY_ORDER, severity_rank
 
 # Findings in these states are resolved — no longer an open control gap. Mirrors
@@ -120,6 +146,7 @@ _RESOLVED_STATUSES = RESOLVED_FINDING_STATUSES
 FRAMEWORK_NIST = "nist_800_53"
 FRAMEWORK_OWASP = "owasp_2021"
 FRAMEWORK_OWASP_LLM = "owasp_llm_2025"
+FRAMEWORK_OWASP_LLM_2026 = "owasp_llm_2026"
 FRAMEWORK_DOD_ZT = "dod_zero_trust"
 
 # NIST SP 800-53 Rev 5 control families — the 18 the catalog is organised by. A
@@ -185,7 +212,8 @@ _OWASP_CONTROLS = {
     "A10:2021": "Server-Side Request Forgery (SSRF)",
 }
 
-# OWASP Top 10 for LLM Applications, 2025.
+# OWASP Top 10 for LLM Applications, 2025. The edition of 2026 has no table here: its
+# items and what falls under them are read from the core's map (``_of_2026``).
 _OWASP_LLM_CONTROLS = {
     "LLM01": "Prompt Injection",
     "LLM02": "Sensitive Information Disclosure",
@@ -215,6 +243,7 @@ _DOD_ZT_CONTROLS = {
 _FRAMEWORKS = (
     (FRAMEWORK_NIST, "NIST SP 800-53 Rev 5", _NIST_CONTROLS),
     (FRAMEWORK_OWASP, "OWASP Top 10 2021", _OWASP_CONTROLS),
+    (FRAMEWORK_OWASP_LLM_2026, "OWASP Top 10 for LLM Applications 2026", {}),
     (FRAMEWORK_OWASP_LLM, "OWASP Top 10 for LLM Applications 2025", _OWASP_LLM_CONTROLS),
     (FRAMEWORK_DOD_ZT, "DoD Zero Trust", _DOD_ZT_CONTROLS),
 )
@@ -222,6 +251,18 @@ _FRAMEWORK_NAMES = {key: name for key, name, _ in _FRAMEWORKS}
 _FRAMEWORK_CATALOGS = {key: catalog for key, _, catalog in _FRAMEWORKS}
 # The stable index of a framework key, for sorting.
 _FRAMEWORK_ORDER = {key: i for i, (key, _, _) in enumerate(_FRAMEWORKS)}
+
+
+# Which edition is which, for whoever reads two slices of one list.
+EDITIONS = {
+    "newest": FRAMEWORK_OWASP_LLM_2026,
+    "earlier": FRAMEWORK_OWASP_LLM,
+    "says": (
+        "The OWASP Top 10 for LLM Applications is shown in two editions, 2026 (the newest) and 2025. They count "
+        "differently: LLM06 was excessive agency in 2025 and is unbounded consumption in 2026. The totals over all "
+        "frameworks count this list once."
+    ),
+}
 
 
 def _nist_family(control_id: str) -> tuple[str | None, str | None]:
@@ -444,6 +485,29 @@ _ENGINE_KEY_FRAMEWORK = {
 
 
 # ---------------------------------------------------------------------------
+# The LLM list of 2026, as the core's map reads it
+# ---------------------------------------------------------------------------
+
+
+def _map_of_2026():
+    return standards.map_of(standards.LLM, "2026")
+
+
+def _of_2026(held, finding_type: str) -> tuple[tuple[str, ...], str, str]:
+    """``(the items a type falls under, how a type without one reads, why)``. A type the map
+    does not name is not known to it: that is no word on whether the list has an item."""
+    if held is None:
+        return (), standards.NOT_KNOWN, standards.UNREADABLE
+    from mythos_core.standards_tags import FITS_NONE, MAPPED, NOT_MAPPED_YET, read_type
+
+    read = read_type((finding_type or "").strip().lower(), held)
+    if read.state == MAPPED:
+        return tuple(tag.id for tag in read.tags), standards.MAPPED, read.why
+    reads = {FITS_NONE: standards.FITS_NONE, NOT_MAPPED_YET: standards.NOT_MAPPED_YET}.get(read.state, standards.NOT_KNOWN)
+    return (), reads, read.why or standards.NOBODY_LOOKED
+
+
+# ---------------------------------------------------------------------------
 # Per-finding mapping
 # ---------------------------------------------------------------------------
 
@@ -480,13 +544,15 @@ def _engine_controls(control_mapping) -> tuple[dict[str, list[str]], list[tuple[
     return resolved, references
 
 
-def _merged_controls(finding) -> dict[str, list[str]]:
+def _merged_controls(finding, of_2026: tuple[str, ...] = ()) -> dict[str, list[str]]:
     """Every (framework → control ids) a finding lands on: the curated crosswalk for
-    its type, widened by the OWASP ids the engine attached to this finding. Ids are
+    its type, the items of the LLM list of 2026 the core's map names for it, and the
+    OWASP ids the engine attached to this finding. Ids are
     de-duplicated per framework, order preserved (static ids first)."""
     merged: dict[str, list[str]] = {}
     for framework, ids in _static_controls(finding.finding_type).items():
         merged.setdefault(framework, []).extend(ids)
+    merged[FRAMEWORK_OWASP_LLM_2026] = list(of_2026)
     engine_resolved, _ = _engine_controls(finding.control_mapping)
     for framework, ids in engine_resolved.items():
         merged.setdefault(framework, []).extend(ids)
@@ -509,8 +575,13 @@ class _Control:
         self.resolved = 0
         self._worst_active_rank = -1
         self.finding_types: set[str] = set()
+        # Of an item of 2026: whether a finding under it, and an active one, falls under the
+        # edition of 2025 as well, where the totals count it already.
+        self.also_in_2025 = self.active_also_in_2025 = False
 
-    def add(self, *, active: bool, severity: str, finding_type: str) -> None:
+    def add(self, *, active: bool, severity: str, finding_type: str, also_in_2025: bool = False) -> None:
+        self.also_in_2025 |= also_in_2025
+        self.active_also_in_2025 |= also_in_2025 and active
         if active:
             self.active += 1
             rank = severity_rank(severity)
@@ -527,8 +598,7 @@ class _Control:
         # not an open gap, so it has no worst severity.
         return SEVERITY_ORDER[self._worst_active_rank] if self._worst_active_rank >= 0 else None
 
-    def to_dict(self) -> dict:
-        catalog = _FRAMEWORK_CATALOGS[self.framework]
+    def to_dict(self, catalog: dict[str, str]) -> dict:
         family, family_name = (
             _nist_family(self.control_id) if self.framework == FRAMEWORK_NIST else (None, None)
         )
@@ -608,6 +678,9 @@ def build_compliance_map(deployment) -> dict:
 
     total = active_total = resolved_total = 0
     mapped_types: set[str] = set()
+    held = _map_of_2026()
+    read_as: dict[str, tuple] = {}
+    without_an_item: dict[str, dict] = {}
 
     for finding in deployment.findings.all():
         total += 1
@@ -618,7 +691,17 @@ def build_compliance_map(deployment) -> dict:
             resolved_total += 1
         ftype = (finding.finding_type or "").strip()
 
-        merged = _merged_controls(finding)
+        if ftype not in read_as:
+            read_as[ftype] = _of_2026(held, ftype)
+        items, reads, why = read_as[ftype]
+        if not items:
+            row = without_an_item.setdefault(ftype, {
+                "finding_type": ftype or "(unspecified)", "reads": reads, "why": why,
+                "active_finding_count": 0, "resolved_finding_count": 0,
+            })
+            row["active_finding_count" if is_active else "resolved_finding_count"] += 1
+
+        merged = _merged_controls(finding, items)
         if merged:
             mapped_types.add(ftype)
             for framework, ids in merged.items():
@@ -628,7 +711,10 @@ def build_compliance_map(deployment) -> dict:
                     if control is None:
                         control = _Control(framework, control_id)
                         bucket[control_id] = control
-                    control.add(active=is_active, severity=finding.severity, finding_type=ftype)
+                    control.add(
+                        active=is_active, severity=finding.severity, finding_type=ftype,
+                        also_in_2025=framework == FRAMEWORK_OWASP_LLM_2026 and FRAMEWORK_OWASP_LLM in merged,
+                    )
         else:
             # No framework control — surfaced honestly as an unmapped type, keyed
             # by the type so many findings of one type roll up to one entry.
@@ -653,6 +739,10 @@ def build_compliance_map(deployment) -> dict:
                 ref["types"].add(ftype)
 
     frameworks = [_framework_dict(key, controls[key]) for key, _, _ in _FRAMEWORKS]
+    _say_of_2026(
+        next(one for one in frameworks if one["key"] == FRAMEWORK_OWASP_LLM_2026),
+        held, controls[FRAMEWORK_OWASP_LLM_2026], without_an_item,
+    )
 
     unmapped_list = [u.to_dict() for u in unmapped.values()]
     # Worst active first, then most active, then type name — a stable order.
@@ -670,17 +760,11 @@ def build_compliance_map(deployment) -> dict:
             "id": control_id,
             "finding_count": ref["count"],
             "finding_types": sorted(ref["types"]),
+            "shown": standards.code_said(taxonomy, control_id),
         }
         for (taxonomy, control_id), ref in engine_refs.items()
     ]
     engine_reference_list.sort(key=lambda r: (r["taxonomy"], r["id"]))
-
-    overall_worst = None
-    controls_touched = controls_with_active = 0
-    for framework in frameworks:
-        controls_touched += framework["summary"]["controls_touched"]
-        controls_with_active += framework["summary"]["controls_with_active_findings"]
-        overall_worst = _worst(overall_worst, framework["summary"]["worst_severity"])
 
     summary = {
         "total_findings": total,
@@ -689,9 +773,8 @@ def build_compliance_map(deployment) -> dict:
         "mapped_finding_types": len(mapped_types),
         "unmapped_finding_types": len(unmapped_list),
         "frameworks": len(_FRAMEWORKS),
-        "controls_touched": controls_touched,
-        "controls_with_active_findings": controls_with_active,
-        "worst_severity": overall_worst,
+        **totals(frameworks),
+        "editions": dict(EDITIONS),
     }
     return {
         "frameworks": frameworks,
@@ -701,11 +784,45 @@ def build_compliance_map(deployment) -> dict:
     }
 
 
+def totals(frameworks: list[dict]) -> dict:
+    """The roll-up over ``frameworks``, each a slice of the map. Where both editions of the LLM
+    list are among them, an item of 2026 is left out of the two counts when a finding under it is
+    counted under the edition of 2025 already: one finding in a list that came out twice is one
+    gap. An item only the newer edition names a finding for is counted."""
+    both = {FRAMEWORK_OWASP_LLM, FRAMEWORK_OWASP_LLM_2026} <= {one["key"] for one in frameworks}
+    made = {"controls_touched": 0, "controls_with_active_findings": 0}
+    worst = None
+    for one in frameworks:
+        for name in made:
+            made[name] += one["summary"][name] - (one["summary"].get("also_in_2025", {}).get(name, 0) if both else 0)
+        worst = _worst(worst, one["summary"]["worst_severity"])
+    return {**made, "worst_severity": worst}
+
+
+def _say_of_2026(made: dict, held, by_id: dict[str, _Control], without_an_item: dict[str, dict]) -> None:
+    """Add to the slice of 2026 what the core's map gives: the titles, which map it was, the types
+    without an item, and how much of it the edition of 2025 counts too."""
+    if held is not None:
+        for control in made["controls"]:
+            control["name"] = held.edition.by_id[control["control_id"]].title
+            control["catalogued"] = True
+    made.update(
+        edition="2026",
+        map=None if held is None else {"version": held.version, "sha256": held.sha256},
+        assigned=standards.BY_A_RULE if held is None or any(row.checked is None for row in held.by_type.values()) else None,
+        without_an_item=sorted(without_an_item.values(), key=lambda row: (-row["active_finding_count"], row["finding_type"])),
+    )
+    made["summary"]["also_in_2025"] = {
+        "controls_touched": sum(one.also_in_2025 for one in by_id.values()),
+        "controls_with_active_findings": sum(one.active_also_in_2025 for one in by_id.values()),
+    }
+
+
 def _framework_dict(key: str, by_id: dict[str, _Control]) -> dict:
     """Render one framework: the controls a finding touched (worst active first),
     and an honest per-framework roll-up. A framework nothing touched renders with an
     empty control list and a zeroed summary — an empty map, not a passing one."""
-    control_list = [c.to_dict() for c in by_id.values()]
+    control_list = [c.to_dict(_FRAMEWORK_CATALOGS[key]) for c in by_id.values()]
     # Worst active severity first, then most open findings, then id — deterministic.
     control_list.sort(
         key=lambda c: (

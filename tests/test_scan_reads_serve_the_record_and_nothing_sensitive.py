@@ -93,6 +93,7 @@ def _completed_scan(user, engagement, password, **over):
 SERVED = {
     "uuid", "target_url", "consent", "status", "verdict", "verdict_label", "created_at", "collected_at",
     "engine_run_id", "stop", "pdf_url", "email_sent", "error_message", "engagement",
+    "site",
 }
 
 

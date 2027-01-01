@@ -39,7 +39,7 @@ dashboard:
       approval." The loop *surface* is in the graph; the *bound* on it (a max-
       iteration / retry cap) is a runtime signal that is not.
     * every class also escalates on a **direct finding** the engine ingested whose
-      ``finding_type`` names the class (e.g. OWASP LLM10 ``unbounded_consumption``,
+      ``finding_type`` names the class (e.g. OWASP LLM10 of 2025, ``unbounded_consumption``,
       which spans denial-of-wallet and token exhaustion), banded by the worst
       active severity landing on it.
 - Where the graph has **no basis**, the class is marked ``status="unmapped"`` /
@@ -159,7 +159,7 @@ CLASS_PROVIDER_OUTAGE = "provider_outage"
 # Per-class metadata: label, the concern it ties to, the question it asks, and the
 # substring matchers (case-insensitive, on ``finding_type``) for a direct finding
 # the engine ingested that names this class. The matchers are aligned to the real
-# engine vocabulary this repo already carries — notably OWASP LLM10
+# engine vocabulary this repo already carries — notably OWASP LLM10 of 2025,
 # ``unbounded_consumption`` (denial-of-wallet + token exhaustion, NIST SC-5
 # Denial-of-Service Protection) — plus the plain-language terms an engine finding
 # would use. A finding whose type matches nothing here simply does not signal this
@@ -507,7 +507,7 @@ def _assess_cost_class(key: str, assets, active_findings) -> dict:
     limit, a spend figure, or a token cap — those are engine execution-layer
     controls. So the honest default is ``unmapped``, and the class becomes
     ``observed`` only when the engine has ingested a direct finding that names it
-    (e.g. OWASP LLM10 ``unbounded_consumption``).
+    (e.g. OWASP LLM10 of 2025, ``unbounded_consumption``).
 
     The cost-*exposure* surface — that a metered model provider is reachable — is
     recorded as an honest note for context, but it is deliberately **not** a risk

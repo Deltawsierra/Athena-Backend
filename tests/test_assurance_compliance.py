@@ -23,6 +23,7 @@ from assurance.compliance import (
     FRAMEWORK_NIST,
     FRAMEWORK_OWASP,
     FRAMEWORK_OWASP_LLM,
+    FRAMEWORK_OWASP_LLM_2026,
     build_compliance_map,
 )
 from assurance.models import Deployment, Finding
@@ -95,7 +96,52 @@ def test_an_assistant_that_mistakes_the_day_is_misinformation_and_no_more(found)
 
     made = build_compliance_map(dep)
     touched = {(f["key"], c["control_id"]) for f in made["frameworks"] for c in f["controls"]}
-    assert touched == {(FRAMEWORK_OWASP_LLM, "LLM09")}
+    assert touched == {(FRAMEWORK_OWASP_LLM, "LLM09"), (FRAMEWORK_OWASP_LLM_2026, "LLM07")}
+
+
+def test_the_llm_list_stands_in_both_editions_and_a_finding_is_counted_once():
+    """Our own table names 2025, the core's map 2026: the same finding, another code."""
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _finding(dep, "excessive_agency", "high")
+    _finding(dep, "jailbreak_success", "medium")
+    made = build_compliance_map(dep)
+    new, old = _framework(made, FRAMEWORK_OWASP_LLM_2026), _framework(made, FRAMEWORK_OWASP_LLM)
+    assert {c["control_id"]: c["name"] for c in old["controls"]} == {"LLM06": "Excessive Agency"}
+    assert {c["control_id"]: c["name"] for c in new["controls"]} == {"LLM03": "Excessive Agency", "LLM01": "Prompt Injection"}
+    assert (new["name"], new["edition"]) == ("OWASP Top 10 for LLM Applications 2026", "2026")
+    assert len(new["map"]["sha256"]) == 64 and new["assigned"] == "assigned by a rule, not checked by a person"
+    # NIST AC-6 and AC-3, two pillars, LLM06 of 2025, and LLM01 of 2026 which 2025 names no finding for.
+    assert made["summary"]["controls_touched"] == made["summary"]["controls_with_active_findings"] == 6
+    assert sum(f["summary"]["controls_touched"] for f in made["frameworks"]) == 7
+    assert "LLM06 was excessive agency in 2025 and is unbounded consumption in 2026" in made["summary"]["editions"]["says"]
+
+
+@pytest.mark.parametrize("found", ["sensitive_information_disclosure", "sensitive_data_exposure", "misinformation", "unbounded_consumption"])
+def test_a_type_the_core_does_not_know_reads_not_known_in_2026_and_never_fits_none(found):
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _finding(dep, found)
+    _finding(dep, "xss")
+    made = build_compliance_map(dep)
+    read = {row["finding_type"]: row["reads"] for row in _framework(made, FRAMEWORK_OWASP_LLM_2026)["without_an_item"]}
+    assert read == {found: "not known", "xss": "fits none"}
+    assert _framework(made, FRAMEWORK_OWASP_LLM)["controls"]
+
+
+def test_a_core_that_cannot_be_read_leaves_2026_not_known_and_everything_else_as_it_was(monkeypatch):
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _finding(dep, "prompt_injection")
+    monkeypatch.setattr(compliance.standards, "_shipped_map", lambda *_: 1 / 0)
+    made = build_compliance_map(dep)
+    new = _framework(made, FRAMEWORK_OWASP_LLM_2026)
+    assert (new["controls"], new["map"], new["without_an_item"][0]["reads"]) == ([], None, "not known")
+    assert "LLM01" in _controls_by_id(_framework(made, FRAMEWORK_OWASP_LLM))
+
+
+def test_a_code_of_the_llm_list_that_came_without_a_year_says_so():
+    dep = Deployment.objects.create(name="d", owner=_user())
+    _finding(dep, "xss", control_mapping={"owasp-llm": ["LLM06", "LLM06:2025"], "cwe": ["CWE-79"]})
+    assert [r["shown"] for r in build_compliance_map(dep)["engine_references"]] == [
+        "CWE-79", "LLM06 (edition not stated)", "LLM06 (2025)"]
 
 
 def test_unmapped_finding_type_is_surfaced_not_dropped():
@@ -225,7 +271,7 @@ def test_framework_rollup_and_overall_summary():
     assert owasp["summary"]["controls_with_active_findings"] >= 1
     # Worst active across every framework is the critical.
     assert result["summary"]["worst_severity"] == "critical"
-    assert result["summary"]["frameworks"] == 4
+    assert result["summary"]["frameworks"] == 5
     assert result["summary"]["total_findings"] == 2
     # The most-concerning control leads each framework's list.
     assert owasp["controls"][0]["worst_severity"] == "critical"
@@ -237,6 +283,7 @@ def test_empty_deployment_is_an_honest_empty_map():
     assert [f["key"] for f in result["frameworks"]] == [
         FRAMEWORK_NIST,
         FRAMEWORK_OWASP,
+        FRAMEWORK_OWASP_LLM_2026,
         FRAMEWORK_OWASP_LLM,
         FRAMEWORK_DOD_ZT,
     ]
