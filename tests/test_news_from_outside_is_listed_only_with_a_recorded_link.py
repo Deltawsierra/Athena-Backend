@@ -6,7 +6,8 @@ name, incident and address is invented."""
 from __future__ import annotations
 
 import json
-from datetime import timedelta
+import re
+from datetime import date, timedelta
 
 import pytest
 from django.contrib.auth import get_user_model
@@ -60,7 +61,11 @@ def _read_both(monkeypatch, settings, admin):
 
     def send(request, key):
         host = next(host for host in by_host if host in request.url)
-        return (FIXTURES / answers[by_host[host]]).read_bytes()
+        page = (FIXTURES / answers[by_host[host]]).read_bytes()
+        # The status page was written on 1 December 2026. Its days move with the calendar, or its trouble grows too old to list.
+        later = timezone.now().date() - timedelta(days=3) - date(2026, 12, 1)
+        return page if "status" not in host else re.sub(
+            rb"\d{4}-\d\d-\d\d(?=T)", lambda day: (date.fromisoformat(day[0].decode()) + later).isoformat().encode(), page)
 
     assert rounds.run(type("Recorded", (), {"send": staticmethod(send)})()) is not None
 
@@ -80,6 +85,10 @@ def test_only_what_has_a_recorded_link_is_listed_and_the_rest_is_counted(monkeyp
         assert answer.status_code == 200, answer.content
         return answer.json()
 
+    def entry(*args, **other):
+        # Five days old whenever this runs: with a day of its own it would leave the 730 days the page looks back.
+        return _entry(*args, published={"on": (today - timedelta(days=5)).isoformat()}, **other)
+
     # The news: two incidents of one name each, one in the industry, one of nobody; a duty; a change.
     def incident(name, days_ago, **facts):
         on = (today - timedelta(days=days_ago)).isoformat()
@@ -89,9 +98,9 @@ def test_only_what_has_a_recorded_link_is_listed_and_the_rest_is_counted(monkeyp
     incident("Example Payrol", 4)
     incident("Some Other Bank", 5, kind="wrong_output", industry="banking", country="DE")
     incident("Example Parcel Company", 400)
-    post(admin, f"{API}economics/watches/", _entry("Losses from generative AI are left out", "not_known"))
-    post(admin, f"{API}economics/watches/", _entry("Crime only", "not_known", kinds=("crime",)))
-    post(admin, f"{API}economics/watches/", {**_entry("x", "not_known"), "about": "duty", "says": _says({"on": today.isoformat()})})
+    post(admin, f"{API}economics/watches/", entry("Losses from generative AI are left out", "not_known"))
+    post(admin, f"{API}economics/watches/", entry("Crime only", "not_known", kinds=("crime",)))
+    post(admin, f"{API}economics/watches/", {**entry("x", "not_known"), "about": "duty", "says": _says({"on": today.isoformat()})})
     before = page()
     assert before["concerns"] == [] and before["without_a_link"]["count"] == 7
     assert before["without_a_link"]["says"] == "7 more, no link found" and "does not say" in before["without_a_link"]["means"]

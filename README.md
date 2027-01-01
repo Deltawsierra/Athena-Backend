@@ -86,6 +86,13 @@ inserting) run where `ATHENA_TEST_POSTGRES_URL` names a PostgreSQL server
 driver is installed (`pip install "psycopg[binary]"`). Elsewhere they are skipped, and
 the run says so.
 
+A leap day, the turn of a year or 20 January 2038 can be tried before it comes:
+`sudo tools/on_a_far_day.sh 2028-02-29 python -m pytest tests/` runs a command, and
+everything it starts, on that day. The machine's own clock stays as it is, and so do
+the dates the system writes on files: one test that judges a file by its age
+(`tests/test_a_component_list_and_an_advisory_copy_are_kept_as_they_came.py`) is red
+there for that reason alone.
+
 ## The engine
 
 The backend calls the engine with an operator key and enforces its decisions in
