@@ -223,6 +223,9 @@ EXPORTS = {
     "pentest/views.py::download_scan_pdf": (
         "tests.test_the_scan_report_prints_every_value_as_text", "test_no_planted_markup_is_markup_in_either_edition",
     ),
+    "pentest/views.py::download_scan_sarif": (
+        "tests.test_a_scan_leaves_as_a_sarif_log", "test_no_secret_leaves_and_a_finding_s_text_is_only_text",
+    ),
     "pentest/utils.py::send_pentest_scan_email": (
         "tests.test_every_export_treats_finding_text_as_data", "test_a_target_name_adds_no_header_to_the_report_mail",
     ),
