@@ -210,12 +210,12 @@ def test_no_secret_leaves_and_a_finding_s_text_is_only_text():
           "details": "Key AKIAIOSFODNN7EXAMPLE, Authorization: Bearer zzTOPzz9 at https://app.example/a?sid=s3ss10n",  # pragma: allowlist secret
           "payload": "-----BEGIN PRIVATE KEY-----\nMIIabc/def\n-----END PRIVATE KEY-----",  # pragma: allowlist secret
           "evidence": {"url": "https://bob:pw4bob@app.example/a?sid=s3ss10n#frag9", "matched": ["only in the record"]}}],  # pragma: allowlist secret
-        target_url="https://bob:pw4bob@app.example/a?token=tok3nvalue",
+        target_url="https://bob:pw4bob@app.example/a?token=tok3nvalue",  # pragma: allowlist secret
         checks=[{"check": "leak", "state": "not_performed", "detail": "token=tok3nvalue was refused"}],
     )
     run = _run(owner, scan)
     whole = json.dumps(run, ensure_ascii=False)
-    for secret in ("hunter2secret", "AKIAIOSFODNN7EXAMPLE", "zzTOPzz9", "s3ss10n", "MIIabc", "pw4bob", "tok3nvalue", "frag9",
+    for secret in ("hunter2secret", "AKIAIOSFODNN7EXAMPLE", "zzTOPzz9", "s3ss10n", "MIIabc", "pw4bob", "tok3nvalue", "frag9",  # pragma: allowlist secret
                    "only in the record"):
         assert secret not in whole, secret
     text = run["results"][0]["message"]["text"]

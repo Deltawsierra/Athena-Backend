@@ -162,6 +162,7 @@ _NOT_A_PROVIDER_ASSERTION = {
     ("assurance/roi.py", "_evidence_and_findings", "finding"): "Finding",
     ("assurance/serializers.py", "AssuranceClaimSerializer.get_confidence_basis", "obj"): "AssuranceClaim",
     ("assurance/unknowns.py", "_derive_finding_unknowns", "finding"): "Finding",
+    ("pentest/sarif_log.py", "_Decisions.grade", "row"): "Finding",
 }
 
 #: The accessors themselves: the only place a provider assertion's label is read.
