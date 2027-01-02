@@ -63,7 +63,7 @@ which agreement a test runs, and one package of all of it on one workflow, for s
 - :mod:`~assurance.records.dependents`: what still uses a key or a name in the DNS, and how far
   its change has come.
 - :mod:`~assurance.records.issuer_answers`: what was done with a key after an incident and what its issuer
-  answered when it was tried, which alone ends it (pure); :mod:`~assurance.records.incident_keys` lists the
+  answered each time it was tried, which alone says that it is ended (pure); :mod:`~assurance.records.incident_keys` lists the
   keys of an incident by it, and :mod:`~assurance.records.no_key_kept` refuses a text that holds a key.
 - :mod:`~assurance.records.money_ways`: the ways software can send money, and where nobody outside that
   software approves, by the rules of :mod:`~assurance.records.money_way_words` (pure).
