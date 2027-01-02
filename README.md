@@ -1824,6 +1824,11 @@ have: it has a logical location. `partialFingerprints` holds `athenaFinding/v1`,
 same finding in every scan of one host. Passwords, keys and the values in addresses are withheld as
 far as their form shows, and the whole of a finding is in the scan's record.
 
+A scan also says how the customer's site bore it, where its engine looks (`pentest/site_bears.py`). The scan's
+detail and list serve it as `site`: `state` (`bore_it`, `slowed`, `ended`, `unsettled`, `not_watched`, or `not_known`
+for a word this service does not know), `says` in the engine's words, its numbers, and `ended_the_scan`. The log and
+the PDF report say it too. An older engine says nothing of it: then `site` is null, and no scan reads as borne.
+
 ### The results of tools you already use
 
 A report of a scanner or a test tool you already run can be brought in and read beside this
@@ -2020,11 +2025,15 @@ the check can miss one. It is a list and no gate: nothing here turns a key off, 
 - `POST .../workflow-packages/<package>/decisions/` (an admin): `accept`, `accept_with_limits` (with `limits` and
   `until`) or `refuse`, with a `reason`, on the `package` digest that was read. A newer package has no decision
   until somebody makes one.
-- Every finding carries `standards`: where its type falls in OWASP's Top 10 for Agentic Applications and in
-  NIST's draft Cyber AI Profile, with the edition, and that nobody checked it. Without an item it reads
-  "fits none" (the list has none for it) or "not mapped yet" (a person has to choose), with the reason
-  (`assurance/standards.py`). It is worked out when a finding is read, for old findings too, and the mailed
-  scan report names it beside each finding.
+- Every finding carries `standards`: where its type falls in OWASP's Top 10 for LLM Applications of 2026, in its
+  Top 10 for Agentic Applications and in NIST's draft Cyber AI Profile, with the edition, and that nobody checked it.
+  Without an item it reads "fits none" (the list has none for it) or "not mapped yet" (a person has to choose), with
+  the reason (`assurance/standards.py`). It is worked out when a finding is read, for old findings too, and the
+  mailed scan report names it beside each finding.
+- `GET .../deployments/<uuid>/compliance/` has the LLM list in both editions, `owasp_llm_2026` and
+  `owasp_llm_2025`, since they count differently: LLM06 was excessive agency in 2025 and is unbounded consumption in
+  2026. The edition of 2026 is read from Mythos-Core's map, which it names by digest, and lists the types without an
+  item with the reason; one that map does not know reads "not known". The totals count the list once.
 
 ### Who was behind it, and what is handed over
 
@@ -3741,7 +3750,7 @@ through `tests/pin_bootstrap.py`, a byte-for-byte copy of Mythos-Core's
 Python imports is exactly the commit `requirements.txt` and `requirements-dev.txt` both
 pin, from the install pip recorded; otherwise it stops the run with one error naming each
 failed check and what to do. Each run ends with its verdict, for example
-`pin guard <sha>: mythos-core pinned a39b07d, imported a39b07d from <path>: OK`. Its one
+`pin guard <sha>: mythos-core pinned 825d0ac, imported 825d0ac from <path>: OK`. Its one
 switch is described under "The shared pin guard" in Mythos-Core's README.
 `ATHENA_MYTHOS_CORE_PIN_GUARD` is retired: set to anything, it makes the guard refuse the
 run. `tests/test_pin_guard.py` holds the wiring, and runs on Windows in CI too.
@@ -4593,7 +4602,7 @@ reconcile is the only route that does, for an `unknown` launch on an operator's 
 |---|---|---|
 | not done, or done in a state this backend does not read | `pending`, untouched | 202 `{scan_id, status, engine_run_id, detail: "still running"}` |
 | `completed` | the launch's own completion: the refusal check, the engagement re-authorised under its lock, `completed` with its verdict (the assurance ingest fires on commit), the report rendered, and mailed if the launch named a recipient | 200, the scan as detail serves it |
-| `aborted` (stopped on the engine) | **`stopped`**: `error_message` "Stopped on the engine: <reason>", what the run had when it stopped kept in `engine_response`, no verdict, nothing ingested, no report, no mail | 200 |
+| `aborted` (stopped on the engine) | **`stopped`**: `error_message` "Stopped on the engine: <reason>" ("Ended by Athena because your site had trouble. ..." where the engine ended the run itself for the site), what the run had when it stopped kept in `engine_response`, no verdict, nothing ingested, no report, no mail | 200 |
 | `failed` | `failed`: "Failed on the engine (<the error's type>). The engine's own log says why.", the partial result kept | 200 |
 | the engine's own 404 (`No such scan run`) | `failed`: "the engine has no run <id>" | 200 |
 | unreachable, any other status, an unreadable body, a 404 anything else wrote | `pending`, untouched | 503 `{detail}` |

@@ -1,5 +1,5 @@
-"""Where a finding falls in two published lists: OWASP's Top 10 for Agentic Applications and NIST's
-draft Cyber AI Profile, each with its edition.
+"""Where a finding falls in three published lists: OWASP's Top 10 for LLM Applications, its Top 10
+for Agentic Applications and NIST's draft Cyber AI Profile, each with its edition.
 
 The lists, the map from a finding's type to their items, and every word beside a tag are
 Mythos-Core's (``mythos_core.standards_tags``), pinned there by digest. Nothing is mapped here.
@@ -14,6 +14,11 @@ A tag is assigned by a rule. One that nobody has checked against the list says s
 (:data:`BY_A_RULE`), and a tag never says that a list is met. With a core whose maps cannot tell the
 second from the third, a type without an item reads "not mapped yet" and ``why`` says that.
 
+**A code never stands without its edition.** The LLM list was reissued with the same codes on other
+items: LLM06 was excessive agency in 2025 and is unbounded consumption in 2026. Every text here
+writes the year beside the code, and a code that arrives from elsewhere without one reads "edition
+not stated" (:func:`code_said`). It is never guessed.
+
 :func:`of_type` is read when a finding is served, so a finding stored long ago gets its tag too and
 no row is rewritten. It touches no table, raises nothing, and is on no stop's path.
 """
@@ -26,8 +31,9 @@ from functools import lru_cache
 logger = logging.getLogger(__name__)
 
 MAPPED, FITS_NONE, NOT_MAPPED_YET, NOT_KNOWN = "mapped", "fits none", "not mapped yet", "not known"
-#: The families served, in the order they are shown.
-FAMILIES = ("owasp-agentic", "nist-cyber-ai")
+LLM = "owasp-llm"
+#: The families served, in the order they are shown: the edition published last stands first.
+FAMILIES = (LLM, "owasp-agentic", "nist-cyber-ai")
 BY_A_RULE = "assigned by a rule, not checked by a person"
 NOBODY_LOOKED = "nobody has decided yet where a finding of this type falls"
 CANNOT_TELL = "the map in use does not tell a type that fits no item from one nobody has mapped"
@@ -45,6 +51,36 @@ def _maps() -> tuple:
         if held.edition.family in FAMILIES and order > newest.get(held.edition.family, (("", 0), None))[0]:
             newest[held.edition.family] = (order, held)
     return tuple(newest[family][1] for family in FAMILIES if family in newest)
+
+
+@lru_cache(maxsize=8)
+def _shipped_map(family: str, edition: str):
+    from mythos_core.standards_tags import shipped
+
+    of_it = [held for held in shipped().maps if (held.edition.family, held.edition.edition) == (family, edition)]
+    return max(of_it, key=lambda held: held.version)
+
+
+def map_of(family: str, edition: str):
+    """The newest map the core ships of this one edition, or None where it cannot be read or the
+    core holds none. Another edition is never given in its place."""
+    try:
+        return _shipped_map(family, edition)
+    except Exception:  # noqa: BLE001 - as in of_type: a list that cannot be read costs no page
+        logger.exception("the %s edition of the list %s could not be read from the core", edition, family)
+        return None
+
+
+def code_said(taxonomy: str, code) -> str:
+    """A code an engine or another tool attached to a finding, as a person reads it: one of the LLM
+    list with its year, or with the words that no year was stated. Any other is given as it came."""
+    if str(taxonomy).strip().lower().replace("_", "-") != LLM:
+        return str(code)
+    from mythos_core.standards_tags import UNREADABLE as NO_CODE
+    from mythos_core.standards_tags import read_reference
+
+    read = read_reference(LLM, str(code), ())
+    return f"{code} (edition not stated)" if read.state == NO_CODE else read.shown
 
 
 def _without_an_item(kind: str, held) -> tuple[str, str]:
@@ -92,7 +128,9 @@ def in_words(finding_type: str) -> list[str]:
             lines.append(f"{edition}: {'fits none of its items' if one['reads'] == FITS_NONE else NOT_MAPPED_YET}, {one['why']}.")
             continue
         # A code of ours for an item that has none is not printed: its title is the list's own.
-        names = "; ".join(tag["title"] if one["family"] == "nist-cyber-ai" else f"{tag['id']} {tag['title']}" for tag in one["tags"])
+        coded = one["family"] != "nist-cyber-ai"
+        names = "; ".join(f"{tag['label']} {tag['title']}" if coded else tag["title"] for tag in one["tags"])
         checked = [tag["says"][0] if tag["assigned"] is None else tag["assigned"] for tag in one["tags"]]
-        lines.append(f"{edition}: {names} ({'; '.join(dict.fromkeys(checked))}).")
+        # The year stands beside each code, so the list is named without it here.
+        lines.append(f"{one['title'] if coded else edition}: {names} ({'; '.join(dict.fromkeys(checked))}).")
     return lines

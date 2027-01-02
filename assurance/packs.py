@@ -40,8 +40,10 @@ from .compliance import (
     FRAMEWORK_NIST,
     FRAMEWORK_OWASP,
     FRAMEWORK_OWASP_LLM,
+    FRAMEWORK_OWASP_LLM_2026,
     _FRAMEWORK_NAMES,
     build_compliance_map,
+    totals,
 )
 
 
@@ -93,7 +95,7 @@ _PACKS: tuple[dict, ...] = (
             "Network segmentation and boundary protection around cardholder data (NIST SC-7).",
             "Strong authentication and least privilege on financial functions (NIST AC/IA).",
             "Change-integrity and audit controls supporting SOX financial-reporting assertions.",
-            "No injection or broken-access-control findings on the payment surface (OWASP A01/A03).",
+            "No injection or broken-access-control findings on the payment surface (OWASP A01/A03 of 2021).",
         ),
     },
     {
@@ -120,15 +122,18 @@ _PACKS: tuple[dict, ...] = (
         "vertical": "general_ai",
         "description": (
             "The default lens for any AI system. Emphasizes the OWASP Top 10 for "
-            "LLM Applications and the OWASP Top 10 for the surrounding web surface, "
+            "LLM Applications, in its editions of 2026 and 2025, and the OWASP Top 10 for the surrounding web surface, "
             "read alongside the NIST AI Risk Management Framework."
         ),
-        "frameworks": (FRAMEWORK_OWASP_LLM, FRAMEWORK_OWASP),
+        "frameworks": (FRAMEWORK_OWASP_LLM_2026, FRAMEWORK_OWASP_LLM, FRAMEWORK_OWASP),
         "regulatory_regimes": ("NIST AI RMF",),
         "evidence_expectations": (
-            "No open prompt-injection or insecure-output-handling findings (OWASP LLM01/LLM05 of 2025).",
-            "Bounded agency and least privilege on tools the model can call (OWASP LLM06 of 2025).",
-            "Supply-chain and sensitive-information-disclosure risks assessed (OWASP LLM02/LLM03 of 2025).",
+            # Both years wherever the two editions give the item another code.
+            "No open prompt-injection findings (OWASP LLM01 of 2026 and of 2025).",
+            "No open insecure-output-handling findings (OWASP LLM10 of 2026, LLM05 of 2025).",
+            "Bounded agency and least privilege on tools the model can call (OWASP LLM03 of 2026, LLM06 of 2025).",
+            "Supply-chain risks assessed (OWASP LLM04 of 2026, LLM03 of 2025).",
+            "Sensitive-information-disclosure risks assessed (OWASP LLM02 of 2026 and of 2025).",
             "A documented mapping of the system's risks to the NIST AI RMF functions.",
         ),
     },
@@ -193,10 +198,6 @@ def apply_pack(deployment, pack_key: str) -> dict:
     # frameworks this pack emphasizes — a filter, not a recomputation.
     frameworks = [fw for fw in compliance["frameworks"] if fw["key"] in emphasized]
 
-    controls_touched = sum(fw["summary"]["controls_touched"] for fw in frameworks)
-    controls_with_active = sum(fw["summary"]["controls_with_active_findings"] for fw in frameworks)
-    worst = _worst_across(fw["summary"]["worst_severity"] for fw in frameworks)
-
     regimes = [{"name": name, "note": _REGIME_NOTE} for name in pack["regulatory_regimes"]]
 
     return {
@@ -207,9 +208,8 @@ def apply_pack(deployment, pack_key: str) -> dict:
         "regulatory_regimes": regimes,
         "summary": {
             "frameworks_emphasized": len(frameworks),
-            "controls_touched": controls_touched,
-            "controls_with_active_findings": controls_with_active,
-            "worst_severity": worst,
+            # As the map counts them: the LLM list once, where both its editions are here.
+            **totals(frameworks),
             # The finding totals are the deployment's, carried from the compliance
             # map so the pack view is honest about the whole finding set it filtered.
             "total_findings": compliance["summary"]["total_findings"],
@@ -218,17 +218,3 @@ def apply_pack(deployment, pack_key: str) -> dict:
             "unmapped_finding_types": compliance["summary"]["unmapped_finding_types"],
         },
     }
-
-
-def _worst_across(severities) -> str | None:
-    """The worst of an iterable of severities (each possibly None). Local import of
-    the severity rank keeps the module's only model dependency in one place."""
-    from .models import severity_rank
-
-    worst = None
-    for sev in severities:
-        if sev is None:
-            continue
-        if worst is None or severity_rank(sev) > severity_rank(worst):
-            worst = sev
-    return worst

@@ -210,7 +210,7 @@ class FindingSerializer(serializers.ModelSerializer):
     # fix's attack retest failed AND its legitimate-work control succeeded, on every
     # property. Read-only and additive: no field above changes for it.
     repair = serializers.SerializerMethodField()
-    #: Where a finding of this type falls in two published lists, or why under no item (assurance.standards).
+    #: Where a finding of this type falls in three published lists, or why under no item (assurance.standards).
     standards = serializers.SerializerMethodField()
     # Whether the newest catalogue of exploited holes names this finding's CVE number
     # (assurance.economics.outside_evidence): the word to show and the numbers, or null. The
