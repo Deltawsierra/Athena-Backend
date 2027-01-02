@@ -21,6 +21,7 @@
         "next_try_at": null,
         "detail": "The engine could not be reached."
       },
+      "site": null,
       "pdf_url": null,
       "email_sent": false,
       "error_message": null,
@@ -37,6 +38,7 @@
       "collected_at": null,
       "engine_run_id": null,
       "stop": null,
+      "site": null,
       "pdf_url": null,
       "email_sent": false,
       "error_message": "No answer the engine wrote came back, so whether this started anything is unknown.",
@@ -65,6 +67,7 @@
         "next_try_at": null,
         "detail": "The engine is stopping run run-3."
       },
+      "site": null,
       "pdf_url": null,
       "email_sent": false,
       "error_message": "Stopped on the engine: stopped by an operator",
