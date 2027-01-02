@@ -340,7 +340,7 @@ def _beside(deployment, subject: dict, *, names: bool) -> dict:
 
     steps = attribution.read(deployment, subject, names=names)["steps"]
     out = {"title": "not known", "stages": None, "recovery": None,
-           # Whether the keys it was about are ended, which only a refusal by their issuer says.
+           # Whether the keys it was about are ended, which only their issuer's refusals over half an hour say.
            "keys": incident_keys.counts(deployment, subject),
            "who_was_behind_it": [{"step": one["step"], "reads": one["reads"], "value": one["value"]} for one in steps]}
     if subject["subject_kind"] == attribution.OWN_INCIDENT:

@@ -2137,8 +2137,10 @@ Two lists of one system, held by people's entries. An administrator writes, ever
 who, when, why and what it was before. No stop reads either.
 
 - `GET .../incident-keys/`: the keys of an incident, each with who issued it, what our side did with it, and what
-  its **issuer** answered when it was tried: refused, still accepted, not tried or not known. Only a refusal by the issuer
-  ends a key, with when it was and who or what tried it. One still accepted stands on top, with since when. This service
+  its **issuer** answered when it was tried: refused, still accepted, not tried or not known. A key counts as
+  ended once its issuer has refused it over half an hour, with no acceptance between: some issuers go on accepting an ended
+  key for a while. After a first refusal it reads as refused, with the time from which to ask again (`ask_again_from`). That
+  is about the word alone. Turn a key off at once. One still accepted stands on top, with since when. This service
   tries no key. They are recorded through `POST .../dependents/`. The name of a key is kept, and no key, no part
   of one and no digest of one (`assurance/records/issuer_answers.py`).
 - `GET` and `POST .../money-ways/`: each way software can send money (who writes the order, what carries it, which account
